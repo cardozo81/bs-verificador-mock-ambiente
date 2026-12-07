@@ -1,0 +1,91 @@
+# Regras de negócio
+
+Este documento descreve o comportamento observado em `runtime/verificar-mock.ps1`. Em caso de divergência, o código executado é a fonte de verdade e esta documentação deve ser atualizada junto da mudança.
+
+## Ambiente e seleção dos arquivos
+
+1. `attributeName` deve ser texto não vazio.
+2. `environments` deve conter pelo menos uma opção. Cada ambiente precisa ter `directories` como lista JSON; os caminhos precisam ser absolutos e não vazios.
+3. A escolha do ambiente aceita número do menu ou nome, sem diferenciar maiúsculas/minúsculas.
+4. O ambiente selecionado deve possuir pelo menos um diretório configurado.
+5. Caminhos duplicados são processados uma única vez e geram aviso.
+6. São lidos arquivos `.zip` no nível imediato de cada diretório, ordenados pelo caminho completo. Subpastas não são percorridas.
+7. Erro em um diretório não interrompe os demais; o erro é incluído no relatório.
+
+## Definition e brick root
+
+1. Cada ZIP deve conter exatamente um arquivo `Definition_*.xml` na raiz.
+2. O elemento raiz deve ser `Product`.
+3. O atributo `name` do `Product` deve corresponder exatamente ao nome do ZIP sem extensão (`Ordinal`, sensível a maiúsculas/minúsculas).
+4. O `attributeName` é procurado entre os `ProductPolicyAttribute` filhos diretos da root; a comparação do atributo `name` não diferencia maiúsculas/minúsculas.
+5. Uma ausência na root resulta em status `Sem atributo`, não em mock inativo.
+6. Mais de uma ocorrência correspondente na root é erro de leitura/configuração do ZIP.
+7. Cada ocorrência do mesmo `attributeName` sob uma `ProductBrick` interna é registrada como erro crítico, incluindo o nome da brick. A checagem é independente da ocorrência na root: raiz mais brick interna também é erro.
+8. Erros de localização em bricks internas são exibidos no resumo global e no detalhe da definition. O status de mock ainda representa o atributo da root, se houver.
+
+## Default value e status do mock
+
+1. O valor explícito do elemento `DefaultValue` tem precedência. Se não existir, o script resolve `DefinitionValueRelation/DefinitionValueUUID` para `ProductValue/UUID` e lê `ProductValue/Value`.
+2. UUIDs e valores precisam resolver de forma única; várias relações precisam resultar no mesmo valor exato. Falhas de resolução são erros de leitura.
+3. Valor nulo ou string vazia significa mock inativo. Qualquer caractere, inclusive whitespace, significa mock ativo. O valor não é aparado.
+4. Default vazio é exibido como `[UNDEFINED]` e não recebe interpretação de valor ativo.
+5. Para ativar o mock, os valores aceitos são `ALL` em maiúsculas ou um número não negativo reconhecido pelo script. O formato numérico usa cultura invariável, aceita sinal `+` opcional e notação exponencial, e usa ponto como separador decimal.
+6. `all`, valores negativos, espaços/whitespace e texto não numérico são destacados e explicados. Essa validação do default value não é, por si só, um erro crítico de HTTPInvoker e não altera as contagens ativo/inativo.
+7. `[SPACE]` marca espaço ASCII; controles e caracteres não visíveis são exibidos por código Unicode, por exemplo `[U+0009]`. No texto de `service`, um rawValue vazio aparece como `[EMPTY]`.
+
+## Histórico
+
+1. `Editor/History.log` só é consultado quando o atributo existe na root e seu default value não está vazio.
+2. São consideradas entradas cujo `Prop` seja `DefaultValue`, nó `Node` tenha `Name` igual ao `attributeName` sem diferenciar maiúsculas/minúsculas, `Type` igual a `Attribute` e `Parent` igual ao nome do produto root.
+3. O registro com timestamp válido mais recente é usado para apresentar usuário e data/hora.
+4. Divergência entre `NewStr` do histórico e o valor atual é sinalizada. O histórico é auxiliar; XML permanece fonte do valor atual.
+
+## HTTPInvokers e relacionamentos
+
+1. O analisador percorre `ProductPolicyAttribute` de toda a definition.
+2. Um atributo é incluído na tabela quando `type` é `ServiceDelegate` e `Skye.ServiceDelegate` tem valor `HTTPInvokerServiceDelegate`; a comparação desses nomes/valores não diferencia maiúsculas/minúsculas.
+3. O ID apresentado é o `name` do atributo; o nome da brick é obtido dos ancestrais `ProductBrick`.
+4. O texto analisado vem de `Skye.httpInvoker.url`/`Info`. HTTPInvokers sem essa propriedade permanecem com service vazio.
+5. A relação com o mock é determinada pela ocorrência de `<ProductRoot>.<attributeName>->` no service. Produto e atributo são comparados sem diferenciar maiúsculas/minúsculas; o texto pode conter outros prefixos/sufixos.
+6. A validação estrita da sintaxe condicional é aplicada apenas aos HTTPInvokers relacionados.
+7. IDs de HTTPInvoker não são fixos nem usados para determinar o relacionamento.
+
+## Sintaxe obrigatória de HTTPInvoker relacionado
+
+O `service` precisa corresponder estruturalmente a:
+
+```text
+%if(<ProdutoRoot>.<attributeName>->rawValue=='ALL' OR <ProdutoRoot>.<attributeName>->rawValue=='<numero>', 'http://localhost:8443/apis/<endpoint_mock>', '%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['<endpoint_original>']}')
+```
+
+ou à mesma estrutura com a condição numérica antes de `ALL`.
+
+- A condição deve conter exatamente um `ALL` maiúsculo e um número maior ou igual a zero. Dois `ALL`, valor ausente/vazio, `all`, texto ou número negativo geram erro crítico.
+- O ramo verdadeiro precisa iniciar por `http://localhost:8443/apis/` e o endpoint deve conter `mock`, sem diferenciar maiúsculas/minúsculas.
+- O ramo `else` precisa conter os resolvedores `Basic` e uma propriedade original não vazia.
+- Ordem, nomes de propriedades, aspas, `%if`, referências e estrutura dos ramos são estritos; somente espaços nos locais tolerados pela expressão regular são aceitos.
+- Service vazio, condição vazia ou qualquer desvio do padrão resulta em erro crítico.
+
+## Classificação de endpoints diretos
+
+- Um service que começa com `http://localhost` ou `https://localhost`, com o host `localhost` exato, porta opcional e limite de URL válido, é endpoint local direto.
+- Se esse service contiver `mock` em qualquer posição, sem diferenciar maiúsculas/minúsculas, é mock direto crítico (não roteado pelo atributo).
+- Se não contiver `mock` e não houver motivo crítico, é endpoint local direto aderente.
+- Uma expressão `%if(...)` que contém uma URL local em um dos ramos não começa por localhost e não entra na classificação de endpoint direto.
+
+## Filtros do relatório
+
+- O filtro de linha **HTTPInvokers críticos** começa selecionado.
+- **HTTPInvokers sem erro crítico** mostra linhas às quais a análise não atribuiu erro crítico. Isso inclui serviços resolvidos por propriedade e não apenas localhost; HTTPInvokers sem a propriedade de serviço também podem não receber erro. Não é prova de validação estrita de HTTPInvokers não relacionados.
+- **Endpoint local aderente** mostra a classificação específica de endpoint localhost sem `mock` e sem erro crítico.
+- Os filtros de linhas combinam por OU. A pesquisa por nome da definition (substring, sem diferenciar maiúsculas/minúsculas) também precisa corresponder.
+- O filtro **Mock ativo**, quando selecionado, restringe os resultados a definitions ativas; default vazio não é ativo. Quando filtros de linha estão selecionados, uma definition precisa ter ao menos uma linha correspondente.
+- **Limpar filtros e exibir todas** limpa pesquisa e checkboxes e mostra todos os resultados.
+- Erros de atributo em brick interna também são apresentados fora da lista filtrada, no resumo global, para não desaparecerem quando uma definition é ocultada.
+
+## Erros e códigos de saída
+
+- `0`: execução concluída sem erros de leitura de definitions nem erros de diretório coletados.
+- `1`: erro fatal de configuração, ambiente ou inicialização.
+- `2`: um ou mais ZIPs/definitions não puderam ser lidos ou um diretório falhou.
+- Erros críticos de sintaxe de HTTPInvoker, mock direto e atributo em brick interna são sinalizados no HTML. No código atual, esses críticos não são incluídos no cálculo do exit code `2`.

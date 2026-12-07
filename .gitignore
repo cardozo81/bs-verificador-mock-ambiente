@@ -1,0 +1,3 @@
+# Relatórios gerados podem conter caminhos locais e informações de histórico.
+/runtime/relatorios/**/*.html
+/runtime/relatorios/**/.write-check-*
