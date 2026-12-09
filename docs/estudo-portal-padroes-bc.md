@@ -50,6 +50,11 @@ Adotar um monorepo modular: uma central de navegação, manuais e ferramentas in
 ├── portal/
 │   ├── catalogo.js                     # registro de módulos e relações (offline)
 │   └── assets/                        # CSS, componentes JS e identidade compartilhados
+├── configuracoes/
+│   ├── ambientes.example.json         # modelo de ambientes e grupos de diretórios
+│   └── ambientes.json                 # configuração local, ignorada pelo Git
+├── compartilhado/
+│   └── configuracao/                  # contrato e leitor comum, sem motor de auditoria
 ├── manuais/
 │   └── mocks-endpoints/
 │       ├── index.html                  # padrão técnico BC
@@ -76,24 +81,52 @@ Adotar um monorepo modular: uma central de navegação, manuais e ferramentas in
 └── iniciar.ps1                        # launcher opcional
 ```
 
-Cada ferramenta terá autonomia sobre dependências, execução, configuração, saídas, testes e manual de uso. Não compartilhar regras de domínio por antecipação; extrair componentes comuns apenas quando houver reutilização comprovada. Manuais mantêm seus recursos próximos do conteúdo. O catálogo contém ID, tipo, título, descrição, caminho relativo, relações e, quando necessário, versão/status documental; não contém configuração de ambientes nem caminhos locais. Para navegação file://, evitar fetch de JSON local, usar script JS local com dados declarativos ou gerar HTML previamente, sem servidor obrigatório.
+Cada ferramenta terá autonomia sobre dependências, execução, parâmetros específicos, saídas, testes e manual de uso; poderá consumir um inventário local compartilhado de ambientes e diretórios, sem depender de outra ferramenta. Não compartilhar regras de domínio por antecipação; extrair componentes comuns apenas quando houver reutilização comprovada. Manuais mantêm seus recursos próximos do conteúdo. O catálogo contém ID, tipo, título, descrição, caminho relativo, relações e, quando necessário, versão/status documental; não contém configuração de ambientes nem caminhos locais. Para navegação file://, evitar fetch de JSON local, usar script JS local com dados declarativos ou gerar HTML previamente, sem servidor obrigatório.
 
-### 4.3. Configuração das ferramentas
+### 4.3. Configuração híbrida: ambientes compartilhados, aplicações independentes
 
-Cada aplicação possui somente os parâmetros que seu usuário precisa alterar. Usar um modelo versionado config.example.json e uma cópia de trabalho config.json ignorada pelo Git; não publicar caminhos internos, credenciais ou dados operacionais. Para o verificador manter o contrato atual: attributeName, environments e directories; não introduzir configuração global ou novos campos de domínio neste estudo. Exemplo sintético:
+A expansão prevista inclui um segundo manual e auditor para a criação dos próprios endpoints de mock no BC, distinto do auditor atual de consumo/roteamento de mocks em Definitions. Futuras ferramentas podem analisar Definitions e Resources sem relação com mocks. O formato de exportação, as regras e os diretórios exigidos pelo novo auditor serão confirmados quando o material chegar; não presumir que endpoints sejam necessariamente Resources.
+
+Revisão da proposta anterior de configurações inteiramente independentes: compartilhar apenas os dados que de fato se repetem — inventário de ambientes e grupos de diretórios de entrada. Cada ferramenta preserva seu runtime, regras, configurações específicas, filtros, relatórios e testes. Não há ambiente global ativo, execução centralizada, configuração monolítica de todas as ferramentas nem dependência de outra aplicação.
+
+Exemplo sintético de `configuracoes/ambientes.json` (modelo versionado em ambientes.example.json, arquivo efetivo ignorado pelo Git):
 
 ```json
 {
-  "attributeName": "Mock",
   "environments": {
-    "DSV": {
-      "directories": ["C:\\BC\\DSV"]
+    "DEV": {
+      "definitions": ["C:\\BC\\DEV\\Definitions"],
+      "resources": ["C:\\BC\\DEV\\Resources"]
+    },
+    "UAT": {
+      "definitions": ["C:\\BC\\UAT\\Definitions"],
+      "resources": ["C:\\BC\\UAT\\Resources"]
     }
   }
 }
 ```
 
-O manual de uso de cada ferramenta deve explicar onde criar o arquivo, codificação, parâmetros (obrigatoriedade, tipo, significado e exemplo), primeira execução, mensagens de erro, localização de saídas e limites. Separar parâmetros do operador de constantes internas e regras do padrão. Validar configuração com mensagens acionáveis. Não adicionar configuração a um manual que não exige execução.
+Os nomes DEV/UAT e as pastas são ilustrativos. Preservar os IDs usados pelo operador (a configuração atual possui DEV, UAT, SIT, HF e OUTRO); não criar aliases implícitos entre DEV e DSV. Permitir grupos nomeados adicionais quando houver diferenças reais de entrada, por exemplo um subconjunto de Definitions ou Resources. Não cadastrar grupos futuros sem necessidade. Cada grupo é uma lista de caminhos absolutos.
+
+O módulo declara quais grupos de entrada precisa e seus parâmetros específicos. Essa declaração é fornecida pelo desenvolvedor, não repetida pelo operador. O verificador atual consumiria o grupo definitions; o segundo auditor terá seu grupo definido após inspeção das exportações. Ferramentas sem esse perfil podem usar apenas configuração própria.
+
+Exemplo conceitual de config.json local do verificador:
+
+```json
+{
+  "attributeName": "Mock"
+}
+```
+
+Quando necessário, a ferramenta pode declarar explicitamente uma substituição de diretórios por ambiente/grupo, documentada no seu manual, sem alterar o inventário compartilhado. A lista local substitui integralmente a lista daquele grupo naquele ambiente; não concatenar implicitamente, não recorrer a outro ambiente, não presumir fallback por diretório inexistente. Ausência de grupo exigido ou lista efetiva vazia deve ser informada antes da varredura. Validar somente os grupos relevantes à ferramenta e ao ambiente selecionado; erros de configuração de outros módulos não impedem sua execução. Manter o tratamento atual de falhas de acesso durante a varredura e a deduplicação de diretórios.
+
+O leitor comum (PowerShell 5.1 inicialmente) deve ser uma biblioteca pequena de resolução/validação de configuração, sem estado, sem execução de ferramentas e sem regras Skye. Ler o inventário e parâmetros uma única vez por execução; apresentar os caminhos efetivos, suas origens (compartilhada ou local) e o ambiente selecionado. Não persistir segredos, credenciais ou dados de auditoria na configuração. Preservar dados originais e deixar caminhos/relatórios fora do Git. Não compartilhar parser de ZIP/XML ou renderizador completo até haver reutilização comprovada; preservar a V2 autônoma do verificador.
+
+Compatibilidade: a configuração atual (attributeName + environments + directories) deve continuar utilizável em modo independente durante a migração. Usar modos claramente distintos, sem mesclar silenciosamente configuração legada e compartilhada. Propor migração explícita, prévia e não destrutiva dos caminhos de cada ambiente; testar equivalência das entradas efetivas e dos relatórios antes/depois. Para execução avulsa, permitir um inventário equivalente local ou modo legado documentado, sem requerer portal ou launcher. Não modificar agora os arquivos existentes.
+
+Experiência do operador: manual comum de configuração de ambientes (criar arquivo a partir do exemplo, nomes dos ambientes, grupos, caminhos e diagnóstico); cada manual de ferramenta explica apenas os grupos exigidos, parâmetros próprios, exceções, exemplos e execução. Oferecer inicialmente edição simples de JSON e validação/previsualização da configuração; avaliar assistente interativo PowerShell somente se reduzir erros reais, sem criar servidor ou uma interface que altere arquivos por conta própria. O portal poderá indicar onde configurar, mas não será requisito para executar ferramentas.
+
+Critérios adicionais: adicionar uma ferramenta com grupo existente sem duplicar caminhos; adicionar um grupo novo sem exigir atualização das ferramentas antigas; alterar um caminho compartilhado e verificar somente os consumidores daquele grupo; substituir um grupo por ambiente em uma ferramenta sem afetar outras; executar ferramentas simultaneamente em ambientes distintos; executar modo legado sem inventário central; registrar claramente falhas de configuração sem confundir com não aderência técnica.
 
 ### 4.4. Migração segura e integração
 
@@ -106,7 +139,7 @@ Glossário: termo, definição curta, explicação completa e links ao procedime
 ## 5. Entregas e aceite
 
 1. Baseline: fixtures sintéticas para comportamento atual, incluindo vazio, ALL, 0, 1, outros números, whitespace, atributo ausente/duplicado/interno, sintaxe errada, localhost direto, não relacionado, histórico e erro de leitura.
-2. Migração modular do verificador, com compatibilidade de entrada e configuração/saídas locais. Portal e catálogo: manuais independentes, navegação clara, módulo de ferramenta, visual V2 e responsividade; sem alteração do motor.
+2. Migração modular do verificador, com compatibilidade de entrada, configuração híbrida, saídas locais e teste de equivalência. Portal e catálogo: manuais independentes, navegação clara, módulo de ferramenta, visual V2 e responsividade; sem alteração do motor.
 3. Manual e glossário: sequência prática, exemplos sintéticos, diagramas e referências cruzadas; imagens internas somente em distribuição autorizada após revisão.
 4. Integração V2: links de termos, explicação e ação corretiva, preservar filtros, dados, totais, saída única e abertura automática.
 5. Validação: parse PowerShell 5.1, comparação antes/depois com fixtures, links/âncoras, teclado/toque, offline, segurança e execução antiga; revisão humana de BC e normas internas antes da publicação.
