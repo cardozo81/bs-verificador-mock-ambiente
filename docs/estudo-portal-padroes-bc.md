@@ -36,18 +36,77 @@ Tipo de dado do atributo, Input type, autorizações, chamadas reais e regras de
 
 Cada módulo pode registrar ID, tipo (manual/ferramenta), título, ordem, caminhos e relações. Manual acessível sem ZIP, config ou execução. Ferramentas não são obrigatórias para todos os manuais. A navegação global não substitui o menu interno V2 (visão geral, diretórios, definitions).
 
-## 4. Integração técnica proposta
+## 4. Arquitetura modular e integração técnica proposta (revisada)
 
-Usar HTML/CSS/JS local, compartilhando tokens visuais V2, sem servidor, CDN ou dependências externas. Manter inicialmente runtime/verificar-mock.ps1, config.json, relatorio-v2.ps1 e relatorios/ onde estão. Adicionar ponto de entrada PowerShell opcional para abrir o portal ou iniciar ferramenta em processo separado, mantendo execução direta existente. HTML local não executa PowerShell diretamente; se houver requisito de execução por botão no navegador, avaliar ponte local em escopo separado com segurança e aprovação. Preferir instrução copiável e launcher explícito no MVP.
+### 4.1. Estratégia de repositório
 
-Manuais, catálogo e glossário terão fonte versionada; o relatório V2 receberá ajuda contextual a partir dessa fonte, sem recalcular classificações. Para preservar portabilidade do relatório autônomo, incorporar conteúdo de ajuda/âncoras no HTML gerado ou oferecer cópia versionada de referência; links locais externos são complemento, não requisito. Guardar a versão do manual associada à geração. Não modificar relatórios históricos. Não interpolar dados do XML em HTML sem codificação segura.
+Adotar um monorepo modular: uma central de navegação, manuais e ferramentas independentes, com identidade visual e glossário compartilhados. Não adotar um runtime global para aplicações distintas. A unidade de evolução é o módulo, não o portal inteiro. Manuais podem existir sem ferramenta; ferramentas podem servir a vários manuais. Relacionar por identificadores estáveis no catálogo, sem duplicar conteúdo. Separar repositórios quando houver necessidade de controle de acesso, distribuição, dependências ou ciclos de release independentes. Antes de incorporar qualquer material interno, resolver a visibilidade pública do repositório; pastas não são fronteiras de autorização. Adiar renomeação do repositório e das branches.
+
+### 4.2. Estrutura-alvo (ainda não implementada)
+
+```text
+/
+├── index.html                          # entrada da central
+├── portal/
+│   ├── catalogo.js                     # registro de módulos e relações (offline)
+│   └── assets/                        # CSS, componentes JS e identidade compartilhados
+├── manuais/
+│   └── mocks-endpoints/
+│       ├── index.html                  # padrão técnico BC
+│       ├── assets/                     # imagens autorizadas deste manual
+│       └── referencias.md
+├── ferramentas/
+│   └── verificador-mock/
+│       ├── index.html                  # manual de uso e configuração da ferramenta
+│       ├── runtime/
+│       │   ├── verificar-mock.ps1
+│       │   ├── relatorio-v2.ps1
+│       │   ├── relatorio-v2.template.html
+│       │   ├── config.example.json
+│       │   ├── config.json             # local, ignorado pelo Git
+│       │   └── relatorios/             # local, ignorado pelo Git
+│       └── tests/
+│           └── fixtures/              # exclusivamente sintéticas
+├── glossario/
+│   ├── index.html
+│   └── termos.js                       # fonte compartilhada
+├── docs/                              # arquitetura, decisões e contribuição
+├── AGENTS.md
+├── README.md
+└── iniciar.ps1                        # launcher opcional
+```
+
+Cada ferramenta terá autonomia sobre dependências, execução, configuração, saídas, testes e manual de uso. Não compartilhar regras de domínio por antecipação; extrair componentes comuns apenas quando houver reutilização comprovada. Manuais mantêm seus recursos próximos do conteúdo. O catálogo contém ID, tipo, título, descrição, caminho relativo, relações e, quando necessário, versão/status documental; não contém configuração de ambientes nem caminhos locais. Para navegação file://, evitar fetch de JSON local, usar script JS local com dados declarativos ou gerar HTML previamente, sem servidor obrigatório.
+
+### 4.3. Configuração das ferramentas
+
+Cada aplicação possui somente os parâmetros que seu usuário precisa alterar. Usar um modelo versionado config.example.json e uma cópia de trabalho config.json ignorada pelo Git; não publicar caminhos internos, credenciais ou dados operacionais. Para o verificador manter o contrato atual: attributeName, environments e directories; não introduzir configuração global ou novos campos de domínio neste estudo. Exemplo sintético:
+
+```json
+{
+  "attributeName": "Mock",
+  "environments": {
+    "DSV": {
+      "directories": ["C:\\BC\\DSV"]
+    }
+  }
+}
+```
+
+O manual de uso de cada ferramenta deve explicar onde criar o arquivo, codificação, parâmetros (obrigatoriedade, tipo, significado e exemplo), primeira execução, mensagens de erro, localização de saídas e limites. Separar parâmetros do operador de constantes internas e regras do padrão. Validar configuração com mensagens acionáveis. Não adicionar configuração a um manual que não exige execução.
+
+### 4.4. Migração segura e integração
+
+Migrar o runtime existente como unidade, pois o código resolve config.json e relatorios/ relativamente ao script; preservar nomes, contrato e regras. Manter temporariamente o caminho antigo runtime/verificar-mock.ps1 por um encaminhador compatível que repasse o código de saída; documentar migração e não apagar, sobrescrever nem versionar configuração/relatórios locais históricos. O config já rastreado deve ser avaliado separadamente: ignorar um arquivo não remove seu histórico Git. Garantir a configuração local existente por migração explícita e não destrutiva. Atualizar documentação, instruções de agentes, ignore e testes para os novos caminhos. Preservar Windows PowerShell 5.1 e a V2 como única saída aberta automaticamente.
+
+HTML/CSS/JS local compartilha tokens visuais V2 sem CDN. HTML local não executa PowerShell diretamente; preferir comando copiável e launcher explícito opcional. O relatório V2 receberá ajuda contextual a partir da fonte versionada do glossário/manual, sem recalcular classificações. Incorporar ajuda no HTML gerado quando necessário para manter a portabilidade; links relativos à central são complementares e não devem tornar o relatório inutilizável fora do repositório. Registrar versão do manual associada à geração. Não editar relatórios históricos nem interpolar XML/service sem codificação.
 
 Glossário: termo, definição curta, explicação completa e links ao procedimento. Exibir ajuda por foco, hover e clique/toque; fechamento por Escape, link navegável por teclado. Usar popover não modal para conteúdo interativo, não title nativo. Aplicar por contexto em rótulos e mensagens controladas; evitar substituir automaticamente texto técnico original, código, service e nomes de dados.
 
 ## 5. Entregas e aceite
 
 1. Baseline: fixtures sintéticas para comportamento atual, incluindo vazio, ALL, 0, 1, outros números, whitespace, atributo ausente/duplicado/interno, sintaxe errada, localhost direto, não relacionado, histórico e erro de leitura.
-2. Portal e catálogo: manuais independentes, navegação clara, módulo de ferramenta, visual V2 e responsividade; sem alteração do motor.
+2. Migração modular do verificador, com compatibilidade de entrada e configuração/saídas locais. Portal e catálogo: manuais independentes, navegação clara, módulo de ferramenta, visual V2 e responsividade; sem alteração do motor.
 3. Manual e glossário: sequência prática, exemplos sintéticos, diagramas e referências cruzadas; imagens internas somente em distribuição autorizada após revisão.
 4. Integração V2: links de termos, explicação e ação corretiva, preservar filtros, dados, totais, saída única e abertura automática.
 5. Validação: parse PowerShell 5.1, comparação antes/depois com fixtures, links/âncoras, teclado/toque, offline, segurança e execução antiga; revisão humana de BC e normas internas antes da publicação.
