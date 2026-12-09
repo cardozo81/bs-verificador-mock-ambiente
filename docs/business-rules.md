@@ -1,8 +1,10 @@
 # Regras de negócio
 
-Este documento descreve o comportamento observado em `runtime/verificar-mock.ps1`. Em caso de divergência, o código executado é a fonte de verdade e esta documentação deve ser atualizada junto da mudança.
+Este documento descreve o comportamento observado em `ferramentas/verificador-mock/runtime/motores/utilizacao/motor.ps1`. Em caso de divergência, o código executado é a fonte de verdade e esta documentação deve ser atualizada junto da mudança.
 
 ## Ambiente e seleção dos arquivos
+
+A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida o grupo definitions do ambiente selecionado, e aceita descoberta recursiva explícita via -Discovery Recursiva. As regras do motor continuam idênticas.
 
 1. `attributeName` deve ser texto não vazio.
 2. `environments` deve conter pelo menos uma opção. Cada ambiente precisa ter `directories` como lista JSON; os caminhos precisam ser absolutos e não vazios.

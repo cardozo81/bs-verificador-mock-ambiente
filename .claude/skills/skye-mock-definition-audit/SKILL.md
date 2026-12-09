@@ -12,7 +12,7 @@ Use esta skill para explicar ou verificar o comportamento do analisador em ZIPs 
 ## Fontes de verdade
 
 1. Consulte `docs/business-rules.md` e `docs/architecture.md`.
-2. Confirme a implementação em `runtime/verificar-mock.ps1`; os documentos explicam, mas não substituem o código.
+2. Confirme a implementação em `ferramentas/verificador-mock/runtime/motores/utilizacao/motor.ps1`; os documentos explicam, mas não substituem o código.
 3. Trate um relatório existente como evidência de uma execução específica, não como definição das regras atuais.
 
 ## Procedimento
@@ -29,7 +29,7 @@ Use esta skill para explicar ou verificar o comportamento do analisador em ZIPs 
 ## Restrições
 
 - Não edite o ZIP nem os XMLs de origem.
-- Não altere `runtime/config.json`, relatórios existentes ou diretórios corporativos para fazer uma auditoria.
+- Não altere configurações locais (PSD1 ou JSON legado), relatórios existentes ou diretórios corporativos para fazer uma auditoria.
 - Não conclua que “sem erro crítico” significa que todo `service` foi validado pela sintaxe de mock: HTTPInvokers não relacionados não passam por essa validação estrita.
 - Não associe ID de HTTPInvoker a um valor fixo; os IDs são obtidos do XML.
 - Não use rede nem envie conteúdo dos ZIPs para serviços externos.

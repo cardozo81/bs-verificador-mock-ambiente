@@ -18,16 +18,17 @@
 <div class="shell">
 <aside class="sidebar">
   <div class="brand"><span class="logo">BS</span><div><strong>Verificador de mock</strong><small>Relatório técnico · V2</small></div></div>
-  <nav><div class="nav-title">NAVEGAÇÃO</div>
+  <nav><div class="nav-title">UTILIZAÇÃO DE MOCKS</div>
     <a class="current" href="#visao"><span class="nav-num">01</span>Visão geral</a>
     <a href="#diretorios"><span class="nav-num">02</span>Diretórios</a>
     <a href="#definitions"><span class="nav-num">03</span>Definitions</a>
+    <a href="#ajuda"><span class="nav-num">04</span>Ajuda e correção</a>
   </nav>
   <div class="foot">Auditoria de configuração<br>Skye · análise estática<br>Uso interno</div>
 </aside>
 <main class="main">
   <header class="top">
-    <div><div class="eyebrow">Auditoria de ambiente</div><h1>Verificação de configuração de mock</h1><p>Inventário de definitions e configuração dos HTTPInvokers.</p></div>
+    <div><div class="eyebrow">Auditoria de ambiente</div><h1>Auditoria de Mocks — utilização</h1><p>Inventário de definitions e configuração dos HTTPInvokers.</p></div>
     <div class="env"><span class="label">AMBIENTE</span><strong id="environment"></strong></div>
   </header>
   <div class="meta" id="meta"></div>
@@ -63,6 +64,19 @@
     <div class="results-head"><strong id="result-count"></strong><div><button id="expand" type="button">Expandir visíveis</button><button id="collapse" type="button">Recolher visíveis</button></div></div>
     <div id="results"></div>
     <p id="no-results" class="empty" hidden>Nenhuma definition corresponde aos filtros selecionados.</p>
+  </section>
+  <section id="ajuda" class="section">
+    <div class="section-head"><div><h2>Ajuda e correção</h2><p>Escopo desta execução: utilização. Configuração dos próprios endpoints não analisada.</p></div></div>
+    <div class="card">
+      <p><strong>Mock ativo:</strong> valor não vazio. Revise Default value, ALL e condição numérica; valor ativo não prova chamada real.</p>
+      <p><strong>Mock inativo / UNDEFINED:</strong> valor vazio. Confirme ausência de mock direto e teste o endpoint original.</p>
+      <p><strong>Sem atributo / fora da root:</strong> confira a localização na brick root e a unicidade do atributo.</p>
+      <p><strong>HTTPInvoker crítico / EMPTY / SPACE:</strong> revise IF, referência rawValue, ALL, número, ramo mock e resolvedores. Não insira os marcadores como valores.</p>
+      <p><strong>Mock direto:</strong> restabeleça roteamento condicional. Endpoint local aderente e sem relação não certificam configuração integral.</p>
+      <p><strong>Histórico:</strong> revise o XML atual e o registro de mudança. Histórico não comprova autorização.</p>
+      <p><strong>Cobertura:</strong> erros de leitura/diretório, reparse points ou ausência de ZIPs exigem revisão. Exit code 0 não certifica aderência.</p>
+      <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Central BC 0.1, Utilização de mocks. Esta ajuda permanece disponível offline.</p>
+    </div>
   </section>
   <footer class="footer">Relatório V2 · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
 </main></div>
@@ -294,7 +308,7 @@ $('critical-shortcut').addEventListener('click',()=>{resetFilters();$('invfilter
 $('expand').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=true;}));
 $('collapse').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=false;}));
 const navLinks=[...document.querySelectorAll('.sidebar nav a')];
-function updateNav(){let current='visao';for(const id of ['visao','diretorios','definitions']) if($(id).getBoundingClientRect().top<=100)current=id;navLinks.forEach(a=>a.classList.toggle('current',a.getAttribute('href')==='#'+current));}
+function updateNav(){let current='visao';for(const id of ['visao','diretorios','definitions','ajuda']) if($(id).getBoundingClientRect().top<=100)current=id;navLinks.forEach(a=>a.classList.toggle('current',a.getAttribute('href')==='#'+current));}
 window.addEventListener('scroll',updateNav,{passive:true});
 applyFilters(); updateNav();
 </script>
