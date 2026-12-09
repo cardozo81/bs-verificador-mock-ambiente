@@ -80,7 +80,7 @@ function New-HtmlReportV2 {
     # O navegador recupera os bytes UTF-8, sem ajustes ortográficos nos dados.
     $json = ConvertTo-Json -InputObject $payload -Depth 12 -Compress
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))
-    $templatePath = Join-Path $scriptDirectory 'relatorio-v2.template.html'
+    $templatePath = Join-Path $PSScriptRoot 'relatorio-v2.template.html'
     $template = [System.IO.File]::ReadAllText($templatePath, [System.Text.Encoding]::UTF8)
     return $template.Replace('__REPORT_DATA_BASE64__', $encoded)
 }

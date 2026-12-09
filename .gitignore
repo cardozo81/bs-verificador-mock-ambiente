@@ -1,3 +1,9 @@
 # Relatórios gerados podem conter caminhos locais e informações de histórico.
 /runtime/relatorios/**/*.html
 /runtime/relatorios/**/.write-check-*
+
+/runtime/config.json
+/configuracoes/ambientes.psd1
+/ferramentas/*/runtime/config.psd1
+/ferramentas/*/runtime/config.json
+/ferramentas/*/runtime/relatorios/

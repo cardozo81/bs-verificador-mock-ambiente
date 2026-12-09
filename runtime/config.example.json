@@ -1,0 +1,10 @@
+{
+  "attributeName": "Mock",
+  "environments": {
+    "DEV": {
+      "directories": [
+        "C:\\Skye\\DEV\\definition"
+      ]
+    }
+  }
+}

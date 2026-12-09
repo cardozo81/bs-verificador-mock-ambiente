@@ -1,0 +1,49 @@
+﻿# Dados literais; nunca executar a configuração como script.
+function Test-AbsoluteWindowsPath {
+    param([string]$Path)
+    return ($Path -match '^[A-Za-z]:[\\/]' -or $Path -match '^\\\\[^\\/:?*]+\\[^\\/:?*]+(?:\\|$)') -and $Path -notmatch '^\\\\[?.]\\'
+}
+
+function Resolve-EnvironmentGroup {
+    param([hashtable]$EnvironmentData, [string]$Group)
+    if (-not $EnvironmentData.ContainsKey($Group) -or $EnvironmentData[$Group] -isnot [array] -or $EnvironmentData[$Group].Count -eq 0) {
+        throw "O grupo '$Group' deve ser uma lista nao vazia."
+    }
+    $base = ''
+    if ($EnvironmentData.ContainsKey('baseDirectory')) {
+        if ($EnvironmentData.baseDirectory -isnot [string] -or -not (Test-AbsoluteWindowsPath $EnvironmentData.baseDirectory)) { throw 'baseDirectory deve ser absoluto.' }
+        $base = [IO.Path]::GetFullPath($EnvironmentData.baseDirectory).TrimEnd('\','/')
+    }
+    foreach ($path in $EnvironmentData[$Group]) {
+        if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path)) { throw "Caminho invalido em '$Group'." }
+        if ($path -match '[*?"<>|]' -or $path -match '[\x00-\x1F]') { throw "Caracteres invalidos em caminho: $path" }
+        if (Test-AbsoluteWindowsPath $path) { [IO.Path]::GetFullPath($path); continue }
+        if ([IO.Path]::IsPathRooted($path) -or $path.Contains(':') -or -not $base) { throw "Caminho relativo sem base ou invalido: $path" }
+        $full = [IO.Path]::GetFullPath($base + '\' + $path)
+        $prefix = $base + '\'
+        if (-not ($full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or $full.TrimEnd('\','/').Equals($base,[StringComparison]::OrdinalIgnoreCase))) {
+            throw "Caminho relativo fora da base: $path"
+        }
+        $full
+    }
+}
+
+function Get-SharedMockConfiguration {
+    param([string]$ProjectDirectory)
+    $file = Join-Path $ProjectDirectory 'configuracoes\ambientes.psd1'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Crie $file a partir de ambientes.example.psd1." }
+    $inventory = Import-PowerShellDataFile -LiteralPath $file
+    if ($inventory.environments -isnot [hashtable] -or $inventory.environments.Count -eq 0) { throw 'environments deve ser uma tabela nao vazia.' }
+    $toolPath = Join-Path $ProjectDirectory 'ferramentas\verificador-mock\runtime\config.psd1'
+    $attribute = 'Mock'
+    if (Test-Path -LiteralPath $toolPath -PathType Leaf) {
+        $tool = Import-PowerShellDataFile -LiteralPath $toolPath
+        if ($tool.attributeName -isnot [string] -or [string]::IsNullOrWhiteSpace($tool.attributeName)) { throw 'attributeName deve ser texto nao vazio.' }
+        $attribute = $tool.attributeName
+    }
+    foreach ($name in $inventory.environments.Keys) {
+        if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9_-]+$') { throw 'Nome de ambiente invalido.' }
+        if ($inventory.environments[$name] -isnot [hashtable]) { throw "Ambiente invalido: $name" }
+    }
+    [pscustomobject]@{ attributeName = $attribute; environments = [pscustomobject]$inventory.environments }
+}
