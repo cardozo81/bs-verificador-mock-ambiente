@@ -1,0 +1,164 @@
+﻿[CmdletBinding()]
+param()
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+$rt = 'ferramentas\verificador-mock\runtime'
+$files = @(
+    "$rt\verificar-mock.ps1",
+    "$rt\motores\utilizacao\motor.ps1",
+    "$rt\descoberta.ps1",
+    "$rt\apresentacao\relatorio-v2.ps1",
+    "$rt\apresentacao\relatorio-v2.template.html",
+    'compartilhado\configuracao\caminhos.ps1',
+    'configuracoes\ambientes.example.psd1',
+    'runtime\verificar-mock.ps1',
+    'iniciar.ps1'
+)
+function Assert-True { param([bool]$Condition,[string]$Message) if (-not $Condition) { throw $Message } }
+function Assert-Equal { param($Actual,$Expected,[string]$Message) if ($Actual -cne $Expected) { throw "$Message; esperado=$Expected; obtido=$Actual" } }
+function Assert-Throws { param([scriptblock]$Action,[string]$Message) $threw=$false; try { & $Action | Out-Null } catch { $threw=$true }; Assert-True $threw $Message }
+foreach ($relative in $files) {
+    if ($relative -notmatch '\.ps(d1|1)$') { continue }
+    $tokens=$null; $errors=$null
+    [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo $relative),[ref]$tokens,[ref]$errors) | Out-Null
+    Assert-Equal $errors.Count 0 "Parse: $relative"
+}
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+. (Join-Path $repo 'compartilhado\configuracao\caminhos.ps1')
+. (Join-Path $repo "$rt\motores\utilizacao\motor.ps1")
+. (Join-Path $repo "$rt\descoberta.ps1")
+
+function New-AttributeXml {
+    param([string]$Value)
+    '<ProductPolicyAttribute name="Mock"><DefaultValue>' + [Security.SecurityElement]::Escape($Value) + '</DefaultValue></ProductPolicyAttribute>'
+}
+function New-InvokerXml {
+    param([string]$Id,[string]$Url)
+    '<ProductPolicyAttribute name="' + $Id + '" type="ServiceDelegate"><ProductBackendInfo name="Skye.ServiceDelegate"><Info>HTTPInvokerServiceDelegate</Info></ProductBackendInfo><ProductBackendInfo name="Skye.httpInvoker.url"><Info>' + [Security.SecurityElement]::Escape($Url) + '</Info></ProductBackendInfo></ProductPolicyAttribute>'
+}
+function New-Fixture {
+    param([string]$Directory,[string]$Name,[string]$Body,[switch]$Raw)
+    $file=Join-Path $Directory ($Name+'.zip')
+    $archive=[IO.Compression.ZipFile]::Open($file,[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $entry=$archive.CreateEntry('Definition_fixture.xml')
+        $writer=New-Object IO.StreamWriter($entry.Open(),[Text.Encoding]::UTF8)
+        try {
+            if ($Raw) { $writer.Write($Body) }
+            else { $writer.Write('<Product name="'+$Name+'">'+$Body+'</Product>') }
+        } finally { $writer.Dispose() }
+    } finally { $archive.Dispose() }
+    Get-Item -LiteralPath $file
+}
+function Read-Payload {
+    param([string]$File)
+    $html=[IO.File]::ReadAllText($File)
+    $m=[regex]::Match($html,'id="report-data">([A-Za-z0-9+/=]+)</script>')
+    Assert-True $m.Success 'Payload Base64 ausente'
+    Assert-True ($html.Contains('Ajuda e correção')) 'Ajuda ausente'
+    [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value)) | ConvertFrom-Json
+}
+$temp=Join-Path ([IO.Path]::GetTempPath()) ('bc-fixtures-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $temp | Out-Null
+try {
+    $data=Join-Path $temp 'dados com espaço'
+    $child=Join-Path $data 'filho'
+    $empty=Join-Path $data 'vazio'
+    New-Item -ItemType Directory -Path $data,$child,$empty | Out-Null
+    $filesByName=@{}
+    foreach($case in @(
+        @{Name='Inativo';Value='';Status='Mock inativo'},
+        @{Name='Global';Value='ALL';Status='Mock ativo'},
+        @{Name='Zero';Value='0';Status='Mock ativo'},
+        @{Name='Um';Value='1';Status='Mock ativo'},
+        @{Name='Numero';Value='2.5';Status='Mock ativo'},
+        @{Name='Invalido';Value='all';Status='Mock ativo'},
+        @{Name='Whitespace';Value=' ';Status='Mock ativo'}
+    )) {
+        $f=New-Fixture $data $case.Name (New-AttributeXml $case.Value)
+        $result=Get-ZipAnalysis -ZipFile $f -AttributeName 'Mock'
+        Assert-Equal $result.Status $case.Status $case.Name
+        Assert-Equal $result.DefaultValue $case.Value $case.Name
+        $filesByName[$case.Name]=$f
+    }
+    Assert-True (Test-ValidMockDefaultValue 'ALL') 'ALL válido'
+    Assert-True (Test-ValidMockDefaultValue '2.5') 'Número válido'
+    Assert-True (-not (Test-ValidMockDefaultValue 'all')) 'all inválido'
+    Assert-True (-not (Test-ValidMockDefaultValue ' ')) 'Espaço inválido'
+    $f=New-Fixture $data 'Ausente' ''
+    Assert-Equal (Get-ZipAnalysis $f 'Mock').Status 'Sem atributo' 'Atributo ausente'
+    $f=New-Fixture $data 'Duplicado' ((New-AttributeXml '')+(New-AttributeXml 'ALL'))
+    Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'Atributo duplicado'
+    $f=New-Fixture $data 'Interno' ('<ProductBrick name="Child">'+(New-AttributeXml '')+'</ProductBrick>')
+    Assert-Equal @( (Get-ZipAnalysis $f 'Mock').AttributeLocationErrors ).Count 1 'Atributo interno'
+    $url="%if(Invoker.Mock->rawValue=='ALL' OR Invoker.Mock->rawValue=='1','http://localhost:8443/apis/demo_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['demo']}')"
+    $body=(New-AttributeXml '1')+(New-InvokerXml 'Valido' $url)+(New-InvokerXml 'Invalido' $url.Replace('ALL','all'))+(New-InvokerXml 'Direto' 'http://localhost:8443/apis/demo_mock')+(New-InvokerXml 'Local' 'http://localhost:8443/apis/demo')+(New-InvokerXml 'NaoRelacionado' 'https://example.invalid/service')
+    $f=New-Fixture $data 'Invoker' $body
+    $inv=@((Get-ZipAnalysis $f 'Mock').HttpInvokers)
+    Assert-Equal $inv.Count 5 'HTTPInvokers'
+    Assert-True ($inv[0].RelatedToAttribute -and -not $inv[0].CriticalConfigurationError) 'IF válido'
+    Assert-True $inv[1].CriticalConfigurationError 'IF inválido'
+    Assert-True $inv[2].DirectMockConfigurationError 'Mock direto'
+    Assert-True $inv[3].DirectEndpointCompliant 'Local aderente'
+    Assert-True (-not $inv[4].RelatedToAttribute) 'Não relacionado'
+    $f=New-Fixture $data 'XmlInvalido' '<Product' -Raw
+    Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'XML inválido'
+    [IO.File]::WriteAllText((Join-Path $data 'ZipInvalido.zip'),'not a zip')
+    Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis (Get-Item (Join-Path $data 'ZipInvalido.zip')) 'Mock').Error)) 'ZIP inválido'
+    $null=New-Fixture $child 'Inativo' (New-AttributeXml '1')
+    $resolved=@(Resolve-EnvironmentGroup @{baseDirectory=$data;definitions=@('filho',$empty)} 'definitions')
+    Assert-Equal $resolved.Count 2 'Lista mista'
+    Assert-Equal $resolved[0] $child 'Caminho relativo'
+    Assert-Equal $resolved[1] $empty 'Caminho absoluto'
+    Assert-Equal @(Resolve-EnvironmentGroup @{definitions=@($data)} 'definitions').Count 1 'Base opcional'
+    Assert-True (Test-AbsoluteWindowsPath '\\servidor\share\definition') 'UNC sintático'
+    Assert-True (-not (Test-AbsoluteWindowsPath 'C:definition')) 'Relativo à unidade'
+    Assert-Throws { Resolve-EnvironmentGroup @{baseDirectory=$data;definitions=@('..\fora')} 'definitions' } 'Escape da base'
+    Assert-Throws { Resolve-EnvironmentGroup @{definitions=@('filho')} 'definitions' } 'Sem base'
+    Assert-Throws { Resolve-EnvironmentGroup @{definitions='texto'} 'definitions' } 'Grupo não é lista'
+    $discovery=Get-AuditDirectories -Roots @($data,$child) -Recursive
+    Assert-Equal $discovery.Paths.Count 3 'Diretórios deduplicados'
+    Assert-Equal $discovery.Errors.Count 0 'Discovery'
+    Assert-Equal (Get-AuditDirectories -Roots @((Join-Path $data 'inexistente'))).Errors.Count 1 'Cobertura parcial'
+
+    # Execução de integração: copiar somente código, nunca configuração/relatório real.
+    $sandbox=Join-Path $temp 'projeto'
+    foreach ($relative in $files) {
+        $destination=Join-Path $sandbox $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repo $relative) -Destination $destination
+    }
+    $quoted=$data.Replace("'","''")
+    $config="@{ environments = @{ TESTE = @{ baseDirectory = '$quoted'; definitions = @('.') } } }"
+    [IO.File]::WriteAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'),$config,[Text.Encoding]::UTF8)
+    $legacy=@{attributeName='Mock';environments=@{TESTE=@{directories=@($data)}}} | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText((Join-Path $sandbox 'runtime\config.json'),$legacy,[Text.Encoding]::UTF8)
+    $entry=Join-Path $sandbox "$rt\verificar-mock.ps1"
+    $shell=(Get-Process -Id $PID).Path
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -ValidatePathsOnly
+    Assert-Equal $LASTEXITCODE 0 'Validação de caminhos'
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída novo'
+    $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
+    Assert-Equal $newReports.Count 1 'V2 única'
+    $new=Read-Payload $newReports[0].FullName
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
+    $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
+    Assert-Equal $oldReports.Count 1 'V2 única legada'
+    $legacyResult=Read-Payload $oldReports[0].FullName
+    Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
+    Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
+    $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
+    Assert-Equal $all.Count 2 'Relatórios históricos preservados'
+    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
+    Assert-Equal $recursive.Count 1 'Relatório recursivo'
+    Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
+    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload V2 e equivalência legado/novo.'
+} finally {
+    Remove-Item -LiteralPath $temp -Recurse -Force
+}
