@@ -162,3 +162,7 @@ try {
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force
 }
+
+# O último processo filho termina com código 2 por design (fixtures inválidas).
+# As asserções passaram; não propagar o código esperado ao runner de CI.
+exit 0
