@@ -89,34 +89,38 @@ A expansão prevista inclui um segundo manual e auditor para a criação dos pr�
 
 Revisão da proposta anterior de configurações inteiramente independentes: compartilhar apenas os dados que de fato se repetem — inventário de ambientes e grupos de diretórios de entrada. Cada ferramenta preserva seu runtime, regras, configurações específicas, filtros, relatórios e testes. Não há ambiente global ativo, execução centralizada, configuração monolítica de todas as ferramentas nem dependência de outra aplicação.
 
-Exemplo sintético de `configuracoes/ambientes.json` (modelo versionado em ambientes.example.json, arquivo efetivo ignorado pelo Git):
+Modelo recomendado revisado de `configuracoes/ambientes.json` (exemplo versionado em ambientes.example.json, arquivo efetivo ignorado pelo Git):
 
 ```json
 {
   "environments": {
     "DEV": {
-      "definitions": ["C:\\BC\\DEV\\Definitions"],
-      "resources": ["C:\\BC\\DEV\\Resources"]
+      "baseDirectory": "C:/BC/DEV",
+      "definitions": ["definition"],
+      "resources": ["resources"]
     },
     "UAT": {
-      "definitions": ["C:\\BC\\UAT\\Definitions"],
-      "resources": ["C:\\BC\\UAT\\Resources"]
+      "baseDirectory": "D:/BC/UAT",
+      "definitions": ["definition"],
+      "resources": ["E:/Exportacoes/UAT/resources"]
     }
   }
 }
 ```
 
-Os nomes DEV/UAT e as pastas são ilustrativos. Preservar os IDs usados pelo operador (a configuração atual possui DEV, UAT, SIT, HF e OUTRO); não criar aliases implícitos entre DEV e DSV. Permitir grupos nomeados adicionais quando houver diferenças reais de entrada, por exemplo um subconjunto de Definitions ou Resources. Não cadastrar grupos futuros sem necessidade. Cada grupo é uma lista de caminhos absolutos.
+O diretório base de cada ambiente, quando informado, deve ser absoluto. Cada grupo contém uma lista de caminhos relativos à base daquele ambiente ou caminhos absolutos independentes (inclusive misturados na mesma lista). Caminho absoluto não recebe prefixo da base. A base é dispensável quando todos os caminhos necessários forem absolutos. Não repetir a base em cada entrada. Preservar os IDs existentes DEV, UAT, SIT, HF e OUTRO durante a migração; nomes e pastas do exemplo são fictícios. A configuração não impõe nomes físicos de diretórios. Novos grupos somente quando necessários.
+
+Para manter JSON válido, simples e portátil entre tecnologias, recomendar barra simples / nos caminhos configurados e normalizá-la para o separador Windows antes da leitura/exibição. Aceitar também JSON válido com contrabarras escapadas; contrabarra simples literal em string JSON não é válida em geral e pode ser interpretada como escape. Não tentar reparar JSON inválido automaticamente. Exibir caminhos efetivos no formato Windows com contrabarra simples, exceto prefixo UNC que exige duas. Caso seja imprescindível editar caminhos com contrabarra literal, avaliar formato de dados PowerShell .psd1 (Import-PowerShellDataFile, sem executar scripts), mas não introduzir dois formatos nem abandonar JSON apenas por estética nesta etapa.
 
 #### Dados de origem externos e estrutura por ambiente
 
 Definitions e Resources são arquivos de trabalho externos ao repositório, já existentes na máquina do operador e organizados por ambiente em uma estrutura equivalente à do Skye. A central não é repositório, sincronizador, importador ou gestor desses arquivos: não exige cópia, upload, movimentação, extração persistente nem alteração de dados de origem. Cada execução lê diretamente os diretórios externos selecionados, em modo somente leitura. Somente configurações locais e resultados gerados pertencem à aplicação; fixtures versionadas são exclusivamente sintéticas.
 
-Por decisão do operador, listas de caminhos absolutos por ambiente e grupo são o modelo padrão, inclusive quando as estruturas Skye são equivalentes. Permitir um ou mais diretórios absolutos, incluindo diretórios em unidades distintas e caminhos UNC acessíveis, sem exigir raiz comum ou caminhos relativos. Caminhos relativos/raiz comum não são necessários ao MVP; eventual assistente poderá sugerir caminhos absolutos a partir da árvore real, sem impor novo formato. A resolução deve produzir listas absolutas efetivas por grupo e ambiente antes da execução; nenhuma regra de descoberta recursiva ou formato de exportação é alterada implicitamente. Não assumir nomes físicos de subpastas, profundidade, existência de todos os grupos ou localização dos endpoints de mock sem evidência.
+Por decisão revisada do operador, favorecer diretório base absoluto por ambiente e caminhos relativos por grupo, preservando caminhos absolutos como opção de primeira classe para múltiplas origens, unidades distintas e UNC acessível. Resolver caminhos relativos somente em relação à base do ambiente selecionado, nunca ao diretório corrente ou ao runtime. Validar caminhos plenamente qualificados (rejeitar caminhos relativos à unidade, como C:folder, e caminhos sem unidade, como /folder); rejeitar caminhos relativos que escapem da base, sem restringir caminhos absolutos expressamente fornecidos. Normalizar e deduplicar caminhos efetivos; não assumir a estrutura física nem alterar implicitamente regras de descoberta. Diagnosticar ausência de base quando um grupo selecionado contiver caminho relativo. Aceitar caminhos com espaços e acentos. Não copiar nem reorganizar os arquivos externos.
 
 #### Hierarquia de diretórios e escopo de varredura
 
-O operador confirmou que sob `*\\definition\\*` podem existir N pastas, cada uma com N arquivos, e que Resources pode seguir organização equivalente. A configuração deve aceitar caminhos absolutos da raiz externa do grupo ou de subpastas específicas, sem exigir a digitação de cada pasta interna quando a política de descoberta do módulo contemplar a hierarquia. A grafia física de `definition` foi informada pelo operador; o nome físico de Resources, a profundidade máxima, os formatos e a possibilidade de arquivos diretamente na raiz ainda precisam ser confirmados.
+O operador confirmou que sob `*\\definition\\*` podem existir N pastas, cada uma com N arquivos, e que Resources pode seguir organização equivalente. A configuração deve aceitar caminhos relativos à base absoluta do ambiente ou caminhos absolutos da raiz externa do grupo ou de subpastas específicas, sem exigir a digitação de cada pasta interna quando a política de descoberta do módulo contemplar a hierarquia. A grafia física de `definition` foi informada pelo operador; o nome físico de Resources, a profundidade máxima, os formatos e a possibilidade de arquivos diretamente na raiz ainda precisam ser confirmados.
 
 Separar a resolução de diretórios (compartilhada) da seleção de arquivos (política declarada por ferramenta). Propor descoberta automática de subpastas para módulos que precisem de cobertura integral do grupo, com profundidade, extensão e filtros definidos pelo módulo conforme a estrutura efetiva; permitir seleção de subconjuntos ou diretórios explícitos quando necessário. Não criar uma regra global de recursão nem seguir links simbólicos/junctions automaticamente para fora do escopo. Evitar duplicidade de arquivos/diretórios por caminhos sobrepostos e registrar falhas de leitura, pastas efetivamente visitadas, quantidade de arquivos elegíveis e cobertura incompleta. Agrupar o relatório por ambiente e caminho relativo ao grupo, distinguindo arquivos homônimos em pastas diferentes.
 
@@ -142,7 +146,7 @@ Compatibilidade: a configuração atual (attributeName + environments + director
 
 Experiência do operador: manual comum de configuração de ambientes (criar arquivo a partir do exemplo, nomes dos ambientes, grupos, caminhos e diagnóstico); cada manual de ferramenta explica apenas os grupos exigidos, parâmetros próprios, exceções, exemplos e execução. Oferecer inicialmente edição simples de JSON e validação/previsualização da configuração; avaliar assistente interativo PowerShell somente se reduzir erros reais, sem criar servidor ou uma interface que altere arquivos por conta própria. O portal poderá indicar onde configurar, mas não será requisito para executar ferramentas.
 
-Critérios adicionais: adicionar uma ferramenta com grupo existente sem duplicar caminhos; adicionar um grupo novo sem exigir atualização das ferramentas antigas; alterar um caminho compartilhado e verificar somente os consumidores daquele grupo; substituir um grupo por ambiente em uma ferramenta sem afetar outras; executar ferramentas simultaneamente em ambientes distintos; executar modo legado sem inventário central; registrar claramente falhas de configuração sem confundir com não aderência técnica.
+Critérios adicionais: adicionar uma ferramenta com grupo existente sem duplicar caminhos; adicionar um grupo novo sem exigir atualização das ferramentas antigas; alterar um caminho compartilhado e verificar somente os consumidores daquele grupo; substituir um grupo por ambiente em uma ferramenta sem afetar outras; executar ferramentas simultaneamente em ambientes distintos; executar modo legado sem inventário central; registrar claramente falhas de configuração sem confundir com não aderência técnica; testar resolução relativa, absoluta, UNC, barra simples /, contrabarra escapada em JSON, espaços e acentos, base ausente, caminho que escapa da base e equivalência com os diretórios legados.
 
 #### Auditoria de mocks — escopo selecionado a cada execução
 
@@ -152,7 +156,7 @@ O coordenador de mocks é restrito a este domínio e resolve apenas entradas exi
 
 Proposta de apresentação: uma única abertura automática no navegador por execução do coordenador, com um relatório V2 para análise individual ou uma visão consolidada V2 com seções independentes de configuração e utilização quando ambas forem selecionadas. A consolidação deve reutilizar os resultados dos motores, sem recalcular classificações, misturar denominadores ou reintroduzir V1. Preservar o relatório V2 e a abertura automática na execução avulsa atual. Registrar ambiente, escopo solicitado, estado de execução por motor, cobertura e diretórios efetivos. Validar arquitetura de composição da V2 quando o segundo motor for definido.
 
-Critérios de aceite adicionais: cada execução solicita o escopo; somente os motores selecionados são executados; modo ambos usa o mesmo ambiente; falhas em entradas não relacionadas não bloqueiam a análise selecionada; execução parcial permanece visível; configuração de caminhos absolutos suporta listas e unidades distintas; nenhuma alteração nas regras atuais do auditor de utilização. Testar os três modos após disponibilização do segundo motor.
+Critérios de aceite adicionais: cada execução solicita o escopo; somente os motores selecionados são executados; modo ambos usa o mesmo ambiente; falhas em entradas não relacionadas não bloqueiam a análise selecionada; execução parcial permanece visível; configuração de caminhos absolutos e relativos à base suporta listas mistas e unidades distintas; nenhuma alteração nas regras atuais do auditor de utilização. Testar os três modos após disponibilização do segundo motor.
 
 ### 4.4. Migração segura e integração
 
