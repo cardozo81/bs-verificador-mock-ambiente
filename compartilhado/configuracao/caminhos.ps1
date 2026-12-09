@@ -12,7 +12,8 @@ function Resolve-EnvironmentGroup {
     $base = ''
     if ($EnvironmentData.ContainsKey('baseDirectory')) {
         if ($EnvironmentData.baseDirectory -isnot [string] -or -not (Test-AbsoluteWindowsPath $EnvironmentData.baseDirectory)) { throw 'baseDirectory deve ser absoluto.' }
-        $base = [IO.Path]::GetFullPath($EnvironmentData.baseDirectory).TrimEnd('\','/')
+        if ($EnvironmentData.baseDirectory -match '[*?"<>|]' -or $EnvironmentData.baseDirectory -match '[\x00-\x1F]') { throw 'baseDirectory contem caracteres invalidos.' }
+        $base = [IO.Path]::GetFullPath($EnvironmentData.baseDirectory).TrimEnd([char[]]@('\','/'))
     }
     foreach ($path in $EnvironmentData[$Group]) {
         if ($path -isnot [string] -or [string]::IsNullOrWhiteSpace($path)) { throw "Caminho invalido em '$Group'." }
@@ -21,7 +22,7 @@ function Resolve-EnvironmentGroup {
         if ([IO.Path]::IsPathRooted($path) -or $path.Contains(':') -or -not $base) { throw "Caminho relativo sem base ou invalido: $path" }
         $full = [IO.Path]::GetFullPath($base + '\' + $path)
         $prefix = $base + '\'
-        if (-not ($full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or $full.TrimEnd('\','/').Equals($base,[StringComparison]::OrdinalIgnoreCase))) {
+        if (-not ($full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or $full.TrimEnd([char[]]@('\','/')).Equals($base,[StringComparison]::OrdinalIgnoreCase))) {
             throw "Caminho relativo fora da base: $path"
         }
         $full
@@ -36,14 +37,31 @@ function Get-SharedMockConfiguration {
     if ($inventory.environments -isnot [hashtable] -or $inventory.environments.Count -eq 0) { throw 'environments deve ser uma tabela nao vazia.' }
     $toolPath = Join-Path $ProjectDirectory 'ferramentas\verificador-mock\runtime\config.psd1'
     $attribute = 'Mock'
+    $overrides = @{}
     if (Test-Path -LiteralPath $toolPath -PathType Leaf) {
         $tool = Import-PowerShellDataFile -LiteralPath $toolPath
         if ($tool.attributeName -isnot [string] -or [string]::IsNullOrWhiteSpace($tool.attributeName)) { throw 'attributeName deve ser texto nao vazio.' }
         $attribute = $tool.attributeName
+        if ($tool.ContainsKey('directoryOverrides')) {
+            if ($tool.directoryOverrides -isnot [hashtable]) { throw 'directoryOverrides deve ser uma tabela.' }
+            $overrides = $tool.directoryOverrides
+        }
     }
     foreach ($name in $inventory.environments.Keys) {
         if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9_-]+$') { throw 'Nome de ambiente invalido.' }
         if ($inventory.environments[$name] -isnot [hashtable]) { throw "Ambiente invalido: $name" }
     }
-    [pscustomobject]@{ attributeName = $attribute; environments = [pscustomobject]$inventory.environments }
+    [pscustomobject]@{ attributeName = $attribute; environments = [pscustomobject]$inventory.environments; directoryOverrides = $overrides }
+}
+
+# Substitui somente o grupo escolhido; nunca concatena listas implicitamente.
+function Get-MockEnvironmentGroup {
+    param([object]$Config,[string]$Environment,[hashtable]$EnvironmentData,[string]$Group)
+    $effective = $EnvironmentData.Clone()
+    if ($Config.directoryOverrides.ContainsKey($Environment)) {
+        $override = $Config.directoryOverrides[$Environment]
+        if ($override -isnot [hashtable]) { throw "Override invalido para $Environment." }
+        if ($override.ContainsKey($Group)) { $effective[$Group] = $override[$Group] }
+    }
+    Resolve-EnvironmentGroup -EnvironmentData $effective -Group $Group
 }

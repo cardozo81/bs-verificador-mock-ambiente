@@ -4,7 +4,8 @@ param(
     [ValidateSet('Utilizacao','Endpoints','Ambos')][string]$Scope = 'Utilizacao',
     [ValidateSet('Imediata','Recursiva')][string]$Discovery = 'Imediata',
     [switch]$Legacy,
-    [switch]$NoOpen
+    [switch]$NoOpen,
+    [switch]$ValidatePathsOnly
 )
 
 Set-StrictMode -Version 2.0
@@ -77,6 +78,7 @@ try {
 
     }
     $environmentProperties = @($config.environments.PSObject.Properties)
+    if (-not $Legacy) { $environmentProperties = @($environmentProperties | Sort-Object Name) }
     if ($environmentProperties.Count -eq 0) { throw 'Nenhum ambiente configurado.' }
     Write-Host 'Autoverificacao concluida: PowerShell e ZIP/XML estao disponiveis.'
     Write-Host 'Nenhum recurso externo e necessario; nenhum download sera feito.'
@@ -106,33 +108,10 @@ try {
         throw ("Ambiente '{0}' nao reconhecido. Nenhum diretorio foi analisado." -f $selection)
     }
 
-    $safeEnvironmentName = [System.Text.RegularExpressions.Regex]::Replace(
-        [string]$selectedEnvironment.Name,
-        '[^A-Za-z0-9._-]',
-        '_'
-    )
-    if ([string]::IsNullOrWhiteSpace($safeEnvironmentName) -or
-        $safeEnvironmentName -eq '.' -or $safeEnvironmentName -eq '..') {
-        $safeEnvironmentName = 'ENV'
-    }
-    $reportDirectory = Join-Path $reportRoot $safeEnvironmentName
-    New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
-
-    $writeProbe = Join-Path $reportDirectory ('.write-check-' + [Guid]::NewGuid().ToString('N'))
-    try {
-        [System.IO.File]::WriteAllText($writeProbe, '')
-    }
-    finally {
-        if (Test-Path -LiteralPath $writeProbe) {
-            Remove-Item -LiteralPath $writeProbe -Force
-        }
-    }
-    Write-Host ('Pasta de relatorios pronta: {0}' -f $reportDirectory)
-
     if ($Legacy) {
         $configuredDirectories = @($selectedEnvironment.Value.directories | ForEach-Object { [string]$_ })
     } else {
-        $configuredDirectories = @(Resolve-EnvironmentGroup -EnvironmentData $selectedEnvironment.Value -Group 'definitions')
+        $configuredDirectories = @(Get-MockEnvironmentGroup -Config $config -Environment $selectedEnvironment.Name -EnvironmentData $selectedEnvironment.Value -Group 'definitions')
     }
     if ($configuredDirectories.Count -eq 0) {
         throw ("O ambiente '{0}' nao possui diretorios configurados." -f $selectedEnvironment.Name)
@@ -158,6 +137,40 @@ try {
         foreach ($warning in $discovered.Warnings) { $configurationWarnings.Add($warning) }
         $discoveryErrors = $discovered.Errors
     }
+    if ($ValidatePathsOnly) {
+        $invalid = $false
+        foreach ($path in $uniqueDirectories) {
+            if ((-not $Legacy -and $discoveryErrors.ContainsKey($path)) -or -not (Test-Path -LiteralPath $path -PathType Container)) {
+                Write-Warning "Inacessivel ou fora do escopo seguro: $path"
+                $invalid = $true
+            } else { Write-Host "Diretorio: $path" }
+        }
+        if ($invalid) { exit 2 }
+        exit 0
+    }
+    $safeEnvironmentName = [System.Text.RegularExpressions.Regex]::Replace(
+        [string]$selectedEnvironment.Name,
+        '[^A-Za-z0-9._-]',
+        '_'
+    )
+    if ([string]::IsNullOrWhiteSpace($safeEnvironmentName) -or
+        $safeEnvironmentName -eq '.' -or $safeEnvironmentName -eq '..') {
+        $safeEnvironmentName = 'ENV'
+    }
+    $reportDirectory = Join-Path $reportRoot $safeEnvironmentName
+    New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
+
+    $writeProbe = Join-Path $reportDirectory ('.write-check-' + [Guid]::NewGuid().ToString('N'))
+    try {
+        [System.IO.File]::WriteAllText($writeProbe, '')
+    }
+    finally {
+        if (Test-Path -LiteralPath $writeProbe) {
+            Remove-Item -LiteralPath $writeProbe -Force
+        }
+    }
+    Write-Host ('Pasta de relatorios pronta: {0}' -f $reportDirectory)
+
     $folderResults = New-Object 'System.Collections.Generic.List[object]'
     foreach ($directory in $uniqueDirectories) {
         $folderStart = [DateTimeOffset]::Now
@@ -208,6 +221,17 @@ try {
         })
     }
 
+    $totalFiles = 0
+    $coverage = 'Arquivos analisados no escopo selecionado'
+    $incomplete = $false
+    foreach ($folder in $folderResults) {
+        $totalFiles += @($folder.Results).Count
+        if (-not [string]::IsNullOrEmpty($folder.Error) -or @($folder.Results | Where-Object { -not [string]::IsNullOrEmpty($_.Error) }).Count -gt 0) { $incomplete = $true }
+    }
+    if ($incomplete) { $coverage = 'Parcial - erros de leitura ou diretorio' }
+    elseif ($totalFiles -eq 0) { $coverage = 'Nenhum ZIP analisado - sem evidencia de aderencia' }
+    $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
+    if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
     $runTimer.Stop()
     $runFinishedAt = [DateTimeOffset]::Now
     # Única apresentação dos resultados em memória.
@@ -219,7 +243,10 @@ try {
         -ConfigurationWarnings $configurationWarnings.ToArray() `
         -StartedAt $runStartedAt `
         -FinishedAt $runFinishedAt `
-        -Elapsed $runTimer.Elapsed
+        -Elapsed $runTimer.Elapsed `
+        -Discovery $Discovery `
+        -Coverage $coverage `
+        -ManualHref $manualHref
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $reportStemV2 = 'relatorio-mock-{0}-{1}-v2' -f $safeEnvironmentName, $timestamp

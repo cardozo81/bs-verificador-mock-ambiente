@@ -7,7 +7,10 @@ function New-HtmlReportV2 {
         [string[]]$ConfigurationWarnings,
         [DateTimeOffset]$StartedAt,
         [DateTimeOffset]$FinishedAt,
-        [TimeSpan]$Elapsed
+        [TimeSpan]$Elapsed,
+        [string]$Discovery,
+        [string]$Coverage,
+        [string]$ManualHref
     )
 
     $allResults = New-Object 'System.Collections.Generic.List[object]'
@@ -65,6 +68,11 @@ function New-HtmlReportV2 {
         }
     })
     $payload = [ordered]@{
+        scope = 'Utilizacao'
+        discovery = $Discovery
+        coverage = $Coverage
+        manualHref = $ManualHref
+        documentationVersion = '0.1'
         environment = $EnvironmentName
         attribute = $AttributeName
         start = Format-DirectoryDateTime $StartedAt

@@ -21,4 +21,4 @@ Adicionar manual ou ferramenta: criar módulo próprio, registrar ID, tipo, pág
 
 ## Limites
 
-O módulo de utilização conserva o contrato e comportamento anteriores. A migração não foi executada em Windows neste ambiente; regressão e compatibilidade precisam ser verificadas. A V2 mantém contagens e filtros; ajuda geral incorporada, links por classificação e contexto composto ainda pendentes. O estudo é referência histórica de arquitetura, não estado executado.
+O módulo de utilização conserva o contrato e comportamento anteriores. A migração não foi executada em Windows neste ambiente; regressão e compatibilidade precisam ser verificadas. A V2 mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação e contexto composto ainda pendentes. O estudo é referência histórica de arquitetura, não estado executado.

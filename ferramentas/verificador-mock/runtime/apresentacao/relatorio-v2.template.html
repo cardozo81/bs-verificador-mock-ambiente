@@ -32,10 +32,12 @@
     <div class="env"><span class="label">AMBIENTE</span><strong id="environment"></strong></div>
   </header>
   <div class="meta" id="meta"></div>
+  <p id="coverage" class="note"></p>
   <section id="visao" class="section">
     <div class="section-head"><div><h2>Visão geral</h2><p>Totais da execução completa, independentes dos filtros.</p></div></div>
     <div class="overview" id="overview"></div>
     <div class="alert-list" id="alerts"></div>
+    <p class="note"><a href="#ajuda">Interpretar indicadores e corrigir configurações</a>.</p>
     <p class="note">Mock ativo significa default value não vazio. A análise não executa endpoints. “Sem erro crítico” não significa que um HTTPInvoker não relacionado tenha passado pela validação estrita.</p>
   </section>
   <section id="diretorios" class="section">
@@ -75,6 +77,7 @@
       <p><strong>Mock direto:</strong> restabeleça roteamento condicional. Endpoint local aderente e sem relação não certificam configuração integral.</p>
       <p><strong>Histórico:</strong> revise o XML atual e o registro de mudança. Histórico não comprova autorização.</p>
       <p><strong>Cobertura:</strong> erros de leitura/diretório, reparse points ou ausência de ZIPs exigem revisão. Exit code 0 não certifica aderência.</p>
+      <p><a id="manual-link" href="#ajuda">Abrir manual técnico no repositório local</a> (quando o relatório estiver na pasta original).</p>
       <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Central BC 0.1, Utilização de mocks. Esta ajuda permanece disponível offline.</p>
     </div>
   </section>
@@ -85,6 +88,9 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const data = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
+$('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(data.coverage||'Não informada');
+const allowedManualLinks=['../../../../../manuais/utilizacao-mocks/index.html','../../../manuais/utilizacao-mocks/index.html'];
+if(allowedManualLinks.includes(data.manualHref)) $('manual-link').href=data.manualHref;
 function el(tag, cls, value) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;

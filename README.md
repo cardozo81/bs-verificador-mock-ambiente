@@ -35,6 +35,8 @@ Abra o inventário PSD1 e configure os caminhos externos reais. Transcreva cada 
 .\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Discovery Recursiva
 ```
 
+Antes de auditar, confira os caminhos: ` .\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -ValidatePathsOnly`. Para listar subpastas inclua -Discovery Recursiva. O modelo config.example.psd1 documenta directoryOverrides opcional.
+
 Selecione ambiente. Somente utilização está disponível. O novo HTML V2 é salvo em ferramentas/verificador-mock/runtime/relatorios/<AMBIENTE>/ e aberto automaticamente. A opção -NoOpen destina-se a testes. Se precisar da entrada legada, restaure o JSON local do backup somente se não existir e execute .\runtime\verificar-mock.ps1; saída histórica continua em runtime/relatorios/. Não sobrescreva arquivos existentes.
 
 ## Uso

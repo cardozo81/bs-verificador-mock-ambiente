@@ -9,8 +9,8 @@ function Get-AuditDirectories {
     foreach ($root in $Roots) { $queue.Enqueue($root) }
     while ($queue.Count -gt 0) {
         $path = $queue.Dequeue()
-        $key = $path.TrimEnd('\','/')
-        if (-not $seen.Add($key)) { continue }
+        $key = $path.TrimEnd([char[]]@('\','/'))
+        if (-not $seen.Add($key)) { $warnings.Add("Diretorio sobreposto ignorado: $path"); continue }
         $paths.Add($path)
         try {
             $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
