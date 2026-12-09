@@ -26,13 +26,15 @@ bs-verificador-mock-ambiente/
 │   └── ai-agent-guide.md               # escopo, restrições e fluxo para agentes
 └── runtime/                            # aplicação executável e estado local de execução
     ├── verificar-mock.ps1              # entrada, análise e geração do relatório
+    ├── relatorio-v2.ps1                # renderização V2 dos resultados em memória
+    ├── relatorio-v2.template.html      # interface V2 autônoma (HTML/CSS/JS)
     ├── config.json                     # configuração local do atributo e ambientes
     └── relatorios/
         └── <AMBIENTE>/
             └── relatorio-mock-*.html   # saída gerada; não é fonte da aplicação
 ```
 
-O diretório `runtime/` isola os arquivos necessários para executar a aplicação e as saídas geradas. O script resolve `config.json` e `relatorios/` relativamente à sua própria pasta; por isso, os três elementos permanecem juntos. Documentação e instruções para agentes ficam na raiz.
+O diretório `runtime/` isola os arquivos necessários para executar a aplicação e as saídas geradas. O script resolve `config.json` e `relatorios/` relativamente à sua própria pasta; por isso, os arquivos de runtime e a pasta de relatórios permanecem juntos. Documentação e instruções para agentes ficam na raiz.
 
 ## Componentes e responsabilidades
 
@@ -45,10 +47,10 @@ O diretório `runtime/` isola os arquivos necessários para executar a aplicaç�
 | Descoberta de HTTPInvokers | Localiza delegates `HTTPInvokerServiceDelegate`, extrai serviço/brick e determina a relação com o atributo. |
 | Análise por ZIP | Valida a definition, agrega erros, status do mock, localização do atributo e HTTPInvokers. |
 | Contabilização | Calcula totais por ambiente e diretório a partir dos resultados analisados. |
-| Renderização HTML | Monta resumo, tabelas, detalhes por ZIP, motivos críticos, pesquisa e filtros. |
+| Renderização HTML | Mantém a V1 existente e monta a V2, em arquivos separados, usando os mesmos resultados da análise. |
 | Entrada interativa | Valida config, solicita ambiente, varre diretórios, salva relatório, abre navegador e define exit code. |
 
-As responsabilidades estão separadas em funções no mesmo arquivo; não há módulos PowerShell ou camadas compiladas.
+O motor e a renderização V1 permanecem no script principal. A V2 é isolada em `relatorio-v2.ps1` e `relatorio-v2.template.html`; não há módulos externos ou camadas compiladas.
 
 ## Fluxo de dados
 
@@ -69,8 +71,8 @@ flowchart TD
     K --> M
     L --> M
     M --> N[Contabilizar e renderizar HTML]
-    N --> O[Salvar em runtime/relatorios/<AMBIENTE>/]
-    O --> P[Abrir relatório no navegador]
+    N --> O[Salvar V1 e V2 em runtime/relatorios/<AMBIENTE>/]
+    O --> P[Abrir somente V2 no navegador]
 ```
 
 ## Entradas, saídas e limites
@@ -85,7 +87,7 @@ flowchart TD
 
 ### Saídas
 
-- Um HTML com nome `relatorio-mock-<AMBIENTE>-<timestamp>.html`, em `runtime/relatorios/<AMBIENTE>/`.
+- Dois HTMLs em `runtime/relatorios/<AMBIENTE>/`: V1 com o nome existente e V2 com o sufixo `-v2` antes de `.html`. Somente a V2 é aberta automaticamente.
 - Saída e avisos no PowerShell.
 - Exit code `0` para término sem erros de leitura/diretório, `1` para falhas fatais de configuração/execução e `2` para erros de leitura/diretório coletados durante a varredura.
 
@@ -101,7 +103,7 @@ O exit code atual não representa todos os erros de configuração apresentados 
 
 ## Pontos de extensão e acoplamento
 
-- `runtime/verificar-mock.ps1` contém as regras, o processamento e o HTML; mudanças devem ser pequenas e localizadas.
+- `runtime/verificar-mock.ps1` contém as regras, o processamento e o HTML V1; a V2 usa os resultados já coletados por meio de `runtime/relatorio-v2.ps1` e `runtime/relatorio-v2.template.html`. Mudanças devem ser pequenas e localizadas.
 - O nome do produto raiz deriva do nome do ZIP e participa da validação XML e da identificação da referência `<produto>.<attributeName>->`.
 - O script, `config.json` e `relatorios/` dependem de permanecerem juntos em `runtime/`; mover apenas um deles quebra os caminhos relativos.
 - `runtime/relatorios/` é saída de execução, não entrada nem fonte de verdade.

@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verificador de mock | Relatório V2</title>
+<style>
+:root{--nav:#18374f;--ink:#20394b;--muted:#607586;--bg:#f3f6f9;--line:#dce5ec;--accent:#176f83;--soft:#eaf4f6;--red:#a22c40;--redbg:#fff1f2;--amber:#865d1a;--amberbg:#fff7e8;--green:#246b5c;--greenbg:#eaf6f1;--white:#fff}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);font:14px/1.5 'Segoe UI',Arial,sans-serif;color:var(--ink)}button,input,select{font:inherit;color:inherit}button,a,summary{cursor:pointer}button{background:var(--white);border:1px solid #c9d7df;border-radius:7px;padding:9px 13px;font-weight:600}button:hover{background:var(--soft);border-color:var(--accent)}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}h1,h2,h3,h4,p{margin:0}h1{font-size:28px;letter-spacing:-.8px;line-height:1.2}h2{font-size:22px;letter-spacing:-.35px}h3{font-size:16px}h4{font-size:14px}small,.muted{color:var(--muted)}code,pre{font:12px/1.55 Consolas,'Courier New',monospace;white-space:pre-wrap;overflow-wrap:anywhere}pre{margin:0;padding:12px;background:#f5f8fa;border:1px solid var(--line);border-radius:7px;min-height:20px;tab-size:4}mark{background:#ffe3a0;color:#553b12;border-radius:3px;padding:0 2px}[hidden]{display:none!important}
+.shell{display:grid;grid-template-columns:214px minmax(0,1fr);min-height:100vh}.sidebar{position:sticky;top:0;height:100vh;background:var(--nav);color:#e3eef4;padding:27px 18px;display:flex;flex-direction:column;gap:32px}.brand{display:flex;gap:11px;align-items:center}.logo{display:grid;place-items:center;background:#e1f2f4;color:var(--nav);width:36px;height:36px;border-radius:9px;font-weight:800;letter-spacing:-1px}.brand strong{display:block;font-size:15px;color:#fff}.brand small{color:#b2c8d6;font-size:11px}.nav-title{color:#a6c1d0;font-size:10px;letter-spacing:1.3px;font-weight:700;padding:0 10px;margin-bottom:8px}.sidebar a{display:block;padding:11px 10px;color:#deebf2;border-radius:7px;margin:3px 0;font-weight:600}.sidebar a:hover,.sidebar a.current{background:#294d65;color:#fff;text-decoration:none}.nav-num{color:#9ab8c8;font-size:11px;margin-right:10px}.sidebar .foot{margin-top:auto;border-top:1px solid #39586e;padding-top:14px;color:#b9cdda;font-size:12px}.main{min-width:0;padding:30px 32px 55px;max-width:1800px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;padding-bottom:23px;border-bottom:1px solid var(--line)}.eyebrow{color:var(--accent);font-weight:750;font-size:11px;letter-spacing:1.3px;text-transform:uppercase;margin-bottom:7px}.top p{margin-top:8px;color:var(--muted)}.env{background:var(--white);border:1px solid var(--line);border-radius:9px;padding:10px 15px;min-width:125px;max-width:42%;overflow-wrap:anywhere}.env strong{display:block;font-size:19px}.section{margin-top:30px;scroll-margin-top:20px}.section-head{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:13px}.section-head p{color:var(--muted);font-size:13px;margin-top:3px}.card{background:var(--white);border:1px solid var(--line);border-radius:12px;box-shadow:0 2px 5px #233c5010;padding:18px;min-width:0}.meta{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px;margin-top:17px}.meta>div{padding:12px 14px;border-left:2px solid #c9dce4;background:#eaf0f5;border-radius:0 6px 6px 0}.label{font-size:11px;color:var(--muted);font-weight:650;display:block;margin-bottom:5px}.meta strong,.env strong,.alert strong a{overflow-wrap:anywhere;white-space:pre-wrap}.overview{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}.group-title{font-weight:750;border-bottom:1px solid var(--line);padding-bottom:11px;margin-bottom:12px}.hero-metric{display:flex;align-items:baseline;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:9px}.hero-metric strong{font-size:34px;font-weight:650;line-height:1.15;letter-spacing:-1.5px}.hero-metric span{color:var(--muted);font-size:12px}.metric-row{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:5px 0}.metric-row span{font-size:12px;color:var(--muted)}.metric-row strong{font-size:15px;font-variant-numeric:tabular-nums}.danger{color:var(--red)!important}.warn{color:var(--amber)!important}.good{color:var(--green)!important}.note{font-size:12px;color:var(--muted);margin-top:11px}.alert-list{margin-top:15px;display:grid;gap:8px}.alert{border:1px solid #f0d6d8;background:#fff7f7;border-radius:8px;padding:12px 14px;overflow-wrap:anywhere}.alert.warning{background:var(--amberbg);border-color:#eadbbc}.alert strong{display:block;margin-bottom:4px}.alert p{white-space:pre-wrap}
+.dir-list{display:grid;gap:12px}.dir-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin-bottom:14px}.dir-head code{font-size:13px;font-weight:600;display:block}.dir-head button{white-space:nowrap}.dir-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;border-top:1px solid var(--line);padding-top:12px}.dir-metrics>div+div{border-left:1px solid var(--line);padding-left:16px}.dir-metrics h4{font-size:12px;color:var(--accent);margin-bottom:3px}.dir-times{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-top:10px}.dir-times strong{color:var(--ink);font-weight:600}
+.filters{padding:17px;margin-bottom:12px;background:#fff;border:1px solid var(--line);border-radius:12px}.filter-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.filter-grid{display:grid;grid-template-columns:minmax(160px,1.2fr) minmax(130px,1fr) minmax(130px,.9fr) minmax(170px,1fr);gap:12px}.filter-grid label{min-width:0}.filter-grid input,.filter-grid select{height:40px;padding:8px 10px;border:1px solid #c7d5dd;background:#fff;border-radius:7px;width:100%;min-width:0;text-overflow:ellipsis}.filter-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}.filter-foot label{display:flex;align-items:center;gap:6px;font-size:12px}.filter-foot .spacer{flex:1}.primary{background:var(--accent);color:white;border-color:var(--accent)}.primary:hover{background:#12596b;color:white}.quick{font-size:12px}.results-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0 12px}.results-head button{font-size:12px;padding:6px 10px}.results-head>div{display:flex;gap:7px}.folder-label{margin:17px 0 8px;padding-left:5px;overflow-wrap:anywhere;color:var(--muted);font-size:12px}.folder-label code{font-weight:650}.definition{background:#fff;border:1px solid var(--line);border-radius:9px;margin-bottom:8px;overflow:hidden}.definition>summary{display:grid;grid-template-columns:18px minmax(180px,1fr) 128px minmax(155px,.8fr) minmax(150px,.75fr);gap:12px;align-items:center;padding:13px 16px;list-style:none}.definition>summary::-webkit-details-marker{display:none}.definition>summary::before{content:'›';font-size:23px;line-height:1;color:var(--muted);transform-origin:center}.definition[open]>summary::before{transform:rotate(90deg)}.definition[open]>summary{border-bottom:1px solid var(--line);background:#f7fafb}.definition>summary:hover{background:#f7fafb}.def-name{font-size:14px;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere}.def-value{min-width:0;overflow-wrap:anywhere}.pill{display:inline-block;border-radius:5px;padding:3px 7px;background:#edf2f5;color:#4c6373;font-size:11px;font-weight:650;white-space:normal;max-width:100%}.pill.danger{background:var(--redbg)}.pill.warn{background:var(--amberbg)}.pill.good{background:var(--greenbg)}.badges{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}.def-body{padding:16px}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;margin:14px 0}.detail-grid>div{min-width:0}.detail-grid p,.detail-grid code{white-space:pre-wrap;overflow-wrap:anywhere}.detail-grid .wide{grid-column:1/-1}.detail-grid pre{font-size:12px}.subhead{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);margin-top:18px;padding-bottom:8px}.invoker{border:1px solid var(--line);border-left:3px solid #95a8b5;border-radius:7px;padding:12px 14px;margin-top:9px}.invoker.critical{border-left-color:var(--red)}.invoker.local{border-left-color:var(--green)}.inv-head{display:grid;grid-template-columns:minmax(180px,1fr) minmax(140px,.7fr) minmax(130px,.6fr) minmax(180px,.8fr);gap:12px;align-items:start}.inv-head>div{min-width:0;overflow-wrap:anywhere}.inv-head code{font-size:12px;font-weight:600}.reasons{margin:10px 0 0;padding:9px 12px;background:var(--redbg);border-radius:5px;color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}.service{margin-top:10px}.service>summary{font-size:12px;font-weight:650;color:var(--accent);padding:6px 0}.service .label{margin-top:8px}.empty{border:1px dashed #c6d6df;padding:24px;text-align:center;border-radius:10px;background:#fff;color:var(--muted)}.footer{margin-top:25px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:15px}
+@media(max-width:1200px){.shell{grid-template-columns:184px minmax(0,1fr)}.sidebar{padding:22px 12px}.main{padding:24px 20px}.overview{gap:9px}.card{padding:14px}.filter-grid{grid-template-columns:1fr 1fr}.definition>summary{grid-template-columns:15px minmax(145px,1fr) 105px minmax(125px,.7fr) minmax(120px,.6fr);gap:7px}.inv-head{grid-template-columns:1fr 1fr}.dir-metrics{gap:10px}}@media(max-width:800px){.shell{display:block}.sidebar{position:static;height:auto;gap:10px;flex-direction:row;align-items:center;flex-wrap:wrap}.sidebar nav{display:flex;flex-wrap:wrap}.nav-title,.sidebar .foot{display:none}.overview,.dir-metrics,.meta{grid-template-columns:1fr 1fr}.definition>summary{grid-template-columns:16px minmax(0,1fr) 110px}.def-value,.badges{grid-column:2/-1;justify-content:flex-start}.dir-metrics>div+div{border:0;padding:0}.detail-grid{grid-template-columns:1fr}.top{flex-wrap:wrap}}
+@media print{.shell{display:block}.sidebar,.filters,.results-head button,.dir-head button{display:none}.main{padding:0}.card,.definition,.invoker{box-shadow:none;break-inside:avoid}.section{margin-top:18px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+  <div class="brand"><span class="logo">BS</span><div><strong>Verificador de mock</strong><small>Relatório técnico · V2</small></div></div>
+  <nav><div class="nav-title">NAVEGAÇÃO</div>
+    <a class="current" href="#visao"><span class="nav-num">01</span>Visão geral</a>
+    <a href="#diretorios"><span class="nav-num">02</span>Diretórios</a>
+    <a href="#definitions"><span class="nav-num">03</span>Definitions</a>
+  </nav>
+  <div class="foot">Auditoria de configuração<br>Skye · análise estática<br>Uso interno</div>
+</aside>
+<main class="main">
+  <header class="top">
+    <div><div class="eyebrow">Auditoria de ambiente</div><h1>Verificação de configuração de mock</h1><p>Inventário de definitions e configuração dos HTTPInvokers.</p></div>
+    <div class="env"><span class="label">AMBIENTE</span><strong id="environment"></strong></div>
+  </header>
+  <div class="meta" id="meta"></div>
+  <section id="visao" class="section">
+    <div class="section-head"><div><h2>Visão geral</h2><p>Totais da execução completa, independentes dos filtros.</p></div></div>
+    <div class="overview" id="overview"></div>
+    <div class="alert-list" id="alerts"></div>
+    <p class="note">Mock ativo significa default value não vazio. A análise não executa endpoints. “Sem erro crítico” não significa que um HTTPInvoker não relacionado tenha passado pela validação estrita.</p>
+  </section>
+  <section id="diretorios" class="section">
+    <div class="section-head"><div><h2>Diretórios</h2><p>Volume, configuração e resultado da leitura por diretório.</p></div><span id="dir-total" class="muted"></span></div>
+    <div id="dirs" class="dir-list"></div>
+  </section>
+  <section id="definitions" class="section">
+    <div class="section-head"><div><h2>Definitions</h2><p>Abra uma definition para consultar o atributo, o histórico e os services.</p></div></div>
+    <div class="filters">
+      <div class="filter-top"><h3>Filtros de consulta</h3><button id="clear" type="button">Limpar filtros</button></div>
+      <div class="filter-grid">
+        <label><span class="label">Nome da definition</span><input id="search" type="search" placeholder="Digite parte do nome" autocomplete="off"></label>
+        <label><span class="label">Diretório</span><select id="dir"><option value="">Todos os diretórios</option></select></label>
+        <label><span class="label">Status do mock / leitura</span><select id="status"><option value="">Todos os status</option><option>Mock ativo</option><option>Mock inativo</option><option>Sem atributo</option><option>Erro de leitura</option></select></label>
+        <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
+      </div>
+      <div class="filter-foot">
+        <label><input id="location" type="checkbox"> Atributo fora da brick root</label>
+        <label><input id="history" type="checkbox"> Avisos de histórico</label>
+        <span class="spacer"></span>
+        <button class="quick" id="active-shortcut" type="button">Mocks ativos</button>
+        <button class="primary quick" id="critical-shortcut" type="button">HTTPInvokers críticos</button>
+      </div>
+      <p class="note">Os filtros combinam entre si (E). O filtro de HTTPInvoker mantém apenas definitions com linhas correspondentes. Os dois botões de atalho substituem os filtros atuais.</p>
+    </div>
+    <div class="results-head"><strong id="result-count"></strong><div><button id="expand" type="button">Expandir visíveis</button><button id="collapse" type="button">Recolher visíveis</button></div></div>
+    <div id="results"></div>
+    <p id="no-results" class="empty" hidden>Nenhuma definition corresponde aos filtros selecionados.</p>
+  </section>
+  <footer class="footer">Relatório V2 · Gerado a partir dos resultados da mesma execução da V1. Dados de origem e mensagens do motor preservados.</footer>
+</main></div>
+<script type="application/octet-stream" id="report-data">__REPORT_DATA_BASE64__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const data = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
+function el(tag, cls, value) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (value !== undefined && value !== null) node.textContent = String(value);
+  return node;
+}
+function append(parent, ...children) { parent.append(...children); return parent; }
+function labelValue(label, value, cls) { return append(el('div'), el('span','label',label), el('strong',cls,value)); }
+function pill(text, cls) { return el('span','pill'+(cls?' '+cls:''),text); }
+function metric(label, value, cls) {
+  return append(el('div','metric-row'),el('span','',label),el('strong',Number(value)>0?cls:'',count(value)));
+}
+function count(n){return Number(n).toLocaleString('pt-BR');}
+const yes = value => value ? 'Sim' : 'Não';
+function metricGroup(title, heroLabel, heroValue, rows, heroClass) {
+  const card = append(el('article','card'),el('h3','group-title',title),append(el('div','hero-metric'),el('strong',Number(heroValue)>0?heroClass:'',count(heroValue)),el('span','',heroLabel)));
+  rows.forEach(row => card.append(metric(row[0],row[1],row[2])));
+  return card;
+}
+function configurationRows(c) {return [
+  ['Com atributo',c.WithAttribute],['Sem atributo',c.WithoutAttribute],
+  ['Mock ativo',c.Active,'danger'],['Mock inativo',c.Inactive]
+];}
+function invokerRows(c) {return [
+  ['Relacionados',c.HttpInvokersRelated],['Sem relação',c.HttpInvokersUnrelated],
+  ['Endpoint local aderente',c.HttpInvokerDirectEndpointCompliant,'good'],
+  ['Mock direto crítico',c.HttpInvokerDirectMockErrors,'danger']
+];}
+function problemRows(c) {return [
+  ['HTTPInvokers críticos',c.HttpInvokerCriticalConfigurationErrors,'danger'],
+  ['Atributo fora da brick root',c.AttributeLocationsOutsideRoot,'danger'],
+  ['Avisos de histórico',c.HistoryWarnings,'warn']
+];}
+$('environment').textContent = data.environment;
+$('meta').append(labelValue('Atributo analisado',data.attribute),labelValue('Início da execução',data.start),labelValue('Fim da análise',data.finish),labelValue('Duração da análise',data.duration));
+const c=data.counts;
+$('overview').append(
+  metricGroup('Definitions e mock','ZIPs encontrados',c.ZipFiles,[['Definitions lidas',c.DefinitionsRead],...configurationRows(c)]),
+  metricGroup('HTTPInvokers','HTTPInvokers encontrados',c.HttpInvokers,invokerRows(c)),
+  metricGroup('Ocorrências da análise','Erros de leitura',c.Errors,[['Diretórios com erro',data.directoryErrors,'danger'],...problemRows(c)],'danger')
+);
+function alertBox(title, message, cls) {
+  return append(el('div','alert '+(cls||'')),el('strong','',title),el('p','',message));
+}
+for (const warning of data.warnings) $('alerts').append(alertBox('Aviso de configuração',warning,'warning'));
+const entries=[];
+const groups=[];
+let sequence=0;
+function goToDefinitions() { $('definitions').scrollIntoView({block:'start'}); }
+function resetFilters() {
+  ['search','dir','status','invfilter'].forEach(id=>$(id).value='');
+  ['location','history'].forEach(id=>$(id).checked=false);
+}
+function openEntry(entry) {
+  resetFilters(); applyFilters();
+  entry.node.open=true;
+  entry.node.scrollIntoView({block:'start'});
+}
+function buildDirectory(folder, index) {
+  const card=el('article','card');
+  const heading=append(el('div'),el('span','label','Diretório '+(index+1)),el('code','',folder.path));
+  const button=el('button','','Consultar definitions');
+  button.type='button';
+  button.addEventListener('click',()=>{resetFilters();$('dir').value=String(index);applyFilters();goToDefinitions();});
+  card.append(append(el('div','dir-head'),heading,button));
+  const metrics=el('div','dir-metrics');
+  function column(title, rows){
+    const node=append(el('div'),el('h4','',title));
+    rows.forEach(row=>node.append(metric(row[0],row[1],row[2])));
+    return node;
+  }
+  const fc=folder.counts;
+  metrics.append(
+    column('Definitions e mock',[['ZIPs encontrados',fc.ZipFiles],['Definitions lidas',fc.DefinitionsRead],...configurationRows(fc)]),
+    column('HTTPInvokers',[['Encontrados',fc.HttpInvokers],...invokerRows(fc)]),
+    column('Ocorrências',[['Erros de leitura',fc.Errors,'danger'],...problemRows(fc)])
+  );
+  card.append(metrics);
+  const times=el('div','dir-times');
+  for(const [key,val] of [['Início',folder.start],['Fim',folder.finish],['Duração',folder.duration]]) {
+    times.append(append(el('span'),el('strong','',key+': '),document.createTextNode(val)));
+  }
+  card.append(times);
+  if(folder.error) card.append(alertBox('Erro do diretório',folder.error));
+  else if(folder.definitions.length===0) card.append(el('p','note','Nenhum arquivo ZIP encontrado neste diretório.'));
+  return card;
+}
+function detail(label, valueNode, wide) {
+  return append(el('div',wide?'wide':''),el('span','label',label),valueNode);
+}
+function textDetail(label,value,wide) {return detail(label,el('p','',value),wide);}
+function statusClass(status) {return status==='Mock ativo'||status==='Erro de leitura'?'danger':'';}
+function displayValue(d) {
+  if(!d.found) return el('span','muted','—');
+  if(d.error) return el('span','muted','Não resolvido');
+  if(d.value==='') return el('em','muted','[UNDEFINED]');
+  return el(d.invalidValue?'mark':'code','',d.visibleValue);
+}
+function buildInvoker(i) {
+  const critical=i.critical||i.directMock;
+  const row=el('article','invoker'+(critical?' critical':i.localCompliant?' local':''));
+  const endpoint=i.directMock?'Mock direto crítico':i.localCompliant?'Endpoint local aderente':'—';
+  const head=el('div','inv-head');
+  head.append(detail('ID do HTTPInvoker',el('code','',i.id)),detail('Brick',el('code','',i.brick)),detail('Relação com o atributo',pill(yes(i.related))),detail('Endpoint local',pill(endpoint,i.directMock?'danger':i.localCompliant?'good':'')));
+  row.append(head);
+  const state=append(el('div','service'),pill(critical?'Com erro crítico':'Sem erro crítico',critical?'danger':''));
+  row.append(state);
+  if(i.critical) row.append(el('div','reasons',i.reasons.join('; ')));
+  const service=append(el('details','service'),el('summary','','Consultar service original'),el('pre','',i.service));
+  if(i.service==='') service.append(el('p','note','Service vazio.'));
+  // Apenas o HTML produzido pelo helper existente, que codifica todos os dados
+  // e insere exclusivamente a marcação de whitespace e rawValue vazio.
+  if(i.critical&&i.serviceMarked) {
+    const marked=el('pre');
+    marked.innerHTML=i.serviceMarked;
+    if(marked.querySelector('mark')) service.append(el('span','label','Service com marcadores visíveis'),marked);
+  }
+  row.append(service);
+  return row;
+}
+function buildDefinition(d, folderIndex, group) {
+  const node=el('details','definition'); node.id='def-'+(++sequence);
+  const badges=el('div','badges');
+  if(d.counts.HttpInvokerCriticalConfigurationErrors>0) badges.append(pill(count(d.counts.HttpInvokerCriticalConfigurationErrors)+' críticos','danger'));
+  if(d.locationErrors.length>0) badges.append(pill('Fora da raiz','danger'));
+  if(d.counts.HistoryWarnings>0) badges.append(pill('Histórico','warn'));
+  badges.append(pill(count(d.counts.HttpInvokers)+' HTTPInvokers'));
+  node.append(append(el('summary'),el('span','def-name',d.name),pill(d.status,statusClass(d.status)),append(el('div','def-value'),displayValue(d)),badges));
+  const body=el('div','def-body');
+  const grid=el('div','detail-grid');
+  grid.append(detail('Arquivo ZIP',el('code','',d.zip),true),textDetail('Atributo encontrado na raiz',yes(d.found)));
+  if(d.error) grid.append(textDetail('Erro de leitura',d.error,true));
+  if(d.found&&!d.error) {
+    grid.append(textDetail('Contém espaços em branco (whitespace)',yes(d.whitespace)));
+    // O resumo mostra o valor com marcadores. Exibe a versão literal apenas quando distinta.
+    if(d.value!==d.visibleValue||d.value==='') grid.append(detail('Default value original',el('pre','',d.value),true));
+    if(d.explanation) grid.append(detail('Interpretação do default value',el('p',d.invalidValue?'danger':'',d.explanation),true));
+    if(d.status==='Mock ativo') {
+      grid.append(textDetail('Usuário da última alteração',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',el('p',d.counts.HistoryWarnings?'warn':'',d.historyStatus),true));
+    }
+  }
+  if(d.locationErrors.length) {
+    const link=el('a','','Consultar ocorrências de atributo fora da raiz');
+    link.href='#issue-'+node.id;
+    grid.append(detail('Erro crítico de configuração',link,true));
+  }
+  body.append(grid);
+  const subtitle=el('span','muted');
+  body.append(append(el('div','subhead'),el('h4','','HTTPInvokers'),subtitle));
+  const invokers=[];
+  for(const i of d.invokers){
+    const inv=buildInvoker(i);
+    body.append(inv);
+    invokers.push({data:i,node:inv});
+  }
+  if(!d.read) body.append(el('p','note','Não foi possível verificar os HTTPInvokers desta definition.'));
+  else if(d.invokers.length===0) body.append(el('p','note','Nenhum HTTPInvoker encontrado nesta definition.'));
+  node.append(body);
+  const entry={data:d,node,folderIndex,group,invokers,subtitle};
+  entries.push(entry);
+  if(d.locationErrors.length) {
+    const issue=el('div','alert'); issue.id='issue-'+node.id;
+    const link=el('a','',d.name);
+    link.href='#'+node.id;
+    link.addEventListener('click',event=>{event.preventDefault();openEntry(entry);});
+    issue.append(append(el('strong','danger'),document.createTextNode('Atributo fora da brick root · '),link));
+    for(const err of d.locationErrors) issue.append(el('p','',err.Message));
+    $('alerts').append(issue);
+  }
+  return node;
+}
+for(const [index,folder] of data.folders.entries()){
+  const option=el('option','',folder.path); option.value=String(index); $('dir').append(option);
+  $('dirs').append(buildDirectory(folder,index));
+  const group=append(el('div'),append(el('h3','folder-label'),el('code','',folder.path)));
+  groups.push(group);
+  for(const definition of folder.definitions) group.append(buildDefinition(definition,index,group));
+  $('results').append(group);
+}
+$('dir-total').textContent=count(data.folders.length)+' diretórios';
+if(data.folders.length===0) $('dirs').append(el('p','empty','Nenhum diretório analisado.'));
+function matchesInvoker(i,filter) {
+  switch(filter) {
+    case 'critical':return i.critical||i.directMock;
+    case 'noncritical':return !i.critical&&!i.directMock;
+    case 'local':return i.localCompliant;
+    case 'direct':return i.directMock;
+    case 'related':return i.related;
+    case 'unrelated':return !i.related;
+    default:return true;
+  }
+}
+function matchesDefinition(d,folderIndex,f) {
+  return (!f.search||d.name.toLowerCase().includes(f.search)) &&
+    (!f.dir||String(folderIndex)===f.dir) &&
+    (!f.status||d.status===f.status) &&
+    (!f.location||d.locationErrors.length>0) &&
+    (!f.history||d.counts.HistoryWarnings>0);
+}
+function applyFilters() {
+  const f={search:$('search').value.toLowerCase(),dir:$('dir').value,status:$('status').value,inv:$('invfilter').value,location:$('location').checked,history:$('history').checked};
+  let shown=0,invokerCount=0;
+  const visibleGroups=new Set();
+  for(const entry of entries){
+    const visibleInvokers=entry.invokers.filter(i=>matchesInvoker(i.data,f.inv));
+    const visible=matchesDefinition(entry.data,entry.folderIndex,f)&&(!f.inv||visibleInvokers.length>0);
+    entry.node.hidden=!visible;
+    for(const i of entry.invokers) i.node.hidden=!matchesInvoker(i.data,f.inv);
+    entry.subtitle.textContent=count(visibleInvokers.length)+' de '+count(entry.invokers.length)+' exibidos';
+    if(visible){shown++;invokerCount+=visibleInvokers.length;visibleGroups.add(entry.group);}
+  }
+  groups.forEach(g=>g.hidden=!visibleGroups.has(g));
+  $('result-count').textContent=count(shown)+' de '+count(entries.length)+' definitions · '+count(invokerCount)+' de '+count(data.counts.HttpInvokers)+' HTTPInvokers';
+  $('no-results').hidden=shown!==0;
+}
+$('search').addEventListener('input',applyFilters);
+for(const id of ['dir','status','invfilter','location','history']) $(id).addEventListener('change',applyFilters);
+$('clear').addEventListener('click',()=>{resetFilters();applyFilters();});
+$('active-shortcut').addEventListener('click',()=>{resetFilters();$('status').value='Mock ativo';applyFilters();});
+$('critical-shortcut').addEventListener('click',()=>{resetFilters();$('invfilter').value='critical';applyFilters();});
+$('expand').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=true;}));
+$('collapse').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=false;}));
+const navLinks=[...document.querySelectorAll('.sidebar nav a')];
+function updateNav(){let current='visao';for(const id of ['visao','diretorios','definitions']) if($(id).getBoundingClientRect().top<=100)current=id;navLinks.forEach(a=>a.classList.toggle('current',a.getAttribute('href')==='#'+current));}
+window.addEventListener('scroll',updateNav,{passive:true});
+applyFilters(); updateNav();
+</script>
+</body>
+</html>

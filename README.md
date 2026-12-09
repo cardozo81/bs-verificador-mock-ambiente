@@ -12,12 +12,13 @@ O objetivo é ajudar a identificar:
 - quais endpoints locais indicam mock direto ou uma configuração aderente;
 - quais definições e HTTPInvokers precisam de revisão.
 
-O resultado é um relatório HTML salvo em `runtime/relatorios/<AMBIENTE>/` e aberto automaticamente no navegador padrão. A análise é estática: o programa lê a configuração nos ZIPs, mas não executa endpoints nem comprova o comportamento em runtime.
+O resultado são dois relatórios HTML da mesma análise, salvos em `runtime/relatorios/<AMBIENTE>/`. Somente a V2 é aberta automaticamente no navegador padrão. A análise é estática: o programa lê a configuração nos ZIPs, mas não executa endpoints nem comprova o comportamento em runtime.
 
 ## Estrutura do projeto
 
 - `runtime/`: isola os arquivos necessários para executar a aplicação:
-  - `runtime/verificar-mock.ps1`: script que analisa os ZIPs e gera o relatório.
+  - `runtime/verificar-mock.ps1`: script que analisa os ZIPs e gera os dois relatórios.
+  - `runtime/relatorio-v2.ps1` e `runtime/relatorio-v2.template.html`: apresentação V2, sem leitura adicional de ZIP/XML.
   - `runtime/config.json`: configuração editável do atributo, dos ambientes e dos diretórios.
   - `runtime/relatorios/<AMBIENTE>/`: relatórios HTML gerados por ambiente.
 - `README.md`: objetivo, requisitos, regras de análise e instruções de uso.
@@ -76,7 +77,7 @@ Cada diretório deve ser declarado no ambiente correspondente. O programa analis
 4. Cada ZIP é tratado como uma definition. O nome da definition é o nome do arquivo sem a extensão `.zip`.
 5. O script procura a definição `Definition_*.xml` e o atributo configurado.
 6. Os HTTPInvokers são identificados e classificados conforme a relação com o atributo e o conteúdo de `service`.
-7. Ao final, o script grava o relatório HTML, informa o caminho e abre o relatório no navegador padrão.
+7. Ao final, o script grava os relatórios V1 e V2 a partir dos mesmos resultados em memória, informa os caminhos e abre somente a V2 no navegador padrão.
 
 Erros de um ZIP ou diretório são registrados no relatório e não interrompem a análise dos demais arquivos.
 
@@ -132,7 +133,7 @@ O `service` deve corresponder a uma das duas formas abaixo. A ordem entre `ALL` 
 
 ## Relatório HTML
 
-O arquivo é nomeado `relatorio-mock-<AMBIENTE>-<data-hora>.html` e salvo na pasta `runtime/relatorios/<AMBIENTE>/`, criada automaticamente quando necessário. Ao terminar a análise, o programa abre no navegador o mesmo arquivo gerado nessa pasta.
+A V1 mantém o nome `relatorio-mock-<AMBIENTE>-<data-hora>.html`. A V2 usa o sufixo `-v2` antes de `.html` (com sufixo numérico em caso de colisão). Ambas são gravadas na pasta `runtime/relatorios/<AMBIENTE>/`, criada automaticamente quando necessário. Ao terminar a análise, somente a V2 é aberta automaticamente; a V1 permanece disponível para abertura manual.
 
 O relatório apresenta:
 
@@ -148,7 +149,7 @@ Para a arquitetura, regras detalhadas e instruções para agentes de IA, consult
 
 O status `Mock ativo` e as mensagens de interpretação são exibidos em vermelho. As linhas de HTTPInvoker sem erro crítico têm somente uma borda lateral verde; as linhas críticas têm fundo branco e borda lateral vermelha. Um `default value` vazio aparece como `[UNDEFINED]` em itálico e, sozinho, não é considerado erro. Marcadores de espaços e outros caracteres não visíveis são destacados no valor exibido; condições `rawValue` vazias aparecem como `[EMPTY]`.
 
-### Filtros do relatório
+### Filtros do relatório V1
 
 - Por padrão, **HTTPInvokers críticos** inicia marcado e aplicado. São exibidas somente definitions que tenham HTTPInvokers críticos e somente suas linhas críticas, independentemente do status do mock.
 - **Endpoint local aderente** é um filtro de linha: mostra somente HTTPInvokers cujo `service` começa com localhost, não contém `mock` e não tem erro crítico de configuração.
@@ -161,6 +162,12 @@ O status `Mock ativo` e as mensagens de interpretação são exibidos em vermelh
 - Quando filtros de linha e de definition são combinados, são mantidas definitions que atendam ao filtro de mock ativo e tenham ao menos uma linha correspondente aos filtros de linha. As demais linhas são ocultadas.
 - **Limpar filtros e exibir todas** apaga a pesquisa, desmarca os filtros e restaura todas as definitions e linhas.
 
+### Relatório V2
+
+A V2 possui menu lateral com visão geral, diretórios e consulta de definitions. Todos os resultados ficam inicialmente disponíveis; os filtros de diretório, status, nome, HTTPInvoker, localização do atributo e avisos de histórico podem ser combinados por E. O seletor de HTTPInvokers exibe as linhas correspondentes e oculta definitions sem linhas que correspondam ao filtro. Os atalhos de mocks ativos e HTTPInvokers críticos substituem os filtros atuais; limpar filtros restaura todos os resultados. Os totais do ambiente e dos diretórios não são afetados pelos filtros. Ocorrências de atributo fora da brick root permanecem consultáveis na visão geral, inclusive quando a definition está oculta. O texto original de service está disponível sob demanda, com uma visualização adicional de marcadores quando aplicável.
+
+A V2 usa os mesmos resultados, contagens e interpretações da V1. Os dados coletados são preservados, inclusive caracteres especiais, espaços e mensagens originais do motor. O HTML é autônomo e funciona sem conexão à internet ou bibliotecas externas.
+
 ## Como executar
 
 1. Edite `runtime/config.json` e configure o `attributeName`, os ambientes e os diretórios.
@@ -172,7 +179,7 @@ O status `Mock ativo` e as mensagens de interpretação são exibidos em vermelh
 .\runtime\verificar-mock.ps1
 ```
 
-Selecione o ambiente pelo número ou pelo nome. Ao final, o caminho do relatório em `runtime/relatorios/<AMBIENTE>/` será exibido e esse arquivo será aberto no navegador padrão.
+Selecione o ambiente pelo número ou pelo nome. Ao final, os caminhos dos dois relatórios em `runtime/relatorios/<AMBIENTE>/` serão exibidos e somente a V2 será aberta no navegador padrão.
 
 ## Premissas e limites
 

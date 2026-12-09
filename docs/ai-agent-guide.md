@@ -14,7 +14,7 @@ Este projeto não é um lugar para:
 
 ## Premissas
 
-- `runtime/verificar-mock.ps1` é a entrada da aplicação e contém o fluxo inteiro.
+- `runtime/verificar-mock.ps1` é a entrada da aplicação e contém o fluxo de análise e geração de relatórios. A V2 usa a camada de apresentação em `runtime/relatorio-v2.ps1` e `runtime/relatorio-v2.template.html`.
 - `runtime/config.json` é necessário para execução e pode conter caminhos locais.
 - O script encontra `config.json` e `relatorios/` relativamente ao próprio diretório; mantenha ambos dentro de `runtime/`.
 - ZIPs e seus relatórios podem conter dados internos, caminhos absolutos e nomes de usuários.

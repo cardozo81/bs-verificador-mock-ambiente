@@ -1398,6 +1398,26 @@ try {
     }
     [System.IO.File]::WriteAllText($reportPath, $html, [System.Text.Encoding]::UTF8)
 
+    # Segunda apresentação dos mesmos resultados em memória, sem nova análise.
+    . (Join-Path $scriptDirectory 'relatorio-v2.ps1')
+    $htmlV2 = New-HtmlReportV2 `
+        -EnvironmentName $selectedEnvironment.Name `
+        -AttributeName ([string]$config.attributeName) `
+        -FolderResults $folderResults.ToArray() `
+        -ConfigurationWarnings $configurationWarnings.ToArray() `
+        -StartedAt $runStartedAt `
+        -FinishedAt $runFinishedAt `
+        -Elapsed $runTimer.Elapsed
+
+    $reportStemV2 = [System.IO.Path]::GetFileNameWithoutExtension($reportPath) + '-v2'
+    $reportPathV2 = Join-Path $reportDirectory ($reportStemV2 + '.html')
+    $suffixV2 = 1
+    while (Test-Path -LiteralPath $reportPathV2) {
+        $reportPathV2 = Join-Path $reportDirectory ('{0}-{1}.html' -f $reportStemV2, $suffixV2)
+        $suffixV2++
+    }
+    [System.IO.File]::WriteAllText($reportPathV2, $htmlV2, [System.Text.Encoding]::UTF8)
+
     $allFileResults = New-Object 'System.Collections.Generic.List[object]'
     foreach ($folder in $folderResults) {
         foreach ($result in $folder.Results) {
@@ -1412,9 +1432,10 @@ try {
         $finalCounts.Inactive,
         $finalCounts.WithoutAttribute,
         ($finalCounts.Errors + @($folderResults | Where-Object { -not [string]::IsNullOrEmpty($_.Error) }).Count))
-    Write-Host ('Relatorio salvo em: {0}' -f $reportPath)
-    Start-Process -FilePath $reportPath
-    Write-Host 'Relatorio aberto no navegador padrao.'
+    Write-Host ('Relatório V1 salvo em: {0}' -f $reportPath)
+    Write-Host ('Relatório V2 salvo em: {0}' -f $reportPathV2)
+    Start-Process -FilePath $reportPathV2
+    Write-Host 'Relatório V2 aberto no navegador padrão.'
 
     $hasErrors = ($finalCounts.Errors -gt 0) -or
         (@($folderResults | Where-Object { -not [string]::IsNullOrEmpty($_.Error) }).Count -gt 0)
