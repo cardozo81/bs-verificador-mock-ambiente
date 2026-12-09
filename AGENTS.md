@@ -15,7 +15,7 @@ Este arquivo contém as instruções compartilhadas para agentes que trabalham n
 - Não altere `runtime/config.json` nem os relatórios existentes para fazer testes. Trate caminhos, usuários e dados de relatórios como informação local.
 - Não altere regras de identificação de atributos, bricks ou relacionamentos de HTTPInvoker em uma tarefa de apresentação/documentação. Se uma solicitação exigir mudança nessas regras, faça uma alteração separada, pequena e com regressões focadas.
 - Preserve Windows PowerShell 5.1: evite sintaxe exclusiva do PowerShell 7 e dependências externas.
-- O script é a fonte de verdade para o comportamento. Documente o comportamento real e indique divergências conhecidas em vez de afirmar comportamentos desejados como se já existissem.
+- A V2 é a única saída HTML suportada; não reintroduza renderizadores paralelos. O script é a fonte de verdade para o comportamento. Documente o comportamento real e indique divergências conhecidas em vez de afirmar comportamentos desejados como se já existissem.
 - Não use os relatórios gerados como entrada do analisador nem os edite manualmente.
 
 ## Fluxo de implementação

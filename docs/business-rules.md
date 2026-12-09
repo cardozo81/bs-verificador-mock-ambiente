@@ -73,19 +73,9 @@ ou à mesma estrutura com a condição numérica antes de `ALL`.
 - Se não contiver `mock` e não houver motivo crítico, é endpoint local direto aderente.
 - Uma expressão `%if(...)` que contém uma URL local em um dos ramos não começa por localhost e não entra na classificação de endpoint direto.
 
-## Filtros do relatório V1
-
-- O filtro de linha **HTTPInvokers críticos** começa selecionado.
-- **HTTPInvokers sem erro crítico** mostra linhas às quais a análise não atribuiu erro crítico. Isso inclui serviços resolvidos por propriedade e não apenas localhost; HTTPInvokers sem a propriedade de serviço também podem não receber erro. Não é prova de validação estrita de HTTPInvokers não relacionados.
-- **Endpoint local aderente** mostra a classificação específica de endpoint localhost sem `mock` e sem erro crítico.
-- Os filtros de linhas combinam por OU. A pesquisa por nome da definition (substring, sem diferenciar maiúsculas/minúsculas) também precisa corresponder.
-- O filtro **Mock ativo**, quando selecionado, restringe os resultados a definitions ativas; default vazio não é ativo. Quando filtros de linha estão selecionados, uma definition precisa ter ao menos uma linha correspondente.
-- **Limpar filtros e exibir todas** limpa pesquisa e checkboxes e mostra todos os resultados.
-- Erros de atributo em brick interna também são apresentados fora da lista filtrada, no resumo global, para não desaparecerem quando uma definition é ocultada.
-
 ## Filtros do relatório V2
 
-A V2 não altera as classificações do motor. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
+A V2 é o único relatório gerado e não altera as classificações do motor. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
 
 ## Erros e códigos de saída
 
