@@ -178,6 +178,37 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(await page.locator('#endpoint-results').textContent(),/Nenhum registro corresponde aos filtros/);
   assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
   await page.locator('#endpoint-clear').click();
+  // Generate a browser-only synthetic stress variant from the validated report shell.
+  const stressPath=integrated+'.viewer-stress.html';
+  const source=fs.readFileSync(integrated,'utf8');
+  const payloadMatch=source.match(/id="report-data">([A-Za-z0-9+/=]+)<\/script>/);
+  assert(payloadMatch,'Embedded report payload');
+  const stress=JSON.parse(Buffer.from(payloadMatch[1],'base64').toString('utf8'));
+  const definition=stress.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
+  const endpoint=definition.endpoints.find(e=>e.name==='MockOperation1');
+  const longLine='x'.repeat(100000);
+  const raw=Array.from({length:10000},(_,i)=>i===9999?'needle-last-line':i===5000?longLine:'line-'+i).join('\n');
+  endpoint.properties.responseBody={state:'Presente',value:raw};
+  endpoint.responseFormat='Texto';
+  fs.writeFileSync(stressPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(stress),'utf8').toString('base64')));
+  try{
+    await page.goto(pathToFileURL(stressPath).href);
+    await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
+    await page.locator('#endpoint-results .endpoint-definition summary').first().click();
+    await page.locator('#endpoint-results .service summary').click();
+    await page.locator('#endpoint-results .endpoint-code').waitFor();
+    assert.equal(await page.locator('#endpoint-results .endpoint-code-line').count(),2000);
+    await page.locator('#endpoint-results input[aria-label="Pesquisar no responseBody"]').fill('needle-last-line');
+    assert.equal(await page.locator('#endpoint-results .endpoint-code-line').count(),1);
+    assert.equal(await page.locator('#endpoint-results .endpoint-line-number').textContent(),'10000');
+    await page.locator('#endpoint-results input[aria-label="Pesquisar no responseBody"]').fill(longLine.slice(0,30));
+    assert.equal(await page.locator('#endpoint-results .endpoint-code-line code').textContent(),longLine);
+    await page.getByRole('button',{name:'Copiar original',exact:true}).click();
+    await page.evaluate(()=>{const t=document.createElement('textarea');t.id='viewer-copy-probe';document.body.append(t);t.focus();});
+    await page.keyboard.press('Control+v');
+    assert.equal(await page.locator('#viewer-copy-probe').inputValue(),raw,'Full clipboard beyond preview');
+    assert(await page.getByRole('button',{name:'Formatado',exact:true}).isDisabled());
+  }finally{fs.unlinkSync(stressPath);}
   await page.goto(pathToFileURL(integrated+'.endpoints.html').href);
   assert.equal(await page.locator('#visao').isVisible(),false);
   assert(await page.locator('#endpoint-module').isVisible());
