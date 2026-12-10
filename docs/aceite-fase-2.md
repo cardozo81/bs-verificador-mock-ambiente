@@ -60,3 +60,14 @@ As evidências da baseline não certificam commits posteriores.
 - 93dbbd53 adiciona fidelidade JSON/XML, cópia formatada, segurança de renderização e teclado; 0c1e45be corrige fallback manual do clipboard; 034d0cca adiciona regressão correspondente. Certificação desses commits ainda pendente no momento deste registro.
 - Main c3c07cdf e origem 72fd9690 novamente conferidas. Blobs e ancestralidade confirmados nos logs da CI 37.
 - Ainda pendentes: revisão final de configuração/override e contratos, casos de acesso negado e ZIP reparse point, navegação contextual e acessibilidade completa, documentação integrada e certificação final no candidato. Não liberar homologação.
+
+
+## Certificação incremental — navegação, contratos e desempenho
+
+- CI 43 (24e4f7a7): concluída com sucesso nos três jobs; certifica fidelidade JSON/XML, segurança de renderização, cópia integral e formatada e fallback manual.
+- CI 45 (57d67792): três jobs aprovados, navegação ativa com aria-current e diagnóstico de falha isolada nos dois sentidos.
+- CI 46 (48ff6b55): três jobs aprovados. Edge: abertura 385 ms, 70.331 elementos DOM, filtros 66 ms, limpeza 193 ms, expansão de 20 Definitions em 1.676 ms. Heap JavaScript antes 8.138.044 bytes e depois 9.911.852 bytes. Não corresponde à memória total do navegador.
+- CI 48 (f88eb63c): três jobs aprovados; inclui override real pelo entry point, identificador independente, preservação SHA256 da configuração e dos relatórios históricos, e alinhamento do contrato.
+- Comparação com a origem 72fd9690: ahead 28, behind 0 no commit f88eb63c; arquivos protegidos de utilização ausentes do diff. Isso não substitui verificação da baseline no candidato.
+- 7059fd2a e 99fe4ba7: referências contextuais e manual de endpoints no HTML, testes de navegação; e9bff49b: teste de ZIP em reparse point. Aguardam certificação no HEAD posterior.
+- Permanecem pendentes a cobertura específica de acesso negado, revisão final de acessibilidade/documentação, e atualização consolidada dos estados CA no candidato. Não liberar homologação.
