@@ -20,7 +20,7 @@ try {
     $attributes += '<ProductPolicyAttribute type="RESTEndpoint" name="OperationMock"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/operation</Info></ProductBackendInfo></ProductPolicyAttribute>'
     New-EndpointFixture (Join-Path $api 'UnrelatedZipName.zip') ('<Product name="MockSynthetic" modelType="api">'+($attributes -join '')+'</Product>')
     $result=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($definitions)
-    Assert-EndpointTest ($result.counts.endpointsFound -eq 8) 'Expected eight endpoints'
+    Assert-EndpointTest ($result.counts.endpointsFound -eq 8) ('Expected eight endpoints: '+($result | ConvertTo-Json -Depth 12 -Compress))
     Assert-EndpointTest ($result.counts.adherentEndpoints -eq 7) 'Expected seven adherent endpoints'
     Assert-EndpointTest ($result.counts.criticalEndpoints -eq 1) 'Expected one critical endpoint'
     Assert-EndpointTest ($result.counts.minorFindings -eq 1 -and $result.counts.criticalFindings -eq 1) 'Preserve independent findings'

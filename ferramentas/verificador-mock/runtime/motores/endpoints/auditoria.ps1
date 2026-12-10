@@ -69,7 +69,7 @@ function Invoke-MockEndpointAudit {
             minorFindings=@($findings | Where-Object { $_.classification -eq 'DesvioLeve' }).Count
             criticalFindings=@($findings | Where-Object { $_.classification -eq 'Critico' }).Count
             scopeErrors=@($findings | Where-Object { $_.rule -eq 'EMC-007' }).Count
-            readErrors=$errors.Count
+            readErrors=@($definitions | Where-Object { $_.error }).Count + ($zipCount-$definitions.Count)
         }
     }
 }

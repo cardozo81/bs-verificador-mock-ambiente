@@ -5,18 +5,18 @@ function Get-EndpointNameCheck {
     $candidate = $Value
     if ($Route -and $candidate.StartsWith('/')) { $candidate = $candidate.Substring(1) }
     if ($candidate.IndexOf($Identifier,$comparison) -lt 0) {
-        return [ordered]@{ classification='Critico'; rule=$PresenceRule; value=$Value; guidance="Include '$Identifier' in the identifier." }
+        return [ordered]@{ classification='Critico'; rule=$PresenceRule; value=$Value; guidance="Inclua '$Identifier' no identificador." }
     }
     if (-not $candidate.StartsWith($Identifier,$comparison)) {
-        return [ordered]@{ classification='DesvioLeve'; rule=$PrefixRule; value=$Value; guidance="Move '$Identifier' to the beginning." }
+        return [ordered]@{ classification='DesvioLeve'; rule=$PrefixRule; value=$Value; guidance="Posicione '$Identifier' no inicio." }
     }
     [ordered]@{ classification='Aderente'; rule=$null; value=$Value; guidance='' }
 }
 function Get-EndpointSeverity {
     param([object[]]$Checks)
     if (@($Checks | Where-Object { $_.classification -eq 'Critico' }).Count) { return 'Critico' }
-    if (@($Checks | Where-Object { $_.classification -eq 'DesvioLeve' }).Count) { return 'DesvioLeve' }
     if (@($Checks | Where-Object { $_.classification -eq 'Indeterminado' }).Count) { return 'Indeterminado' }
+    if (@($Checks | Where-Object { $_.classification -eq 'DesvioLeve' }).Count) { return 'DesvioLeve' }
     'Aderente'
 }
 function Test-EndpointApiDirectory {
@@ -46,7 +46,7 @@ function Read-EndpointDefinitionXml {
                 $xml.XmlResolver = $null
                 $xml.PreserveWhitespace = $true
                 $xml.Load($reader)
-                if ($xml.DocumentElement.Name -cne 'Product') { throw 'Unrecognized root element.' }
+                if ($xml.DocumentElement.PSBase.Name -cne 'Product') { throw 'Unrecognized root element.' }
                 return ,$xml
             } finally { $reader.Dispose() }
         } finally { $stream.Dispose() }
@@ -75,7 +75,7 @@ function Get-EndpointDefinitionResult {
         $inside = Test-EndpointApiDirectory ([IO.Path]::GetDirectoryName($Path))
         $hasIdentifier = $result.name.IndexOf($Identifier,[StringComparison]::OrdinalIgnoreCase) -ge 0
         if (-not $inside -and $hasIdentifier) {
-            $result.findings += [ordered]@{ classification='Critico'; rule='EMC-007'; value=$Path; guidance='Locate the mock Definition under definition(s)/API.' }
+            $result.findings += [ordered]@{ classification='Critico'; rule='EMC-007'; value=$Path; guidance='Localize a Definition mockada em definition(s)/API.' }
             $result.classification = 'Critico'
         }
         if ([string]::IsNullOrWhiteSpace($result.modelType)) {
@@ -99,7 +99,7 @@ function Get-EndpointDefinitionResult {
             $name = $attribute.GetAttribute('name')
             $nameCheck = Get-EndpointNameCheck $name $Identifier 'EMC-003' 'EMC-004'
             $pathCheck = if ($properties.servicePath.state -in @('Duplicado','EstruturaDesconhecida')) {
-                [ordered]@{ classification='Indeterminado'; rule=$null; value=$null; guidance='Resolve ambiguous servicePath.' }
+                [ordered]@{ classification='Indeterminado'; rule=$null; value=$null; guidance='Resolva a ambiguidade de servicePath.' }
             } else { Get-EndpointNameCheck ([string]$properties.servicePath.value) $Identifier 'EMC-005' 'EMC-006' -Route }
             $diagnostics = @(foreach ($key in $properties.Keys) { if ($properties[$key].state -ne 'Presente') { "$key : $($properties[$key].state)" } })
             if ($pathCheck.classification -eq 'Indeterminado') { $result.status='Parcial' }
