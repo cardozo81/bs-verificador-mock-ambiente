@@ -89,3 +89,5 @@ O relatório primário, derivado da antiga V2, é a única saída gerada e não 
 ## Configuração de endpoints (EMC)
 
 Product/@modelType api e localização em definition(s)/API determinam elegibilidade interna. O nome do XML prevalece. A presença literal e o prefixo de mockIdentifier são verificados independentemente no nome da Definition (EMC-001/002), nome RESTEndpoint (003/004) e servicePath (005/006). Fora de API, nome com identificador gera EMC-007 sem auditoria interna. EMC-008 é diagnóstico de enquadramento, não nova regra crítica. Propriedades informativas não têm valores obrigatórios. Propriedades ambíguas não comprovam aderência. Aderente, DesvioLeve, Critico e Indeterminado não representam funcionamento. Ver manual de configuração e contrato independente.
+
+A nomenclatura ilustrativa `<identificador_mock><nome_produto>` representa um prefixo configurável seguido do nome variável do produto. Nomes de produtos e operações de exemplos nunca são constantes de validação. Não se exige correspondência entre o sufixo do nome da Definition, nome do endpoint e servicePath; somente as regras EMC autorizadas se aplicam.
