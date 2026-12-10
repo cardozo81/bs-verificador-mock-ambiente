@@ -88,6 +88,10 @@ jobs:
         run: |
           $env:GITHUB_REF_NAME = 'estudo/interpretacao-estrutural-definitions'
           .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
+      - name: Comparar payload da baseline e testar criação de PSD1
+        if: github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-PreservacaoApresentacao.ps1
       - name: PowerShell 7
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
