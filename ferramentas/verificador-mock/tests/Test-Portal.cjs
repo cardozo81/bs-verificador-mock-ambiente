@@ -209,6 +209,25 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await page.locator('#viewer-copy-probe').inputValue(),raw,'Full clipboard beyond preview');
     assert(await page.getByRole('button',{name:'Formatado',exact:true}).isDisabled());
   }finally{fs.unlinkSync(stressPath);}
+  const perfPath=integrated+'.performance.html';
+  assert(fs.existsSync(perfPath),'Reference workload HTML required');
+  const perfStart=Date.now();
+  await page.goto(pathToFileURL(perfPath).href);
+  await page.locator('#endpoint-results .endpoint-definition').first().waitFor();
+  const openMs=Date.now()-perfStart;
+  assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),200);
+  assert.equal(await page.locator('#endpoint-results article.invoker').count(),2000);
+  const domCount=await page.locator('*').count();
+  const filterStart=Date.now();
+  await page.locator('#endpoint-filter-definition').fill('MockPerf200');
+  assert.equal(await page.locator('#endpoint-results article.invoker').count(),10);
+  await page.locator('#endpoint-filter-endpoint').fill('MockOperation10');
+  assert.equal(await page.locator('#endpoint-results article.invoker').count(),1);
+  const filterMs=Date.now()-filterStart;
+  const clearStart=Date.now();
+  await page.locator('#endpoint-clear').click();
+  assert.equal(await page.locator('#endpoint-results article.invoker').count(),2000);
+  console.log('PERF Edge: openMs='+openMs+' domCount='+domCount+' filterMs='+filterMs+' clearMs='+(Date.now()-clearStart)+' htmlBytes='+fs.statSync(perfPath).size);
   await page.goto(pathToFileURL(integrated+'.endpoints.html').href);
   assert.equal(await page.locator('#visao').isVisible(),false);
   assert(await page.locator('#endpoint-module').isVisible());
