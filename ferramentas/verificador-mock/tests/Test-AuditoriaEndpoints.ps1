@@ -169,6 +169,18 @@ try {
     $clock.Stop()
     Assert-EndpointTest ($perf.counts.definitionsRead -eq 200 -and $perf.counts.endpointsFound -eq 2000 -and $perf.counts.adherentEndpoints -eq 2000 -and $perf.executionStatus -eq 'Concluido') 'Reference workload counts'
     Write-Host ("PERF audit: 200 definitions, 2000 endpoints, elapsedMs="+$clock.ElapsedMilliseconds)
+    . (Join-Path $PSScriptRoot '..\runtime\apresentacao\relatorio.ps1')
+    $perfPayload=[ordered]@{contractVersion=1;engine='composicao';scope='Endpoints';environment='SYNTHETIC';executionStatus='Concluido';exitCode=0;start=$perf.start;finish=$perf.finish;duration=$perf.duration;usage=$null;endpoints=$perf;failures=@()}
+    $clock.Restart()
+    $perfHtml=New-HtmlReport -Payload $perfPayload -ManualHref ''
+    $clock.Stop()
+    $perfBytes=[Text.Encoding]::UTF8.GetByteCount($perfHtml)
+    Assert-EndpointTest ($perfBytes -gt 0 -and $perfHtml -match 'id="report-data">[A-Za-z0-9+/=]+</script>') 'Reference workload HTML'
+    Write-Host ("PERF HTML: elapsedMs="+$clock.ElapsedMilliseconds+" bytes="+$perfBytes)
+    if($env:BC_TEST_ENDPOINT_REPORT){
+        [IO.File]::WriteAllText(($env:BC_TEST_ENDPOINT_REPORT+'.performance.html'),$perfHtml,[Text.Encoding]::UTF8)
+    }
+
     New-EndpointFixture (Join-Path $definitions 'UsageSynthetic.zip') '<Product name="UsageSynthetic" modelType="generic"/>'
     # Exercise the real entry in a synthetic copy, without local configuration.
     $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
