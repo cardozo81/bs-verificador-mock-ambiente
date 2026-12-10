@@ -132,6 +132,15 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert(await page.locator('#endpoint-module').isVisible());
   assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: mock/);
   const metrics=await page.locator('#endpoint-metrics').textContent();
+  assert(await page.locator('#endpoint-references').isVisible());
+  assert.equal(await page.locator('#endpoint-manual-link').getAttribute('href'),'../../../../../manuais/configuracao-endpoints-mock/index.html#correcao');
+  assert.match(await page.locator('#endpoint-references').textContent(),/EMC-008/);
+  const refsLink=page.locator('.sidebar nav a[href="#endpoint-references"]');
+  await refsLink.focus();await page.keyboard.press('Enter');
+  await page.waitForURL(u=>u.hash==='#endpoint-references',{timeout:3000});
+  assert.equal(await refsLink.getAttribute('aria-current'),'location');
+  assert.equal(await page.locator('.sidebar nav a[aria-current="location"]').count(),1);
+
   // Independently exercise all controls against the existing synthetic fixture.
   const filterKeys=['directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
   assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length);
