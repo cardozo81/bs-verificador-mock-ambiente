@@ -129,6 +129,37 @@ try {
     $ordinary=Get-EndpointDefinitionResult $conventional 'mock'
     Assert-EndpointTest ($ordinary.purpose -eq 'ApiConvencional' -and $ordinary.classification -eq 'NaoAplicavel' -and $ordinary.evidence.Count -eq 0 -and $ordinary.findings.Count -eq 0 -and $ordinary.endpoints[0].classification -eq 'NaoAplicavel') 'Conventional API is not mock compliant or noncompliant'
     Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.classification -eq 'DesvioLeve' -and $propertyResult.endpoints[0].pathCheck.classification -eq 'Critico') 'Independent name and path severities'
+    # Purpose matrix in a separate root, including repeated endpoint names.
+    $purposeRoot=Join-Path $temporary 'purpose-matrix\definitions\API'
+    New-Item -ItemType Directory -Path $purposeRoot -Force | Out-Null
+    $casesPurpose=@(
+        @{name='Ordinary';endpoint='Operation';route='/operation';purpose='ApiConvencional';severity='NaoAplicavel';evidence=0},
+        @{name='NameEvidence';endpoint='MockOperation';route='/operation';purpose='PossivelInconsistencia';severity='DesvioLeve';evidence=1},
+        @{name='PathEvidence';endpoint='Operation';route='/mock';purpose='PossivelInconsistencia';severity='DesvioLeve';evidence=1},
+        @{name='BothEvidence';endpoint='MockOperation';route='/mock';purpose='PossivelInconsistencia';severity='DesvioLeve';evidence=2},
+        @{name='MockGood';endpoint='MockOperation';route='/mock';purpose='MockDeclarado';severity='Aderente';evidence=2},
+        @{name='MockMinor';endpoint='Operation';route='/mock';purpose='MockDeclarado';severity='DesvioLeve';evidence=1},
+        @{name='MockCritical';endpoint='MockOperation';route='/operation';purpose='MockDeclarado';severity='Critico';evidence=1},
+        @{name='MockBoth';endpoint='Operation';route='/operation';purpose='MockDeclarado';severity='Critico';evidence=0}
+    )
+    foreach($case in $casesPurpose){
+        $file=Join-Path $purposeRoot ($case.name+'.zip')
+        New-EndpointFixture $file ('<Product name="'+$case.name+'" modelType="api"><ProductPolicyAttribute name="'+$case.endpoint+'" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>'+$case.route+'</Info></ProductBackendInfo></ProductPolicyAttribute></Product>')
+        $actual=Get-EndpointDefinitionResult $file 'mock'
+        Assert-EndpointTest ($actual.purpose -eq $case.purpose -and $actual.classification -eq $case.severity -and $actual.evidence.Count -eq $case.evidence) ('Purpose matrix: '+$case.name)
+    }
+    $mixed=Join-Path $purposeRoot 'mixed.zip'
+    New-EndpointFixture $mixed '<Product name="MockMixed" modelType="api"><ProductPolicyAttribute name="MockRepeated" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo></ProductPolicyAttribute><ProductPolicyAttribute name="MockRepeated" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/real</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
+    $mixedResult=Get-EndpointDefinitionResult $mixed 'mock'
+    Assert-EndpointTest ($mixedResult.classification -eq 'Critico' -and $mixedResult.endpoints[0].classification -eq 'Aderente' -and $mixedResult.endpoints[1].classification -eq 'Critico') 'Mixed severity and independent endpoint results'
+    Assert-EndpointTest ($mixedResult.endpoints[0].endpointIndex -eq 1 -and $mixedResult.endpoints[1].endpointIndex -eq 2 -and @($mixedResult.evidence | Where-Object {$_.endpointIndex -eq 2}).Count -eq 1) 'Repeated names preserve occurrence identity'
+    $purposeAudit=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($purposeRoot)
+    $pc=$purposeAudit.counts
+    Assert-EndpointTest ($pc.zipsFound -eq 9 -and $pc.definitionsRead -eq 9 -and $pc.apisIdentified -eq 9) 'Purpose matrix coverage'
+    Assert-EndpointTest ($pc.conventionalApis -eq 1 -and $pc.declaredMocks -eq 5 -and $pc.possibleInconsistencies -eq 3 -and $pc.undeterminedPurpose -eq 0) 'Purpose counts reconcile'
+    Assert-EndpointTest ($pc.endpointsFound -eq 10 -and $pc.mockEndpoints -eq 6 -and $pc.notApplicableEndpoints -eq 4) 'Endpoint applicability counts reconcile'
+    Assert-EndpointTest (($pc.adherentEndpoints+$pc.minorEndpoints+$pc.criticalEndpoints+$pc.undeterminedEndpoints+$pc.notApplicableEndpoints) -eq $pc.endpointsFound) 'Endpoint classification totals reconcile'
+    Assert-EndpointTest ($pc.adherentEndpoints -eq 2 -and $pc.minorEndpoints -eq 1 -and $pc.criticalEndpoints -eq 3 -and $pc.minorFindings -eq 5 -and $pc.criticalFindings -eq 3) 'Independent findings and severity counts'
     # A compressed fixture exceeding the declared uncompressed XML limit.
     $largeZip=Join-Path $inside 'oversize.zip'
     New-EndpointFixture $largeZip ('<Product name="MockOversize" modelType="api">'+('x'*33554432)+'</Product>')
