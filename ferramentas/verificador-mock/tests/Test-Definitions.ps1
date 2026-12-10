@@ -27,3 +27,62 @@ try {
     Assert-Structural ((Get-FileHash -LiteralPath $path).Hash -ceq $hash) 'Original changed'
     Write-Host 'PASS structural package'
 }finally{Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue}
+
+function New-StructuralFixture([object[]]$Items){
+    $file=Join-Path ([IO.Path]::GetTempPath()) (([guid]::NewGuid().ToString())+'.zip')
+    $a=[IO.Compression.ZipFile]::Open($file,[IO.Compression.ZipArchiveMode]::Create)
+    try{
+        foreach($item in $Items){
+            $writer=New-Object IO.StreamWriter($a.CreateEntry($item.name).Open())
+            try{$writer.Write($item.value)}finally{$writer.Dispose()}
+        }
+    }finally{$a.Dispose()}
+    return $file
+}
+$cases=@(
+    @{xml='<Product/>';status='Read';warnings=2},
+    @{xml='<Product name="" modelType=""/>';status='Read';warnings=2},
+    @{xml='<Product name="  MixedCase  " modelType="generic" extra="value"/>';status='Read';warnings=0},
+    @{xml='<Other/>';status='Failed';warnings=0},
+    @{xml='<Product>';status='Failed';warnings=0},
+    @{xml='<!DOCTYPE Product [<!ENTITY e SYSTEM "file:///synthetic-not-present">]><Product>&e;</Product>';status='Failed';warnings=0}
+)
+foreach($case in $cases){
+    $file=New-StructuralFixture @(@{name='Definition_1.xml';value=$case.xml})
+    try{
+        $p=Read-BcDefinitionPackage $file
+        Assert-Structural ($p.diagnostics.status -eq $case.status) ('Unexpected status: '+$case.xml)
+        Assert-Structural ($p.diagnostics.warnings.Count -eq $case.warnings) 'Identity diagnostics'
+        if($case.xml -like '*MixedCase*'){
+            Assert-Structural ($p.definition.name -ceq '  MixedCase  ') 'Literal identity'
+            Assert-Structural (@($p.definition.metadata | Where-Object {$_.name -eq 'extra' -and $_.value -eq 'value'}).Count -eq 1) 'Unknown metadata'
+        }
+    }finally{Remove-Item -LiteralPath $file -Force}
+}
+foreach($names in @(@('nested/Definition_1.xml'),@('Definition_1.xml','definition_1.xml'),@('Definition_1.xml','Definition_2.xml'))){
+    $file=New-StructuralFixture @(foreach($name in $names){@{name=$name;value='<Product name="P" modelType="api"/>'}})
+    try{Assert-Structural ((Read-BcDefinitionPackage $file).diagnostics.status -eq 'Failed') 'Reject missing or ambiguous main XML'}
+    finally{Remove-Item -LiteralPath $file -Force}
+}
+$file=New-StructuralFixture @(@{name='Definition_1.xml';value='<Product name="P" modelType="api"/>'},@{name='Editor/History.log';value='a'},@{name='editor/history.log';value='b'},@{name='../outside';value='x'},@{name='empty';value=''})
+try{
+    $p=Read-BcDefinitionPackage $file
+    Assert-Structural ($p.diagnostics.warnings.Count -eq 2) 'Inventory diagnostics'
+    foreach($internal in @('Editor/History.log','../outside')){
+        $blocked=$false
+        try{Read-BcComplementaryBytes $file $internal}catch{$blocked=$true}
+        Assert-Structural $blocked 'Reject ambiguous or anomalous access'
+    }
+    $empty=Read-BcComplementaryBytes $file 'empty'
+    Assert-Structural ($null -ne $empty -and $empty.Length -eq 0) 'Empty is distinct from absent'
+    Assert-Structural ((Read-BcDefinitionPackage $file -MaxBytes 8).diagnostics.status -eq 'Failed') 'XML byte limit'
+    Assert-Structural ((Read-BcDefinitionPackage $file -MaxCharacters 8).diagnostics.status -eq 'Failed') 'XML character limit'
+}finally{Remove-Item -LiteralPath $file -Force}
+$file=New-StructuralFixture @(@{name='Definition_1.xml';value='<Product name="P" modelType="api"><ProductBrick uuid="a"/></Product>'})
+try{
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    for($i=0;$i -lt 200;$i++){Assert-Structural ((Read-BcDefinitionPackage $file).diagnostics.status -eq 'Read') 'Repeated read'}
+    $clock.Stop()
+    Write-Host ('STRUCTURAL PERF 200 reads ms='+$clock.ElapsedMilliseconds)
+}finally{Remove-Item -LiteralPath $file -Force}
+Write-Host 'PASS structural security and identity matrix'

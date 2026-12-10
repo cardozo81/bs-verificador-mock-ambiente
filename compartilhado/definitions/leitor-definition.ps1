@@ -1,10 +1,34 @@
 # Structural reader, contract v1. No business rules.
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+function Copy-BcEntryToMemory {
+    param([IO.Compression.ZipArchiveEntry]$Entry,[long]$MaxBytes)
+    if($MaxBytes -lt 1){throw 'Positive byte limit required.'}
+    if($Entry.Length -gt $MaxBytes){throw 'Entry exceeds byte limit.'}
+    $source=$Entry.Open()
+    $memory=$null
+    try {
+        $memory=New-Object IO.MemoryStream
+        $buffer=New-Object byte[] 8192
+        while(($read=$source.Read($buffer,0,$buffer.Length)) -gt 0){
+            if($memory.Length+$read -gt $MaxBytes){throw 'Entry exceeds byte limit.'}
+            $memory.Write($buffer,0,$read)
+        }
+        $memory.Position=0
+        return ,$memory
+    } catch {
+        if($null -ne $memory){$memory.Dispose()}
+        throw
+    } finally {$source.Dispose()}
+}
+function Test-BcInternalPath {
+    param([string]$InternalPath)
+    return (-not [string]::IsNullOrWhiteSpace($InternalPath) -and $InternalPath -notmatch '(^[/\\]|\\|:|(?:^|/)\.\.?(?:/|$)|//|[\x00-\x1f])')
+}
 function Read-BcDefinitionXmlEntry {
     param([IO.Compression.ZipArchiveEntry]$Entry,[long]$MaxCharacters=33554432,[long]$MaxBytes=33554432)
     if ($MaxBytes -gt 0 -and $Entry.Length -gt $MaxBytes) { throw 'Entry exceeds byte limit.' }
-    $stream=$Entry.Open()
+    $stream=if($MaxBytes -gt 0){Copy-BcEntryToMemory -Entry $Entry -MaxBytes $MaxBytes}else{$Entry.Open()}
     $reader=$null
     try {
         $settings=New-Object Xml.XmlReaderSettings
@@ -44,6 +68,11 @@ function Read-BcDefinitionPackage {
         $result.package.entries=@(foreach($entry in $archive.Entries){
             [pscustomobject]@{path=$entry.FullName;length=$entry.Length;compressedLength=$entry.CompressedLength}
         })
+        $seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        foreach($entry in $archive.Entries){
+            if(-not (Test-BcInternalPath $entry.FullName)){$result.diagnostics.warnings+='Anomalous internal path: '+$entry.FullName}
+            if(-not $seen.Add($entry.FullName)){$result.diagnostics.warnings+='Ambiguous internal path: '+$entry.FullName}
+        }
         $matches=@($archive.Entries | Where-Object { $_.FullName -match '^Definition_[^/\\]+\.xml$' })
         if($matches.Count -ne 1){throw 'Expected exactly one root Definition_*.xml.'}
         $result.package.definitionEntry=$matches[0].FullName
@@ -75,21 +104,12 @@ function Get-BcDefinitionNodes {
 }
 function Read-BcComplementaryBytes {
     param([Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][string]$InternalPath,[ValidateRange(1,33554432)][int]$MaxBytes=33554432)
-    if($InternalPath -match '(^[/\\]|\\|:|(?:^|/)\.\.?(?:/|$)|/$)'){throw 'Invalid internal path.'}
+    if(-not (Test-BcInternalPath $InternalPath) -or $InternalPath.EndsWith('/')){throw 'Invalid internal path.'}
     $archive=[IO.Compression.ZipFile]::OpenRead($Path)
     try {
         $entry=Get-BcPackageEntry -Archive $archive -InternalPath $InternalPath
         if($null -eq $entry){return $null}
-        if($entry.Length -gt $MaxBytes){throw 'Entry exceeds byte limit.'}
-        $stream=$entry.Open()
-        $memory=New-Object IO.MemoryStream
-        try {
-            $buffer=New-Object byte[] 8192
-            while(($read=$stream.Read($buffer,0,$buffer.Length)) -gt 0){
-                if($memory.Length+$read -gt $MaxBytes){throw 'Entry exceeds byte limit.'}
-                $memory.Write($buffer,0,$read)
-            }
-            return ,($memory.ToArray())
-        } finally {$memory.Dispose();$stream.Dispose()}
+        $memory=Copy-BcEntryToMemory -Entry $entry -MaxBytes $MaxBytes
+        try {return ,($memory.ToArray())} finally {$memory.Dispose()}
     } finally {$archive.Dispose()}
 }
