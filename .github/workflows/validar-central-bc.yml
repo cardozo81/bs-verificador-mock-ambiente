@@ -13,6 +13,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Verificar baseline protegida
+        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock'
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: Windows PowerShell 5.1
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
@@ -26,6 +30,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Verificar baseline protegida
+        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock'
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: PowerShell 7
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
@@ -39,6 +47,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Verificar baseline protegida
+        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock'
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: Gerar relatório sintético
         shell: pwsh
         run: |
@@ -58,3 +70,14 @@ jobs:
           $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
           $env:BC_TEST_ENDPOINT_REPORT = Join-Path $env:RUNNER_TEMP 'bc-endpoint-report.html'
           node .\ferramentas\verificador-mock\tests\Test-Portal.cjs
+      - name: Publicar somente relatorios sinteticos validados
+        uses: actions/upload-artifact@v4
+        with:
+          name: bc-relatorios-sinteticos
+          path: |
+            ${{ runner.temp }}/bc-synthetic-report.html
+            ${{ runner.temp }}/bc-synthetic-report.html.sem-dados.html
+            ${{ runner.temp }}/bc-endpoint-report.html
+            ${{ runner.temp }}/bc-endpoint-report.html.endpoints.html
+          if-no-files-found: error
+          retention-days: 14

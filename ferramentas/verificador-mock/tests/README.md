@@ -23,3 +23,5 @@ O teste Edge também percorre as páginas do catálogo, verifica unicidade de ID
 ## Fase 2
 
 Test-AuditoriaEndpoints.ps1 cobre regras EMC, leitura protegida, formatos e escopos integrados com dados sintéticos. O job Edge recebe BC_TEST_ENDPOINT_REPORT para testar o relatório integrado e o escopo Endpoints isolado. Não execute a suíte contra ambientes reais. Código 2 esperado nos cenários parciais; a suíte retorna 0 apenas após todas as asserções.
+
+A CI da branch de endpoints verifica os blobs Git protegidos e a ancestralidade da origem autorizada. Isso não habilita proteção administrativa de branches nem comprova que as referências remotas continuam congeladas; confira-as separadamente. A suíte de endpoints inclui ZIP corrompido, XML ausente, múltiplos candidatos, XML malformado e DTD com entidade externa, com comparação SHA256 dos ZIPs antes/depois. O job Edge publica apenas quatro HTMLs sintéticos de caminhos explícitos, após sucesso dos testes, com retenção de 14 dias. O relatório integrado é bc-endpoint-report.html.

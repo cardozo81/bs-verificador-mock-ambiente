@@ -34,3 +34,7 @@ Use esta skill para explicar ou verificar o comportamento do analisador em ZIPs 
 - Não associe ID de HTTPInvoker a um valor fixo; os IDs são obtidos do XML.
 - Não use rede nem envie conteúdo dos ZIPs para serviços externos.
 - Para testes, use cópias temporárias e não inicie uma varredura de produção sem autorização.
+
+## Motor independente de configuração de endpoints
+
+O procedimento anterior se aplica somente à utilização. Para configuração de endpoints, consulte docs/contrato-motores.md e as regras EMC em docs/business-rules.md. Use Product/@name (não o nome do ZIP) e Product/@modelType api; audite RESTEndpoint somente na estrutura definition(s)/API, registre EMC-007 para nomes mockados fora dela e diagnostique modelType ausente. O identificador mockIdentifier é literal, parametrizável e independente de attributeName. Não imponha valores a httpMethod, contentType, serviceAction ou responseBody. Preserve achados independentes, conteúdo original e cobertura indeterminada. Nunca execute endpoints. Use Test-AuditoriaEndpoints.ps1 para fixtures sintéticas e preserve os blobs de utilização.

@@ -73,6 +73,25 @@ try {
     New-EndpointFixture (Join-Path $empty 'empty.zip') '<Product name="MockEmpty" modelType="api"/>'
     $emptyResult=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($empty)
     Assert-EndpointTest ($emptyResult.executionStatus -eq 'SemDados' -and $emptyResult.counts.eligibleDefinitions -eq 1 -and $emptyResult.counts.auditedDefinitions -eq 0) 'API without RESTEndpoints is not an audited API'
+    # Independent hostile archive fixtures; never access real paths or network.
+    $security=Join-Path $temporary 'security\definitions\API'
+    New-Item -ItemType Directory -Path $security -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $security 'broken.zip'),'not a zip')
+    New-EndpointFixture (Join-Path $security 'malformed.zip') '<Product name="MockBroken" modelType="api">'
+    New-EndpointFixture (Join-Path $security 'xxe.zip') '<!DOCTYPE Product [<!ENTITY ext SYSTEM "file:///nonexistent-synthetic.txt">]><Product name="MockXXE" modelType="api">&ext;</Product>'
+    foreach($name in @('missingxml','multiplexml')){
+        $archive=[IO.Compression.ZipFile]::Open((Join-Path $security ($name+'.zip')),[IO.Compression.ZipArchiveMode]::Create)
+        try {
+            if($name -eq 'missingxml'){$null=$archive.CreateEntry('other.txt')}
+            else{$null=$archive.CreateEntry('Definition_one.xml');$null=$archive.CreateEntry('Definition_two.xml')}
+        } finally {$archive.Dispose()}
+    }
+    $before=@(Get-ChildItem -LiteralPath $security -File | Sort-Object Name | Get-FileHash -Algorithm SHA256 | ForEach-Object {$_.Hash})
+    $sec=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($security)
+    Assert-EndpointTest ($sec.counts.zipsFound -eq 5 -and $sec.counts.readErrors -eq 5 -and $sec.counts.definitionsRead -eq 0) 'Reject five hostile archive fixtures'
+    Assert-EndpointTest ($sec.executionStatus -eq 'Parcial' -and $sec.coverage.partial) 'Security failures are partial coverage'
+    $after=@(Get-ChildItem -LiteralPath $security -File | Sort-Object Name | Get-FileHash -Algorithm SHA256 | ForEach-Object {$_.Hash})
+    Assert-EndpointTest (($before -join ',') -ceq ($after -join ',')) 'Audit preserves original ZIP hashes'
     New-EndpointFixture (Join-Path $definitions 'UsageSynthetic.zip') '<Product name="UsageSynthetic" modelType="generic"/>'
     # Exercise the real entry in a synthetic copy, without local configuration.
     $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
