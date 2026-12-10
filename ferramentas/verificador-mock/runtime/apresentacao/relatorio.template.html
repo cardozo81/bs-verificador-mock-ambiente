@@ -454,7 +454,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  const badge=s=>{const text=severityLabel(s),cls=severity[s]?.[1]||'';return node('span','pill '+cls,text);};
  const alert=(title,text,cls='warning')=>add(node('div','alert '+cls),node('strong','',title),node('p','',text));
  get('environment').textContent=report.environment;
- document.querySelector('.top h1').textContent='Auditoria de Mocks — '+(report.scope==='Ambos'?'utilização e endpoints':'configuração de endpoints');
+ document.querySelector('.top h1').textContent='Auditoria de Mocks — '+(report.scope==='Ambos'?'Utilização de mocks e Configuração de endpoints de mock':'Configuração de endpoints de mock');
  document.querySelector('.top p').textContent='Escopo '+report.scope+' · '+report.executionStatus+' · análise estática, sem execução de serviços.';
  if(data){const p=document.querySelector('#ajuda .section-head p');if(p)p.textContent='Ajuda do motor de utilização; consulte também os achados de configuração de endpoints.';}
  if(!data){
