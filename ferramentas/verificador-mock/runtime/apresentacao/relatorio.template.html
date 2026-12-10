@@ -445,7 +445,17 @@ applyFilters(); updateNav();
   input.id='endpoint-filter-'+key;controls.set(key,input);get('endpoint-filters').append(add(node('label'),node('span','label',title),input));
  }
  const findings=fs=>{const box=node('div','');for(const f of fs||[])box.append(add(node('div','reasons'),node('strong','',f.rule+' · '+(severity[f.classification]?.[0]||f.classification)),node('p','',f.guidance)));return box;};
- function copyText(text,status){if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(()=>status.textContent='Copiado.').catch(()=>fallback());else fallback();function fallback(){const t=node('textarea');t.value=text;t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();try{status.textContent=document.execCommand('copy')?'Copiado.':'Selecione e copie o conteúdo.';}catch{status.textContent='Selecione e copie o conteúdo.';}finally{t.remove();}}}
+ function copyText(text,status){
+  const prior=status.parentElement.querySelector('textarea[data-copy-fallback]');if(prior)prior.remove();
+  const trigger=document.activeElement;
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(()=>status.textContent='Copiado.').catch(fallback);else fallback();
+  function fallback(){
+   const t=node('textarea');t.value=text;t.readOnly=true;t.setAttribute('aria-label','Conteúdo integral para copiar manualmente');t.dataset.copyFallback='';t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();
+   let copied=false;try{copied=document.execCommand('copy');}catch{}
+   if(copied){t.remove();if(trigger instanceof HTMLElement)trigger.focus();status.textContent='Copiado.';}
+   else{t.style.position='';t.style.opacity='';t.style.width='100%';t.style.maxWidth='100%';t.rows=5;status.parentElement.append(t);t.focus();t.select();status.textContent='Cópia automática indisponível. Copie o conteúdo integral no campo selecionado.';}
+  }
+ }
  function formatJson(raw){
   // Token-preserving whitespace formatting: never parse numbers or object keys.
   let out='',depth=0,inString=false,escaped=false;
