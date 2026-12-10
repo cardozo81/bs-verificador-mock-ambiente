@@ -57,7 +57,7 @@ try {
     }
     New-EndpointFixture (Join-Path $api 'ambiguous.zip') '<Product name="NoIdentifier" modelType="api"><ProductPolicyAttribute name="MockEndpoint" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/other</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
     $ambiguous=Get-EndpointDefinitionResult (Join-Path $api 'ambiguous.zip') 'mock'
-    Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001') 'Definition name must be checked even without mock'
+    Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001') 'Internal evidence triggers EMC-001 even with ambiguous path'
     Assert-EndpointTest ($ambiguous.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Duplicate property'
     Assert-EndpointTest ($ambiguous.endpoints[0].classification -eq 'Indeterminado') 'Ambiguous path cannot be adherent'
     # Isolated matrix: no interference with integrated fixture counts.
@@ -95,7 +95,13 @@ try {
         Assert-EndpointTest ((@($actual.findings | Where-Object {$_.rule -eq 'EMC-007'}).Count -gt 0) -eq $case.scope) ('Scope: '+$case.name)
         if($case.scope){Assert-EndpointTest ($actual.classification -eq 'Critico') 'EMC-007 severity retained'}
         if($case.eligible){
-            Assert-EndpointTest ($actual.endpoints.Count -eq 1 -and $actual.endpoints[0].nameCheck.rule -eq 'EMC-004' -and $actual.endpoints[0].pathCheck.rule -eq 'EMC-006') 'Independent prefix findings'
+            Assert-EndpointTest ($actual.endpoints.Count -eq 1) 'API endpoint inspected'
+            if($case.name.StartsWith('Mock',[StringComparison]::OrdinalIgnoreCase)){
+                Assert-EndpointTest ($actual.purpose -eq 'MockDeclarado' -and $actual.endpoints[0].nameCheck.rule -eq 'EMC-004' -and $actual.endpoints[0].pathCheck.rule -eq 'EMC-006') 'Independent prefix findings for declared mock'
+            }else{
+                Assert-EndpointTest ($actual.purpose -eq 'PossivelInconsistencia' -and $actual.nameCheck.rule -eq 'EMC-001' -and $actual.nameCheck.classification -eq 'DesvioLeve') 'Undeclared mock evidence is a minor inconsistency'
+                Assert-EndpointTest ($actual.evidence.Count -eq 2 -and $actual.endpoints[0].findings.Count -eq 0 -and $actual.endpoints[0].classification -eq 'NaoAplicavel') 'Both evidence values retained without imposing mock prefix rules'
+            }
         }else{Assert-EndpointTest ($actual.endpoints.Count -eq 0) 'Ineligible API must not be audited internally'}
     }
     $rootApi=Join-Path $matrixRoot 'root.zip'
@@ -117,6 +123,12 @@ try {
     Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.rule -eq 'EMC-003' -and $propertyResult.endpoints[0].pathCheck.rule -eq 'EMC-005') 'Missing identifiers'
     Assert-EndpointTest ($propertyResult.endpoints[0].properties.servicePath.state -eq 'Vazio' -and $propertyResult.endpoints[0].properties.responseBody.state -eq 'EstruturaDesconhecida' -and $propertyResult.endpoints[1].properties.servicePath.state -eq 'Ausente') 'Property states'
     Assert-EndpointTest ($propertyResult.endpoints[0].classification -eq 'Critico' -and $propertyResult.classification -eq 'Critico') 'Critical severity precedence'
+    # Conventional API: physical filename and response body must not influence purpose.
+    $conventional=Join-Path $inside 'MockPhysicalOnly.zip'
+    New-EndpointFixture $conventional '<Product name="Conventional" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/operation</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.responseBody"><Info>mock</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
+    $ordinary=Get-EndpointDefinitionResult $conventional 'mock'
+    Assert-EndpointTest ($ordinary.purpose -eq 'ApiConvencional' -and $ordinary.classification -eq 'NaoAplicavel' -and $ordinary.evidence.Count -eq 0 -and $ordinary.findings.Count -eq 0 -and $ordinary.endpoints[0].classification -eq 'NaoAplicavel') 'Conventional API is not mock compliant or noncompliant'
+    Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.classification -eq 'DesvioLeve' -and $propertyResult.endpoints[0].pathCheck.classification -eq 'Critico') 'Independent name and path severities'
     # A compressed fixture exceeding the declared uncompressed XML limit.
     $largeZip=Join-Path $inside 'oversize.zip'
     New-EndpointFixture $largeZip ('<Product name="MockOversize" modelType="api">'+('x'*33554432)+'</Product>')
