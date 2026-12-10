@@ -64,6 +64,14 @@ function Invoke-MockEndpointAudit {
             eligibleDefinitions=@($definitions | Where-Object { $_.eligible }).Count
             nonEligibleDefinitions=@($definitions | Where-Object { $_.read -and -not $_.eligible }).Count
             auditedDefinitions=@($definitions | Where-Object { $_.eligible -and $_.endpoints.Count -gt 0 }).Count
+            conventionalApis=@($definitions | Where-Object { $_.purpose -eq 'ApiConvencional' }).Count
+            declaredMocks=@($definitions | Where-Object { $_.purpose -eq 'MockDeclarado' }).Count
+            possibleInconsistencies=@($definitions | Where-Object { $_.purpose -eq 'PossivelInconsistencia' }).Count
+            undeterminedPurpose=@($definitions | Where-Object { $_.purpose -eq 'Indeterminada' }).Count
+            notApplicablePurpose=@($definitions | Where-Object { $_.purpose -eq 'NaoAplicavel' }).Count
+            mockEndpoints=@($endpoints | Where-Object { $_.mockRulesApplicable }).Count
+            notApplicableEndpoints=@($endpoints | Where-Object { $_.classification -eq 'NaoAplicavel' }).Count
+            structuralDiagnostics=@(foreach ($definition in $definitions) { foreach ($warning in $definition.warnings) { if ($warning -like 'EMC-008:*') { $warning } } }).Count
             endpointsAnalyzed=$endpoints.Count
             endpointsFound=$endpoints.Count
             adherentEndpoints=@($endpoints | Where-Object { $_.classification -eq 'Aderente' }).Count
