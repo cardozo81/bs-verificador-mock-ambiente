@@ -33,3 +33,7 @@ Antes de criar a pasta de saída e de salvar o HTML, são verificados os ancestr
 ## Fase 2: motores independentes
 
 O motor endpoints e coordenacao.ps1 compõem os resultados dos escopos Endpoints/Ambos. O contrato de Utilizacao permanece intacto. O relatório primário único exibe as seções pertinentes, com dados originais e indicadores segregados. Nenhum segundo inventário, aplicação ou servidor foi criado.
+
+## Fase 3: interpretação estrutural compartilhada
+
+Os dois motores consomem `compartilhado/definitions/leitor-definition.ps1`. O contrato estrutural é interno e não integra o payload HTML. Nome e tipo vêm dos atributos de Product; nome e caminho físicos do ZIP permanecem propriedades distintas. Endpoints usa exclusivamente modelType para elegibilidade técnica; EMC-007 permanece organizacional e independente. Utilização não filtra por modelType. A proteção de funções negociais compara a baseline da Fase 2, com exceções explícitas para funções de integração e contrato. Ver `contrato-interpretacao-definitions.md`.
