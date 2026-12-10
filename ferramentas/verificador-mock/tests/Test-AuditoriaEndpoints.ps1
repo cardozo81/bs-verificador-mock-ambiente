@@ -146,6 +146,16 @@ try {
         Assert-EndpointTest ($direct.counts.zipsFound -eq 0 -and $direct.coverage.partial) 'Reject directly configured junction'
     } finally { [IO.Directory]::Delete($junction) }
     Assert-EndpointTest (Test-Path -LiteralPath (Join-Path $target 'sentinel.zip')) 'Junction target preserved'
+    # A file symlink must not be read even when its target is a valid ZIP.
+    $zipLink=Join-Path $safeApi 'linked.zip'
+    New-Item -ItemType SymbolicLink -Path $zipLink -Target (Join-Path $target 'sentinel.zip') | Out-Null
+    try {
+        $zipDiagnostic=Get-AuditPathDiagnostic -Path $safeApi
+        Assert-EndpointTest ($zipDiagnostic.Status -eq 'ZipReparsePoint' -and $zipDiagnostic.ZipCount -eq 0) 'File reparse point diagnostic'
+        $linked=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($safeRoot)
+        Assert-EndpointTest ($linked.counts.zipsFound -eq 1 -and $linked.counts.readErrors -eq 1 -and $linked.counts.definitionsRead -eq 0 -and $linked.coverage.partial) 'ZIP link is not audited'
+    } finally { [IO.File]::Delete($zipLink) }
+    Assert-EndpointTest (Test-Path -LiteralPath (Join-Path $target 'sentinel.zip')) 'ZIP link target preserved'
     $missingDir=Join-Path $safeRoot 'missing'
     $missingAudit=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($missingDir)
     Assert-EndpointTest ($missingAudit.coverage.partial -and $missingAudit.directoryErrors -eq 1) 'Missing root is partial coverage'
