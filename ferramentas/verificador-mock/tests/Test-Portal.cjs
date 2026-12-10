@@ -132,6 +132,22 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert(await page.locator('#endpoint-module').isVisible());
   assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: mock/);
   const metrics=await page.locator('#endpoint-metrics').textContent();
+  // Keyboard entry, visible focus and named landmarks/controls.
+  await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior),'auto');
+  await page.getByRole('link',{name:'Ir ao conteúdo do relatório'}).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(u=>u.hash==='#report-main',{timeout:3000});
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'report-main');
+  assert(await page.getByRole('navigation',{name:'Navegação do relatório'}).isVisible());
+  for(const filter of await page.locator('#endpoint-filters input,#endpoint-filters select').all()){
+    assert(await filter.evaluate(el=>Array.from(el.labels||[]).some(l=>l.textContent.trim().length>0)),'Accessible filter label');
+  }
+  const summary=page.locator('#endpoint-results .endpoint-definition > summary').first();
+  await summary.focus();
+  const outline=await summary.evaluate(el=>({style:getComputedStyle(el).outlineStyle,width:getComputedStyle(el).outlineWidth}));
+  assert.notEqual(outline.style,'none');
+  assert(parseFloat(outline.width)>=2);
   assert(await page.locator('#endpoint-references').isVisible());
   assert.equal(await page.locator('#endpoint-manual-link').getAttribute('href'),'../../../../../manuais/configuracao-endpoints-mock/index.html#correcao');
   assert.match(await page.locator('#endpoint-references').textContent(),/EMC-008/);
