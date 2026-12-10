@@ -48,7 +48,7 @@ Selecione ambiente. Somente utilização está disponível. O novo HTML V2 é sa
 
 ## Limites e fontes
 
-A análise estática não executa serviços nem certifica conformidade. Código 0 não significa ausência de críticos. Escopo de configuração dos endpoints não implementado. Regras em docs/business-rules.md; arquitetura em docs/architecture.md; baseline em docs/baseline.md. O portal usa imagens representativas em HTML; não publica as capturas internas. A migração exige validação local em Windows antes de adoção. O detalhamento anterior pode ser consultado no commit f088e18861d5c25d94ea2291c1854aa6d5893e6b.
+A análise estática não executa serviços nem certifica conformidade. Código 0 não significa ausência de críticos. Escopo de configuração dos endpoints não implementado. Regras em docs/business-rules.md; arquitetura em docs/architecture.md; baseline em docs/baseline.md. O portal usa imagens representativas em HTML; não publica as capturas internas. A migração possui CI em Windows PowerShell 5.1/7 e testes em Edge; ainda exige validação com os diretórios e políticas reais antes da adoção. O detalhamento anterior pode ser consultado no commit f088e18861d5c25d94ea2291c1854aa6d5893e6b.
 
 ## Contrato e ajuda contextual
 

@@ -2,6 +2,8 @@
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 . (Join-Path $PSScriptRoot 'motor.ps1')
+. (Join-Path $PSScriptRoot '..\..\descoberta.ps1')
+. (Join-Path $PSScriptRoot '..\..\..\..\..\compartilhado\configuracao\caminhos.ps1')
 
 function Invoke-MockUsageAudit {
     [CmdletBinding()]
@@ -19,6 +21,20 @@ function Invoke-MockUsageAudit {
     $timer = if ($null -ne $RunTimer) { $RunTimer } else { [Diagnostics.Stopwatch]::StartNew() }
     $configurationWarnings = New-Object 'System.Collections.Generic.List[string]'
     foreach ($warning in $InitialWarnings) { $configurationWarnings.Add($warning) }
+    if (-not $Legacy) {
+        # Defesa em profundidade para consumo independente: não confiar somente no coordenador.
+        $normalized = @(foreach ($directory in $Directories) {
+            if (-not (Test-AbsoluteWindowsPath $directory)) { throw "Diretorio do motor deve ser absoluto: $directory" }
+            [IO.Path]::GetFullPath($directory)
+        })
+        $checked = Get-AuditDirectories -Roots $normalized
+        $mergedErrors = @{}
+        foreach ($key in $DirectoryErrors.Keys) { $mergedErrors[$key] = $DirectoryErrors[$key] }
+        foreach ($key in $checked.Errors.Keys) { $mergedErrors[$key] = $checked.Errors[$key] }
+        $DirectoryErrors = $mergedErrors
+        foreach ($warning in $checked.Warnings) { $configurationWarnings.Add($warning) }
+        $Directories = @($checked.Paths)
+    }
     $folderResults = New-Object 'System.Collections.Generic.List[object]'
     foreach ($directory in $Directories) {
         $folderStart = [DateTimeOffset]::Now

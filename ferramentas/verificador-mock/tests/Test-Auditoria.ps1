@@ -168,6 +168,7 @@ try {
     $isolated=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($empty)
     Assert-Equal $isolated.executionStatus 'SemDados' 'Sem dados nao significa aderencia'
     Assert-Equal $isolated.counts.ZipFiles 0 'Motor isolado'
+    Assert-Throws { Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @('relativo') } 'Motor exige caminho absoluto'
     $outside=Join-Path $temp 'fora-do-escopo'
     $junction=Join-Path $data 'junction'
     New-Item -ItemType Directory -Path $outside | Out-Null
@@ -180,6 +181,9 @@ try {
         $partial=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($junction) -DirectoryErrors $protected.Errors
         Assert-Equal $partial.executionStatus 'Parcial' 'Junction causa cobertura parcial'
         Assert-Equal $partial.counts.ZipFiles 0 'Nenhum ZIP externo analisado'
+        $direct=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($junction)
+        Assert-Equal $direct.executionStatus 'Parcial' 'Motor isolado bloqueia junction'
+        Assert-Equal $direct.counts.ZipFiles 0 'Nenhum ZIP externo sem coordenador'
     } finally {
         [IO.Directory]::Delete($junction)
     }

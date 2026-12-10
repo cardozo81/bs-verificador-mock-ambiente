@@ -1,13 +1,15 @@
-# Testes de regressão
+# Testes de regressão e homologação técnica
 
-Execute na raiz, em Windows PowerShell 5.1:
+Execute a partir da raiz em Windows PowerShell 5.1 e PowerShell 7:
 
 ```powershell
 .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
 ```
 
-Repita em PowerShell 7. O teste cria ZIPs e configurações sintéticos em diretório temporário; não lê config real, não abre navegador e remove somente seu próprio diretório temporário. Verifica parse, estados, regras de IF, erros, descoberta, resolução e equivalência do payload entre entrada nova e modo legado. A comparação direta com o commit baseline original e casos adicionais (histórico, UUIDs, DTD, injeção, UNC real, permissões, junctions, browser/teclado) ainda exigem complemento. A existência de testes não significa que foram executados.
+O teste cria ZIPs e configurações sintéticos em diretório temporário; não lê config real, não abre navegador e remove somente seu próprio diretório temporário. Precisa do commit baseline f088e188 no histórico Git local (clone normal ou fetch completo).
 
-## Regressão expandida
+Cobertura: parse, estados, IF, erros, histórico, UUIDs, DTD, injeção, paths absolutos/relativos, UNC sintático, reparse points (junction local), descoberta, overrides, motor isolado, migração segura PSD1 e comparação direta com funções do baseline. Confere payloads equivalentes legado/novo e geração de uma única V2.
 
-A suíte compara resultados com as funções extraídas por AST do commit original f088e188, exigindo que ele esteja disponível no histórico Git local (clone normal ou fetch completo). Cobre UUID, histórico, DTD, injeção e migrador PSD1. O job browser gera uma V2 sintética e usa Playwright apenas como dependência de teste da CI, com Edge instalado no runner. O portal e a auditoria não precisam de Node/npm nem internet. Consulte o resultado do workflow para confirmar execução; não confundir testes implementados com homologação do BC.
+O job browser gera uma V2 sintética e usa Playwright apenas como dependência de teste da CI, com Edge instalado no runner. Cobre navegação file://, filtros, links de ajuda, glossário, hover/foco/Escape/toque e viewport móvel. O portal e a auditoria não precisam de Node/npm nem internet. Consulte o run associado ao commit efetivamente utilizado.
+
+Pendências de homologação: UNC real e permissões corporativas, abertura automática no ambiente do operador, revisão visual humana, validação funcional no BC e política organizacional. Os testes sintéticos não certificam esses pontos.
