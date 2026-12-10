@@ -16,6 +16,7 @@ function New-HtmlReport {
 # não por uma verificação Test-Path separada da abertura.
 function Save-HtmlReport {
     param([string]$Directory,[string]$Stem,[string]$Html)
+    Assert-SafeReportDirectory -Directory $Directory
     $encoding = New-Object Text.UTF8Encoding($true)
     $bytes = $encoding.GetBytes($Html)
     $preamble = $encoding.GetPreamble()
@@ -41,5 +42,28 @@ function Save-HtmlReport {
             throw
         }
         return $path
+    }
+}
+
+
+# Verifica ancestrais existentes antes de criar diretórios de saída.
+# Não seguir junctions/symlinks conhecidos para gravar relatórios.
+function Assert-SafeReportDirectory {
+    param([string]$Directory)
+    $current = [IO.Path]::GetFullPath($Directory)
+    while ($current) {
+        try {
+            $item = Get-Item -LiteralPath $current -Force -ErrorAction Stop
+        } catch [System.Management.Automation.ItemNotFoundException] {
+            $item = $null
+        }
+        if ($null -ne $item) {
+            if (-not $item.PSIsContainer) { throw "Caminho de relatorio nao e diretorio: $current" }
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Reparse point na saida de relatorios: $current"
+            }
+        }
+        $parent = [IO.Directory]::GetParent($current)
+        $current = if ($null -ne $parent) { $parent.FullName } else { $null }
     }
 }

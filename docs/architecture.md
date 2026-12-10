@@ -27,3 +27,5 @@ O módulo de utilização conserva o contrato e comportamento anteriores. CI ant
 A apresentação deriva o resumo de evidência exclusivamente de `executionStatus`, `directoryErrors` e `folders[].counts.DefinitionsRead` do contrato v1. Não altera contagens, classificações, filtros ou códigos de saída. O componente de clipboard aceita código comum com quebras preservadas e expressões Skye com transformação específica para linha única.
 
 A persistência do relatório utiliza criação exclusiva (`CreateNew`) e sufixo em colisão. `New-HtmlReport` continua puro; `Save-HtmlReport` é responsável apenas pela gravação local, sem alterar o contrato do motor. O diagnóstico isolado verifica novamente os metadados do diretório antes de enumerá-lo. Essas proteções não constituem isolamento contra alterações simultâneas maliciosas do sistema de arquivos.
+
+Antes de criar a pasta de saída e de salvar o HTML, são verificados os ancestrais existentes quanto a reparse points. O glossário utiliza busca local no catálogo de termos já carregado, sem indexador, servidor ou dependência externa. Links por âncora continuam funcionais mesmo com filtro ativo.

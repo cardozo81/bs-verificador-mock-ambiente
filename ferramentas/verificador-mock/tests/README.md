@@ -15,3 +15,5 @@ O job browser gera um relatório sintético e usa Playwright apenas como depend�
 Pendências de homologação: UNC real e permissões corporativas, abertura automática no ambiente do operador, revisão visual humana, validação funcional no BC e política organizacional. Os testes sintéticos não certificam esses pontos.
 
 A suíte também verifica o diagnóstico de caminhos por metadados e ausência de escrita/relatório em ValidatePathsOnly. Quando BC_TEST_REPORT está definido, gera uma fixture HTML adicional com sufixo `.sem-dados.html` para testar no Edge a apresentação sem evidência, além do relatório parcial. O teste de clipboard verifica a preservação das quebras do modelo PSD1.
+
+Regressões adicionais: colisões de nomes de relatório, proteção do destino contra junctions, rejeição explícita de escopos indisponíveis e pesquisa do glossário com/sem acentos e navegação por âncoras.

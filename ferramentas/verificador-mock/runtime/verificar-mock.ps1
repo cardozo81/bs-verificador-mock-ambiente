@@ -175,7 +175,10 @@ try {
         $safeEnvironmentName = 'ENV'
     }
     $reportDirectory = Join-Path $reportRoot $safeEnvironmentName
+    . (Join-Path $scriptDirectory 'apresentacao\relatorio.ps1')
+    Assert-SafeReportDirectory -Directory $reportDirectory
     New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
+    Assert-SafeReportDirectory -Directory $reportDirectory
 
     $writeProbe = Join-Path $reportDirectory ('.write-check-' + [Guid]::NewGuid().ToString('N'))
     $probeStream = [IO.File]::Open($writeProbe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
@@ -188,7 +191,6 @@ try {
     $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
-    . (Join-Path $scriptDirectory 'apresentacao\relatorio.ps1')
     $html = New-HtmlReport -Payload $result -ManualHref $manualHref
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'

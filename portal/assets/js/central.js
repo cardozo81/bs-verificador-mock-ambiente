@@ -83,6 +83,29 @@
    });
  }
  const list=document.getElementById('termos');if(list){
-  for(const term of window.BC_TERMOS||[]){const article=document.createElement('article');article.className='card';article.id=term.id;const h=document.createElement('h2');h.textContent=term.nome;const p=document.createElement('p');p.textContent=term.detalhe;const a=document.createElement('a');a.href=base+term.link;a.textContent='Procedimento relacionado';article.append(h,p,a);list.append(article);}
+  const terms=window.BC_TERMOS||[];
+  const normalize=value=>String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const entries=[];
+  for(const term of terms){const article=document.createElement('article');article.className='card';article.id=term.id;const h=document.createElement('h2');h.textContent=term.nome;const p=document.createElement('p');p.textContent=term.detalhe;const a=document.createElement('a');a.href=base+term.link;a.textContent='Procedimento relacionado';article.append(h,p,a);list.append(article);entries.push({article,text:normalize([term.id,term.nome,term.resumo,term.detalhe].join(' '))});}
+  const search=document.getElementById('term-search'),clear=document.getElementById('term-clear'),count=document.getElementById('term-count'),empty=document.getElementById('term-empty'),panel=document.getElementById('glossary-search');
+  if(search&&clear&&count&&empty&&panel){
+    panel.hidden=false;
+    function filter(){
+      const words=normalize(search.value).trim().split(/\s+/).filter(Boolean);
+      let visible=0;
+      for(const entry of entries){const show=words.every(word=>entry.text.includes(word));entry.article.hidden=!show;if(show)visible++;}
+      count.textContent=visible+' de '+entries.length+' termos';
+      empty.hidden=visible!==0;
+    }
+    search.addEventListener('input',filter);
+    clear.addEventListener('click',()=>{search.value='';filter();search.focus();});
+    function revealAnchor(){
+      let id;try{id=decodeURIComponent(location.hash.slice(1));}catch(_){return;}
+      const entry=entries.find(x=>x.article.id===id);
+      if(entry){if(entry.article.hidden){search.value='';filter();}entry.article.scrollIntoView();}
+    }
+    window.addEventListener('hashchange',revealAnchor);
+    filter();if(location.hash)revealAnchor();
+  }
  }
 })();

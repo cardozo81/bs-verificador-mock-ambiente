@@ -201,6 +201,11 @@ try {
         $directDiagnostic=Get-AuditPathDiagnostic -Path $junction
         Assert-Equal $directDiagnostic.Status 'ReparsePoint' 'Diagnostico independente bloqueia junction'
         Assert-Equal $directDiagnostic.ZipCount 0 'Nenhum ZIP externo enumerado'
+        . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+        Assert-Throws { Assert-SafeReportDirectory -Directory $junction } 'Bloqueia junction na saida'
+        Assert-Throws { Assert-SafeReportDirectory -Directory (Join-Path $junction 'novo') } 'Bloqueia ancestral junction na saida'
+        Assert-Throws { Save-HtmlReport -Directory $junction -Stem 'nao-gravar' -Html 'fixture' } 'Gravacao isolada bloqueia junction'
+        Assert-True (-not (Test-Path (Join-Path $outside 'nao-gravar.html'))) 'Nenhum relatorio externo criado'
         Assert-True (-not ($protected.Paths -contains $outside)) 'Nao atravessar junction'
         $partial=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($junction) -DirectoryErrors $protected.Errors
         Assert-Equal $partial.executionStatus 'Parcial' 'Junction causa cobertura parcial'
@@ -243,6 +248,11 @@ try {
     [IO.File]::WriteAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'),$config,[Text.Encoding]::UTF8)
     $entry=Join-Path $sandbox "$rt\verificar-mock.ps1"
     $shell=(Get-Process -Id $PID).Path
+    foreach ($unsupported in @('Endpoints','Ambos')) {
+        & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Scope $unsupported -NoOpen
+        Assert-Equal $LASTEXITCODE 1 "Escopo indisponivel: $unsupported"
+        Assert-True (-not (Test-Path (Join-Path $sandbox "$rt\relatorios"))) 'Escopo indisponivel nao gera relatorio'
+    }
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -ValidatePathsOnly
     Assert-Equal $LASTEXITCODE 0 'Validação de caminhos'
     Assert-True (-not (Test-Path (Join-Path $sandbox "$rt\relatorios"))) 'Validacao nao gera relatorio'
