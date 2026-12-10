@@ -40,7 +40,7 @@ function Get-EndpointProperty {
 }
 function Get-EndpointDefinitionResult {
     param([string]$Path,[string]$Identifier)
-    $result = [ordered]@{ zip=$Path; zipName=[IO.Path]::GetFileName($Path); name=''; modelType=''; eligible=$false; read=$false; status='ForaEscopo'; classification='Indeterminado'; nameCheck=$null; findings=@(); endpoints=@(); error=''; warnings=@() }
+    $result = [ordered]@{ zip=$Path; zipName=[IO.Path]::GetFileName($Path); name=''; modelType=''; eligible=$false; purpose='Indeterminada'; mockDeclared=$false; evidence=@(); read=$false; status='ForaEscopo'; classification='Indeterminado'; nameCheck=$null; findings=@(); endpoints=@(); error=''; warnings=@() }
     try {
         $package = Read-BcDefinitionPackage -Path $Path
         if ($package.diagnostics.status -ne 'Read') {
@@ -67,16 +67,19 @@ function Get-EndpointDefinitionResult {
             return $result
         }
         if ($result.modelType -ine 'api') {
+            if (-not $identityMissing) { $result.purpose='NaoAplicavel' }
             if ($inside) { $result.warnings += 'EMC-008: non-api Definition inside API.' }
             return $result
         }
         $result.eligible = $true
+        $result.mockDeclared = $hasIdentifier
         $result.status = 'Concluido'
         if ([string]::IsNullOrWhiteSpace($result.name)) {
             $result.nameCheck = [ordered]@{classification='Indeterminado';rule=$null;value=$result.name;guidance='Nome da Definition nao identificado.'}
             $result.status='Parcial'
             # Missing identity already reported by the shared structural reader.
-        } else { $result.nameCheck = Get-EndpointNameCheck $result.name $Identifier 'EMC-001' 'EMC-002' }
+        } elseif ($hasIdentifier) { $result.purpose='MockDeclarado'; $result.nameCheck = Get-EndpointNameCheck $result.name $Identifier 'EMC-001' 'EMC-002' }
+        else { $result.nameCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$result.name;guidance=''} }
         if ($result.nameCheck.rule) { $result.findings += $result.nameCheck }
         foreach ($attribute in @($root.SelectNodes('.//ProductPolicyAttribute') | Where-Object { $_.GetAttribute('type') -ieq 'RESTEndpoint' })) {
             $properties = [ordered]@{}
@@ -84,20 +87,38 @@ function Get-EndpointDefinitionResult {
                 $properties[$key] = Get-EndpointProperty $attribute $key
             }
             $name = $attribute.GetAttribute('name')
+            $nameHasMock = $name.IndexOf($Identifier,[StringComparison]::OrdinalIgnoreCase) -ge 0
+            $pathHasMock = $properties.servicePath.state -eq 'Presente' -and ([string]$properties.servicePath.value).IndexOf($Identifier,[StringComparison]::OrdinalIgnoreCase) -ge 0
+            if ($nameHasMock) { $result.evidence += [ordered]@{ endpoint=$name; property='name'; value=$name } }
+            if ($pathHasMock) { $result.evidence += [ordered]@{ endpoint=$name; property='servicePath'; value=$properties.servicePath.value } }
             $nameCheck = Get-EndpointNameCheck $name $Identifier 'EMC-003' 'EMC-004'
+            if ($nameCheck.rule -eq 'EMC-003') { $nameCheck.classification='DesvioLeve' }
             $pathCheck = if ($properties.servicePath.state -in @('Duplicado','EstruturaDesconhecida')) {
                 [ordered]@{ classification='Indeterminado'; rule=$null; value=$null; guidance='Resolva a ambiguidade de servicePath.' }
             } else { Get-EndpointNameCheck ([string]$properties.servicePath.value) $Identifier 'EMC-005' 'EMC-006' -Route }
+            if (-not $hasIdentifier) {
+                $nameCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$name;guidance=''}
+                if ($pathCheck.classification -ne 'Indeterminado') { $pathCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$properties.servicePath.value;guidance=''} }
+            }
+            if ([string]::IsNullOrWhiteSpace($name)) { $nameCheck=[ordered]@{classification='Indeterminado';rule=$null;value=$name;guidance='Nome RESTEndpoint nao identificado.'}; $result.status='Parcial' }
             $diagnostics = @(foreach ($key in $properties.Keys) { if ($properties[$key].state -ne 'Presente') { "$key : $($properties[$key].state)" } })
             if ($pathCheck.classification -eq 'Indeterminado') { $result.status='Parcial' }
             $checks = @($nameCheck,$pathCheck)
-            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; classification=(Get-EndpointSeverity $checks); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
+            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; classification=$(if (-not $hasIdentifier -and $result.status -ne 'Parcial') {'NaoAplicavel'} else {Get-EndpointSeverity $checks}); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
+        }
+        if (-not $identityMissing -and -not $hasIdentifier) {
+            if ($result.evidence.Count -gt 0) {
+                $result.purpose='PossivelInconsistencia'
+                $result.nameCheck=[ordered]@{classification='DesvioLeve';rule='EMC-001';value=$result.name;guidance='Nome sem identificador de mock, mas existem evidencias internas. Revise a finalidade.'}
+                $result.findings += $result.nameCheck
+            } elseif ($result.status -eq 'Concluido' -and $result.endpoints.Count -gt 0) { $result.purpose='ApiConvencional' }
         }
         if ($result.endpoints.Count -eq 0) {
             if ($result.status -ne 'Parcial') { $result.status='SemDados' }
             $result.warnings += 'No supported RESTEndpoint found.'
         }
         $result.classification = Get-EndpointSeverity (@($result.nameCheck)+@($result.endpoints)+@($result.findings))
+        if ($result.purpose -eq 'ApiConvencional' -and $result.classification -eq 'Aderente') { $result.classification='NaoAplicavel' }
         if ($result.status -ne 'Concluido' -and $result.classification -eq 'Aderente') { $result.classification='Indeterminado' }
     } catch {
         $result.status='Parcial'
