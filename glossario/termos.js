@@ -235,7 +235,7 @@ window.BC_TERMOS = [
     "id": "servicepath",
     "nome": "servicePath",
     "resumo": "Rota declarada no atributo RESTEndpoint.",
-    "detalhe": "O identificador deve iniciar a rota após a barra estrutural.",
+    "detalhe": "Nos mocks declarados, o identificador deve iniciar a rota após a barra estrutural. APIs convencionais não estão sujeitas a essa regra.",
     "link": "manuais/configuracao-endpoints-mock/index.html#nomenclatura"
   },
   {
@@ -248,8 +248,22 @@ window.BC_TERMOS = [
   {
     "id": "desvio-leve",
     "nome": "Desvio leve",
-    "resumo": "Identificador presente fora da posição padronizada.",
-    "detalhe": "Classificação amarela, não prova funcionamento.",
+    "resumo": "Achado de menor severidade, conforme a regra e a finalidade.",
+    "detalhe": "Inclui posição inadequada, ausência do identificador no nome RESTEndpoint de mock declarado ou possível inconsistência EMC-001. Não prova funcionamento.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
+  },
+  {
+    "id": "finalidade-mock",
+    "nome": "Finalidade de mock",
+    "resumo": "Contexto negocial distinto do tipo técnico API.",
+    "detalhe": "Declarada pelo nome lógico; evidências internas sem declaração indicam possível inconsistência. Ausência de evidências em inspeção suficiente identifica API convencional.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#escopo"
+  },
+  {
+    "id": "nao-aplicavel",
+    "nome": "Não aplicável",
+    "resumo": "Regra negocial fora do contexto avaliado.",
+    "detalhe": "Não equivale a aderência; APIs convencionais não são contabilizadas como mocks aderentes.",
     "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
   }
 ];
