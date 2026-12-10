@@ -68,7 +68,7 @@ function Get-EndpointDefinitionResult {
             return $result
         }
         if ($result.modelType -ine 'api') {
-            if (-not $identityMissing) { $result.purpose='NaoAplicavel' }
+            if (-not $identityMissing) { $result.purpose='NaoAplicavel'; if ($result.classification -ne 'Critico') { $result.classification='NaoAplicavel' } }
             if ($inside) { $result.warnings += 'EMC-008: non-api Definition inside API.' }
             return $result
         }
@@ -105,13 +105,15 @@ function Get-EndpointDefinitionResult {
                 if ($identityMissing) {
                     $nameCheck.classification='Indeterminado'; $nameCheck.guidance='Finalidade nao identificada.'
                     $pathCheck.classification='Indeterminado'; $pathCheck.guidance='Finalidade nao identificada.'
-                } elseif ($properties.servicePath.state -in @('Ausente','Vazio')) {
+                } elseif ($properties.servicePath.state -in @('Ausente','Vazio') -or [string]::IsNullOrWhiteSpace([string]$properties.servicePath.value)) {
                     $pathCheck.classification='Indeterminado'; $pathCheck.guidance='servicePath ausente ou vazio; evidencia incompleta.'
                 }
             }
             if ([string]::IsNullOrWhiteSpace($name)) { $nameCheck=[ordered]@{classification='Indeterminado';rule=$null;value=$name;guidance='Nome RESTEndpoint nao identificado.'}; $result.status='Parcial' }
             $diagnostics = @(foreach ($key in $properties.Keys) { if ($properties[$key].state -ne 'Presente') { "$key : $($properties[$key].state)" } })
             if ($pathCheck.classification -eq 'Indeterminado') { $result.status='Parcial' }
+            if ([string]::IsNullOrWhiteSpace($name)) { $result.warnings += "EMC-008: RESTEndpoint #$endpointIndex name missing." }
+            if ($properties.servicePath.state -ne 'Presente' -or [string]::IsNullOrWhiteSpace([string]$properties.servicePath.value)) { $result.warnings += "EMC-008: RESTEndpoint #$endpointIndex servicePath incomplete ($($properties.servicePath.state))." }
             $checks = @($nameCheck,$pathCheck)
             $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; endpointIndex=$endpointIndex; mockRulesApplicable=$hasIdentifier; classification=(Get-EndpointSeverity $checks); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
         }
@@ -120,7 +122,7 @@ function Get-EndpointDefinitionResult {
                 $result.purpose='PossivelInconsistencia'
                 $result.nameCheck=[ordered]@{classification='DesvioLeve';rule='EMC-001';value=$result.name;guidance='Nome sem identificador de mock, mas existem evidencias internas. Revise a finalidade.'}
                 $result.findings += $result.nameCheck
-            } elseif ($result.status -eq 'Concluido') { $result.purpose='ApiConvencional' }
+            } elseif ($result.status -eq 'Concluido' -and $result.endpoints.Count -gt 0) { $result.purpose='ApiConvencional' }
         }
         if ($result.endpoints.Count -eq 0) {
             if ($result.status -ne 'Parcial') { $result.status='SemDados' }
@@ -133,7 +135,7 @@ function Get-EndpointDefinitionResult {
         $result.status='Parcial'
         $result.error=$_.Exception.Message
         $result.warnings += 'EMC-008: structural read failed.'
-        $result.classification='Indeterminado'
+        if ($result.classification -ne 'Critico' -and -not @($result.findings | Where-Object { $_.classification -eq 'Critico' }).Count) { $result.classification='Indeterminado' } else { $result.classification='Critico' }
     }
     $result
 }
