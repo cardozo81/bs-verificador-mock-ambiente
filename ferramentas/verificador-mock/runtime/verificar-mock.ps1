@@ -176,18 +176,18 @@ try {
     $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
-    . (Join-Path $scriptDirectory 'apresentacao\relatorio-v2.ps1')
-    $htmlV2 = New-HtmlReportV2 -Payload $result -ManualHref $manualHref
+    . (Join-Path $scriptDirectory 'apresentacao\relatorio.ps1')
+    $html = New-HtmlReport -Payload $result -ManualHref $manualHref
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $reportStemV2 = 'relatorio-mock-{0}-{1}-v2' -f $safeEnvironmentName, $timestamp
-    $reportPathV2 = Join-Path $reportDirectory ($reportStemV2 + '.html')
-    $suffixV2 = 1
-    while (Test-Path -LiteralPath $reportPathV2) {
-        $reportPathV2 = Join-Path $reportDirectory ('{0}-{1}.html' -f $reportStemV2, $suffixV2)
-        $suffixV2++
+    $reportStem = 'relatorio-mock-{0}-{1}' -f $safeEnvironmentName, $timestamp
+    $reportPath = Join-Path $reportDirectory ($reportStem + '.html')
+    $suffix = 1
+    while (Test-Path -LiteralPath $reportPath) {
+        $reportPath = Join-Path $reportDirectory ('{0}-{1}.html' -f $reportStem, $suffix)
+        $suffix++
     }
-    [System.IO.File]::WriteAllText($reportPathV2, $htmlV2, [System.Text.Encoding]::UTF8)
+    [System.IO.File]::WriteAllText($reportPath, $html, [System.Text.Encoding]::UTF8)
 
     $finalCounts = $result.counts
     Write-Host ''
@@ -197,10 +197,10 @@ try {
         $finalCounts.Inactive,
         $finalCounts.WithoutAttribute,
         ($finalCounts.Errors + $result.directoryErrors))
-    Write-Host ('Relatório V2 salvo em: {0}' -f $reportPathV2)
+    Write-Host ('Relatório de auditoria salvo em: {0}' -f $reportPath)
     if (-not $NoOpen) {
-        Start-Process -FilePath $reportPathV2
-        Write-Host 'Relatório V2 aberto no navegador padrão.'
+        Start-Process -FilePath $reportPath
+        Write-Host 'Relatório de auditoria aberto no navegador padrão.'
     }
 
     $hasErrors = ($finalCounts.Errors -gt 0) -or

@@ -175,7 +175,7 @@ function New-MockUsagePayload {
         scope = 'Utilizacao'
         discovery = $Discovery
         coverage = $Coverage
-        documentationVersion = '0.2'
+        documentationVersion = '0.3'
         environment = $EnvironmentName
         attribute = $AttributeName
         start = Format-DirectoryDateTime $StartedAt

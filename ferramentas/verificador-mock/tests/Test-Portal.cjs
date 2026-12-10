@@ -19,6 +19,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.locator('#nav a').count(),5);
   await page.locator('#nav').getByText('Utilização de mocks',{exact:true}).click();
   await page.waitForURL('**/manuais/utilizacao-mocks/index.html');
+  assert.equal(await page.locator('#sintaxe-padrao code').textContent(),"%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')",'Sintaxe original preservada em uma linha');
   const term=page.locator('[data-term]').first();
   const trigger=term.locator('button');
   await trigger.hover();
@@ -31,6 +32,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.waitForURL('**/glossario/index.html#*');
   assert.equal(await page.locator('#termos article').count(),30);
   await page.goto(pathToFileURL(report).href);
+  assert.equal(await page.title(),'Verificador de mock | Relatório de auditoria');
   await page.locator('#results .definition').first().waitFor();
   const total=await page.locator('#results .definition').count();
   assert(total>10);
@@ -71,6 +73,6 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await touch.close();
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
-  console.log('PASS: portal file://, glossário, hover/foco/Escape/toque, filtros V2, injeção, ajuda e viewport móvel; sem solicitações HTTP.');
+  console.log('PASS: portal file://, glossário, hover/foco/Escape/toque, filtros do relatório, injeção, ajuda e viewport móvel; sem solicitações HTTP.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

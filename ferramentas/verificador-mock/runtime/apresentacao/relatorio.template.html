@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Verificador de mock | Relatório V2</title>
+<title>Verificador de mock | Relatório de auditoria</title>
 <style>
 :root{--nav:#18374f;--ink:#20394b;--muted:#607586;--bg:#f3f6f9;--line:#dce5ec;--accent:#176f83;--soft:#eaf4f6;--red:#a22c40;--redbg:#fff1f2;--amber:#865d1a;--amberbg:#fff7e8;--green:#246b5c;--greenbg:#eaf6f1;--white:#fff}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);font:14px/1.5 'Segoe UI',Arial,sans-serif;color:var(--ink)}button,input,select{font:inherit;color:inherit}button,a,summary{cursor:pointer}button{background:var(--white);border:1px solid #c9d7df;border-radius:7px;padding:9px 13px;font-weight:600}button:hover{background:var(--soft);border-color:var(--accent)}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}h1,h2,h3,h4,p{margin:0}h1{font-size:28px;letter-spacing:-.8px;line-height:1.2}h2{font-size:22px;letter-spacing:-.35px}h3{font-size:16px}h4{font-size:14px}small,.muted{color:var(--muted)}code,pre{font:12px/1.55 Consolas,'Courier New',monospace;white-space:pre-wrap;overflow-wrap:anywhere}pre{margin:0;padding:12px;background:#f5f8fa;border:1px solid var(--line);border-radius:7px;min-height:20px;tab-size:4}mark{background:#ffe3a0;color:#553b12;border-radius:3px;padding:0 2px}[hidden]{display:none!important}
@@ -18,7 +18,7 @@
 <body>
 <div class="shell">
 <aside class="sidebar">
-  <div class="brand"><span class="logo">BS</span><div><strong>Verificador de mock</strong><small>Relatório técnico · V2</small></div></div>
+  <div class="brand"><span class="logo">BS</span><div><strong>Verificador de mock</strong><small>Relatório técnico</small></div></div>
   <nav><div class="nav-title">UTILIZAÇÃO DE MOCKS</div>
     <a class="current" href="#visao"><span class="nav-num">01</span>Visão geral</a>
     <a href="#diretorios"><span class="nav-num">02</span>Diretórios</a>
@@ -85,7 +85,7 @@
       <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Central BC 0.2, Utilização de mocks. Esta ajuda permanece disponível offline.</p>
     </div>
   </section>
-  <footer class="footer">Relatório V2 · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
+  <footer class="footer">Relatório de auditoria · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
 </main></div>
 <script type="application/octet-stream" id="report-data">__REPORT_DATA_BASE64__</script>
 <script>
@@ -93,6 +93,7 @@
 const $ = id => document.getElementById(id);
 const data = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
 $('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(data.coverage||'Não informada');
+if(data.counts.DefinitionsRead===0) $('coverage').append(document.createTextNode(' · Nenhuma Definition lida; sem evidência de aderência.'));
 const allowedManualLinks=['../../../../../manuais/utilizacao-mocks/index.html','../../../manuais/utilizacao-mocks/index.html'];
 if(allowedManualLinks.includes(data.manualHref)) {
  $('manual-link').href=data.manualHref;

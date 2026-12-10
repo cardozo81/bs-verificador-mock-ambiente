@@ -1,6 +1,6 @@
 # Central de Padrões Técnicos BC
 
-Portal local de documentação técnica e auditoria de utilização de mocks em Definitions Skye. Nome provisório. A V2 é a única saída de auditoria. Não há servidor ou instalação de módulos externos.
+Portal local de documentação técnica e auditoria de utilização de mocks em Definitions Skye. Nome provisório. O relatório de auditoria é a única saída; seu layout deriva da antiga V2, agora promovida ao formato primário. Não há servidor ou instalação de módulos externos.
 
 ## Atualização segura da cópia existente
 
@@ -37,13 +37,13 @@ Abra o inventário PSD1 e configure os caminhos externos reais. Transcreva cada 
 
 Antes de auditar, confira os caminhos: ` .\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -ValidatePathsOnly`. Para listar subpastas inclua -Discovery Recursiva. O modelo config.example.psd1 documenta directoryOverrides opcional.
 
-Selecione ambiente. Somente utilização está disponível. O novo HTML V2 é salvo em ferramentas/verificador-mock/runtime/relatorios/<AMBIENTE>/ e aberto automaticamente. A opção -NoOpen destina-se a testes. Se precisar da entrada legada, restaure o JSON local do backup somente se não existir e execute .\runtime\verificar-mock.ps1; saída histórica continua em runtime/relatorios/. Não sobrescreva arquivos existentes.
+Selecione ambiente. Somente utilização está disponível. O HTML do relatório primário é salvo em ferramentas/verificador-mock/runtime/relatorios/<AMBIENTE>/ e aberto automaticamente. A opção -NoOpen destina-se a testes. Se precisar da entrada legada, restaure o JSON local do backup somente se não existir e execute .\runtime\verificar-mock.ps1; saída histórica continua em runtime/relatorios/. Não sobrescreva arquivos existentes.
 
 ## Uso
 
 1. Abra index.html ou iniciar.ps1. Consulte Manuais > Utilização de mocks.
 2. Configure ambientes e diretórios, consulte Ferramentas > Auditoria de Mocks.
-3. Execute no PowerShell, selecione ambiente e descoberta; examine V2, filtros e ajuda.
+3. Execute no PowerShell, selecione ambiente e descoberta; examine o relatório, filtros e ajuda.
 4. Corrija no BC, exporte e repita. Teste funcionalmente em ambiente autorizado.
 
 ## Limites e fontes
@@ -52,7 +52,7 @@ A análise estática não executa serviços nem certifica conformidade. Código 
 
 ## Contrato e ajuda contextual
 
-O motor de utilização oferece Invoke-MockUsageAudit, independente da gravação HTML; ver docs/contrato-motores.md. A V2 incorpora ações de correção por classificação e links para os procedimentos correspondentes. Arquivos não ZIP são registrados como ignorados, sem serem abertos. Diretórios vazios exigem revisão de cobertura.
+O motor de utilização oferece Invoke-MockUsageAudit, independente da gravação HTML; ver docs/contrato-motores.md. O relatório incorpora ações de correção por classificação e links para os procedimentos correspondentes. Arquivos não ZIP são registrados como ignorados, sem serem abertos. Diretórios vazios exigem revisão de cobertura.
 
 ## Migração automática opcional
 
@@ -64,3 +64,5 @@ Antes de criar qualquer PSD1 manualmente, use o JSON do backup externo. O migrad
 ```
 
 Revise os ambientes migrados, incluindo listas vazias (não executáveis até preencher definitions). Resources não é inventado. A migração não testa acesso aos diretórios. Execute a validação de caminhos separadamente.
+
+Os novos arquivos seguem o nome `relatorio-mock-<AMBIENTE>-<DATA>-<HORA>.html`, sem sufixo de versão. Relatórios históricos permanecem intactos.

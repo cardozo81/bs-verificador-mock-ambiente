@@ -10,3 +10,7 @@ Para as regras verificadas: docs/business-rules.md e motor.ps1. O manual usa 0/1
 - https://wiremock.org/docs/request-matching/ — correspondência de requisições; não define sintaxe do BC.
 - https://www.w3.org/WAI/WCAG22/Understanding/content-on-hover-or-focus.html — referência de acessibilidade; não certifica conformidade integral.
 - https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/import-powershelldatafile — importação de dados PSD1.
+
+## Sintaxe preservada
+
+O modelo parametrizado do arquivo mock.html, fornecido junto às imagens, foi reintegrado ao manual. O Word apresenta rawVaue na primeira referência; o HTML de referência já usa rawValue nas duas. A expressão é apresentada em uma linha para cópia, mantendo os três identificadores brick_definition, endpoint_mock e endpoint_original e a condição inicial 0. Exemplos concretos são adicionais e não substituem o modelo original.
