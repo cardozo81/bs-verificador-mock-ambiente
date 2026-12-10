@@ -73,6 +73,42 @@ try {
     New-EndpointFixture (Join-Path $empty 'empty.zip') '<Product name="MockEmpty" modelType="api"/>'
     $emptyResult=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($empty)
     Assert-EndpointTest ($emptyResult.executionStatus -eq 'SemDados' -and $emptyResult.counts.eligibleDefinitions -eq 1 -and $emptyResult.counts.auditedDefinitions -eq 0) 'API without RESTEndpoints is not an audited API'
+    # Full eligibility matrix and independent naming/property checks.
+    $matrixRoot=Join-Path $temporary 'matrix-full\definitions'
+    $inside=Join-Path $matrixRoot 'API'
+    $other=Join-Path $matrixRoot 'API_Test'
+    New-Item -ItemType Directory -Path $inside,$other -Force | Out-Null
+    $cases=@(
+        @{dir=$inside;name='MockInside';type='api';eligible=$true;scope=$false},
+        @{dir=$inside;name='Inside';type='api';eligible=$true;scope=$false},
+        @{dir=$other;name='MockOutsideApi';type='api';eligible=$false;scope=$true},
+        @{dir=$other;name='OutsideApi';type='api';eligible=$false;scope=$false},
+        @{dir=$inside;name='MockGeneric';type='generic';eligible=$false;scope=$false},
+        @{dir=$other;name='MockOutsideGeneric';type='generic';eligible=$false;scope=$true},
+        @{dir=$other;name='OutsideGeneric';type='generic';eligible=$false;scope=$false}
+    )
+    foreach($case in $cases){
+        $file=Join-Path $case.dir ($case.name+'.zip')
+        New-EndpointFixture $file ('<Product name="'+$case.name+'" modelType="'+$case.type+'"><ProductPolicyAttribute name="OperationMock" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/operation/mock</Info></ProductBackendInfo></ProductPolicyAttribute></Product>')
+        $actual=Get-EndpointDefinitionResult $file 'mock'
+        Assert-EndpointTest ($actual.eligible -eq $case.eligible) ('Eligibility: '+$case.name)
+        Assert-EndpointTest ((@($actual.findings | Where-Object {$_.rule -eq 'EMC-007'}).Count -gt 0) -eq $case.scope) ('Scope: '+$case.name)
+        if($case.eligible){
+            Assert-EndpointTest ($actual.endpoints.Count -eq 1 -and $actual.endpoints[0].nameCheck.rule -eq 'EMC-004' -and $actual.endpoints[0].pathCheck.rule -eq 'EMC-006') 'Independent prefix findings'
+        }else{Assert-EndpointTest ($actual.endpoints.Count -eq 0) 'Ineligible API must not be audited internally'}
+    }
+    $propertyFile=Join-Path $inside 'properties.zip'
+    New-EndpointFixture $propertyFile '<Product name="DomainMock" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info/></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.responseBody"><Info><unknown/></Info></ProductBackendInfo></ProductPolicyAttribute><ProductPolicyAttribute name="MockSecond" type="RESTEndpoint"/></Product>'
+    $propertyResult=Get-EndpointDefinitionResult $propertyFile 'mock'
+    Assert-EndpointTest ($propertyResult.nameCheck.rule -eq 'EMC-002' -and $propertyResult.findings.Count -eq 1) 'Definition finding is not multiplied'
+    Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.rule -eq 'EMC-003' -and $propertyResult.endpoints[0].pathCheck.rule -eq 'EMC-005') 'Missing identifiers'
+    Assert-EndpointTest ($propertyResult.endpoints[0].properties.servicePath.state -eq 'Vazio' -and $propertyResult.endpoints[0].properties.responseBody.state -eq 'EstruturaDesconhecida' -and $propertyResult.endpoints[1].properties.servicePath.state -eq 'Ausente') 'Property states'
+    Assert-EndpointTest ($propertyResult.endpoints[0].classification -eq 'Critico' -and $propertyResult.classification -eq 'Critico') 'Critical severity precedence'
+    # A compressed fixture exceeding the declared uncompressed XML limit.
+    $largeZip=Join-Path $inside 'oversize.zip'
+    New-EndpointFixture $largeZip ('<Product name="MockOversize" modelType="api">'+('x'*33554432)+'</Product>')
+    $oversize=Get-EndpointDefinitionResult $largeZip 'mock'
+    Assert-EndpointTest (-not $oversize.read -and $oversize.status -eq 'Parcial' -and $oversize.error -like '*32 MiB*') 'Reject oversized uncompressed XML'
     # Independent hostile archive fixtures; never access real paths or network.
     $security=Join-Path $temporary 'security\definitions\API'
     New-Item -ItemType Directory -Path $security -Force | Out-Null
