@@ -59,9 +59,13 @@
    const label=pre.dataset.copyLabel||'Copiar código';
    button.setAttribute('aria-label',label);button.title=label;
    const ns='http://www.w3.org/2000/svg';
-   const icon=document.createElementNS(ns,'svg');icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');icon.setAttribute('stroke-width','1.7');
-   const rect=document.createElementNS(ns,'rect');for(const [key,val] of Object.entries({x:8,y:8,width:12,height:12,rx:2}))rect.setAttribute(key,val);
-   const back=document.createElementNS(ns,'path');back.setAttribute('d','M16 5V4H6a2 2 0 0 0-2 2v10h1');back.setAttribute('stroke-linecap','round');icon.append(rect,back);
+   const icon=document.createElementNS(ns,'svg');
+   for(const [key,val] of Object.entries({'viewBox':'0 0 24 24','aria-hidden':'true','focusable':'false','fill':'none','stroke':'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))icon.setAttribute(key,val);
+   // Centered overlapping sheets: the conventional copy-to-clipboard symbol.
+   const front=document.createElementNS(ns,'rect');
+   for(const [key,val] of Object.entries({x:8,y:8,width:12,height:12,rx:2}))front.setAttribute(key,val);
+   const back=document.createElementNS(ns,'path');back.setAttribute('d','M16 5V4H6a2 2 0 0 0-2 2v10h1');
+   icon.append(back,front);button.append(icon);
    const status=document.createElement('span');status.className='copy-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
    wrapper.append(button,status);
    let timeout;
