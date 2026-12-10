@@ -378,9 +378,10 @@ $('critical-shortcut').addEventListener('click',()=>{resetFilters();$('invfilter
 $('expand').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=true;}));
 $('collapse').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=false;}));
 const navLinks=[...document.querySelectorAll('.sidebar nav a')];
-function updateNav(){let current='visao';for(const id of ['visao','diretorios','definitions','ajuda']) if($(id).getBoundingClientRect().top<=100)current=id;navLinks.forEach(a=>a.classList.toggle('current',a.getAttribute('href')==='#'+current));}
-window.addEventListener('scroll',updateNav,{passive:true});
-applyFilters(); updateNav();
+
+function updateNav(){let current='visao';for(const id of ['visao','diretorios','definitions','ajuda']) if($(id).getBoundingClientRect().top<=100)current=id;navLinks.forEach(a=>{const active=a.getAttribute('href')==='#'+current;a.classList.toggle('current',active);if(active)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});}
+if(report.engine!=='composicao'){window.addEventListener('scroll',updateNav,{passive:true});window.addEventListener('hashchange',updateNav);}
+applyFilters(); if(report.engine!=='composicao')updateNav();
 }
 </script>
 <script>
@@ -404,10 +405,19 @@ applyFilters(); updateNav();
  }
  if(report.failures.length){
   get('composition-failures').hidden=false;
+  const failureLink=node('a','','Falhas de execução');failureLink.href='#composition-failures';document.querySelector('.sidebar nav').append(failureLink);
   for(const f of report.failures)get('composition-alerts').append(alert(f.engine,f.message,''));
  }
+ function setupNavigation(){
+  const links=[...document.querySelectorAll('.sidebar nav a')].filter(a=>!a.hidden&&!a.closest('[hidden]'));
+  const sections=links.map(a=>get(a.hash.slice(1))).filter(n=>n&&!n.hidden&&!n.closest('[hidden]'));
+  function mark(id){for(const link of links){const active=link.hash==='#'+id;link.classList.toggle('current',active);if(active)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current');}}
+  function nav(){let active=sections[0]?.id;for(const section of sections)if(section.getBoundingClientRect().top<=100)active=section.id;if(window.scrollY>0&&window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-2)active=sections.at(-1)?.id;mark(active);}
+  for(const link of links)link.addEventListener('click',()=>mark(link.hash.slice(1)));
+  window.addEventListener('scroll',nav,{passive:true});window.addEventListener('hashchange',()=>{const id=location.hash.slice(1);if(sections.some(n=>n.id===id))mark(id);else nav();});nav();
+ }
  const e=report.endpoints;
- if(!e)return;
+ if(!e){setupNavigation();return;}
  get('endpoint-module').hidden=false;get('endpoint-nav').hidden=false;
  get('endpoint-status').textContent='Identificador: '+e.mockIdentifier+' · '+e.executionStatus+' · descoberta '+e.discovery+'. Aderência estática não comprova funcionamento.';
  const c=e.counts;
@@ -496,8 +506,7 @@ applyFilters(); updateNav();
  for(const input of controls.values())input.addEventListener(input.tagName==='INPUT'?'input':'change',render);
  get('endpoint-clear').onclick=()=>{for(const input of controls.values())input.value='';render();};
  render();
- const sections=['visao','diretorios','definitions','ajuda','endpoint-overview','endpoint-definitions','endpoint-diagnostics','composition-failures'].map(get).filter(n=>n&&!n.hidden&&!n.closest('[hidden]'));
- const nav=()=>{let active=sections[0]?.id;for(const section of sections)if(section.getBoundingClientRect().top<=100)active=section.id;for(const link of document.querySelectorAll('.sidebar nav a'))link.classList.toggle('current',link.hash==='#'+active);};window.addEventListener('scroll',nav,{passive:true});nav();
+ setupNavigation();
 })();
 </script>
 </body>
