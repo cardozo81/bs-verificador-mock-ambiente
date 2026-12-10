@@ -88,9 +88,9 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.evaluate(()=>{location.hash='httpinvoker';});
   await page.locator('#httpinvoker').waitFor({state:'visible'});
   assert.equal(await termSearch.inputValue(),'');
-  await termSearch.fill('definição');
+  await termSearch.fill('configuração');
   const accentCount=await page.locator('#termos article:visible').count();
-  await termSearch.fill('definicao');
+  await termSearch.fill('configuracao');
   assert(accentCount>0);
   assert.equal(await page.locator('#termos article:visible').count(),accentCount);
   await page.getByRole('button',{name:'Limpar',exact:true}).click();
