@@ -1,7 +1,7 @@
 name: Validar Central BC
 on:
   push:
-    branches: [estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock]
+    branches: [estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock, estudo/interpretacao-estrutural-definitions]
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,9 +14,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verificar baseline protegida
-        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock'
+        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock' || github.ref_name == 'estudo/interpretacao-estrutural-definitions'
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
+      - name: Testar contrato estrutural (powershell)
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        shell: powershell
+        run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Windows PowerShell 5.1
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
@@ -31,9 +35,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verificar baseline protegida
-        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock'
+        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock' || github.ref_name == 'estudo/interpretacao-estrutural-definitions'
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
+      - name: Testar contrato estrutural (pwsh)
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: PowerShell 7
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
@@ -48,7 +56,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verificar baseline protegida
-        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock'
+        if: github.ref_name == 'estudo/auditoria-configuracao-endpoints-mock' || github.ref_name == 'estudo/interpretacao-estrutural-definitions'
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: Gerar relatório sintético
