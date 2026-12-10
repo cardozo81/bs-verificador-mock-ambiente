@@ -67,11 +67,13 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await trigger.click();
   await term.getByRole('link',{name:'Ver glossário'}).click();
   await page.waitForURL('**/glossario/index.html#*');
-  assert.equal(await page.locator('#termos article').count(),36);
+  const expectedTerms=38;
+  assert.equal(await page.locator('#termos article').count(),expectedTerms);
+  for(const id of ['finalidade-mock','nao-aplicavel']) assert.equal(await page.locator('#'+id).count(),1,'New glossary term: '+id);
   const termSearch=page.getByRole('searchbox',{name:'Pesquisar termos'});
   await termSearch.fill('atributo');
   assert(await page.locator('#termos article:visible').count()>0);
-  assert(await page.locator('#termos article:visible').count()<36);
+  assert(await page.locator('#termos article:visible').count()<expectedTerms);
   await termSearch.fill('nao-existe-xyz');
   assert.equal(await page.locator('#termos article:visible').count(),0);
   assert.equal(await page.locator('#term-empty').isVisible(),true);
@@ -84,7 +86,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert(accentCount>0);
   assert.equal(await page.locator('#termos article:visible').count(),accentCount);
   await page.getByRole('button',{name:'Limpar',exact:true}).click();
-  assert.equal(await page.locator('#termos article:visible').count(),36);
+  assert.equal(await page.locator('#termos article:visible').count(),expectedTerms);
   await page.goto(pathToFileURL(path.join(root,'configuracoes/index.html')).href);
   const inventory=page.locator('pre[data-copy-label="Copiar modelo PSD1"]');
   const expectedInventory=await inventory.textContent();
