@@ -146,7 +146,14 @@ document.addEventListener('focusout',e=>{if(tipTarget(e)===tipOwner)delayTipHide
 reportTip.addEventListener('pointerenter',()=>clearTimeout(tipTimer));reportTip.addEventListener('pointerleave',delayTipHide);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hideReportTip();});
 document.addEventListener('pointerdown',e=>{const a=tipTarget(e);if(a){if(e.pointerType==='touch')showReportTip(a);}else if(!reportTip.contains(e.target))hideReportTip();});
-window.addEventListener('resize',hideReportTip);window.addEventListener('scroll',hideReportTip,{passive:true,capture:true});
+window.addEventListener('resize',hideReportTip);
+window.addEventListener('scroll',e=>{
+ if(!tipOwner||reportTip.contains(e.target))return;
+ // Keyboard focus can scroll its owner into view; keep the tooltip positioned.
+ if(tipOwner===document.activeElement){
+  const owner=tipOwner;hideReportTip();showReportTip(owner);
+ }else hideReportTip();
+},{passive:true,capture:true});
 
 if(data){
 $('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(data.coverage||'Não informada');

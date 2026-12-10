@@ -185,6 +185,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   for(const [tag,expected] of [[criticalTag,/EMC-00[1357]/],[minorTag,/EMC-00[246]/]]){
     const parent=tag.locator('xpath=ancestor::details[contains(@class,"endpoint-definition")][1]');
     await parent.evaluate(el=>el.open=true);
+    await tag.scrollIntoViewIfNeeded();
     await tag.focus();
     await page.locator('#report-tooltip:visible').waitFor();
     assert.match(await page.locator('#report-tooltip').textContent(),expected);
