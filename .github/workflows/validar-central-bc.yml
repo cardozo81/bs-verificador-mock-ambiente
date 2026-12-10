@@ -1,7 +1,7 @@
 name: Validar Central BC
 on:
   push:
-    branches: [estudo/portal-padroes-bc]
+    branches: [estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,9 @@ jobs:
           fetch-depth: 0
       - name: Windows PowerShell 5.1
         shell: powershell
-        run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+        run: |
+          .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+          .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
   powershell-7:
     runs-on: windows-latest
     steps:
@@ -25,7 +27,9 @@ jobs:
           fetch-depth: 0
       - name: PowerShell 7
         shell: pwsh
-        run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+        run: |
+          .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+          .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
   browser:
     runs-on: windows-latest
     steps:
