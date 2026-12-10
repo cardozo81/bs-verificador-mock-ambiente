@@ -88,6 +88,19 @@ O relatório primário, derivado da antiga V2, é a única saída gerada e não 
 
 ## Configuração de endpoints (EMC)
 
-Somente Product/@modelType igual a api, sem distinção de maiúsculas, determina elegibilidade interna dentro das raízes autorizadas. O nome do XML prevalece. A presença literal e o prefixo de mockIdentifier são verificados independentemente no nome da Definition (EMC-001/002), nome RESTEndpoint (003/004) e servicePath (005/006). Fora de definition(s)/API, nome com identificador gera EMC-007 independentemente da elegibilidade; o achado crítico permanece na classificação consolidada. APIs fora dessa organização continuam auditadas. EMC-008 é diagnóstico estrutural/de enquadramento, não nova regra crítica. Ausência de nome ou tipo não comprova aderência. Propriedades informativas não têm valores obrigatórios. Propriedades ambíguas não comprovam aderência. Aderente, DesvioLeve, Critico e Indeterminado não representam funcionamento. Ver manual de configuração e contrato independente.
+Somente Product/@modelType igual a api, sem distinção de maiúsculas, determina elegibilidade técnica. O nome lógico vem exclusivamente de Product/@name. API é tipo técnico; mock é finalidade. O identificador configurável é literal e comparado sem distinção de maiúsculas.
+
+| Regra | Aplicação | Resultado |
+|---|---|---|
+| EMC-001 | API sem identificador no nome, com evidência interna no nome RESTEndpoint ou servicePath | Desvio leve; possível inconsistência, sem impor regras de mock aos outros endpoints |
+| EMC-002 | Mock declarado com identificador fora do início do nome lógico | Desvio leve |
+| EMC-003 | Mock declarado com nome RESTEndpoint sem identificador | Desvio leve |
+| EMC-004 | Mock declarado com identificador fora do início do nome RESTEndpoint | Desvio leve |
+| EMC-005 | Mock declarado com servicePath sem identificador, ausente ou vazio | Crítico |
+| EMC-006 | Mock declarado com identificador fora do início da rota após a barra estrutural | Desvio leve |
+| EMC-007 | Nome lógico com identificador fora de definition(s)/API | Crítico, independente de elegibilidade |
+| EMC-008 | Diagnóstico estrutural ou de enquadramento | Limitação de cobertura, não novo crítico |
+
+APIs convencionais, sem declaração nem evidências internas, não são mocks aderentes ou não aderentes. Evidências são propriedades estruturadas de RESTEndpoint (nome e servicePath), não ocorrências em ZIP, comentários ou responseBody. Identidade ausente e propriedades ambíguas não comprovam aderência; estados ausente, vazio e ambíguo são preservados. A ausência de nome RESTEndpoint é indeterminada. Achados independentes são preservados; crítico prevalece sobre indeterminado, que prevalece sobre desvio leve. A classificação Não aplicável não representa aderência. A organização de diretórios e as regras de utilização permanecem independentes. Nenhuma classificação comprova funcionamento.
 
 A nomenclatura ilustrativa `<identificador_mock><nome_produto>` representa um prefixo configurável seguido do nome variável do produto. Nomes de produtos e operações de exemplos nunca são constantes de validação. Não se exige correspondência entre o sufixo do nome da Definition, nome do endpoint e servicePath; somente as regras EMC autorizadas se aplicam.
