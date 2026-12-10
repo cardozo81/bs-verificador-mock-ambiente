@@ -12,7 +12,7 @@ Cobertura: parse, estados, IF, erros, histórico, UUIDs, DTD, injeção, paths a
 
 O job browser gera um relatório sintético e usa Playwright apenas como dependência de teste da CI, com Edge instalado no runner. Cobre navegação file://, filtros, links de ajuda, glossário, hover/foco/Escape/toque e viewport móvel. O portal e a auditoria não precisam de Node/npm nem internet. Consulte o run associado ao commit efetivamente utilizado.
 
-Pendências de homologação: UNC real e permissões corporativas, abertura automática no ambiente do operador, revisão visual humana, validação funcional no BC e política organizacional. Os testes sintéticos não certificam esses pontos.
+Limites da certificação sintética: UNC real, permissões corporativas, abertura automática no ambiente do operador, validação funcional no BC e política organizacional não são certificados pela CI. Para o aceite desta fase, a revisão humana solicitada limita-se à estrutura e aparência dos HTMLs sintéticos; nenhuma varredura real é necessária.
 
 A suíte também verifica o diagnóstico de caminhos por metadados e ausência de escrita/relatório em ValidatePathsOnly. Quando BC_TEST_REPORT está definido, gera uma fixture HTML adicional com sufixo `.sem-dados.html` para testar no Edge a apresentação sem evidência, além do relatório parcial. O teste de clipboard verifica a preservação das quebras do modelo PSD1.
 
@@ -25,3 +25,7 @@ O teste Edge também percorre as páginas do catálogo, verifica unicidade de ID
 Test-AuditoriaEndpoints.ps1 cobre regras EMC, leitura protegida, formatos e escopos integrados com dados sintéticos. O job Edge recebe BC_TEST_ENDPOINT_REPORT para testar o relatório integrado e o escopo Endpoints isolado. Não execute a suíte contra ambientes reais. Código 2 esperado nos cenários parciais; a suíte retorna 0 apenas após todas as asserções.
 
 A CI da branch de endpoints verifica os blobs Git protegidos e a ancestralidade da origem autorizada. Isso não habilita proteção administrativa de branches nem comprova que as referências remotas continuam congeladas; confira-as separadamente. A suíte de endpoints inclui ZIP corrompido, XML ausente, múltiplos candidatos, XML malformado e DTD com entidade externa, com comparação SHA256 dos ZIPs antes/depois. O job Edge publica apenas quatro HTMLs sintéticos de caminhos explícitos, após sucesso dos testes, com retenção de 14 dias. O relatório integrado é bc-endpoint-report.html.
+
+## Evidências e limites da Fase 2
+
+A matriz vigente está em ../../../docs/aceite-fase-2.md (a partir deste diretório). Consulte o SHA e o run indicados, não apenas o status da branch. As suítes incluem matriz EMC, ZIP reparse point, isolamento dos motores, override, integridade do histórico, JSON/XML, pesquisa além de 2.000 linhas, clipboard integral, navegação, ícones compartilhados e carga de 200 Definitions/2.000 endpoints. A fixture de desempenho não é publicada; somente quatro HTMLs sintéticos são autorizados. Medidas de tempo e heap são observações do runner, não SLA. O cenário ACL é restrito a diretório descartável, com restauração em finally. A cobertura automatizada de acessibilidade não constitui certificação WCAG completa.
