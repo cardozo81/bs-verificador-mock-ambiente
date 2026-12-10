@@ -28,8 +28,6 @@ jobs:
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
   browser:
     runs-on: windows-latest
-    env:
-      BC_TEST_REPORT: ${{ runner.temp }}\bc-synthetic-report.html
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,10 +35,14 @@ jobs:
           fetch-depth: 0
       - name: Gerar relatório sintético
         shell: pwsh
-        run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+        run: |
+          $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
+          .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
       - name: Instalar biblioteca de teste (somente CI)
         shell: pwsh
         run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1
       - name: Testar portal e relatório em Edge
         shell: pwsh
-        run: node .\ferramentas\verificador-mock\tests\Test-Portal.cjs
+        run: |
+          $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
+          node .\ferramentas\verificador-mock\tests\Test-Portal.cjs

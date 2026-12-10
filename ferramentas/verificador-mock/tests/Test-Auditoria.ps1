@@ -163,6 +163,31 @@ try {
     Assert-Equal $discovery.Errors.Count 0 'Discovery'
     Assert-Equal (Get-AuditDirectories -Roots @((Join-Path $data 'inexistente'))).Errors.Count 1 'Cobertura parcial'
 
+    # Motor isolado, sem HTML, com cobertura sem dados e erros de descoberta.
+    . (Join-Path $repo "$rt\motores\utilizacao\auditoria.ps1")
+    $isolated=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($empty)
+    Assert-Equal $isolated.executionStatus 'SemDados' 'Sem dados nao significa aderencia'
+    Assert-Equal $isolated.counts.ZipFiles 0 'Motor isolado'
+    $outside=Join-Path $temp 'fora-do-escopo'
+    $junction=Join-Path $data 'junction'
+    New-Item -ItemType Directory -Path $outside | Out-Null
+    $null=New-Fixture $outside 'Externo' (New-AttributeXml 'ALL')
+    New-Item -ItemType Junction -Path $junction -Target $outside | Out-Null
+    try {
+        $protected=Get-AuditDirectories -Roots @($data) -Recursive
+        Assert-True ($protected.Errors.ContainsKey($junction)) 'Junction excluida'
+        Assert-True (-not ($protected.Paths -contains $outside)) 'Nao atravessar junction'
+        $partial=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($junction) -DirectoryErrors $protected.Errors
+        Assert-Equal $partial.executionStatus 'Parcial' 'Junction causa cobertura parcial'
+        Assert-Equal $partial.counts.ZipFiles 0 'Nenhum ZIP externo analisado'
+    } finally {
+        [IO.Directory]::Delete($junction)
+    }
+    $overrideConfig=[pscustomobject]@{directoryOverrides=@{TESTE=@{definitions=@($empty)}}}
+    $overridden=@(Get-MockEnvironmentGroup -Config $overrideConfig -Environment TESTE -EnvironmentData @{definitions=@($data)} -Group definitions)
+    Assert-Equal $overridden.Count 1 'Override substitui integralmente'
+    Assert-Equal $overridden[0] $empty 'Override efetivo'
+
     # Execução de integração: copiar somente código, nunca configuração/relatório real.
     $sandbox=Join-Path $temp 'projeto'
     foreach ($relative in $files) {
