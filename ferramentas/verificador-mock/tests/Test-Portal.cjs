@@ -143,6 +143,13 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.locator('#endpoint-results input[aria-label="Pesquisar no responseBody"]').fill('value');
   assert(await page.locator('#endpoint-results .endpoint-code mark').count()>0);
   assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
+  await page.locator('#endpoint-results input[aria-label="Pesquisar no responseBody"]').fill('xyz-nao-existe');
+  assert.equal(await page.locator('#endpoint-results .endpoint-code-line').count(),0);
+  await page.locator('#endpoint-results input[aria-label="Pesquisar no responseBody"]').fill('');
+  assert(await page.locator('#endpoint-results .endpoint-code-line').count()>0);
+  await page.locator('#endpoint-filter-definition').fill('xyz-nao-existe');
+  assert.match(await page.locator('#endpoint-results').textContent(),/Nenhum registro corresponde aos filtros/);
+  assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
   await page.locator('#endpoint-clear').click();
   await page.goto(pathToFileURL(integrated+'.endpoints.html').href);
   assert.equal(await page.locator('#visao').isVisible(),false);

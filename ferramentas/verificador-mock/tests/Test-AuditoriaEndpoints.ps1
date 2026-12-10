@@ -60,6 +60,19 @@ try {
     Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001') 'Definition name must be checked even without mock'
     Assert-EndpointTest ($ambiguous.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Duplicate property'
     Assert-EndpointTest ($ambiguous.endpoints[0].classification -eq 'Indeterminado') 'Ambiguous path cannot be adherent'
+    # Isolated matrix: no interference with integrated fixture counts.
+    $matrix=Join-Path $temporary 'matrix\definition\API'
+    New-Item -ItemType Directory -Path $matrix -Force | Out-Null
+    New-EndpointFixture (Join-Path $matrix 'custom.zip') '<Product name="A+BDomain" modelType="API"><ProductPolicyAttribute name="OperationA+B" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/a+b/test</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.httpMethod"><Info>get</Info></ProductBackendInfo></ProductPolicyAttribute><ProductPolicyAttribute name="Ignored" type="ServiceDelegate"/></Product>'
+    $custom=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($matrix) -MockIdentifier 'a+b'
+    Assert-EndpointTest ($custom.counts.endpointsFound -eq 1 -and $custom.counts.minorEndpoints -eq 1) 'Custom literal identifier and supported type'
+    Assert-EndpointTest ($custom.counts.criticalFindings -eq 0 -and $custom.counts.minorFindings -eq 1) 'Informational GET is not a violation'
+    Assert-EndpointTest (@($custom.warnings | Where-Object { $_ -like '*Limited scope*' }).Count -eq 1) 'Root inside API must disclose coverage limit'
+    $empty=Join-Path $temporary 'matrix-empty\definitions\API'
+    New-Item -ItemType Directory -Path $empty -Force | Out-Null
+    New-EndpointFixture (Join-Path $empty 'empty.zip') '<Product name="MockEmpty" modelType="api"/>'
+    $emptyResult=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($empty)
+    Assert-EndpointTest ($emptyResult.executionStatus -eq 'SemDados' -and $emptyResult.counts.eligibleDefinitions -eq 1 -and $emptyResult.counts.auditedDefinitions -eq 0) 'API without RESTEndpoints is not an audited API'
     New-EndpointFixture (Join-Path $definitions 'UsageSynthetic.zip') '<Product name="UsageSynthetic" modelType="generic"/>'
     # Exercise the real entry in a synthetic copy, without local configuration.
     $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
