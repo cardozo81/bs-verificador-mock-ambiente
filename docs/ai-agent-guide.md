@@ -18,4 +18,8 @@ Manual: diretório em manuais, página index.html, referências e ativos seguros
 
 Manter CI verde em Windows PowerShell 5.1, PowerShell 7 e Edge, inclusive verificação de referências locais renderizadas e âncoras. A homologação corporativa é uma etapa posterior à conclusão das implementações disponíveis. O motor de configuração dos endpoints segue material próprio e as regras EMC autorizadas; não criar regras adicionais.
 
-A fase 2 possui material estrutural e regras EMC autorizadas. Consulte o novo motor, manual e contrato; mantenha os dois arquivos de utilização byte a byte e os dados corporativos fora do GitHub. A validação humana desta fase limita-se à estrutura e aparência do relatório sintético após CI.
+A fase 2 possui material estrutural e regras EMC autorizadas. Consulte o novo motor, manual e contrato; preserve a baseline da Fase 2 e as funções negociais protegidas e os dados corporativos fora do GitHub. A validação humana desta fase limita-se à estrutura e aparência do relatório sintético após CI.
+
+## Fase 3
+
+Use o contrato estrutural compartilhado documentado em contrato-interpretacao-definitions.md. Novos motores consultam propriedades e arquivos sob demanda, sem incorporar regras ao leitor. Não filtre utilização por modelType, nem restrinja endpoints elegíveis por diretório. Não confunda nome lógico, tipo e ZIP físico. A CI final deve corresponder ao HEAD e os 54 critérios e 20 gates devem ter evidências; a issue #2 registra a certificação sem alterar o SHA final.

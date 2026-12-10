@@ -185,7 +185,7 @@ window.BC_TERMOS = [
   {
     "id": "historico",
     "nome": "Histórico",
-    "resumo": "Registro auxiliar de alterações.",
+    "resumo": "Registro auxiliar de alterações, consultado sob demanda no arquivo Editor/History.log.",
     "detalhe": "O XML atual prevalece; histórico não confirma autorização.",
     "link": "manuais/utilizacao-mocks/index.html#validacao"
   },
@@ -221,7 +221,7 @@ window.BC_TERMOS = [
     "id": "modeltype",
     "nome": "modelType",
     "resumo": "Atributo técnico do Product que identifica o modelo.",
-    "detalhe": "O valor api determina elegibilidade interna, em conjunto com a localização.",
+    "detalhe": "O valor api (sem distinção de maiúsculas) determina elegibilidade interna nas raízes autorizadas; a localização é uma regra organizacional independente.",
     "link": "manuais/configuracao-endpoints-mock/index.html#escopo"
   },
   {

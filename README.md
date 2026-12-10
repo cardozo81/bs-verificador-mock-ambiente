@@ -18,7 +18,7 @@ if (Test-Path .\runtime\relatorios) { Copy-Item .\runtime\relatorios $backup -Re
 git fetch origin
 ```
 
-Se houver alterações locais, preserve-as em backup externo e resolva antes da troca. Não faça reset/clean. Se a branch já existir localmente: `git switch estudo/auditoria-configuracao-endpoints-mock`. Se existir apenas no GitHub: `git switch --track origin/estudo/auditoria-configuracao-endpoints-mock`. Depois: `git pull --ff-only` e `git log -1 --oneline`. Não faça merge na main.
+Se houver alterações locais, preserve-as em backup externo e resolva antes da troca. Não faça reset/clean. Se a branch já existir localmente: `git switch estudo/interpretacao-estrutural-definitions`. Se existir apenas no GitHub: `git switch --track origin/estudo/interpretacao-estrutural-definitions`. Depois: `git pull --ff-only` e `git log -1 --oneline`. Não faça merge na main.
 
 ## Primeira execução
 
@@ -82,3 +82,7 @@ O glossário permite pesquisa local por nome e conteúdo, sem distinção de ace
 ```
 
 O parâmetro opcional mockIdentifier no PSD1 da ferramenta é independente de attributeName. O default mock não exige migração. Endpoints não exige Resources. Para cobrir EMC-007 configure as raízes autorizadas que incluam API e seus irmãos. Preserve também os PSD1 locais e relatórios da nova estrutura em backup externo antes de atualizar.
+
+## Fase 3 — identidade e escopo
+
+Os motores compartilham leitura estrutural de ZIP/XML. Nome e tipo vêm de Product; o nome e caminho físicos do ZIP são apresentados separadamente. Endpoints considera modelType api em qualquer pasta autorizada; EMC-007 continua independente. Utilização não filtra por tipo. Consulte docs/contrato-interpretacao-definitions.md e docs/matriz-aceite-fase3.md. A homologação depende da certificação final na issue #2.

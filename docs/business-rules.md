@@ -4,7 +4,7 @@ Este documento descreve o comportamento observado em `ferramentas/verificador-mo
 
 ## Ambiente e seleção dos arquivos
 
-A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida o grupo definitions do ambiente selecionado, e aceita descoberta recursiva explícita via -Discovery Recursiva. As regras do motor continuam idênticas.
+A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida o grupo definitions do ambiente selecionado, e aceita descoberta recursiva explícita via -Discovery Recursiva. As regras negociais permanecem; a Fase 3 corrige a identidade estrutural.
 
 1. `attributeName` deve ser texto não vazio.
 2. `environments` deve conter pelo menos uma opção. Cada ambiente precisa ter `directories` como lista JSON; os caminhos precisam ser absolutos e não vazios.
@@ -18,7 +18,7 @@ A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida
 
 1. Cada ZIP deve conter exatamente um arquivo `Definition_*.xml` na raiz.
 2. O elemento raiz deve ser `Product`.
-3. O atributo `name` do `Product` deve corresponder exatamente ao nome do ZIP sem extensão (`Ordinal`, sensível a maiúsculas/minúsculas).
+3. O atributo `Product/@name` identifica a Definition, independentemente do nome físico do ZIP. Nome ausente ou vazio não é inferido e impede certificar a identidade. `Product/@modelType` é informado sem filtrar a utilização.
 4. O `attributeName` é procurado entre os `ProductPolicyAttribute` filhos diretos da root; a comparação do atributo `name` não diferencia maiúsculas/minúsculas.
 5. Uma ausência na root resulta em status `Sem atributo`, não em mock inativo.
 6. Mais de uma ocorrência correspondente na root é erro de leitura/configuração do ZIP.
@@ -88,6 +88,6 @@ O relatório primário, derivado da antiga V2, é a única saída gerada e não 
 
 ## Configuração de endpoints (EMC)
 
-Product/@modelType api e localização em definition(s)/API determinam elegibilidade interna. O nome do XML prevalece. A presença literal e o prefixo de mockIdentifier são verificados independentemente no nome da Definition (EMC-001/002), nome RESTEndpoint (003/004) e servicePath (005/006). Fora de API, nome com identificador gera EMC-007 sem auditoria interna. EMC-008 é diagnóstico de enquadramento, não nova regra crítica. Propriedades informativas não têm valores obrigatórios. Propriedades ambíguas não comprovam aderência. Aderente, DesvioLeve, Critico e Indeterminado não representam funcionamento. Ver manual de configuração e contrato independente.
+Somente Product/@modelType igual a api, sem distinção de maiúsculas, determina elegibilidade interna dentro das raízes autorizadas. O nome do XML prevalece. A presença literal e o prefixo de mockIdentifier são verificados independentemente no nome da Definition (EMC-001/002), nome RESTEndpoint (003/004) e servicePath (005/006). Fora de definition(s)/API, nome com identificador gera EMC-007 independentemente da elegibilidade; o achado crítico permanece na classificação consolidada. APIs fora dessa organização continuam auditadas. EMC-008 é diagnóstico estrutural/de enquadramento, não nova regra crítica. Ausência de nome ou tipo não comprova aderência. Propriedades informativas não têm valores obrigatórios. Propriedades ambíguas não comprovam aderência. Aderente, DesvioLeve, Critico e Indeterminado não representam funcionamento. Ver manual de configuração e contrato independente.
 
 A nomenclatura ilustrativa `<identificador_mock><nome_produto>` representa um prefixo configurável seguido do nome variável do produto. Nomes de produtos e operações de exemplos nunca são constantes de validação. Não se exige correspondência entre o sufixo do nome da Definition, nome do endpoint e servicePath; somente as regras EMC autorizadas se aplicam.

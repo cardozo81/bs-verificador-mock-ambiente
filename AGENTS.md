@@ -9,8 +9,10 @@ Leia docs/architecture.md, docs/business-rules.md, docs/baseline.md e docs/ai-ag
 - Motor de configuração de endpoints: seguir regras EMC documentadas; manter isolado do motor de utilização.
 - Adicione módulos via portal/catalogo.js, páginas HTML locais, links estáveis, glossário centralizado. Não use CDN ou servidor obrigatório.
 - Teste com fixtures sintéticas, parse 5.1, regressão com baseline e navegação offline. Declare testes não executados; não confunda ausência de crítico com aderência nem análise estática com runtime.
-- Atualize documentação e a issue de implementação; preserve main e estudo/portal-padroes-bc durante trabalho exclusivo na branch estudo/auditoria-configuracao-endpoints-mock.
+- Atualize documentação e a issue de implementação; preserve main, estudo/portal-padroes-bc e estudo/auditoria-configuracao-endpoints-mock durante trabalho exclusivo na branch estudo/interpretacao-estrutural-definitions.
 
 - Concluir as melhorias independentes e executar CI com fixtures antes de solicitar homologação real. A fase 2 possui material específico; não ampliar as regras sem autorização. Solicitar apenas validação visual/estrutural do HTML sintético após a CI.
 
 - Use nomes de produtos e operações exclusivamente genéricos ou sintéticos na documentação, fixtures e exemplos. O nome de um produto presente em uma exportação de referência não é parte fixa do padrão; não introduza validação de igualdade entre nomes e rotas nem requisitos além de EMC. Preserve os nomes efetivamente lidos somente nos resultados locais da auditoria.
+
+- Na Fase 3, use o leitor estrutural compartilhado; não duplique parsing ZIP/XML. Nome e tipo são atributos Product; ZIP é identidade física. Regras negociais ficam nos motores, sem inferência de identidade. Preserve a baseline da Fase 2 com testes AST e regressão. Consulte docs/matriz-aceite-fase3.md e os gates na issue #2 antes de liberar homologação.
