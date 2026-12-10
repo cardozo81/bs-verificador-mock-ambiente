@@ -1,6 +1,9 @@
 ﻿# Dados literais; nunca executar a configuração como script.
 function Test-AbsoluteWindowsPath {
     param([string]$Path)
+    if ([string]::IsNullOrWhiteSpace($Path) -or $Path -match '[*?"<>|\x00-\x1F]') { return $false }
+    if ($Path -match '^[A-Za-z]:' -and $Path.Substring(2).Contains(':')) { return $false }
+    if ($Path -notmatch '^[A-Za-z]:' -and $Path.Contains(':')) { return $false }
     return ($Path -match '^[A-Za-z]:[\\/]' -or $Path -match '^\\\\[^\\/:?*]+\\[^\\/:?*]+(?:\\|$)') -and $Path -notmatch '^\\\\[?.]\\'
 }
 

@@ -13,9 +13,10 @@ function Invoke-MockUsageAudit {
         [string[]]$InitialWarnings = @(),
         [switch]$Legacy,
         [string]$Discovery = 'Imediata',
-        [DateTimeOffset]$StartedAt = [DateTimeOffset]::Now
+        [DateTimeOffset]$StartedAt = [DateTimeOffset]::Now,
+        [Diagnostics.Stopwatch]$RunTimer
     )
-    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $timer = if ($null -ne $RunTimer) { $RunTimer } else { [Diagnostics.Stopwatch]::StartNew() }
     $configurationWarnings = New-Object 'System.Collections.Generic.List[string]'
     foreach ($warning in $InitialWarnings) { $configurationWarnings.Add($warning) }
     $folderResults = New-Object 'System.Collections.Generic.List[object]'

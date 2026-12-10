@@ -13,6 +13,7 @@ $files = @(
     "$rt\apresentacao\relatorio-v2.template.html",
     'compartilhado\configuracao\caminhos.ps1',
     'configuracoes\ambientes.example.psd1',
+    'configuracoes\migrar-config-legada.ps1',
     'runtime\verificar-mock.ps1',
     'iniciar.ps1'
 )
@@ -108,6 +109,8 @@ try {
     Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'XML inválido'
     [IO.File]::WriteAllText((Join-Path $data 'ZipInvalido.zip'),'not a zip')
     Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis (Get-Item (Join-Path $data 'ZipInvalido.zip')) 'Mock').Error)) 'ZIP inválido'
+    Assert-True (-not (Test-AbsoluteWindowsPath 'C:\dir:stream')) 'ADS rejeitado'
+    Assert-True (-not (Test-AbsoluteWindowsPath 'C:\dir*')) 'Wildcard rejeitado'
     $null=New-Fixture $child 'Inativo' (New-AttributeXml '1')
     $null=New-Fixture $data 'UUID' '<ProductPolicyAttribute name="Mock"><DefinitionValueRelation><DefinitionValueUUID>u1</DefinitionValueUUID></DefinitionValueRelation></ProductPolicyAttribute><ProductValue><UUID>u1</UUID><Value>ALL</Value></ProductValue>'
     Assert-Equal (Get-ZipAnalysis (Get-Item (Join-Path $data 'UUID.zip')) 'Mock').DefaultValue 'ALL' 'UUID resolvido'
@@ -129,16 +132,15 @@ try {
     Assert-True $history.HistoryMismatch 'Divergência histórica'
     [IO.File]::WriteAllText((Join-Path $data 'ignorado.txt'),'fixture')
     # Comparação funcional com o snapshot original: executar somente funções extraídas por AST, sem entrada interativa.
-    $baselinePath = Join-Path $temp 'baseline.ps1'
     $baselineLines = @(& git -C $repo show 'f088e18861d5c25d94ea2291c1854aa6d5893e6b:runtime/verificar-mock.ps1')
     Assert-Equal $LASTEXITCODE 0 'Baseline Git disponível'
-    $baselineText = $baselineLines -join "\n"
+    $baselineText = $baselineLines -join [Environment]::NewLine
     $baselineTokens=$null; $baselineErrors=$null
     $baselineAst=[System.Management.Automation.Language.Parser]::ParseInput($baselineText,[ref]$baselineTokens,[ref]$baselineErrors)
     Assert-Equal $baselineErrors.Count 0 'Parse baseline'
     $baselineFunctions=@($baselineAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] })
     Assert-True ($baselineFunctions.Count -gt 0) 'Funções baseline'
-    $baselineBlock=[scriptblock]::Create(($baselineFunctions | ForEach-Object {$_.Extent.Text}) -join "\n")
+    $baselineBlock=[scriptblock]::Create(($baselineFunctions | ForEach-Object {$_.Extent.Text}) -join [Environment]::NewLine)
     $allFixtures=@(Get-ChildItem -LiteralPath $data -Filter '*.zip' -File)
     foreach($fixture in $allFixtures) {
         $currentResult=Get-ZipAnalysis $fixture 'Mock'
@@ -169,9 +171,22 @@ try {
     }
     $quoted=$data.Replace("'","''")
     $config="@{ environments = @{ TESTE = @{ baseDirectory = '$quoted'; definitions = @('.') } } }"
-    [IO.File]::WriteAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'),$config,[Text.Encoding]::UTF8)
     $legacy=@{attributeName='Mock';environments=@{TESTE=@{directories=@($data)}}} | ConvertTo-Json -Depth 5
     [IO.File]::WriteAllText((Join-Path $sandbox 'runtime\config.json'),$legacy,[Text.Encoding]::UTF8)
+    $legacyPath=Join-Path $sandbox 'runtime\config.json'
+    $migratePath=Join-Path $sandbox 'configuracoes\migrar-config-legada.ps1'
+    $legacyBefore=[IO.File]::ReadAllText($legacyPath)
+    & $migratePath -SourceJson $legacyPath -WhatIf
+    Assert-True (-not (Test-Path (Join-Path $sandbox 'configuracoes\ambientes.psd1'))) 'WhatIf sem escrita'
+    & $migratePath -SourceJson $legacyPath
+    $migrated=Import-PowerShellDataFile -LiteralPath (Join-Path $sandbox 'configuracoes\ambientes.psd1')
+    Assert-Equal $migrated.environments.TESTE.definitions[0] $data 'Migracao literal'
+    Assert-Equal ([IO.File]::ReadAllText($legacyPath)) $legacyBefore 'JSON preservado'
+    $migratedBefore=[IO.File]::ReadAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'))
+    Assert-Throws { & $migratePath -SourceJson $legacyPath } 'Nao sobrescrever migracao existente'
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'))) $migratedBefore 'PSD1 preservado'
+    # Substitui somente o inventario sintético do teste para verificar base relativa.
+    [IO.File]::WriteAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'),$config,[Text.Encoding]::UTF8)
     $entry=Join-Path $sandbox "$rt\verificar-mock.ps1"
     $shell=(Get-Process -Id $PID).Path
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -ValidatePathsOnly

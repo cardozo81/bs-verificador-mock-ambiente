@@ -17,6 +17,7 @@ $configPath = Join-Path $projectDirectory 'runtime\config.json'
 $reportRoot = Join-Path $scriptDirectory 'relatorios'
 if ($Legacy) { $reportRoot = Join-Path $projectDirectory 'runtime\relatorios' }
 $runStartedAt = [DateTimeOffset]::Now
+$runTimer = [Diagnostics.Stopwatch]::StartNew()
 
 . (Join-Path $scriptDirectory 'motores\utilizacao\auditoria.ps1')
 . (Join-Path $projectDirectory 'compartilhado\configuracao\caminhos.ps1')
@@ -172,7 +173,7 @@ try {
 
     $engineErrors = @{}
     if (-not $Legacy) { $engineErrors = $discoveryErrors }
-    $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt
+    $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
     . (Join-Path $scriptDirectory 'apresentacao\relatorio-v2.ps1')

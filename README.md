@@ -53,3 +53,14 @@ A análise estática não executa serviços nem certifica conformidade. Código 
 ## Contrato e ajuda contextual
 
 O motor de utilização oferece Invoke-MockUsageAudit, independente da gravação HTML; ver docs/contrato-motores.md. A V2 incorpora ações de correção por classificação e links para os procedimentos correspondentes. Arquivos não ZIP são registrados como ignorados, sem serem abertos. Diretórios vazios exigem revisão de cobertura.
+
+## Migração automática opcional
+
+Antes de criar qualquer PSD1 manualmente, use o JSON do backup externo. O migrador preserva a origem, rejeita destinos existentes e aceita `-WhatIf`:
+
+```powershell
+.\configuracoes\migrar-config-legada.ps1 -SourceJson (Join-Path $backup 'config.json') -WhatIf
+.\configuracoes\migrar-config-legada.ps1 -SourceJson (Join-Path $backup 'config.json')
+```
+
+Revise os ambientes migrados, incluindo listas vazias (não executáveis até preencher definitions). Resources não é inventado. A migração não testa acesso aos diretórios. Execute a validação de caminhos separadamente.
