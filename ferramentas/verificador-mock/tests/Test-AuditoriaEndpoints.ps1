@@ -227,6 +227,7 @@ try {
         "$runtime\motores\utilizacao\motor.ps1","$runtime\motores\utilizacao\auditoria.ps1",
         "$runtime\motores\endpoints\motor.ps1","$runtime\motores\endpoints\auditoria.ps1",
         "$runtime\apresentacao\relatorio.ps1","$runtime\apresentacao\relatorio.template.html",
+        'compartilhado\definitions\leitor-definition.ps1',
         'compartilhado\configuracao\caminhos.ps1'
     )){
         $destination=Join-Path $sandbox $relative
