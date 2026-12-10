@@ -17,3 +17,5 @@ O modelo parametrizado do arquivo mock.html, fornecido junto às imagens, foi re
  A tabela contextual explica cada operador, referência, literal, ramo, resolvedor e delimitador. A captura real não permite ler integralmente o ramo original; sua chave não foi inferida.
 
 A legenda distingue termos nativos, identificadores substituíveis e nomes descritivos em português. Mock = nome_atributo_mock (nome padrão do atributo de controle); endpoint_original = endpoint_destino (chave de configuração que resolve o endpoint real). As legendas não substituem os tokens nativos. A URL de mock e as propriedades de destino devem ser conferidas no ambiente autorizado.
+
+Os exemplos didáticos usam endpoint_simulado (rota mockada) e endpoint_destino (chave de configuração do destino real), alinhados às legendas. O comando original permanece intacto.
