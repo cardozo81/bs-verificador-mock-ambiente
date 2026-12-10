@@ -23,3 +23,5 @@ Adicionar manual ou ferramenta: criar módulo próprio, registrar ID, tipo, pág
 ## Limites
 
 O módulo de utilização conserva o contrato e comportamento anteriores. CI anterior aprovada em Windows PowerShell 5.1 e 7; verificar o run associado a cada novo commit. O relatório mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação incorporados; contexto composto depende do segundo motor. O estudo é referência histórica de arquitetura, não estado executado.
+
+A apresentação deriva o resumo de evidência exclusivamente de `executionStatus`, `directoryErrors` e `folders[].counts.DefinitionsRead` do contrato v1. Não altera contagens, classificações, filtros ou códigos de saída. O componente de clipboard aceita código comum com quebras preservadas e expressões Skye com transformação específica para linha única.

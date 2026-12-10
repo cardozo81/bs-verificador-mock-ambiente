@@ -13,3 +13,5 @@ Cobertura: parse, estados, IF, erros, histórico, UUIDs, DTD, injeção, paths a
 O job browser gera um relatório sintético e usa Playwright apenas como dependência de teste da CI, com Edge instalado no runner. Cobre navegação file://, filtros, links de ajuda, glossário, hover/foco/Escape/toque e viewport móvel. O portal e a auditoria não precisam de Node/npm nem internet. Consulte o run associado ao commit efetivamente utilizado.
 
 Pendências de homologação: UNC real e permissões corporativas, abertura automática no ambiente do operador, revisão visual humana, validação funcional no BC e política organizacional. Os testes sintéticos não certificam esses pontos.
+
+A suíte também verifica o diagnóstico de caminhos por metadados e ausência de escrita/relatório em ValidatePathsOnly. Quando BC_TEST_REPORT está definido, gera uma fixture HTML adicional com sufixo `.sem-dados.html` para testar no Edge a apresentação sem evidência, além do relatório parcial. O teste de clipboard verifica a preservação das quebras do modelo PSD1.

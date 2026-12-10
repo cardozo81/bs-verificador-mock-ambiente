@@ -34,6 +34,7 @@
   </header>
   <div class="meta" id="meta"></div>
   <p id="coverage" class="note"></p>
+  <div id="execution-summary" aria-label="Situação da execução e evidência"></div>
   <section id="visao" class="section">
     <div class="section-head"><div><h2>Visão geral</h2><p>Totais da execução completa, independentes dos filtros.</p></div></div>
     <div class="overview" id="overview"></div>
@@ -82,7 +83,7 @@
       <div class="help-entry" id="help-historico"><h3 tabindex="-1">Avisos de histórico</h3><p>O XML atual prevalece; verifique a mudança e a autorização. <a class="manual-procedure" data-anchor="validacao" href="#help-historico">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-cobertura"><h3 tabindex="-1">Erros de leitura / cobertura</h3><p>Revise exportação, diretórios, arquivos ignorados e permissões. Ausência de ZIP não prova aderência. <a class="manual-procedure" data-anchor="validacao" href="#help-cobertura">Procedimento no manual</a></p></div>
       <p><a id="manual-link" href="#ajuda">Abrir manual técnico no repositório local</a> (quando o relatório estiver na pasta original).</p>
-      <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Central BC 0.2, Utilização de mocks. Esta ajuda permanece disponível offline.</p>
+      <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Utilização de mocks da Central BC. Esta ajuda permanece disponível offline.</p>
     </div>
   </section>
   <footer class="footer">Relatório de auditoria · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
@@ -153,6 +154,27 @@ $('overview').append(
 function alertBox(title, message, cls) {
   return append(el('div','alert '+(cls||'')),el('strong','',title),el('p','',message));
 }
+// Apresentação da cobertura já registrada pelo motor, sem reclassificar achados.
+const executionLabels={
+  Parcial:'Execução parcial',
+  SemDados:'Execução sem dados',
+  Concluido:'Execução concluída'
+};
+const evidenceFolders=data.folders.filter(f=>Number(f.counts.DefinitionsRead)>0).length;
+const emptyEvidenceFolders=data.folders.length-evidenceFolders;
+const executionLabel=executionLabels[data.executionStatus]||'Situação não informada';
+const evidenceText=Number(c.DefinitionsRead)===0
+  ? 'Nenhuma Definition lida; não há evidência de aderência.'
+  : 'Definitions lidas não certificam conformidade nem execução de endpoints.';
+const coverageCard=alertBox(executionLabel,
+  evidenceText+' Diretórios com Definitions lidas: '+count(evidenceFolders)+' de '+count(data.folders.length)+
+  ' · Sem Definitions lidas: '+count(emptyEvidenceFolders)+
+  ' · Com erro de diretório: '+count(data.directoryErrors)+'.',
+  data.executionStatus!=='Concluido'||emptyEvidenceFolders>0?'warning':'');
+$('execution-summary').append(coverageCard);
+if(data.folders.every(f=>f.definitions.length===0)) {
+  $('no-results').textContent='Nenhuma Definition disponível para consulta nesta execução. Revise a cobertura e os diretórios.';
+}
 for (const warning of data.warnings) $('alerts').append(alertBox('Aviso de configuração',warning,'warning'));
 const entries=[];
 const groups=[];
@@ -193,7 +215,8 @@ function buildDirectory(folder, index) {
   }
   card.append(times);
   if(folder.error) card.append(alertBox('Erro do diretório',folder.error),helpLink('cobertura'));
-  else if(folder.definitions.length===0) card.append(el('p','note','Nenhum arquivo ZIP encontrado neste diretório.'));
+  if(Number(fc.DefinitionsRead)===0) card.append(el('p','note','Sem Definitions lidas neste diretório; sem evidência de aderência.'));
+  if(!folder.error&&folder.definitions.length===0) card.append(el('p','note','Nenhum arquivo ZIP encontrado neste diretório.'));
   return card;
 }
 function detail(label, valueNode, wide) {

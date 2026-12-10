@@ -78,7 +78,7 @@
      status.textContent=copied?'Copiado!':'Cópia automática indisponível. Selecione e copie o texto abaixo.';
      if(copied){timeout=setTimeout(()=>{status.textContent='';button.classList.remove('copied');},2500);}
      else{
-       const area=document.createElement('textarea');area.className='copy-manual';area.readOnly=true;area.value=value;area.setAttribute('aria-label','Comando em uma linha para copiar manualmente');wrapper.append(area);area.focus();area.select();
+       const area=document.createElement('textarea');area.className='copy-manual';area.readOnly=true;area.value=value;area.setAttribute('aria-label',pre.dataset.copy==='skye-url'?'Comando em uma linha para copiar manualmente':'Código para copiar manualmente');wrapper.append(area);area.focus();area.select();
      }
    });
  }

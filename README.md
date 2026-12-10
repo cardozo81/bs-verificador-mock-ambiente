@@ -66,3 +66,5 @@ Antes de criar qualquer PSD1 manualmente, use o JSON do backup externo. O migrad
 Revise os ambientes migrados, incluindo listas vazias (não executáveis até preencher definitions). Resources não é inventado. A migração não testa acesso aos diretórios. Execute a validação de caminhos separadamente.
 
 Os novos arquivos seguem o nome `relatorio-mock-<AMBIENTE>-<DATA>-<HORA>.html`, sem sufixo de versão. Relatórios históricos permanecem intactos.
+
+O relatório apresenta a situação da execução (Concluido, Parcial ou SemDados) em linguagem de leitura, com os totais de diretórios com e sem Definitions lidas. Diretórios com erro podem conter leituras parciais; essas dimensões não são mutuamente exclusivas. A ausência de Definitions não é um resultado de conformidade. O modelo PSD1 e os comandos da ferramenta podem ser copiados pelo portal; ao contrário das expressões Skye, o código comum preserva as quebras de linha.

@@ -272,6 +272,9 @@ try {
     Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
     if ($env:BC_TEST_REPORT) {
         [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
+        . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+        $emptyReport=New-HtmlReport -Payload $isolated
+        [IO.File]::WriteAllText(($env:BC_TEST_REPORT+'.sem-dados.html'),$emptyReport,[Text.Encoding]::UTF8)
     }
     Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura.'
 } finally {
