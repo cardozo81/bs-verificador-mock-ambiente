@@ -19,7 +19,29 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.locator('#nav a').count(),5);
   await page.locator('#nav').getByText('Utilização de mocks',{exact:true}).click();
   await page.waitForURL('**/manuais/utilizacao-mocks/index.html');
-  assert.equal(await page.locator('#sintaxe-padrao code').textContent(),"%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')",'Sintaxe original preservada em uma linha');
+  const expectedCopy="%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')";
+  assert.equal(await page.locator('#sintaxe-padrao').count(),0,'Sem bloco duplicado');
+  assert.equal(await page.locator('.copy-button').count(),3,'Ícones de cópia');
+  // Exercitar a área de transferência real do Edge por colagem, sem ler dados anteriores.
+  const copyButton=page.getByRole('button',{name:'Copiar comando nativo Skye',exact:true});
+  await copyButton.click();
+  await page.locator('.copy-block').first().getByRole('status').filter({hasText:'Copiado!'}).waitFor();
+  await page.evaluate(()=>{const area=document.createElement('textarea');area.id='clipboard-probe';document.body.append(area);area.focus();});
+  await page.keyboard.press('Control+v');
+  assert.equal(await page.locator('#clipboard-probe').inputValue(),expectedCopy,'Clipboard: uma linha exata');
+  await page.evaluate(()=>document.getElementById('clipboard-probe').remove());
+  // Forçar indisponibilidade da API moderna para verificar fallback local.
+  await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('negado');}}});});
+  await copyButton.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.copy-block').first().getByRole('status').filter({hasText:'Copiado!'}).waitFor();
+  await page.evaluate(()=>{const area=document.createElement('textarea');area.id='clipboard-probe';document.body.append(area);area.focus();});
+  await page.keyboard.press('Control+v');
+  assert.equal(await page.locator('#clipboard-probe').inputValue(),expectedCopy,'Fallback clipboard');
+  await page.evaluate(()=>{document.getElementById('clipboard-probe').remove();document.execCommand=()=>false;});
+  await copyButton.click();
+  assert.equal(await page.getByRole('textbox',{name:'Comando em uma linha para copiar manualmente'}).inputValue(),expectedCopy,'Fallback manual se bloqueado');
+  await page.reload();
   assert.equal(await page.locator('#sintaxe-original code').textContent(),"%if(brick_definition.Mock->rawValue=='ALL' OR\nbrick_definition.Mock->rawValue=='0',\n'http://localhost:8443/apis/endpoint_mock',\n'%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')",'Modelo nativo original preservado');
   assert.equal(await page.locator('#contexto-sintaxe tbody tr').count(),21);
   for(const [term,legend] of [['Mock','nome_atributo_mock'],['endpoint_original','endpoint_destino'],['brick_definition','nome_brick_root'],['endpoint_mock','endpoint_simulado']]) {
@@ -79,6 +101,6 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await touch.close();
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
-  console.log('PASS: portal file://, glossário, hover/foco/Escape/toque, filtros do relatório, injeção, ajuda e viewport móvel; sem solicitações HTTP.');
+  console.log('PASS: portal file://, glossário, hover/foco/Escape/toque, filtros do relatório, injeção, ajuda, cópia para clipboard e viewport móvel; sem solicitações HTTP.');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
