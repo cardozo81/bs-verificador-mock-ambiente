@@ -9,6 +9,14 @@ window.BC_CATALOGO = [
     "descricao": "Ponto de entrada."
   },
   {
+    "id": "instalacao",
+    "tipo": "orientacao",
+    "titulo": "Instalação e atualização",
+    "categoria": "Central",
+    "pagina": "instalacao/index.html",
+    "descricao": "Instalação local, atualização segura e configuração inicial."
+  },
+  {
     "id": "utilizacao-mocks",
     "tipo": "manual",
     "titulo": "Utilização de mocks",
