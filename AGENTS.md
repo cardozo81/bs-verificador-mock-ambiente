@@ -6,9 +6,9 @@ Leia docs/architecture.md, docs/business-rules.md, docs/baseline.md e docs/ai-ag
 - A central é local, modular e offline. O relatório primário (layout da antiga V2) é a única saída HTML de auditoria; mantenha payload seguro, contagens, filtros, códigos de saída e compatibilidade Windows PowerShell 5.1.
 - Inventário de ambientes em configuracoes/ambientes.psd1, configuração particular em ferramentas/verificador-mock/runtime/config.psd1, ambos ignorados. Caminhos Windows literais; JSON somente legado. Não publique ZIPs, configurações, relatórios, capturas ou informações internas.
 - Preserve runtime/verificar-mock.ps1 como entrada legada, com config e relatórios históricos locais. Não sobrescreva entradas. Não execute varredura real sem autorização.
-- Motor futuro de configuração de endpoints: não implementar regras sem material e validação; manter isolado do motor de utilização.
+- Motor de configuração de endpoints: seguir regras EMC documentadas; manter isolado do motor de utilização.
 - Adicione módulos via portal/catalogo.js, páginas HTML locais, links estáveis, glossário centralizado. Não use CDN ou servidor obrigatório.
 - Teste com fixtures sintéticas, parse 5.1, regressão com baseline e navegação offline. Declare testes não executados; não confunda ausência de crítico com aderência nem análise estática com runtime.
-- Atualize documentação e a issue de implementação; preserve main durante trabalho na branch estudo/portal-padroes-bc.
+- Atualize documentação e a issue de implementação; preserve main e estudo/portal-padroes-bc durante trabalho exclusivo na branch estudo/auditoria-configuracao-endpoints-mock.
 
-- Concluir as melhorias independentes e executar CI com fixtures antes de solicitar homologação real. O motor de configuração dos endpoints de mock depende de descrição/material específico futuro; não implementar regras antecipadamente.
+- Concluir as melhorias independentes e executar CI com fixtures antes de solicitar homologação real. A fase 2 possui material específico; não ampliar as regras sem autorização. Solicitar apenas validação visual/estrutural do HTML sintético após a CI.

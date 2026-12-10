@@ -85,3 +85,7 @@ O relatório primário, derivado da antiga V2, é a única saída gerada e não 
 - `1`: erro fatal de configuração, ambiente ou inicialização.
 - `2`: um ou mais ZIPs/definitions não puderam ser lidos ou um diretório falhou.
 - Erros críticos de sintaxe de HTTPInvoker, mock direto e atributo em brick interna são sinalizados no HTML. No código atual, esses críticos não são incluídos no cálculo do exit code `2`.
+
+## Configuração de endpoints (EMC)
+
+Product/@modelType api e localização em definition(s)/API determinam elegibilidade interna. O nome do XML prevalece. A presença literal e o prefixo de mockIdentifier são verificados independentemente no nome da Definition (EMC-001/002), nome RESTEndpoint (003/004) e servicePath (005/006). Fora de API, nome com identificador gera EMC-007 sem auditoria interna. EMC-008 é diagnóstico de enquadramento, não nova regra crítica. Propriedades informativas não têm valores obrigatórios. Propriedades ambíguas não comprovam aderência. Aderente, DesvioLeve, Critico e Indeterminado não representam funcionamento. Ver manual de configuração e contrato independente.

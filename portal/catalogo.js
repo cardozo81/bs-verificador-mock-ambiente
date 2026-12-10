@@ -20,15 +20,28 @@ window.BC_CATALOGO = [
     ]
   },
   {
+    "id": "configuracao-endpoints-mock",
+    "tipo": "manual",
+    "titulo": "Configuração de endpoints de mock",
+    "categoria": "Manuais",
+    "pagina": "manuais/configuracao-endpoints-mock/index.html",
+    "descricao": "Padrão de nomenclatura, escopo de APIs e configuração de RESTEndpoints.",
+    "relacoes": [
+      "auditoria-mocks",
+      "utilizacao-mocks"
+    ]
+  },
+  {
     "id": "auditoria-mocks",
     "tipo": "ferramenta",
     "titulo": "Auditoria de Mocks",
     "categoria": "Ferramentas",
     "pagina": "ferramentas/verificador-mock/index.html",
-    "descricao": "Auditoria estática da utilização de mocks em Definitions.",
+    "descricao": "Auditoria estática de utilização e configuração dos endpoints de mock em Definitions.",
     "relacoes": [
       "utilizacao-mocks",
-      "ambientes"
+      "ambientes",
+      "configuracao-endpoints-mock"
     ]
   },
   {

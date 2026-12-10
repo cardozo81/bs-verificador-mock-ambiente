@@ -16,4 +16,6 @@ Manual: diretório em manuais, página index.html, referências e ativos seguros
 
 ## Aceite de implementação
 
-Manter CI verde em Windows PowerShell 5.1, PowerShell 7 e Edge, inclusive verificação de referências locais renderizadas e âncoras. A homologação corporativa é uma etapa posterior à conclusão das implementações disponíveis. O motor de configuração dos endpoints de mock depende do material próprio ainda não fornecido; não criar regras, simulações ou escopos operacionais antecipados.
+Manter CI verde em Windows PowerShell 5.1, PowerShell 7 e Edge, inclusive verificação de referências locais renderizadas e âncoras. A homologação corporativa é uma etapa posterior à conclusão das implementações disponíveis. O motor de configuração dos endpoints segue material próprio e as regras EMC autorizadas; não criar regras adicionais.
+
+A fase 2 possui material estrutural e regras EMC autorizadas. Consulte o novo motor, manual e contrato; mantenha os dois arquivos de utilização byte a byte e os dados corporativos fora do GitHub. A validação humana desta fase limita-se à estrutura e aparência do relatório sintético após CI.

@@ -88,7 +88,7 @@ window.BC_TERMOS = [
     "id": "endpoint",
     "nome": "Endpoint",
     "resumo": "Destino de chamada de serviço.",
-    "detalhe": "A configuração de sua criação não faz parte desta auditoria.",
+    "detalhe": "No motor de utilização é o destino de chamada; no motor de configuração, RESTEndpoint é o atributo auditado estaticamente.",
     "link": "manuais/utilizacao-mocks/index.html#httpinvoker"
   },
   {
@@ -209,5 +209,47 @@ window.BC_TERMOS = [
     "resumo": "Marcador de espaço ASCII.",
     "detalhe": "Outros caracteres invisíveis aparecem com código Unicode.",
     "link": "manuais/utilizacao-mocks/index.html#erros"
+  },
+  {
+    "id": "restendpoint",
+    "nome": "RESTEndpoint",
+    "resumo": "Tipo de atributo que configura um endpoint REST.",
+    "detalhe": "Único tipo auditável no motor de configuração atual.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#propriedades"
+  },
+  {
+    "id": "modeltype",
+    "nome": "modelType",
+    "resumo": "Atributo técnico do Product que identifica o modelo.",
+    "detalhe": "O valor api determina elegibilidade interna, em conjunto com a localização.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#escopo"
+  },
+  {
+    "id": "mockidentifier",
+    "nome": "mockIdentifier",
+    "resumo": "Identificador literal de nomenclatura.",
+    "detalhe": "Padrão mock; não se confunde com attributeName do motor de utilização.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#nomenclatura"
+  },
+  {
+    "id": "servicepath",
+    "nome": "servicePath",
+    "resumo": "Rota declarada no atributo RESTEndpoint.",
+    "detalhe": "O identificador deve iniciar a rota após a barra estrutural.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#nomenclatura"
+  },
+  {
+    "id": "responsebody",
+    "nome": "responseBody",
+    "resumo": "Conteúdo de resposta declarado no endpoint.",
+    "detalhe": "Exibido sem execução; original preservado, formato detectado independentemente do contentType.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#propriedades"
+  },
+  {
+    "id": "desvio-leve",
+    "nome": "Desvio leve",
+    "resumo": "Identificador presente fora da posição padronizada.",
+    "detalhe": "Classificação amarela, não prova funcionamento.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
   }
 ];

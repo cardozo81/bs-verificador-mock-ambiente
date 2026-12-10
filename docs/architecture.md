@@ -16,7 +16,7 @@ A central é um monorepo local e offline. O portal é independente da auditoria.
 
 ## Extensibilidade
 
-O futuro motor de endpoints terá funções e testes próprios e declarará os grupos necessários. O coordenador deverá compor resultados por ambiente/escopo/status/duração/diretórios/erros; não recalcular regras na apresentação. No estado atual não há motor nem resultados de configuração de endpoints. O parâmetro Scope rejeita escopos não suportados. Não implementar segundo aplicativo independente.
+O futuro motor de endpoints terá funções e testes próprios e declarará os grupos necessários. O coordenador deverá compor resultados por ambiente/escopo/status/duração/diretórios/erros; não recalcular regras na apresentação. O motor independente e a composição estão implementados na fase 2; verificar a CI do commit utilizado. Não implementar segundo aplicativo independente.
 
 Adicionar manual ou ferramenta: criar módulo próprio, registrar ID, tipo, página e relações em portal/catalogo.js, usar CSS comum, testar links offline e documentar limites. Compartilhar somente componentes com uso real. Não introduzir servidor, CDN ou dependência de rede.
 
@@ -29,3 +29,7 @@ A apresentação deriva o resumo de evidência exclusivamente de `executionStatu
 A persistência do relatório utiliza criação exclusiva (`CreateNew`) e sufixo em colisão. `New-HtmlReport` continua puro; `Save-HtmlReport` é responsável apenas pela gravação local, sem alterar o contrato do motor. O diagnóstico isolado verifica novamente os metadados do diretório antes de enumerá-lo. Essas proteções não constituem isolamento contra alterações simultâneas maliciosas do sistema de arquivos.
 
 Antes de criar a pasta de saída e de salvar o HTML, são verificados os ancestrais existentes quanto a reparse points. O glossário utiliza busca local no catálogo de termos já carregado, sem indexador, servidor ou dependência externa. Links por âncora continuam funcionais mesmo com filtro ativo.
+
+## Fase 2: motores independentes
+
+O motor endpoints e coordenacao.ps1 compõem os resultados dos escopos Endpoints/Ambos. O contrato de Utilizacao permanece intacto. O relatório primário único exibe as seções pertinentes, com dados originais e indicadores segregados. Nenhum segundo inventário, aplicação ou servidor foi criado.

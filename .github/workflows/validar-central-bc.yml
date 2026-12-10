@@ -15,9 +15,10 @@ jobs:
           fetch-depth: 0
       - name: Windows PowerShell 5.1
         shell: powershell
-        run: |
-          .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
-          .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
+        run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+      - name: Endpoints Windows PowerShell 5.1
+        shell: powershell
+        run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
   powershell-7:
     runs-on: windows-latest
     steps:
@@ -27,9 +28,10 @@ jobs:
           fetch-depth: 0
       - name: PowerShell 7
         shell: pwsh
-        run: |
-          .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
-          .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
+        run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+      - name: Endpoints PowerShell 7
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
   browser:
     runs-on: windows-latest
     steps:
@@ -42,6 +44,11 @@ jobs:
         run: |
           $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
           .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+      - name: Gerar fixtures de relatorio integrado
+        shell: pwsh
+        run: |
+          $env:BC_TEST_ENDPOINT_REPORT = Join-Path $env:RUNNER_TEMP 'bc-endpoint-report.html'
+          .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
       - name: Instalar biblioteca de teste (somente CI)
         shell: pwsh
         run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1
@@ -49,4 +56,5 @@ jobs:
         shell: pwsh
         run: |
           $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
+          $env:BC_TEST_ENDPOINT_REPORT = Join-Path $env:RUNNER_TEMP 'bc-endpoint-report.html'
           node .\ferramentas\verificador-mock\tests\Test-Portal.cjs

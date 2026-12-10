@@ -57,6 +57,7 @@ try {
     Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001') 'Definition name must be checked even without mock'
     Assert-EndpointTest ($ambiguous.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Duplicate property'
     Assert-EndpointTest ($ambiguous.endpoints[0].classification -eq 'Indeterminado') 'Ambiguous path cannot be adherent'
+    New-EndpointFixture (Join-Path $definitions 'UsageSynthetic.zip') '<Product name="UsageSynthetic" modelType="generic"/>'
     # Exercise the real entry in a synthetic copy, without local configuration.
     $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
     $sandbox=Join-Path $temporary 'project'
@@ -93,7 +94,10 @@ try {
         Assert-EndpointTest ($payload.scope -eq $scope -and $payload.endpoints.counts.endpointsFound -eq 9) 'Scope contract'
         if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 2) 'Both motors, one report per run'}
         else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 1) 'Endpoints only'}
-        if($scope -eq 'Ambos' -and $env:BC_TEST_ENDPOINT_REPORT){Copy-Item -LiteralPath $latest.FullName -Destination $env:BC_TEST_ENDPOINT_REPORT}
+        if($env:BC_TEST_ENDPOINT_REPORT){
+            $fixturePath=if($scope -eq 'Ambos'){$env:BC_TEST_ENDPOINT_REPORT}else{$env:BC_TEST_ENDPOINT_REPORT+'.endpoints.html'}
+            Copy-Item -LiteralPath $latest.FullName -Destination $fixturePath
+        }
     }
     $settings=Join-Path $sandbox "$runtime\config.psd1"
     [IO.File]::WriteAllText($settings,"@{attributeName='Mock';mockIdentifier=' '}",[Text.Encoding]::UTF8)
@@ -101,3 +105,6 @@ try {
     Assert-EndpointTest ($LASTEXITCODE -eq 2) 'Isolated configuration failure must not stop usage'
     Write-Host 'Synthetic endpoint tests passed.'
 } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force } }
+
+# Child exit code 2 is expected for partial fixtures; all assertions passed.
+exit 0

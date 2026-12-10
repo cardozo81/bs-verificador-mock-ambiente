@@ -19,3 +19,7 @@ A suíte também verifica o diagnóstico de caminhos por metadados e ausência d
 Regressões adicionais: colisões de nomes de relatório, proteção do destino contra junctions, rejeição explícita de escopos indisponíveis e pesquisa do glossário com/sem acentos e navegação por âncoras.
 
 O teste Edge também percorre as páginas do catálogo, verifica unicidade de IDs e existência de referências locais renderizadas (links, scripts, CSS e âncoras dinâmicas). Referências HTTP externas não são abertas nem validadas por essa suíte.
+
+## Fase 2
+
+Test-AuditoriaEndpoints.ps1 cobre regras EMC, leitura protegida, formatos e escopos integrados com dados sintéticos. O job Edge recebe BC_TEST_ENDPOINT_REPORT para testar o relatório integrado e o escopo Endpoints isolado. Não execute a suíte contra ambientes reais. Código 2 esperado nos cenários parciais; a suíte retorna 0 apenas após todas as asserções.
