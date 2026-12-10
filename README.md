@@ -1,57 +1,133 @@
 # Central de Padrões Técnicos BC
 
-Portal local de documentação técnica e Auditoria de Mocks em Definitions Skye. Reúne dois motores independentes: Utilização de mocks e Configuração de endpoints de mock. Não exige servidor ou módulos externos para a auditoria.
+A **Central BC** reúne documentação técnica, padrões de configuração e ferramentas de auditoria para Definitions do Business Canvas (Skye). O portal funciona localmente, sem servidor.
 
-## Instalação, atualização e configuração
+A **Auditoria de Mocks** inspeciona exportações ZIP/XML sem modificar os arquivos de origem nem executar os serviços auditados.
 
-A branch oficial é `main`. Consulte [Instalação e atualização](instalacao/index.html) para os comandos de clone, criação não destrutiva dos PSD1, atualização Git e revisão eventual de parâmetros. Antes de atualizar, verifique o estado do Git e faça backup externo das configurações e relatórios. A exclusão pelo .gitignore não protege arquivos já rastreados.
+| Motor | Finalidade |
+| --- | --- |
+| Utilização de mocks | Verificar o atributo de controle, a ativação de mocks e a configuração dos HTTPInvokers. |
+| Configuração de endpoints de mock | Verificar APIs e RESTEndpoints quanto à finalidade de mock, nomenclatura, rotas, propriedades e localização. |
 
-Configure os caminhos externos em `configuracoes/ambientes.psd1` e, se necessário, os identificadores independentes em `ferramentas/verificador-mock/runtime/config.psd1`. Consulte [Ambientes e diretórios](configuracoes/index.html).
+Os motores são independentes e podem ser executados separadamente ou em conjunto, com um único relatório HTML por execução.
 
-## Uso
+## Requisitos
 
-1. Abra `index.html` no navegador.
-2. Consulte o manual [Utilização de mocks](manuais/utilizacao-mocks/index.html) ou [Configuração de endpoints de mock](manuais/configuracao-endpoints-mock/index.html).
-3. Valide os caminhos e execute a auditoria pelo procedimento em [Auditoria de Mocks](ferramentas/verificador-mock/index.html).
-4. Revise os indicadores, evidências, cobertura e diagnóstico; corrija na origem autorizada, exporte novamente e repita a auditoria. Valide funcionalmente em ambiente autorizado.
+- Windows PowerShell 5.1 ou PowerShell 7+.
+- Git para instalar e atualizar o repositório.
+- Navegador e acesso autorizado aos diretórios de exportação das Definitions.
 
-## Limites e fontes
+O uso normal não requer Node.js, npm, servidor web ou módulos externos. A análise e a documentação local funcionam offline.
 
-A análise estática não executa serviços nem certifica conformidade. Código 0 não significa ausência de críticos. O motor de configuração de endpoints audita APIs RESTEndpoint estaticamente; a homologação corporativa continua pendente. Regras em docs/business-rules.md; arquitetura em docs/architecture.md; baseline em docs/baseline.md. O portal usa imagens representativas em HTML; não publica as capturas internas. A migração possui CI em Windows PowerShell 5.1/7 e testes em Edge; ainda exige validação com os diretórios e políticas reais antes da adoção. O detalhamento anterior pode ser consultado no commit f088e18861d5c25d94ea2291c1854aa6d5893e6b.
+## Início rápido
 
-## Contrato e ajuda contextual
+Execute os comandos no PowerShell. A branch oficial é `main`.
 
-O motor de utilização oferece Invoke-MockUsageAudit, independente da gravação HTML; ver docs/contrato-motores.md. O relatório incorpora ações de correção por classificação e links para os procedimentos correspondentes. Arquivos não ZIP são registrados como ignorados, sem serem abertos. Diretórios vazios exigem revisão de cobertura.
-
-## Compatibilidade histórica — migração opcional (somente instalações legadas)
-
-Somente se existir uma configuração JSON legada a migrar, antes de criar os PSD1, faça backup externo. O migrador preserva a origem, rejeita destinos existentes e aceita `-WhatIf`:
+### 1. Obter o repositório
 
 ```powershell
-.\configuracoes\migrar-config-legada.ps1 -SourceJson (Join-Path $backup 'config.json') -WhatIf
-.\configuracoes\migrar-config-legada.ps1 -SourceJson (Join-Path $backup 'config.json')
+git clone https://github.com/cardozo81/bs-verificador-mock-ambiente.git
+Set-Location .\bs-verificador-mock-ambiente
+git switch main
 ```
 
-Revise os ambientes migrados, incluindo listas vazias (não executáveis até preencher definitions). Resources não é inventado. A migração não testa acesso aos diretórios. Execute a validação de caminhos separadamente.
+### 2. Preparar a configuração local
 
-Os novos arquivos seguem o nome `relatorio-mock-<AMBIENTE>-<DATA>-<HORA>.html`, sem sufixo de versão. Relatórios históricos permanecem intactos.
-
-O relatório apresenta a situação da execução (Concluido, Parcial ou SemDados) em linguagem de leitura, com os totais de diretórios com e sem Definitions lidas. Diretórios com erro podem conter leituras parciais; essas dimensões não são mutuamente exclusivas. A ausência de Definitions não é um resultado de conformidade. O modelo PSD1 e os comandos da ferramenta podem ser copiados pelo portal; ao contrário das expressões Skye, o código comum preserva as quebras de linha.
-
-A gravação do HTML reserva o nome de forma exclusiva no sistema de arquivos. Em colisão, utiliza o próximo sufixo livre, sem sobrescrever relatórios anteriores. O diagnóstico de caminhos também verifica reparse points quando invocado isoladamente, sem confiar em resultados prévios de descoberta.
-
-O glossário permite pesquisa local por nome e conteúdo, sem distinção de acentos ou maiúsculas, preservando os links diretos para termos. A saída de relatórios rejeita ancestrais com reparse point; não redirecione a pasta de relatórios por junction ou symlink. A validação não protege contra mudanças maliciosas simultâneas do sistema de arquivos.
-
-## Escopos de auditoria
+Na raiz do repositório, execute em uma única sessão, sem inicializações concorrentes. Os comandos criam os arquivos somente se estiverem ausentes:
 
 ```powershell
-.\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -Scope Utilizacao
-.\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -Scope Endpoints
-.\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -Scope Ambos
+if (-not (Test-Path -LiteralPath .\configuracoes\ambientes.psd1)) {
+    Copy-Item -LiteralPath .\configuracoes\ambientes.example.psd1 -Destination .\configuracoes\ambientes.psd1
+}
+
+if (-not (Test-Path -LiteralPath .\ferramentas\verificador-mock\runtime\config.psd1)) {
+    Copy-Item -LiteralPath .\ferramentas\verificador-mock\runtime\config.example.psd1 -Destination .\ferramentas\verificador-mock\runtime\config.psd1
+}
 ```
 
-O parâmetro opcional mockIdentifier no PSD1 da ferramenta é independente de attributeName. O default mock não exige migração. Endpoints não exige Resources. Para cobrir EMC-007 configure as raízes autorizadas que incluam API e seus irmãos. Preserve também os PSD1 locais e relatórios da nova estrutura em backup externo antes de atualizar.
+| Arquivo local | Finalidade |
+| --- | --- |
+| `configuracoes/ambientes.psd1` | Obrigatório. Define os ambientes e as origens externas de Definitions. |
+| `ferramentas/verificador-mock/runtime/config.psd1` | Opcional. Personaliza os identificadores `attributeName` (padrão `Mock`) e `mockIdentifier` (padrão `mock`), além de overrides de diretórios. |
 
-## Identidade e escopo
+Edite o inventário local com os caminhos reais; os caminhos dos modelos são ilustrativos. Use PSD1 com UTF-8 com BOM e contrabarras literais. `resources` não é exigido pelos motores atuais. Se houver configurações anteriores em backup, preserve ou recupere seus valores antes de preencher um novo modelo.
 
-Os motores compartilham leitura estrutural de ZIP/XML. Nome e tipo vêm de Product; o nome e caminho físicos do ZIP são apresentados separadamente. Endpoints considera modelType api em qualquer pasta autorizada; separa API convencional, mock declarado, possível inconsistência e finalidade indeterminada. EMC-007 continua independente. O nome lógico e as evidências estruturadas de RESTEndpoint determinam a finalidade; APIs convencionais não são contabilizadas como mocks aderentes. Utilização não filtra por tipo. Consulte docs/contrato-interpretacao-definitions.md e docs/matriz-aceite-fase3.md. A homologação corporativa requer validação no ambiente autorizado.
+```powershell
+notepad .\configuracoes\ambientes.psd1
+```
+
+### 3. Validar os caminhos e executar
+
+Substitua `DEV` pelo nome de um ambiente efetivamente configurado. A validação consulta caminhos e metadados sem abrir ZIP/XML ou gerar relatório.
+
+```powershell
+.\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -Scope Ambos -Discovery Recursiva -ValidatePathsOnly
+```
+
+Para escolher escopo e ambiente pelo menu, execute:
+
+```powershell
+.\ferramentas\verificador-mock\runtime\verificar-mock.ps1
+```
+
+Também é possível selecionar diretamente `-Scope Utilizacao`, `-Scope Endpoints` ou `-Scope Ambos`. Utilização usa descoberta imediata por padrão; adicione `-Discovery Recursiva` para incluir subpastas. Endpoints é sempre recursivo. `-Environment` seleciona o ambiente e `-NoOpen` evita a abertura automática do relatório.
+
+### 4. Abrir a Central BC
+
+```powershell
+Invoke-Item .\index.html
+```
+
+Abra o portal no navegador a partir da cópia local. Os links para HTML abaixo identificam os arquivos do repositório; a visualização interativa ocorre no navegador local, não na prévia de código do GitHub.
+
+## Documentação e recursos
+
+| Recurso | Conteúdo |
+| --- | --- |
+| [Central BC](index.html) | Entrada e catálogo de módulos. |
+| [Instalação e atualização](instalacao/index.html) | Procedimento completo de instalação, atualização e revisão de configuração. |
+| [Ambientes e diretórios](configuracoes/index.html) | Inventário PSD1, caminhos, cobertura, overrides e diagnóstico. |
+| [Auditoria de Mocks](ferramentas/verificador-mock/index.html) | Execução, escopos e interpretação dos relatórios. |
+| [Utilização de mocks](manuais/utilizacao-mocks/index.html) | Configuração, ativação, desativação e correção de mocks em HTTPInvokers. |
+| [Configuração de endpoints de mock](manuais/configuracao-endpoints-mock/index.html) | Padrões de APIs, RESTEndpoints, classificações e correção. |
+| [Glossário](glossario/index.html) | Termos técnicos e referências contextuais. |
+
+## Atualizar uma instalação existente
+
+Faça backup externo das configurações e dos relatórios locais. Na raiz do repositório, confira o estado do Git e se os arquivos efetivos ou relatórios estão rastreados:
+
+```powershell
+git status
+git ls-files -- configuracoes/ambientes.psd1 ferramentas/verificador-mock/runtime/config.psd1 ferramentas/verificador-mock/runtime/relatorios/ runtime/config.json runtime/relatorios/
+```
+
+Se houver alterações pendentes ou saída inesperada de arquivos rastreados, resolva antes de prosseguir. Com a cópia local em condições de atualização:
+
+```powershell
+git switch main
+git pull --ff-only origin main
+```
+
+Os arquivos locais efetivos e os relatórios HTML gerados são excluídos do versionamento pelas regras atuais do `.gitignore`. A exclusão não protege arquivos já rastreados. O pull não executa a auditoria nem regenera relatórios. Revise os modelos somente quando necessário e incorpore novas propriedades manualmente, sem substituir os arquivos locais. Não descarte alterações locais com reset ou clean.
+
+## Relatórios e limites
+
+Os relatórios são gravados em `ferramentas/verificador-mock/runtime/relatorios/<AMBIENTE>/` e abertos automaticamente, salvo com `-NoOpen`. Novas execuções não sobrescrevem relatórios históricos.
+
+Consulte os indicadores, a cobertura dos diretórios, a identidade lógica das Definitions (distinta do nome físico do ZIP), os atributos/endpoints, as evidências e o diagnóstico de correção.
+
+- A análise é estática: não comprova funcionamento, disponibilidade de serviços ou autorização de uso.
+- Código de saída `0` não significa ausência de achados críticos; `2` indica falha coletada ou execução parcial; `1`, falha fatal.
+- Ausência de dados ou cobertura incompleta não comprova conformidade.
+- Não publique exportações, configurações locais nem relatórios corporativos no GitHub.
+
+## Referências técnicas e manutenção
+
+A documentação operacional detalhada está no portal. Para desenvolvimento e manutenção, consulte:
+
+- [Arquitetura](docs/architecture.md) e [regras de negócio](docs/business-rules.md).
+- [Contrato dos motores](docs/contrato-motores.md) e [interpretação de Definitions](docs/contrato-interpretacao-definitions.md).
+- [Baseline](docs/baseline.md), [testes de regressão](ferramentas/verificador-mock/tests/README.md) e [GitHub Actions](https://github.com/cardozo81/bs-verificador-mock-ambiente/actions).
+
+A certificação automatizada usa dados sintéticos; a homologação funcional em ambientes corporativos é independente.
+
