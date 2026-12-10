@@ -119,7 +119,7 @@ try {
     $f=New-Fixture $data 'DTD' '<!DOCTYPE Product [<!ENTITY ex "ALL">]><Product name="DTD"><ProductPolicyAttribute name="Mock"><DefaultValue>&ex;</DefaultValue></ProductPolicyAttribute></Product>' -Raw
     Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'DTD proibido'
     $attack='</script><img src=x onerror=alert(1)>'
-    $f=New-Fixture $data 'Injecao' ((New-AttributeXml $attack)+(New-InvokerXml 'Injecao' $attack))
+    $f=New-Fixture $data 'Injecao' ((New-AttributeXml $attack)+(New-InvokerXml 'Injecao' $attack)+(New-InvokerXml 'Marcado' ("Injecao.Mock->rawValue==''"+$attack)))
     Assert-Equal (Get-ZipAnalysis $f 'Mock').DefaultValue $attack 'Texto preservado'
     $f=New-Fixture $data 'Historico' (New-AttributeXml 'ALL')
     $archive=[IO.Compression.ZipFile]::Open($f.FullName,[IO.Compression.ZipArchiveMode]::Update)
@@ -134,9 +134,10 @@ try {
     # Comparação funcional com o snapshot original: executar somente funções extraídas por AST, sem entrada interativa.
     $baselineLines = @(& git -C $repo show 'f088e18861d5c25d94ea2291c1854aa6d5893e6b:runtime/verificar-mock.ps1')
     Assert-Equal $LASTEXITCODE 0 'Baseline Git disponível'
-    $baselineText = $baselineLines -join [Environment]::NewLine
+    $baselineText = ($baselineLines -join [Environment]::NewLine).TrimStart([char]0xFEFF)
     $baselineTokens=$null; $baselineErrors=$null
     $baselineAst=[System.Management.Automation.Language.Parser]::ParseInput($baselineText,[ref]$baselineTokens,[ref]$baselineErrors)
+    if ($baselineErrors.Count -gt 0) { $baselineErrors | ForEach-Object { Write-Host $_.Message } }
     Assert-Equal $baselineErrors.Count 0 'Parse baseline'
     $baselineFunctions=@($baselineAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] })
     Assert-True ($baselineFunctions.Count -gt 0) 'Funções baseline'
@@ -215,7 +216,10 @@ try {
     $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
     Assert-Equal $recursive.Count 1 'Relatório recursivo'
     Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
-    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload V2 e equivalência legado/novo.'
+    if ($env:BC_TEST_REPORT) {
+        [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
+    }
+    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload V2 e equivalência baseline/legado/novo; migração segura.'
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force
 }

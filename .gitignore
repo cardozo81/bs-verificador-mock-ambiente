@@ -7,3 +7,5 @@
 /ferramentas/*/runtime/config.psd1
 /ferramentas/*/runtime/config.json
 /ferramentas/*/runtime/relatorios/
+
+/node_modules/
