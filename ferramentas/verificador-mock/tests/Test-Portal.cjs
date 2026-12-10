@@ -254,6 +254,27 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert(await page.getByRole('button',{name:'Formatado',exact:true}).isDisabled());
     assert.equal(await page.locator('#endpoint-results script').count(),0);
   }finally{fs.unlinkSync(fidelityPath);}
+  // Partial composition: a failed engine must remain discoverable through navigation.
+  for(const failedEngine of ['utilizacao','endpoints']){
+    const partialPath=integrated+'.partial-'+failedEngine+'.html';
+    const partial=JSON.parse(Buffer.from(payloadMatch[1],'base64').toString('utf8'));
+    partial.failures=[{engine:failedEngine,status:'Falha',message:'Synthetic isolated failure'}];
+    partial.executionStatus='Parcial';partial.exitCode=2;
+    if(failedEngine==='utilizacao')partial.usage=null;else partial.endpoints=null;
+    fs.writeFileSync(partialPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(partial),'utf8').toString('base64')));
+    try{
+      await page.goto(pathToFileURL(partialPath).href);
+      assert.equal(await page.locator('#endpoint-module').isVisible(),failedEngine==='utilizacao');
+      assert.equal(await page.locator('#visao').isVisible(),failedEngine==='endpoints');
+      assert(await page.locator('#composition-failures').isVisible());
+      const link=page.locator('.sidebar nav a[href="#composition-failures"]');
+      await link.focus();await page.keyboard.press('Enter');
+      await page.waitForURL(u=>u.hash==='#composition-failures',{timeout:3000});
+      assert.equal(await link.getAttribute('aria-current'),'location');
+      assert.equal(await page.locator('.sidebar nav a[aria-current="location"]').count(),1);
+      assert.match(await page.locator('#composition-alerts').textContent(),/Synthetic isolated failure/);
+    }finally{fs.unlinkSync(partialPath);}
+  }
   const perfPath=integrated+'.performance.html';
   assert(fs.existsSync(perfPath),'Reference workload HTML required');
   const perfStart=Date.now();
