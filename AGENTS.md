@@ -12,3 +12,5 @@ Leia docs/architecture.md, docs/business-rules.md, docs/baseline.md e docs/ai-ag
 - Atualize documentação e a issue de implementação; preserve main e estudo/portal-padroes-bc durante trabalho exclusivo na branch estudo/auditoria-configuracao-endpoints-mock.
 
 - Concluir as melhorias independentes e executar CI com fixtures antes de solicitar homologação real. A fase 2 possui material específico; não ampliar as regras sem autorização. Solicitar apenas validação visual/estrutural do HTML sintético após a CI.
+
+- Use nomes de produtos e operações exclusivamente genéricos ou sintéticos na documentação, fixtures e exemplos. O nome de um produto presente em uma exportação de referência não é parte fixa do padrão; não introduza validação de igualdade entre nomes e rotas nem requisitos além de EMC. Preserve os nomes efetivamente lidos somente nos resultados locais da auditoria.
