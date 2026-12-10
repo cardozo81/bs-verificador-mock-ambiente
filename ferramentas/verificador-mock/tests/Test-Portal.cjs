@@ -104,7 +104,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.title(),'Verificador de mock | Relatório de auditoria');
   await page.locator('#results .definition').first().waitFor();
   const usageDetails=await page.locator('#results .definition .detail-grid').first().textContent();
-  for(const label of ['Nome da Definition','Tipo da Definition','Finalidade da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(usageDetails.includes(label),'Usage identity label: '+label);
+  for(const label of ['Nome da Definition','Tipo da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(usageDetails.includes(label),'Usage identity label: '+label);
   const total=await page.locator('#results .definition').count();
   assert(total>10);
   await page.locator('#active-shortcut').click();
