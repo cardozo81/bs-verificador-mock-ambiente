@@ -209,6 +209,44 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await page.locator('#viewer-copy-probe').inputValue(),raw,'Full clipboard beyond preview');
     assert(await page.getByRole('button',{name:'Formatado',exact:true}).isDisabled());
   }finally{fs.unlinkSync(stressPath);}
+  // Exercise token fidelity, XML mixed content, and untrusted body rendering.
+  const fidelityPath=integrated+'.fidelity.html';
+  const fidelity=JSON.parse(Buffer.from(payloadMatch[1],'base64').toString('utf8'));
+  const fidelityDef=fidelity.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
+  const jsonRaw='{"n":123456789012345678901,"n":2,"s":"<img src=x onerror=alert(1)>"}';
+  const xmlRaw='<root>before <b/> after &amp; <script>alert(1)</script></root>';
+  for(const [name,value,format] of [['MockOperation1',jsonRaw,'JSON'],['MockOperation2',xmlRaw,'XML']]){
+    const ep=fidelityDef.endpoints.find(e=>e.name===name);
+    ep.properties.responseBody={state:'Presente',value};
+    ep.responseFormat=format;
+  }
+  fs.writeFileSync(fidelityPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(fidelity),'utf8').toString('base64')));
+  try{
+    await page.goto(pathToFileURL(fidelityPath).href);
+    await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
+    await page.locator('#endpoint-results .endpoint-definition summary').first().focus();
+    await page.keyboard.press('Enter');
+    await page.locator('#endpoint-results .service summary').focus();
+    await page.keyboard.press('Enter');
+    await page.locator('#endpoint-results .endpoint-code').waitFor();
+    await page.getByRole('button',{name:'Formatado',exact:true}).click();
+    const pretty=(await page.locator('#endpoint-results .endpoint-code-line code').allTextContents()).join('\n');
+    assert(pretty.includes('123456789012345678901'));
+    assert.equal((pretty.match(/"n"/g)||[]).length,2);
+    assert.equal(await page.locator('#endpoint-results img, #endpoint-results script').count(),0);
+    await page.getByRole('button',{name:'Copiar formatado',exact:true}).click();
+    await page.evaluate(()=>{const t=document.createElement('textarea');t.id='pretty-copy-probe';document.body.append(t);t.focus();});
+    await page.keyboard.press('Control+v');
+    assert.equal(await page.locator('#pretty-copy-probe').inputValue(),pretty);
+    await page.locator('#endpoint-filter-endpoint').fill('MockOperation2');
+    await page.locator('#endpoint-results .endpoint-definition summary').first().click();
+    await page.locator('#endpoint-results .service summary').click();
+    await page.locator('#endpoint-results .endpoint-code').waitFor();
+    assert.equal((await page.locator('#endpoint-results .endpoint-code-line code').allTextContents()).join('\n'),xmlRaw);
+    assert(await page.locator('#endpoint-results .endpoint-token-tag').count()>0);
+    assert(await page.getByRole('button',{name:'Formatado',exact:true}).isDisabled());
+    assert.equal(await page.locator('#endpoint-results script').count(),0);
+  }finally{fs.unlinkSync(fidelityPath);}
   const perfPath=integrated+'.performance.html';
   assert(fs.existsSync(perfPath),'Reference workload HTML required');
   const perfStart=Date.now();
