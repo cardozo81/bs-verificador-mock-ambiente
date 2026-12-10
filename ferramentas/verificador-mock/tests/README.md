@@ -17,3 +17,5 @@ Pendências de homologação: UNC real e permissões corporativas, abertura auto
 A suíte também verifica o diagnóstico de caminhos por metadados e ausência de escrita/relatório em ValidatePathsOnly. Quando BC_TEST_REPORT está definido, gera uma fixture HTML adicional com sufixo `.sem-dados.html` para testar no Edge a apresentação sem evidência, além do relatório parcial. O teste de clipboard verifica a preservação das quebras do modelo PSD1.
 
 Regressões adicionais: colisões de nomes de relatório, proteção do destino contra junctions, rejeição explícita de escopos indisponíveis e pesquisa do glossário com/sem acentos e navegação por âncoras.
+
+O teste Edge também percorre as páginas do catálogo, verifica unicidade de IDs e existência de referências locais renderizadas (links, scripts, CSS e âncoras dinâmicas). Referências HTTP externas não são abertas nem validadas por essa suíte.

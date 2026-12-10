@@ -13,3 +13,7 @@ Fontes: código do motor, testes efetivamente executados, documentação derivad
 ## Novos módulos
 
 Manual: diretório em manuais, página index.html, referências e ativos seguros, IDs estáveis no catálogo e glossário. Ferramenta: runtime isolado, parâmetros próprios, grupos compartilhados declarados, testes próprios. Novo motor de mocks: regras, fixtures e resultados específicos, seleção de escopo no coordenador, composição do relatório sem misturar métricas. Não criar menus ou resultados fictícios. Não executar endpoints nem modificar dados originais.
+
+## Aceite de implementação
+
+Manter CI verde em Windows PowerShell 5.1, PowerShell 7 e Edge, inclusive verificação de referências locais renderizadas e âncoras. A homologação corporativa é uma etapa posterior à conclusão das implementações disponíveis. O motor de configuração dos endpoints de mock depende do material próprio ainda não fornecido; não criar regras, simulações ou escopos operacionais antecipados.

@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {pathToFileURL}=require('node:url');
+const {pathToFileURL,fileURLToPath}=require('node:url');
+const fs=require('node:fs');
 const path=require('node:path');
 const {chromium}=require('playwright');
 const root=path.resolve(__dirname,'../../..');
@@ -85,7 +86,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.getByRole('button',{name:'Limpar',exact:true}).click();
   assert.equal(await page.locator('#termos article:visible').count(),30);
   await page.goto(pathToFileURL(path.join(root,'configuracoes/index.html')).href);
-  const inventory=page.locator('pre[data-copy="plain"]');
+  const inventory=page.locator('pre[data-copy-label="Copiar modelo PSD1"]');
   const expectedInventory=await inventory.textContent();
   assert(expectedInventory.includes('\n'),'Modelo PSD1 multiline');
   await page.getByRole('button',{name:'Copiar modelo PSD1',exact:true}).click();
@@ -139,6 +140,44 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await mobileTerm.locator('button').tap();
   assert.equal(await mobileTerm.locator('.term-panel').isVisible(),false);
   await touch.close();
+  // Verificar links locais, ativos e âncoras renderizados, inclusive termos dinâmicos.
+  const linksContext=await browser.newContext();
+  try {
+    await linksContext.route('http**',route=>{external.push(route.request().url());return route.abort();});
+    const linkPage=await linksContext.newPage();
+    linkPage.on('pageerror',e=>errors.push(e.message));
+    const idsByPath=new Map(),links=[];
+    await linkPage.goto(pathToFileURL(path.join(root,'index.html')).href);
+    const catalog=await linkPage.evaluate(()=>window.BC_CATALOGO.map(x=>x.pagina));
+    assert.equal(new Set(catalog).size,catalog.length,'Páginas únicas no catálogo');
+    for(const relative of catalog){
+      const absolute=path.resolve(root,relative);
+      await linkPage.goto(pathToFileURL(absolute).href);
+      const snapshot=await linkPage.evaluate(()=>({
+        ids:Array.from(document.querySelectorAll('[id]'),x=>x.id),
+        links:Array.from(document.querySelectorAll('a[href],script[src],link[href]'),x=>x.href||x.src)
+      }));
+      assert.equal(new Set(snapshot.ids).size,snapshot.ids.length,'IDs únicos: '+relative);
+      idsByPath.set(absolute,new Set(snapshot.ids));
+      for(const url of snapshot.links) links.push({relative,url});
+    }
+    let checked=0;
+    for(const {relative,url} of links){
+      const target=new URL(url);
+      if(target.protocol==='http:'||target.protocol==='https:')continue;
+      assert.equal(target.protocol,'file:','Protocolo local esperado: '+relative);
+      const filename=path.resolve(fileURLToPath(target));
+      assert(!path.relative(root,filename).startsWith('..'+path.sep),'Referência fora do portal: '+relative);
+      assert(fs.existsSync(filename),'Referência local inexistente: '+relative+' -> '+url);
+      if(target.hash){
+        assert(idsByPath.has(filename),'Página de âncora ausente do catálogo: '+relative+' -> '+url);
+        assert(idsByPath.get(filename).has(decodeURIComponent(target.hash.slice(1))),'Âncora inexistente: '+relative+' -> '+url);
+      }
+      checked++;
+    }
+    assert(checked>=60,'Cobertura de referências locais');
+    console.log('PASS: '+checked+' referências locais renderizadas, incluindo ativos e âncoras do catálogo/glossário.');
+  }finally{await linksContext.close();}
   assert.deepEqual(errors,[]);
   assert.deepEqual(external,[]);
   console.log('PASS: portal file://, glossário, hover/foco/Escape/toque, filtros do relatório, injeção, ajuda, cópia para clipboard e viewport móvel; sem solicitações HTTP.');

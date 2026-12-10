@@ -10,3 +10,5 @@ Leia docs/architecture.md, docs/business-rules.md, docs/baseline.md e docs/ai-ag
 - Adicione módulos via portal/catalogo.js, páginas HTML locais, links estáveis, glossário centralizado. Não use CDN ou servidor obrigatório.
 - Teste com fixtures sintéticas, parse 5.1, regressão com baseline e navegação offline. Declare testes não executados; não confunda ausência de crítico com aderência nem análise estática com runtime.
 - Atualize documentação e a issue de implementação; preserve main durante trabalho na branch estudo/portal-padroes-bc.
+
+- Concluir as melhorias independentes e executar CI com fixtures antes de solicitar homologação real. O motor de configuração dos endpoints de mock depende de descrição/material específico futuro; não implementar regras antecipadamente.
