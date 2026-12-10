@@ -1,7 +1,7 @@
 name: Validar Central BC
 on:
   push:
-    branches: [estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock, estudo/interpretacao-estrutural-definitions]
+    branches: [estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock, estudo/interpretacao-estrutural-definitions, estudo/padronizacao-apresentacao-documentacao]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,13 +18,32 @@ jobs:
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: Testar contrato estrutural (powershell)
-        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions' || github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Testar atualizador local (powershell)
-        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions' || github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-Atualizacao.ps1
+      - name: Verificar integridade da baseline de apresentação
+        if: github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = '17fc3ad56b324d102a933fc82172765eec04ff93'
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline não ancestral' }
+          $allowed = @('README.md','index.html','instalacao/index.html','configuracoes/index.html','configuracoes/ambientes.example.psd1','glossario/index.html','glossario/termos.js','manuais/utilizacao-mocks/index.html','manuais/configuracao-endpoints-mock/index.html','ferramentas/verificador-mock/index.html','ferramentas/verificador-mock/runtime/config.example.psd1','ferramentas/verificador-mock/runtime/apresentacao/relatorio.template.html','portal/catalogo.js','portal/assets/js/central.js','ferramentas/verificador-mock/tests/Test-Portal.cjs','ferramentas/verificador-mock/tests/Test-Auditoria.ps1','.github/workflows/validar-central-bc.yml','ferramentas/verificador-mock/tests/Test-PreservacaoApresentacao.ps1')
+          $changed = @(git diff --name-only $base HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao comparar baseline' }
+          foreach ($path in $changed) { if ($path -notin $allowed) { throw "Alteração fora do escopo: $path" } }
+          Write-Host 'PASS baseline de apresentação'
+      - name: Verificar baseline histórica no modo Fase 3
+        if: github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
+        shell: pwsh
+        run: |
+          $env:GITHUB_REF_NAME = 'estudo/interpretacao-estrutural-definitions'
+          .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: Windows PowerShell 5.1
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
@@ -43,13 +62,32 @@ jobs:
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: Testar contrato estrutural (pwsh)
-        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions' || github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Testar atualizador local (pwsh)
-        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions' || github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Atualizacao.ps1
+      - name: Verificar integridade da baseline de apresentação
+        if: github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = '17fc3ad56b324d102a933fc82172765eec04ff93'
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline não ancestral' }
+          $allowed = @('README.md','index.html','instalacao/index.html','configuracoes/index.html','configuracoes/ambientes.example.psd1','glossario/index.html','glossario/termos.js','manuais/utilizacao-mocks/index.html','manuais/configuracao-endpoints-mock/index.html','ferramentas/verificador-mock/index.html','ferramentas/verificador-mock/runtime/config.example.psd1','ferramentas/verificador-mock/runtime/apresentacao/relatorio.template.html','portal/catalogo.js','portal/assets/js/central.js','ferramentas/verificador-mock/tests/Test-Portal.cjs','ferramentas/verificador-mock/tests/Test-Auditoria.ps1','.github/workflows/validar-central-bc.yml','ferramentas/verificador-mock/tests/Test-PreservacaoApresentacao.ps1')
+          $changed = @(git diff --name-only $base HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao comparar baseline' }
+          foreach ($path in $changed) { if ($path -notin $allowed) { throw "Alteração fora do escopo: $path" } }
+          Write-Host 'PASS baseline de apresentação'
+      - name: Verificar baseline histórica no modo Fase 3
+        if: github.ref_name == 'estudo/padronizacao-apresentacao-documentacao'
+        shell: pwsh
+        run: |
+          $env:GITHUB_REF_NAME = 'estudo/interpretacao-estrutural-definitions'
+          .\ferramentas\verificador-mock\tests\Test-Baseline.ps1
       - name: PowerShell 7
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
