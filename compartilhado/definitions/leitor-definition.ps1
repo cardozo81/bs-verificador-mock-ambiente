@@ -113,3 +113,17 @@ function Read-BcComplementaryBytes {
         try {return ,($memory.ToArray())} finally {$memory.Dispose()}
     } finally {$archive.Dispose()}
 }
+
+# Generic literal reference lookup; semantic interpretation belongs to callers.
+function Find-BcDefinitionReferences {
+    param($Package,[Parameter(Mandatory)][string]$XPath,[Parameter(Mandatory)][AllowEmptyString()][string]$Value,[string]$AttributeName)
+    $matches=@(foreach($node in (Get-BcDefinitionNodes -Package $Package -XPath $XPath)){
+        if($AttributeName){
+            if($node -isnot [Xml.XmlElement] -or -not $node.HasAttribute($AttributeName)){continue}
+            $candidate=$node.GetAttribute($AttributeName)
+        }else{$candidate=$node.InnerText}
+        if([string]::Equals($candidate,$Value,[StringComparison]::Ordinal)){ $node }
+    })
+    $status=if($matches.Count -eq 0){'Missing'}elseif($matches.Count -eq 1){'Unique'}else{'Ambiguous'}
+    [pscustomobject]@{status=$status;matches=$matches}
+}

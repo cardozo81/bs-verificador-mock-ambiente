@@ -86,3 +86,16 @@ try{
     Write-Host ('STRUCTURAL PERF 200 reads ms='+$clock.ElapsedMilliseconds)
 }finally{Remove-Item -LiteralPath $file -Force}
 Write-Host 'PASS structural security and identity matrix'
+
+$file=New-StructuralFixture @(@{name='Definition_1.xml';value='<Product name="P" modelType="api"><ProductBrick uuid="a"><ProductPolicyAttribute name="Mock"><DefinitionValueRelation><DefinitionValueUUID>u1</DefinitionValueUUID></DefinitionValueRelation></ProductPolicyAttribute></ProductBrick><ProductValue><UUID>u1</UUID></ProductValue><ProductValue><UUID>u1</UUID></ProductValue><Unknown id="B"/></Product>'})
+try{
+    $p=Read-BcDefinitionPackage $file
+    $brick=Find-BcDefinitionReferences -Package $p -XPath '//ProductBrick' -AttributeName uuid -Value a
+    Assert-Structural ($brick.status -eq 'Unique' -and $brick.matches[0].ParentNode.PSBase.Name -ceq 'Product') 'Identifier and hierarchy'
+    $relation=Get-BcDefinitionNodes -Package $p -XPath '//DefinitionValueRelation/DefinitionValueUUID'
+    $targets=Find-BcDefinitionReferences -Package $p -XPath '//ProductValue/UUID' -Value $relation.InnerText
+    Assert-Structural ($targets.status -eq 'Ambiguous' -and $targets.matches.Count -eq 2) 'Ambiguous literal reference'
+    Assert-Structural ((Find-BcDefinitionReferences -Package $p -XPath '//Unknown' -AttributeName id -Value b).status -eq 'Missing') 'Ordinal reference comparison'
+    Assert-Structural ((Find-BcDefinitionReferences -Package $p -XPath '//Unknown' -AttributeName id -Value B).status -eq 'Unique') 'Unknown identifier'
+}finally{Remove-Item -LiteralPath $file -Force}
+Write-Host 'PASS structural reference queries'

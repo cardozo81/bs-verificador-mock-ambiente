@@ -157,6 +157,15 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await refsLink.getAttribute('aria-current'),'location');
   assert.equal(await page.locator('.sidebar nav a[aria-current="location"]').count(),1);
 
+  // Visual labels must not expose internal classification enums.
+  for(const card of await page.locator('#endpoint-results .endpoint-definition').all()){
+    const summary=await card.locator('summary').first().textContent();
+    assert(!/DesvioLeve|Critico/.test(summary),'Visual classification vocabulary');
+    const details=await card.locator('.detail-grid').first().textContent();
+    assert(!/DesvioLeve|Critico/.test(details),'Visual detail classification vocabulary');
+    assert.match(details,/Nome da Definition/);
+    assert.match(details,/Nome — classificação/);
+  }
   // Independently exercise all controls against the existing synthetic fixture.
   const filterKeys=['directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
   assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length);
