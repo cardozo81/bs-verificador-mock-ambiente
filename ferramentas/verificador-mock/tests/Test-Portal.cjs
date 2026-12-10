@@ -123,7 +123,18 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.locator('img[src="x"]').count(),0,'injeção não renderizada');
   const marked=page.locator('#results .definition:visible .invoker pre mark');
   assert(await marked.count()>0,'marcadores visíveis preservados');
-  await page.locator('#results .definition:visible').getByText('Revisar condição IF',{exact:true}).click();
+  const help=page.locator('#results .definition:visible').getByText('Revisar condição IF',{exact:true});
+  await help.hover();
+  await page.locator('#report-tooltip:visible').waitFor();
+  assert.match(await page.locator('#report-tooltip').textContent(),/Revise referência rawValue/);
+  await page.keyboard.press('Escape');
+  assert(!(await page.locator('#report-tooltip').isVisible()));
+  const serviceTag=page.locator('#results .definition:visible .field-alert.danger').filter({hasText:/Service/}).first();
+  await serviceTag.focus();
+  await page.locator('#report-tooltip:visible').waitFor();
+  assert.match(await page.locator('#report-tooltip').textContent(),/service|condições|endpoint/i);
+  await page.keyboard.press('Escape');
+  await help.click();
   assert.equal(new URL(page.url()).hash,'#help-if');
   assert.equal(await page.locator('#help-if').isVisible(),true);
   await page.locator('#clear').click();
@@ -169,6 +180,18 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.match(details,/Nome — classificação/);
   }
   // Independently exercise all controls against the existing synthetic fixture.
+  const criticalTag=page.locator('#endpoint-results .field-alert.danger').first();
+  const minorTag=page.locator('#endpoint-results .field-alert.warn').first();
+  for(const [tag,expected] of [[criticalTag,/EMC-00[1357]/],[minorTag,/EMC-00[246]/]]){
+    const parent=tag.locator('xpath=ancestor::details[contains(@class,"endpoint-definition")][1]');
+    await parent.evaluate(el=>el.open=true);
+    await tag.focus();
+    await page.locator('#report-tooltip:visible').waitFor();
+    assert.match(await page.locator('#report-tooltip').textContent(),expected);
+    await page.keyboard.press('Escape');
+    assert(!(await page.locator('#report-tooltip').isVisible()));
+  }
+  assert.equal(await page.locator('#endpoint-results .reasons').count(),0);
   const filterKeys=['directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
   assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length);
   const initialCount=await page.locator('#endpoint-results-count').textContent();

@@ -14,6 +14,19 @@
 @media print{.shell{display:block}.sidebar,.filters,.results-head button,.dir-head button{display:none}.main{padding:0}.card,.definition,.invoker{box-shadow:none;break-inside:avoid}.section{margin-top:18px}}
 .help-entry{padding:12px 0;border-bottom:1px solid var(--line);scroll-margin-top:20px}.help-entry:target{outline:2px solid var(--accent);outline-offset:3px}.help-link{font-size:12px;margin-left:6px}.help-links{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.help-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .endpoint-definition>summary{grid-template-columns:18px minmax(0,1fr) minmax(100px,.4fr) minmax(100px,.4fr)}.endpoint-code{max-height:480px;overflow:auto}.endpoint-code-line{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;min-height:18px}.endpoint-line-number{color:var(--muted);text-align:right;user-select:none;border-right:1px solid var(--line);padding-right:10px}.endpoint-code-line code{white-space:pre-wrap;overflow-wrap:anywhere}.endpoint-token-string{color:#246b5c}.endpoint-token-number{color:#865d1a}.endpoint-token-tag{color:#176f83;font-weight:600}.endpoint-token-keyword{color:#7b3979}.endpoint-definition .detail-grid p{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:800px){.endpoint-definition>summary{grid-template-columns:16px minmax(0,1fr) 95px}.endpoint-definition>summary>.muted{grid-column:2/-1}}
+
+/* Contextual findings: the existing palette, no duplicate alert panels. */
+.field-alert{display:inline-flex;align-items:baseline;gap:6px;max-width:100%;padding:3px 8px;border:1px solid transparent;border-radius:6px;font:inherit;font-weight:650;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;cursor:help;vertical-align:middle}
+.field-alert.danger{background:var(--redbg);border-color:#efd2d8}
+.field-alert.warn{background:var(--amberbg);border-color:#ead9b8}
+.field-alert::before{content:'!';display:inline-grid;place-items:center;flex:0 0 13px;width:13px;height:13px;border:1px solid currentColor;border-radius:50%;font-size:10px;line-height:1}
+.field-alert:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.invoker .section-head{align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.invoker .section-head h3{min-width:0;overflow-wrap:anywhere}
+#report-tooltip{position:fixed;z-index:1000;width:max-content;max-width:min(350px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;background:#18374f;color:#f4f8fb;border:1px solid #39586e;border-radius:9px;box-shadow:0 8px 25px #18374f38;padding:12px 14px;font:13px/1.5 'Segoe UI',Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+#report-tooltip strong{display:block;font-size:13px;margin-bottom:5px;color:#fff}
+#report-tooltip p{margin:0}
+.help-link[data-tip]{text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
 </style>
 </head>
 <body>
@@ -104,6 +117,37 @@
 const $ = id => document.getElementById(id);
 const report = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
 const data = report.engine==='composicao' ? report.usage : report;
+// One floating tooltip for both modules. Text only; never interpret findings as HTML.
+const reportTip=document.createElement('div');reportTip.id='report-tooltip';reportTip.role='tooltip';reportTip.hidden=true;document.body.append(reportTip);
+let tipOwner=null,tipTimer;
+function hideReportTip(){clearTimeout(tipTimer);if(tipOwner)tipOwner.removeAttribute('aria-describedby');tipOwner=null;reportTip.hidden=true;}
+function helpText(id){
+ const entry=document.getElementById('help-'+id);if(!entry)return '';
+ const paragraph=entry.querySelector('p')?.cloneNode(true);if(!paragraph)return '';
+ paragraph.querySelectorAll('a').forEach(a=>a.remove());return paragraph.textContent.trim();
+}
+function setTip(element,title,text){element.dataset.tipTitle=title;element.dataset.tip=text;return element;}
+function issueTag(value,cls,title,text){
+ const tag=document.createElement('span');tag.className='field-alert '+cls;tag.tabIndex=0;tag.textContent=String(value??'Não informado');tag.setAttribute('aria-label',title+': '+tag.textContent);return setTip(tag,title,text);
+}
+function showReportTip(owner){
+ clearTimeout(tipTimer);if(tipOwner===owner&&!reportTip.hidden)return;
+ hideReportTip();tipOwner=owner;const title=document.createElement('strong'),body=document.createElement('p');title.textContent=owner.dataset.tipTitle||'Ajuda';body.textContent=owner.dataset.tip;reportTip.replaceChildren(title,body);reportTip.hidden=false;owner.setAttribute('aria-describedby',reportTip.id);
+ const a=owner.getBoundingClientRect(),b=reportTip.getBoundingClientRect(),gap=8,pad=12;
+ reportTip.style.left=Math.max(pad,Math.min(a.left,innerWidth-b.width-pad))+'px';
+ reportTip.style.top=Math.max(pad,Math.min(a.bottom+gap+b.height<=innerHeight-pad?a.bottom+gap:a.top-b.height-gap,innerHeight-b.height-pad))+'px';
+}
+const tipTarget=e=>e.target instanceof Element?e.target.closest('[data-tip]'):null;
+function delayTipHide(){clearTimeout(tipTimer);tipTimer=setTimeout(()=>{if(!reportTip.matches(':hover')&&tipOwner!==document.activeElement)hideReportTip();},180);}
+document.addEventListener('pointerover',e=>{const a=tipTarget(e);if(a)showReportTip(a);});
+document.addEventListener('pointerout',e=>{const a=tipTarget(e);if(a===tipOwner&&!a?.contains(e.relatedTarget))delayTipHide();});
+document.addEventListener('focusin',e=>{const a=tipTarget(e);if(a)showReportTip(a);else hideReportTip();});
+document.addEventListener('focusout',e=>{if(tipTarget(e)===tipOwner)delayTipHide();});
+reportTip.addEventListener('pointerenter',()=>clearTimeout(tipTimer));reportTip.addEventListener('pointerleave',delayTipHide);
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideReportTip();});
+document.addEventListener('pointerdown',e=>{const a=tipTarget(e);if(a){if(e.pointerType==='touch')showReportTip(a);}else if(!reportTip.contains(e.target))hideReportTip();});
+window.addEventListener('resize',hideReportTip);window.addEventListener('scroll',hideReportTip,{passive:true,capture:true});
+
 if(data){
 $('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(data.coverage||'Não informada');
 if(data.counts.DefinitionsRead===0) $('coverage').append(document.createTextNode(' · Nenhuma Definition lida; sem evidência de aderência.'));
@@ -116,7 +160,7 @@ const helpIds=new Set(["ativo","inativo","ausente","root","if","direto","local",
 const metricHelp={'Sem atributo':'ausente','Mock ativo':'ativo','Mock inativo':'inativo','Endpoint local aderente':'local','Sem relação':'local','Mock direto crítico':'direto','HTTPInvokers críticos':'if','Atributo fora da brick root':'root','Avisos de histórico':'historico','Erros de leitura':'cobertura','Diretórios com erro':'cobertura'};
 function helpLink(id,label='Como corrigir') {
  if(!helpIds.has(id)) return document.createTextNode('');
- const link=el('a','help-link',label); link.href='#help-'+id;
+ const link=el('a','help-link',label); link.href='#help-'+id; setTip(link,document.querySelector('#help-'+id+' h3')?.textContent||'Ajuda',helpText(id));
  link.addEventListener('click',()=>{const heading=document.querySelector('#help-'+id+' h3');if(heading)heading.focus({preventScroll:true});});
  return link;
 }
@@ -247,17 +291,19 @@ function buildInvoker(i) {
   const row=el('article','invoker'+(critical?' critical':i.localCompliant?' local':''));
   const endpoint=i.directMock?'Mock direto crítico':i.localCompliant?'Endpoint local aderente':'—';
   const head=el('div','inv-head');
-  head.append(detail('ID do HTTPInvoker',el('code','',i.id)),detail('Brick',el('code','',i.brick)),detail('Relação com o atributo',pill(yes(i.related))),detail('Endpoint local',pill(endpoint,i.directMock?'danger':i.localCompliant?'good':'')));
-  row.append(head);
-  const state=append(el('div','service'),pill(critical?'Com erro crítico':'Sem erro crítico',critical?'danger':''));
-  row.append(state);
+  head.append(detail('ID do HTTPInvoker',el('code','',i.id)),detail('Brick',el('code','',i.brick)),detail('Relação com o atributo',pill(yes(i.related))),detail('Endpoint local',i.directMock?issueTag(endpoint,'danger','Mock direto crítico',[...i.reasons,helpText('direto')].join('\n')):pill(endpoint,i.localCompliant?'good':'')));
+  row.append(append(el('div','section-head'),el('h3','','HTTPInvoker'),pill(critical?'Com erro crítico':'Sem erro crítico',critical?'danger':'')),head);
   const links=el('div','help-links');
   if(i.directMock) links.append(helpLink('direto','Corrigir mock direto'));
   else if(i.critical) links.append(helpLink('if','Revisar condição IF'));
   if(i.localCompliant||!i.related) links.append(helpLink('local','Interpretar classificação'));
   if(links.childNodes.length) row.append(links);
-  if(i.critical) row.append(el('div','reasons',i.reasons.join('; ')));
   const service=append(el('details','service'),el('summary','','Consultar service original'),el('pre','',i.service));
+  if(i.critical) {
+    const guidance=helpText(i.directMock?'direto':'if');
+    // The engine's reasons concern the service expression, not its ID or brick.
+    row.append(detail('Service',issueTag(i.service===''?'Service vazio':'Service com erro crítico','danger','Service · erro crítico',[...i.reasons,guidance].filter(Boolean).join('\n'))));
+  }
   if(i.service==='') service.append(el('p','note','Service vazio.'));
   // Apenas o HTML produzido pelo helper existente, que codifica todos os dados
   // e insere exclusivamente a marcação de whitespace e rawValue vazio.
@@ -280,14 +326,14 @@ function buildDefinition(d, folderIndex, group) {
   const body=el('div','def-body');
   const grid=el('div','detail-grid');
   grid.append(textDetail('Nome da Definition',d.name||'Não identificado'),textDetail('Tipo da Definition',d.modelType||'Indeterminado'),textDetail('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),detail('Caminho do arquivo ZIP',el('code','',d.zip),true),textDetail('Atributo encontrado na raiz',yes(d.found)));
-  if(d.error) grid.append(textDetail('Erro de leitura',d.error,true));
+  if(d.error) grid.append(detail('Erro de leitura',issueTag(d.error,'danger','Erro de leitura',helpText('cobertura')),true));
   if(d.found&&!d.error) {
     grid.append(textDetail('Contém espaços em branco (whitespace)',yes(d.whitespace)));
     // O resumo mostra o valor com marcadores. Exibe a versão literal apenas quando distinta.
     if(d.value!==d.visibleValue||d.value==='') grid.append(detail('Default value original',el('pre','',d.value),true));
-    if(d.explanation) grid.append(detail('Interpretação do default value',el('p',d.invalidValue?'danger':'',d.explanation),true));
+    if(d.explanation) grid.append(detail('Interpretação do default value',d.invalidValue?issueTag(d.explanation,'warn','Default value inválido',helpText('valor')):el('p','',d.explanation),true));
     if(d.status==='Mock ativo') {
-      grid.append(textDetail('Usuário da última alteração',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',el('p',d.counts.HistoryWarnings?'warn':'',d.historyStatus),true));
+      grid.append(textDetail('Usuário da última alteração',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',d.counts.HistoryWarnings?issueTag(d.historyStatus,'warn','Aviso de histórico',helpText('historico')):el('p','',d.historyStatus),true));
     }
   }
   if(d.locationErrors.length) {
@@ -458,7 +504,8 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
   else{input.append(node('option','','Todos'));input.firstChild.value='';for(const v of [...new Set(rows.map(value).filter(x=>x!==null&&x!==undefined&&x!==''))].sort()){const o=node('option','',severity[v]?severityLabel(v):v);o.value=v;input.append(o);}}
   input.id='endpoint-filter-'+key;controls.set(key,input);get('endpoint-filters').append(add(node('label'),node('span','label',title),input));
  }
- const findings=fs=>{const box=node('div','');for(const f of fs||[])box.append(add(node('div','reasons'),node('strong','',f.rule+' · '+(severityLabel(f.classification))),node('p','',f.guidance)));return box;};
+ const findingTag=(value,f)=>{const cls=severity[f?.classification]?.[1];return cls==='danger'||cls==='warn'?issueTag(value,cls,f.rule+' · '+severityLabel(f.classification),f.guidance):node('span','',value??'Não informado');};
+ const findingField=(k,v,f)=>add(node('div'),node('span','label',k),add(node('p'),findingTag(v,f)));
  function copyText(text,status){
   const prior=status.parentElement.querySelector('textarea[data-copy-fallback]');if(prior)prior.remove();
   const trigger=document.activeElement;
@@ -500,10 +547,10 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  function render(){
   const selected=rows.filter(row=>fields.every(([key,,value])=>{const input=controls.get(key),v=input.value;if(!v)return true;const actual=String(value(row)??'');return input.tagName==='INPUT'?actual.toLocaleLowerCase().includes(v.toLocaleLowerCase()):actual===v;}));
   get('endpoint-results-count').textContent=selected.length+' registro(s) de '+rows.length+'; totais globais preservados.';
-  const target=get('endpoint-results');target.replaceChildren();const grouped=new Map();
+  const target=get('endpoint-results');hideReportTip();target.replaceChildren();const grouped=new Map();
   for(const r of selected){if(!grouped.has(r.d))grouped.set(r.d,[]);grouped.get(r.d).push(r);}
-  for(const [d,group] of grouped){const box=node('details','definition endpoint-definition');box.append(add(node('summary'),node('span','def-name',d.name||'Não identificado'),badge(d.classification),node('span','muted',d.status)));const body=node('div','def-body');body.append(add(node('div','detail-grid'),label('Diretório',group[0].folder.path),label('Tipo da Definition',d.modelType||'Indeterminado'),label('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),label('Caminho do arquivo ZIP',d.zip),label('Nome da Definition',d.name||'Não identificado'),label('Nome — classificação',severityLabel(d.nameCheck?.classification))),findings(d.findings));if(d.error)body.append(alert('Erro de leitura',d.error,''));
-   for(const {ep} of group){if(!ep)continue;const panel=node('article','invoker');panel.append(add(node('div','section-head'),node('h3','',ep.name||'(sem nome)'),badge(ep.classification)));const grid=node('div','detail-grid');grid.append(label('Tipo',ep.type),label('Nome — classificação',severityLabel(ep.nameCheck.classification)),label('servicePath — classificação',severityLabel(ep.pathCheck.classification)));for(const key of ['servicePath','httpMethod','contentType','serviceAction']){const p=ep.properties[key];grid.append(label(key,p.state==='Presente'?p.value:p.state));}panel.append(grid,findings(ep.findings));for(const diagnostic of ep.diagnostics||[])panel.append(node('p','note',diagnostic));panel.append(renderBody(ep));body.append(panel);}
+  for(const [d,group] of grouped){const box=node('details','definition endpoint-definition');box.append(add(node('summary'),node('span','def-name',d.name||'Não identificado'),badge(d.classification),node('span','muted',d.status)));const body=node('div','def-body');body.append(add(node('div','detail-grid'),findingField('Diretório',group[0].folder.path,(d.findings||[]).find(f=>f.rule==='EMC-007')),label('Tipo da Definition',d.modelType||'Indeterminado'),label('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),label('Caminho do arquivo ZIP',d.zip),findingField('Nome da Definition',d.name||'Não identificado',d.nameCheck),label('Nome — classificação',severityLabel(d.nameCheck?.classification))));if(d.error)body.append(alert('Erro de leitura',d.error,''));
+   for(const {ep} of group){if(!ep)continue;const panel=node('article','invoker');panel.append(add(node('div','section-head'),add(node('h3'),findingTag(ep.name||'(sem nome)',ep.nameCheck)),badge(ep.classification)));const grid=node('div','detail-grid');grid.append(label('Tipo',ep.type),label('Nome — classificação',severityLabel(ep.nameCheck.classification)),label('servicePath — classificação',severityLabel(ep.pathCheck.classification)));for(const key of ['servicePath','httpMethod','contentType','serviceAction']){const p=ep.properties[key];grid.append(key==='servicePath'?findingField(key,p.state==='Presente'?p.value:p.state,ep.pathCheck):label(key,p.state==='Presente'?p.value:p.state));}panel.append(grid);for(const diagnostic of ep.diagnostics||[])panel.append(node('p','note',diagnostic));panel.append(renderBody(ep));body.append(panel);}
    box.append(body);target.append(box);}
   if(!selected.length)target.append(node('p','empty',rows.length?'Nenhum registro corresponde aos filtros.':'Não há dados auditáveis neste escopo.'));
  }
