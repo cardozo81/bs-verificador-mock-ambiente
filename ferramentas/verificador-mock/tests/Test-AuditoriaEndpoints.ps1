@@ -223,6 +223,22 @@ try {
             Copy-Item -LiteralPath $latest.FullName -Destination $fixturePath
         }
     }
+    # Verify a shared inventory override through the actual entry, not just helper functions.
+    $historical=@(Get-ChildItem -LiteralPath $out -Filter '*.html' | ForEach-Object { @{path=$_.FullName;hash=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash} })
+    $inventoryBefore=(Get-FileHash -LiteralPath $inventory -Algorithm SHA256).Hash
+    $settings=Join-Path $sandbox "$runtime\config.psd1"
+    $quotedOverride=$matrix.Replace("'","''")
+    [IO.File]::WriteAllText($settings,"@{attributeName=' ';mockIdentifier='a+b';directoryOverrides=@{SYNTHETIC=@{definitions=@('$quotedOverride')}}}",[Text.Encoding]::UTF8)
+    $settingsBefore=(Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
+    & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -NoOpen
+    Assert-EndpointTest ($LASTEXITCODE -eq 0) 'Endpoints ignores unrelated attribute and honors override'
+    $latest=Get-ChildItem -LiteralPath $out -Filter '*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
+    Assert-EndpointTest $match.Success 'Override report payload'
+    $overridePayload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
+    Assert-EndpointTest ($overridePayload.endpoints.mockIdentifier -eq 'a+b' -and $overridePayload.endpoints.counts.endpointsFound -eq 1 -and $overridePayload.endpoints.counts.minorEndpoints -eq 1) 'Override selects only intended root and identifier'
+    Assert-EndpointTest ((Get-FileHash -LiteralPath $inventory -Algorithm SHA256).Hash -eq $inventoryBefore -and (Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash -eq $settingsBefore) 'Configuration files preserved'
+    foreach($previous in $historical){Assert-EndpointTest ((Get-FileHash -LiteralPath $previous.path -Algorithm SHA256).Hash -eq $previous.hash) 'Previous report preserved'}
     $settings=Join-Path $sandbox "$runtime\config.psd1"
     [IO.File]::WriteAllText($settings,"@{attributeName='Mock';mockIdentifier=' '}",[Text.Encoding]::UTF8)
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Ambos -NoOpen
