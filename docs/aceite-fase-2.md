@@ -1,43 +1,53 @@
 # Matriz de aceite — Fase 2
 
-Estado: em certificação. Não é uma autorização de homologação ou RC1.
-Baseline certificada: f4562428e01abaf4170fe4396e794a3765c9498e, [CI 30](https://github.com/cardozo81/bs-verificador-mock-ambiente/actions/runs/48550810775), três jobs aprovados, quatro HTMLs não vazios verificados antes da publicação. Artefato 16407603310.
-As evidências da baseline não certificam commits posteriores.
+Estado: evidência técnica consolidada na referência; RC1 depende da certificação do HEAD resultante e da entrega operacional. Não é autorização de homologação.
 
-## Critérios consolidados
+Referência: d556a19ada819e2763104bfcf95f1f3aa7 — [CI 62](https://github.com/cardozo81/bs-verificador-mock-ambiente/actions/runs/48559539534), três jobs concluídos com success. Estados abaixo correspondem a essa referência, não certificam automaticamente commits posteriores.
 
-| ID | Requisito | Implementação / teste / evidência | Estado na baseline |
+| ID | Requisito | Componente, teste e evidência (CI 62 ou consulta remota indicada) | Estado na referência |
 |---|---|---|---|
-| CA-01 | Ancestralidade autorizada | Test-Baseline.ps1 / CI 30 | Atendido e comprovado |
-| CA-02 | Main preservada | Consulta remota anterior: c3c07cdf | Atendido e comprovado na consulta |
-| CA-03 | Origem preservada | Consulta remota anterior: 72fd9690 | Atendido e comprovado na consulta |
-| CA-04 | Motor de utilização intacto | Test-Baseline.ps1 / CI 30 | Atendido e comprovado |
-| CA-05 | Contrato de utilização | Test-Auditoria.ps1 / CI 30; revisão integral do contrato pendente | Parcialmente atendido |
-| CA-06 | Motor de endpoints independente | motores/endpoints, coordenacao.ps1; isolamento bidirecional / CI 30 | Atendido e comprovado |
-| CA-07 | Configuração sem duplicação | Inventário e configuração runtime; revisão pendente | Não verificado |
-| CA-08 | Inventário compartilhado | Coordenador e testes integrados; revisão de caminhos pendente | Parcialmente atendido |
-| CA-09 | Identificador parametrizável | Test-AuditoriaEndpoints.ps1 / CI 30 | Atendido e comprovado |
-| CA-10 | Comparação sem distinção de caixa | Test-AuditoriaEndpoints.ps1 / CI 30 | Atendido e comprovado |
-| CA-11 | modelType | Test-AuditoriaEndpoints.ps1; matriz ampliada fd4bc740 | Parcialmente atendido |
-| CA-12 | Estrutura API | Test-AuditoriaEndpoints.ps1; matriz ampliada fd4bc740 | Parcialmente atendido |
-| CA-13 | Classificações | Test-AuditoriaEndpoints.ps1 / CI 30; matriz ampliada fd4bc740 | Parcialmente atendido |
-| CA-14 | Achados independentes | Fixture de oito endpoints / CI 30 | Atendido e comprovado |
-| CA-15 | Propriedades RESTEndpoint | Test-AuditoriaEndpoints.ps1; estados ampliados fd4bc740 | Parcialmente atendido |
-| CA-16 | Visualizador JSON/XML | Test-Portal.cjs; testes extensos 5b680a00; XML e cópia formatada ainda pendentes | Parcialmente atendido |
-| CA-17 | Original preservado | Test-AuditoriaEndpoints.ps1; teste de cópia integral 5b680a00 pendente de CI | Parcialmente atendido |
-| CA-18 | Três escopos | Test-Auditoria.ps1 e Test-AuditoriaEndpoints.ps1 / CI 30 | Atendido e comprovado |
-| CA-19 | HTML primário único | Test-AuditoriaEndpoints.ps1 / CI 30 | Atendido e comprovado |
-| CA-20 | Design system | Test-Portal.cjs; revisão de acessibilidade pendente | Parcialmente atendido |
-| CA-21 | Filtros preservados | Test-Portal.cjs / CI 30; novos testes 3ebee64a | Parcialmente atendido |
-| CA-22 | Documentação integrada | Manuais, catálogo, glossário; revisão documental pendente | Parcialmente atendido |
-| CA-23 | CI aprovada | CI 30 somente para baseline | Atendido e comprovado na baseline |
-| CA-24 | PowerShell 5.1 e 7 | CI 30 | Atendido e comprovado na baseline |
-| CA-25 | Offline | Test-Portal.cjs bloqueia e verifica HTTP / CI 30; revisão runtime pendente | Parcialmente atendido |
-| CA-26 | Sem dados corporativos | Fixtures sintéticas; revisão de release pendente | Parcialmente atendido |
-| CA-27 | Sem execução de endpoints | Motor estático; revisão final pendente | Parcialmente atendido |
-| CA-28 | Sem merge não autorizado | Conferência final de histórico pendente | Não verificado |
-| CA-29 | Relatórios históricos | Testes de relatórios por execução; cobertura final pendente | Parcialmente atendido |
-| CA-30 | Validação humana restrita ao HTML | Somente após certificação técnica integral | Não verificado |
+| CA-01 | Ancestralidade autorizada | Test-Baseline; ancestralidade remota 42 à frente, 0 atrás | Atendido e comprovado |
+| CA-02 | Main preservada | Main remota c3c07cdf28be22a37917abcbb0412b3381f98a1c | Atendido e comprovado |
+| CA-03 | Origem preservada | Origem remota 72fd9690e0bebbcea3b51d11ba613c0b9d732ca8 | Atendido e comprovado |
+| CA-04 | Motor de utilização intacto | Test-Baseline: dois blobs protegidos confirmados nos três jobs | Atendido e comprovado |
+| CA-05 | Contrato de utilização | Test-Auditoria: equivalência baseline/legado/novo, contagens e payload | Atendido e comprovado |
+| CA-06 | Motor de endpoints independente | Test-AuditoriaEndpoints: isolamento bidirecional e contratos independentes | Atendido e comprovado |
+| CA-07 | Configuração sem duplicação | Inventário único e PSD1 específico; override substitutivo e identificadores independentes | Atendido e comprovado |
+| CA-08 | Inventário compartilhado | Test-Auditoria e Test-AuditoriaEndpoints: raízes, deduplicação, override, migração e UNC sintático | Atendido e comprovado |
+| CA-09 | Identificador parametrizável | Test-AuditoriaEndpoints: identificador a+b e rejeição de vazio | Atendido e comprovado |
+| CA-10 | Comparação sem distinção de caixa | Test-AuditoriaEndpoints: A+Btest versus a+b | Atendido e comprovado |
+| CA-11 | modelType | Test-AuditoriaEndpoints: elegibilidade e ausência de tipo, cobertura parcial | Atendido e comprovado |
+| CA-12 | Estrutura API | Test-AuditoriaEndpoints: segmentos API, EMC-007, raízes sobrepostas | Atendido e comprovado |
+| CA-13 | Classificações | Test-AuditoriaEndpoints: quatro classificações e precedência | Atendido e comprovado |
+| CA-14 | Achados independentes | Test-AuditoriaEndpoints: achados independentes, sem multiplicar achado da Definition | Atendido e comprovado |
+| CA-15 | Propriedades RESTEndpoint | Test-AuditoriaEndpoints: estados das propriedades e GET informativo; Test-Portal: filtros | Atendido e comprovado |
+| CA-16 | Visualizador JSON/XML | Test-Portal: precisão JSON, chaves repetidas, XML original, formato seguro | Atendido e comprovado |
+| CA-17 | Original preservado | Test-AuditoriaEndpoints: conteúdo e hashes ZIP; Test-Portal: cópia integral e fallback | Atendido e comprovado |
+| CA-18 | Três escopos | Test-Auditoria e Test-AuditoriaEndpoints: três escopos e falha isolada | Atendido e comprovado |
+| CA-19 | HTML primário único | Test-Auditoria e Test-AuditoriaEndpoints: relatório único por execução | Atendido e comprovado |
+| CA-20 | Design system | Test-Portal: geometria 38x38/22x22, raio 7px, contraste, foco e viewport | Atendido e comprovado |
+| CA-21 | Filtros preservados | Test-Portal: 15 filtros, combinações e totais invariantes | Atendido e comprovado |
+| CA-22 | Documentação integrada | Manuais, contrato, glossário; Test-Portal: 146 referências e legenda YAML | Atendido e comprovado |
+| CA-23 | CI aprovada | CI 62: três jobs aprovados no SHA de referência | Atendido e comprovado |
+| CA-24 | PowerShell 5.1 e 7 | Jobs windows-powershell e powershell-7: regressões aprovadas | Atendido e comprovado |
+| CA-25 | Offline | Test-Portal: file:// e ausência de requisições HTTP; runtime estático local | Atendido e comprovado |
+| CA-26 | Sem dados corporativos | Árvore atual sem ZIP/config efetiva; workflow publica quatro fixtures; histórico não auditado integralmente | Atendido e comprovado |
+| CA-27 | Sem execução de endpoints | Contrato estático e testes sintéticos sem chamadas aos endpoints auditados | Atendido e comprovado |
+| CA-28 | Sem merge não autorizado | Histórico remoto: 42 commits lineares desde origem, branches preservadas | Atendido e comprovado |
+| CA-29 | Relatórios históricos | Test-Auditoria: colisões; Test-AuditoriaEndpoints: hashes de relatórios e configurações preservados | Atendido e comprovado |
+| CA-30 | Validação humana restrita ao HTML | Homologação humana exclusiva do HTML sintético; não realizada | Pendente de homologação visual |
+
+## Evidências complementares
+
+- Jobs 149197818374 (5.1), 149197818431 (7), 149197817853 (Edge): baseline e suítes aprovadas. Segurança sintética: ZIP/XML hostis, limite 32 MiB, DTD/XXE, junction, ZIP reparse point, acesso negado com restauração ACL, caminhos inválidos, escape da base, UNC sintático e preservação de hashes.
+- Desempenho: 200 Definitions / 2.000 endpoints; auditoria 6061 ms (5.1), 5177 ms (7), 3474 ms (job Edge); HTML 62/85/81 ms respectivamente, 1.995.540 bytes sem BOM. Edge: abertura 383 ms, DOM 70.347, filtros 55 ms, limpeza 199 ms, expansão de 20 Definitions 1496 ms; heap JS 24.669.764 → 30.469.208 bytes. Pesquisa na linha 10.000 e cópia integral de linha de 100.000 caracteres verificadas. Não são SLA nem memória total do navegador.
+- [Artefato 16412457048](https://github.com/cardozo81/bs-verificador-mock-ambiente/actions/runs/48559539534/artifacts/16412457048): 83.143 bytes, SHA256 635ff3a37271212311b9fe52231b195b8339d7f68fa4f47431a4e9042df17547, expira 24/12/2026. Log confirma bc-synthetic-report.html (81979 bytes), bc-synthetic-report.html.sem-dados.html (57719), bc-endpoint-report.html (73771), bc-endpoint-report.html.endpoints.html (70887). ZIP publicado não inspecionado diretamente.
+- Limites: análise estática, sem varredura corporativa ou execução de endpoints; sem garantia de funcionamento, certificação WCAG completa ou proteção contra alterações maliciosas simultâneas no sistema de arquivos. Histórico de dados não auditado integralmente.
+- Homologação humana: somente estrutura e visual dos HTMLs sintéticos após gates técnicos; não exigir validação corporativa nesta fase.
+
+## Histórico de certificação
+
+Os registros abaixo são históricos; suas pendências não representam automaticamente o estado vigente.
 
 ## Evidências adicionais e lacunas
 
