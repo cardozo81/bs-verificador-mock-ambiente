@@ -301,7 +301,7 @@ try {
     # Exercise the opposite direction directly through the coordinator.
     . (Join-Path $sandbox "$runtime\coordenacao.ps1")
     $reverse=Invoke-MockAuditComposition -Scope Ambos -EnvironmentName SYNTHETIC -Roots @($definitions) -UsageDirectories @($definitions) -Config @{attributeName=' ';mockIdentifier='mock'}
-    Assert-EndpointTest ($reverse.exitCode -eq 2 -and $null -eq $reverse.usage -and $null -ne $reverse.endpoints -and $reverse.endpoints.counts.endpointsFound -eq 9) 'Endpoints survive usage failure'
+    Assert-EndpointTest ($reverse.exitCode -eq 2 -and $null -eq $reverse.usage -and $null -ne $reverse.endpoints -and $reverse.endpoints.counts.endpointsFound -eq 10) 'Endpoints survive usage failure'
     Assert-EndpointTest (@($reverse.failures).Count -eq 1 -and $reverse.failures[0].engine -eq 'utilizacao') 'Usage failure is isolated and identified'
     Write-Host 'Synthetic endpoint tests passed.'
 } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force } }
