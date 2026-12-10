@@ -101,8 +101,8 @@ window.BC_TERMOS = [
   {
     "id": "property",
     "nome": "SkyeConfigurationProperty",
-    "resumo": "Referência de propriedade configurada.",
-    "detalhe": "O auditor verifica a sintaxe esperada; não confirma existência ou valor resolvido.",
+    "resumo": "Resolvedor de variável no arquivo YAML de properties.",
+    "detalhe": "O argumento entre colchetes é o nome da variável, não o valor nem a URL final. O auditor verifica a sintaxe esperada; não confirma existência ou valor resolvido.",
     "link": "manuais/utilizacao-mocks/index.html#httpinvoker"
   },
   {
