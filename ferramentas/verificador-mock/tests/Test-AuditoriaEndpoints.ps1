@@ -128,6 +128,35 @@ try {
     Assert-EndpointTest ($sec.executionStatus -eq 'Parcial' -and $sec.coverage.partial) 'Security failures are partial coverage'
     $after=@(Get-ChildItem -LiteralPath $security -File | Sort-Object Name | Get-FileHash -Algorithm SHA256 | ForEach-Object {$_.Hash})
     Assert-EndpointTest (($before -join ',') -ceq ($after -join ',')) 'Audit preserves original ZIP hashes'
+    # Junctions are local synthetic objects; remove only the link, never its target.
+    $safeRoot=Join-Path $temporary 'paths\definitions'
+    $safeApi=Join-Path $safeRoot 'API'
+    $target=Join-Path $temporary 'outside-target'
+    New-Item -ItemType Directory -Path $safeApi,$target -Force | Out-Null
+    New-EndpointFixture (Join-Path $target 'sentinel.zip') '<Product name="MockOutsideTarget" modelType="api"/>'
+    $junction=Join-Path $safeApi 'junction'
+    New-Item -ItemType Junction -Path $junction -Target $target | Out-Null
+    try {
+        $discovery=Get-AuditDirectories -Roots @($safeRoot) -Recursive
+        Assert-EndpointTest ($discovery.Errors.ContainsKey($junction)) 'Junction is a discovery error'
+        Assert-EndpointTest ((Get-AuditPathDiagnostic -Path $junction).Status -eq 'ReparsePoint') 'Junction diagnostic'
+        $safe=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($safeRoot)
+        Assert-EndpointTest ($safe.counts.zipsFound -eq 0 -and $safe.coverage.partial) 'Never audit junction target'
+        $direct=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($junction)
+        Assert-EndpointTest ($direct.counts.zipsFound -eq 0 -and $direct.coverage.partial) 'Reject directly configured junction'
+    } finally { [IO.Directory]::Delete($junction) }
+    Assert-EndpointTest (Test-Path -LiteralPath (Join-Path $target 'sentinel.zip')) 'Junction target preserved'
+    $missingDir=Join-Path $safeRoot 'missing'
+    $missingAudit=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($missingDir)
+    Assert-EndpointTest ($missingAudit.coverage.partial -and $missingAudit.directoryErrors -eq 1) 'Missing root is partial coverage'
+    Assert-EndpointTest ((Get-AuditPathDiagnostic -Path $missingDir).IsError) 'Missing root diagnostic'
+    Assert-EndpointTest (Test-AbsoluteWindowsPath '\\synthetic-server\share\definitions') 'UNC syntax only; never contact a host'
+    Assert-EndpointTest (-not (Test-AbsoluteWindowsPath '\\?\C:\definitions')) 'Reject device paths'
+    $resolved=@(Resolve-EnvironmentGroup -EnvironmentData @{baseDirectory=$safeRoot;definitions=@('API',$safeApi)} -Group definitions)
+    Assert-EndpointTest ($resolved.Count -eq 2 -and $resolved[0] -ieq $resolved[1]) 'Relative and absolute roots resolve consistently'
+    $rejected=$false
+    try { Resolve-EnvironmentGroup -EnvironmentData @{baseDirectory=$safeRoot;definitions=@('..\outside')} -Group definitions | Out-Null } catch {$rejected=$true}
+    Assert-EndpointTest $rejected 'Reject relative traversal outside base'
     # Reference workload is synthetic, not a guaranteed production capacity.
     $perfRoot=Join-Path $temporary 'performance\definitions\API'
     New-Item -ItemType Directory -Path $perfRoot -Force | Out-Null
