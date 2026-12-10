@@ -28,6 +28,7 @@ if($phase3){
         'ferramentas/verificador-mock/runtime/motores/endpoints/auditoria.ps1'=@()
     }
     function Get-FunctionMap([string]$Source){
+        $Source=$Source.TrimStart([char]0xFEFF)
         $tokens=$null;$errors=$null
         $ast=[System.Management.Automation.Language.Parser]::ParseInput($Source,[ref]$tokens,[ref]$errors)
         if($errors.Count){throw 'Invalid PowerShell source in baseline comparison.'}
@@ -40,7 +41,11 @@ if($phase3){
         return $map
     }
     foreach($path in $allowed.Keys){
-        $oldText=(& git -C $repo show "6d850bf62cc5be8bd16f10f4525c587791f70674:$path") -join [string][char]10
+        $previousEncoding=[Console]::OutputEncoding
+        try {
+            [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+            $oldText=(& git -C $repo show "6d850bf62cc5be8bd16f10f4525c587791f70674:$path") -join [string][char]10
+        } finally { [Console]::OutputEncoding=$previousEncoding }
         if($LASTEXITCODE -ne 0){throw "Missing phase 2 baseline: $path"}
         $newText=[IO.File]::ReadAllText((Join-Path $repo $path))
         $old=Get-FunctionMap $oldText
