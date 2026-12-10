@@ -14,15 +14,17 @@ function Invoke-Git {
     if($LASTEXITCODE -ne 0){throw ('Git failed: '+($Arguments -join ' '))}
     $output
 }
-$Repository=[IO.Path]::GetFullPath($Repository)
+$Repository=[IO.Path]::GetFullPath($Repository).TrimEnd([char]92,[char]47)
 $top=(Invoke-Git rev-parse --show-toplevel | Select-Object -First 1)
-if([IO.Path]::GetFullPath($top) -ine $Repository){throw 'Unexpected repository root.'}
-$origin=(Invoke-Git remote get-url origin | Select-Object -First 1)
+if([IO.Path]::GetFullPath($top).TrimEnd([char]92,[char]47) -ine $Repository){throw 'Unexpected repository root.'}
+$origin=(Invoke-Git config --get remote.origin.url | Select-Object -First 1)
 if($origin -notmatch '^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)cardozo81/bs-verificador-mock-ambiente(\.git)?$'){throw 'Unexpected origin.'}
 $current=Invoke-Git branch --show-current
 Write-Host ('Current branch: '+$current)
 $dirty=@(Invoke-Git status --porcelain --untracked-files=all)
 $backup=Join-Path $env:USERPROFILE ('bc-backup-fase3-'+(Get-Date -Format yyyyMMdd-HHmmss)+'-'+[guid]::NewGuid().ToString('N'))
+$backup=[IO.Path]::GetFullPath($backup)
+if($backup.StartsWith(($Repository+[IO.Path]::DirectorySeparatorChar),[StringComparison]::OrdinalIgnoreCase)){throw 'Backup must be outside repository.'}
 New-Item -ItemType Directory -Path $backup | Out-Null
 $preserve=@('runtime\config.json','runtime\relatorios','configuracoes\ambientes.psd1','ferramentas\verificador-mock\runtime\config.psd1','ferramentas\verificador-mock\runtime\relatorios')
 function Get-BackupManifest([string]$Root,[string]$Relative){
@@ -61,10 +63,10 @@ $exists=$LASTEXITCODE -eq 0
 if($exists){
     & git -C $Repository merge-base --is-ancestor $localRef $remoteRef
     if($LASTEXITCODE -ne 0){throw 'Local target branch diverges from certified remote.'}
-    Invoke-Git switch $branch
-    Invoke-Git merge --ff-only $remoteRef
+    Invoke-Git switch --no-overwrite-ignore $branch
+    Invoke-Git merge --ff-only --no-overwrite-ignore $remoteRef
 }else{
-    Invoke-Git switch --track ('origin/'+$branch)
+    Invoke-Git switch --no-overwrite-ignore --track ('origin/'+$branch)
 }
 if((Invoke-Git rev-parse HEAD) -ine $CertifiedSha){throw 'Final SHA mismatch.'}
 foreach($entry in $manifest){

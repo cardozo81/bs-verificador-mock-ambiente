@@ -21,6 +21,10 @@ jobs:
         if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
+      - name: Testar atualizador local (powershell)
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        shell: powershell
+        run: .\ferramentas\verificador-mock\tests\Test-Atualizacao.ps1
       - name: Windows PowerShell 5.1
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
@@ -42,6 +46,10 @@ jobs:
         if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
+      - name: Testar atualizador local (pwsh)
+        if: github.ref_name == 'estudo/interpretacao-estrutural-definitions'
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-Atualizacao.ps1
       - name: PowerShell 7
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
