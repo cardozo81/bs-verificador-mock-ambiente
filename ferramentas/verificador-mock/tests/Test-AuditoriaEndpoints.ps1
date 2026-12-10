@@ -81,8 +81,8 @@ try {
     $cases=@(
         @{dir=$inside;name='MockInside';type='api';eligible=$true;scope=$false},
         @{dir=$inside;name='Inside';type='api';eligible=$true;scope=$false},
-        @{dir=$other;name='MockOutsideApi';type='api';eligible=$false;scope=$true},
-        @{dir=$other;name='OutsideApi';type='api';eligible=$false;scope=$false},
+        @{dir=$other;name='MockOutsideApi';type='api';eligible=$true;scope=$true},
+        @{dir=$other;name='OutsideApi';type='api';eligible=$true;scope=$false},
         @{dir=$inside;name='MockGeneric';type='generic';eligible=$false;scope=$false},
         @{dir=$other;name='MockOutsideGeneric';type='generic';eligible=$false;scope=$true},
         @{dir=$other;name='OutsideGeneric';type='generic';eligible=$false;scope=$false}
@@ -93,10 +93,19 @@ try {
         $actual=Get-EndpointDefinitionResult $file 'mock'
         Assert-EndpointTest ($actual.eligible -eq $case.eligible) ('Eligibility: '+$case.name)
         Assert-EndpointTest ((@($actual.findings | Where-Object {$_.rule -eq 'EMC-007'}).Count -gt 0) -eq $case.scope) ('Scope: '+$case.name)
+        if($case.scope){Assert-EndpointTest ($actual.classification -eq 'Critico') 'EMC-007 severity retained'}
         if($case.eligible){
             Assert-EndpointTest ($actual.endpoints.Count -eq 1 -and $actual.endpoints[0].nameCheck.rule -eq 'EMC-004' -and $actual.endpoints[0].pathCheck.rule -eq 'EMC-006') 'Independent prefix findings'
         }else{Assert-EndpointTest ($actual.endpoints.Count -eq 0) 'Ineligible API must not be audited internally'}
     }
+    $rootApi=Join-Path $matrixRoot 'root.zip'
+    New-EndpointFixture $rootApi '<Product name="MockRoot" modelType="API"><ProductPolicyAttribute name="MockOperation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
+    $rootResult=Get-EndpointDefinitionResult $rootApi 'mock'
+    Assert-EndpointTest ($rootResult.eligible -and $rootResult.endpoints.Count -eq 1 -and $rootResult.classification -eq 'Critico' -and $rootResult.zipName -eq 'root.zip') 'Root API, independent EMC-007 and physical name'
+    $missingName=Join-Path $inside 'missing-name.zip'
+    New-EndpointFixture $missingName '<Product modelType="api"/>'
+    $missingIdentity=Get-EndpointDefinitionResult $missingName 'mock'
+    Assert-EndpointTest ($missingIdentity.eligible -and $missingIdentity.nameCheck.classification -eq 'Indeterminado' -and $missingIdentity.status -eq 'Parcial') 'Missing identity is not certified'
     $propertyFile=Join-Path $inside 'properties.zip'
     New-EndpointFixture $propertyFile '<Product name="DomainMock" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info/></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.responseBody"><Info><unknown/></Info></ProductBackendInfo></ProductPolicyAttribute><ProductPolicyAttribute name="MockSecond" type="RESTEndpoint"/></Product>'
     $propertyResult=Get-EndpointDefinitionResult $propertyFile 'mock'

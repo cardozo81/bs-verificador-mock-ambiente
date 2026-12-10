@@ -1,5 +1,6 @@
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+. (Join-Path $PSScriptRoot '..\..\..\..\..\compartilhado\definitions\leitor-definition.ps1')
 . (Join-Path $PSScriptRoot 'motor.ps1')
 . (Join-Path $PSScriptRoot '..\..\descoberta.ps1')
 . (Join-Path $PSScriptRoot '..\..\..\..\..\compartilhado\configuracao\caminhos.ps1')

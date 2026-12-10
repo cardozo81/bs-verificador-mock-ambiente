@@ -27,31 +27,6 @@ function Test-EndpointApiDirectory {
     }
     $false
 }
-function Read-EndpointDefinitionXml {
-    param([string]$Path)
-    $archive = [IO.Compression.ZipFile]::OpenRead($Path)
-    try {
-        $entries = @($archive.Entries | Where-Object { $_.FullName -match '^Definition_[^/\\]+\.xml$' })
-        if ($entries.Count -ne 1) { throw 'Expected exactly one root Definition_*.xml.' }
-        if ($entries[0].Length -gt 33554432) { throw 'Definition exceeds 32 MiB safety limit.' }
-        $stream = $entries[0].Open()
-        try {
-            $settings = New-Object System.Xml.XmlReaderSettings
-            $settings.DtdProcessing = [Xml.DtdProcessing]::Prohibit
-            $settings.XmlResolver = $null
-            $settings.MaxCharactersInDocument = 33554432
-            $reader = [Xml.XmlReader]::Create($stream,$settings)
-            try {
-                $xml = New-Object Xml.XmlDocument
-                $xml.XmlResolver = $null
-                $xml.PreserveWhitespace = $true
-                $xml.Load($reader)
-                if ($xml.DocumentElement.PSBase.Name -cne 'Product') { throw 'Unrecognized root element.' }
-                return ,$xml
-            } finally { $reader.Dispose() }
-        } finally { $stream.Dispose() }
-    } finally { $archive.Dispose() }
-}
 function Get-EndpointProperty {
     param([Xml.XmlElement]$Attribute,[string]$Name)
     $nodes = @($Attribute.SelectNodes('./ProductBackendInfo') | Where-Object { $_.GetAttribute('name') -ceq ('Skye.restEndpoint.'+$Name) })
@@ -65,13 +40,18 @@ function Get-EndpointProperty {
 }
 function Get-EndpointDefinitionResult {
     param([string]$Path,[string]$Identifier)
-    $result = [ordered]@{ zip=$Path; name=''; modelType=''; eligible=$false; read=$false; status='ForaEscopo'; classification='Indeterminado'; nameCheck=$null; findings=@(); endpoints=@(); error=''; warnings=@() }
+    $result = [ordered]@{ zip=$Path; zipName=[IO.Path]::GetFileName($Path); name=''; modelType=''; eligible=$false; read=$false; status='ForaEscopo'; classification='Indeterminado'; nameCheck=$null; findings=@(); endpoints=@(); error=''; warnings=@() }
     try {
-        $xml = Read-EndpointDefinitionXml $Path
-        $root = $xml.DocumentElement
+        $package = Read-BcDefinitionPackage -Path $Path
+        if ($package.diagnostics.status -ne 'Read') {
+            $message = $package.diagnostics.errors -join '; '
+            if ($message -like '*byte limit*') { $message = 'Definition exceeds 32 MiB safety limit.' }
+            throw $message
+        }
+        $root = $package.document.DocumentElement
         $result.read = $true
-        $result.name = $root.GetAttribute('name')
-        $result.modelType = $root.GetAttribute('modelType')
+        $result.name = [string]$package.definition.name
+        $result.modelType = [string]$package.definition.modelType
         $inside = Test-EndpointApiDirectory ([IO.Path]::GetDirectoryName($Path))
         $hasIdentifier = $result.name.IndexOf($Identifier,[StringComparison]::OrdinalIgnoreCase) -ge 0
         if (-not $inside -and $hasIdentifier) {
@@ -83,13 +63,17 @@ function Get-EndpointDefinitionResult {
             $result.warnings += 'EMC-008: modelType missing; eligibility undetermined.'
             return $result
         }
-        if (-not $inside -or $result.modelType -ine 'api') {
+        if ($result.modelType -ine 'api') {
             if ($inside) { $result.warnings += 'EMC-008: non-api Definition inside API.' }
             return $result
         }
         $result.eligible = $true
         $result.status = 'Concluido'
-        $result.nameCheck = Get-EndpointNameCheck $result.name $Identifier 'EMC-001' 'EMC-002'
+        if ([string]::IsNullOrWhiteSpace($result.name)) {
+            $result.nameCheck = [ordered]@{classification='Indeterminado';rule=$null;value=$result.name;guidance='Nome da Definition nao identificado.'}
+            $result.status='Parcial'
+            $result.warnings += 'EMC-008: Product/@name missing or empty.'
+        } else { $result.nameCheck = Get-EndpointNameCheck $result.name $Identifier 'EMC-001' 'EMC-002' }
         if ($result.nameCheck.rule) { $result.findings += $result.nameCheck }
         foreach ($attribute in @($root.SelectNodes('.//ProductPolicyAttribute') | Where-Object { $_.GetAttribute('type') -ieq 'RESTEndpoint' })) {
             $properties = [ordered]@{}
@@ -107,10 +91,10 @@ function Get-EndpointDefinitionResult {
             $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; classification=(Get-EndpointSeverity $checks); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
         }
         if ($result.endpoints.Count -eq 0) {
-            $result.status='SemDados'
+            if ($result.status -ne 'Parcial') { $result.status='SemDados' }
             $result.warnings += 'No supported RESTEndpoint found.'
         }
-        $result.classification = Get-EndpointSeverity (@($result.nameCheck)+@($result.endpoints))
+        $result.classification = Get-EndpointSeverity (@($result.nameCheck)+@($result.endpoints)+@($result.findings))
         if ($result.status -ne 'Concluido' -and $result.classification -eq 'Aderente') { $result.classification='Indeterminado' }
     } catch {
         $result.status='Parcial'
