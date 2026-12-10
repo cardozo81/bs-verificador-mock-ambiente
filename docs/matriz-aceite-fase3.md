@@ -62,3 +62,24 @@ Referências intermediárias: CI 71, 73, 74 e 76 (SHA a9198364e91e538bdbc328eeaa
 Pendências: CA3-08/38 (política de limite XML legado), CA3-50 (CI do HEAD definitivo), CA3-52 (entrega do script), CA3-54 (homologação). O artefato da CI 76 foi recuperado e conferido: SHA-256 189c388f372f73375d2e306b2cdde54986942d70e65e228b7f1146d523b0ee1b, quatro HTMLs esperados. O artefato final deve corresponder ao HEAD definitivo.
 
 Revisão CA3-08/38: política por consumidor expressamente prevista no escopo; teste de XML maior que 32 MiB adicionado, risco residual documentado em contrato-interpretacao-definitions.md. A conclusão desses critérios depende da aprovação do teste no HEAD subsequente. Fixtures de homologação agora incluem API externa à organização e nome ausente. CI 77 aprovada no SHA 49de78efc9bbbff032b004460afbb91cf27d5882.
+
+## Evolução de finalidade — aceite complementar da Grande Onda A
+
+Os resultados históricos acima são preservados como histórico, não certificam o HEAD atual. CA3-23 passa a exigir as regras EMC revisadas e não a igualdade semântica com a fase 2. CA3-36 inclui o filtro adicional de finalidade. CA3-50/51/52 exigem evidência atual na issue #2. A CI 95 (1a11f5a035a935039c586f1df8d4dfbb36b996e5) aprovou a matriz de finalidade e reconciliação; CI 98 aprovou a documentação complementar; CI 99 detectou cardinalidade desatualizada no teste do glossário, corrigida posteriormente.
+
+| ID | Critério complementar | Evidência prevista | Estado |
+|---|---|---|---|
+| MF-01 | Tipo técnico separado de finalidade | Test-AuditoriaEndpoints.ps1, matriz de finalidade | CI 95, recertificar |
+| MF-02 | API convencional sem penalização | Matriz de finalidade, ZIP e responseBody irrelevantes | CI 95, recertificar |
+| MF-03 | Evidência de nome, rota ou ambas sem declaração; EMC-001 leve | Matriz de finalidade | CI 95, recertificar |
+| MF-04 | Nome de endpoint sem identificador em mock declarado; EMC-003 leve | Matriz de finalidade | CI 95, recertificar |
+| MF-05 | Rota sem identificador em mock declarado; EMC-005 crítico | Matriz de finalidade | CI 95, recertificar |
+| MF-06 | Ocorrências repetidas e severidades independentes | Matriz mista | CI 95, recertificar |
+| MF-07 | Contadores reconciliados | Matriz de nove Definitions e dez endpoints | CI 95, recertificar |
+| MF-08 | Identidade/rota ausente, em branco ou ambígua, sem inferência | Matriz estrutural residual e SHA-256 | Pendente CI da onda A |
+| MF-09 | API sem endpoints e tipo não API | Matriz estrutural residual | Pendente CI da onda A |
+| MF-10 | Filtro e tooltip por evidência, sem duplicação de achados | Test-Portal.cjs | CI 95, recertificar |
+| MF-11 | Glossário consistente | Test-Portal.cjs | Pendente CI da onda A |
+| MF-12 | Atualização local e artefatos do HEAD final | Workflow e roteiro operacional | Pendente onda B |
+
+Gate final: nenhuma evidência anterior substitui a CI do SHA definitivo. Resultados efetivamente verificados serão registrados na issue #2, sem modificar o commit certificado.
