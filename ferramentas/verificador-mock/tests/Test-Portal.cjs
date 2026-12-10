@@ -104,7 +104,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.title(),'Verificador de mock | Relatório de auditoria');
   await page.locator('#results .definition').first().waitFor();
   const usageDetails=await page.locator('#results .definition .detail-grid').first().textContent();
-  for(const label of ['Nome da Definition','Tipo da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(usageDetails.includes(label),'Usage identity label: '+label);
+  for(const label of ['Nome da Definition','Tipo da Definition','Finalidade da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(usageDetails.includes(label),'Usage identity label: '+label);
   const total=await page.locator('#results .definition').count();
   assert(total>10);
   await page.locator('#active-shortcut').click();
@@ -182,7 +182,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   // Independently exercise all controls against the existing synthetic fixture.
   const criticalTag=page.locator('#endpoint-results .field-alert.danger').first();
   const minorTag=page.locator('#endpoint-results .field-alert.warn').first();
-  for(const [tag,expected] of [[criticalTag,/EMC-00[1357]/],[minorTag,/EMC-00[246]/]]){
+  for(const [tag,expected] of [[criticalTag,/EMC-00[57]/],[minorTag,/EMC-00[12346]/]]){
     const parent=tag.locator('xpath=ancestor::details[contains(@class,"endpoint-definition")][1]');
     await parent.evaluate(el=>el.open=true);
     await tag.scrollIntoViewIfNeeded();
@@ -193,7 +193,20 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert(!(await page.locator('#report-tooltip').isVisible()));
   }
   assert.equal(await page.locator('#endpoint-results .reasons').count(),0);
-  const filterKeys=['directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
+  assert.match(metrics,/APIs convencionais/);
+  assert.match(metrics,/Mocks declarados/);
+  assert.match(metrics,/Possíveis inconsistências/);
+  await page.locator('#endpoint-filter-purpose').selectOption('PossivelInconsistencia');
+  const suspect=page.locator('#endpoint-results .endpoint-definition').first();
+  await suspect.locator('summary').first().click();
+  assert.match(await suspect.textContent(),/Possível inconsistência/);
+  const evidenceTag=suspect.locator('article.invoker .field-alert.warn').first();
+  await evidenceTag.focus();
+  await page.locator('#report-tooltip:visible').waitFor();
+  assert.match(await page.locator('#report-tooltip').textContent(),/Evidência interna/);
+  await page.keyboard.press('Escape');
+  await page.locator('#endpoint-clear').click();
+  const filterKeys=['purpose','directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
   assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length);
   const initialCount=await page.locator('#endpoint-results-count').textContent();
   for(const key of filterKeys){
