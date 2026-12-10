@@ -99,3 +99,24 @@ try{
     Assert-Structural ((Find-BcDefinitionReferences -Package $p -XPath '//Unknown' -AttributeName id -Value B).status -eq 'Unique') 'Unknown identifier'
 }finally{Remove-Item -LiteralPath $file -Force}
 Write-Host 'PASS structural reference queries'
+
+$file=New-StructuralFixture @(@{name='Definition_other.xml';value='<Product name="ExactName" modelType="api" subModelType="custom" skyeEditorVersion="1" lastChanged="literal"/>'},@{name='Editor/History.log';value='<!DOCTYPE History [<!ENTITY x SYSTEM "file:///synthetic-not-present">]><History>&x;</History>'})
+try{
+    $hash=(Get-FileHash -LiteralPath $file).Hash
+    $archive=[IO.Compression.ZipFile]::OpenRead($file)
+    try{
+        $p=Read-BcDefinitionPackage -Path $file -Archive $archive
+        Assert-Structural ($p.diagnostics.status -eq 'Read' -and $p.definition.name -ceq 'ExactName' -and $p.definition.subModelType -ceq 'custom' -and $p.definition.skyeEditorVersion -ceq '1' -and $p.definition.lastChanged -ceq 'literal') 'Literal metadata and lazy read'
+        $entry=Get-BcPackageEntry -Archive $archive -InternalPath 'Editor/History.log'
+        $blocked=$false
+        try{Read-BcDefinitionXmlEntry -Entry $entry | Out-Null}catch{$blocked=$true}
+        Assert-Structural $blocked 'Complement XML DTD rejected only when requested'
+    }finally{$archive.Dispose()}
+    $exclusive=[IO.File]::Open($file,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $exclusive.Dispose()
+    Assert-Structural ((Get-FileHash -LiteralPath $file).Hash -ceq $hash) 'Hash and resource release'
+}finally{Remove-Item -LiteralPath $file -Force}
+$file=New-StructuralFixture @(@{name='Definition_bad:entry.xml';value='<Product name="P" modelType="api"/>'})
+try{Assert-Structural ((Read-BcDefinitionPackage $file).diagnostics.status -eq 'Failed') 'Reject anomalous selected entry'}
+finally{Remove-Item -LiteralPath $file -Force}
+Write-Host 'PASS lazy complement, metadata and resource release'

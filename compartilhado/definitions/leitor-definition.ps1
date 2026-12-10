@@ -48,7 +48,8 @@ function Read-BcDefinitionXmlEntry {
 }
 function Get-BcPackageEntry {
     param([IO.Compression.ZipArchive]$Archive,[string]$InternalPath)
-    $matches=@($Archive.Entries | Where-Object { $_.FullName -ieq $InternalPath })
+    if(-not (Test-BcInternalPath $InternalPath) -or $InternalPath.EndsWith('/')){throw 'Invalid internal path.'}
+    $matches=@($Archive.Entries | Where-Object { [string]::Equals($_.FullName,$InternalPath,[StringComparison]::OrdinalIgnoreCase) })
     if ($matches.Count -gt 1) { throw 'Ambiguous package entry.' }
     if ($matches.Count -eq 1 -and $matches[0].FullName -ceq $InternalPath) { return $matches[0] }
 }
@@ -75,6 +76,7 @@ function Read-BcDefinitionPackage {
         }
         $matches=@($archive.Entries | Where-Object { $_.FullName -match '^Definition_[^/\\]+\.xml$' })
         if($matches.Count -ne 1){if($LegacyDiagnostics){throw ('Esperada exatamente uma Definition_*.xml na raiz do ZIP; encontradas: {0}.' -f $matches.Count)};throw 'Expected exactly one root Definition_*.xml.'}
+        if(-not (Test-BcInternalPath $matches[0].FullName)){throw 'Invalid main XML internal path.'}
         $result.package.definitionEntry=$matches[0].FullName
         $xml=Read-BcDefinitionXmlEntry -Entry $matches[0] -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
         $root=$xml.DocumentElement

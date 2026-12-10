@@ -48,6 +48,7 @@ function Get-EndpointDefinitionResult {
             if ($message -like '*byte limit*') { $message = 'Definition exceeds 32 MiB safety limit.' }
             throw $message
         }
+        $result.warnings += @($package.diagnostics.warnings | ForEach-Object { 'EMC-008: '+$_ })
         $root = $package.document.DocumentElement
         $result.read = $true
         $result.name = [string]$package.definition.name
@@ -58,6 +59,8 @@ function Get-EndpointDefinitionResult {
             $result.findings += [ordered]@{ classification='Critico'; rule='EMC-007'; value=$Path; guidance='Localize a Definition mockada em definition(s)/API.' }
             $result.classification = 'Critico'
         }
+        $identityMissing = [string]::IsNullOrWhiteSpace($result.name)
+        if ($identityMissing) { $result.status='Parcial' }
         if ([string]::IsNullOrWhiteSpace($result.modelType)) {
             $result.status = 'Parcial'
             $result.warnings += 'EMC-008: modelType missing; eligibility undetermined.'
@@ -72,7 +75,7 @@ function Get-EndpointDefinitionResult {
         if ([string]::IsNullOrWhiteSpace($result.name)) {
             $result.nameCheck = [ordered]@{classification='Indeterminado';rule=$null;value=$result.name;guidance='Nome da Definition nao identificado.'}
             $result.status='Parcial'
-            $result.warnings += 'EMC-008: Product/@name missing or empty.'
+            # Missing identity already reported by the shared structural reader.
         } else { $result.nameCheck = Get-EndpointNameCheck $result.name $Identifier 'EMC-001' 'EMC-002' }
         if ($result.nameCheck.rule) { $result.findings += $result.nameCheck }
         foreach ($attribute in @($root.SelectNodes('.//ProductPolicyAttribute') | Where-Object { $_.GetAttribute('type') -ieq 'RESTEndpoint' })) {
@@ -99,6 +102,7 @@ function Get-EndpointDefinitionResult {
     } catch {
         $result.status='Parcial'
         $result.error=$_.Exception.Message
+        $result.warnings += 'EMC-008: structural read failed.'
         $result.classification='Indeterminado'
     }
     $result
