@@ -350,6 +350,24 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     for(const relative of catalog){
       const absolute=path.resolve(root,relative);
       await linkPage.goto(pathToFileURL(absolute).href);
+      // Every shared copy button must display a centered, proportional, accessible icon.
+      for(const button of await linkPage.locator('.copy-button').all()){
+        const shape=await button.evaluate(el=>{
+          const svg=el.querySelector('svg');
+          if(!svg)return null;
+          const b=el.getBoundingClientRect(),s=svg.getBoundingClientRect(),style=getComputedStyle(el);
+          const luminance=color=>{const rgb=color.match(/[\d.]+/g).slice(0,3).map(x=>Number(x)/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4);return rgb[0]*0.2126+rgb[1]*0.7152+rgb[2]*0.0722;};
+          const a=luminance(style.color),c=luminance(style.backgroundColor);
+          return {width:b.width,height:b.height,iconWidth:s.width,iconHeight:s.height,dx:Math.abs(b.x+b.width/2-s.x-s.width/2),dy:Math.abs(b.y+b.height/2-s.y-s.height/2),radius:style.borderRadius,contrast:(Math.max(a,c)+0.05)/(Math.min(a,c)+0.05),label:el.getAttribute('aria-label'),hidden:svg.getAttribute('aria-hidden'),stroke:getComputedStyle(svg).stroke,ink:style.color};
+        });
+        assert(shape,'Copy icon missing: '+relative);
+        assert.equal(shape.width,38);assert.equal(shape.height,38);
+        assert.equal(shape.radius,'7px');
+        assert.equal(shape.iconWidth,22);assert.equal(shape.iconHeight,22);
+        assert(shape.dx<=1&&shape.dy<=1,'Copy icon not centered: '+relative);
+        assert(shape.contrast>=4.5,'Copy icon contrast: '+relative);
+        assert(shape.label&&shape.hidden==='true'&&shape.stroke===shape.ink,'Copy icon semantics: '+relative);
+      }
       const snapshot=await linkPage.evaluate(()=>({
         ids:Array.from(document.querySelectorAll('[id]'),x=>x.id),
         links:Array.from(document.querySelectorAll('a[href],script[src],link[href]'),x=>x.href||x.src)
