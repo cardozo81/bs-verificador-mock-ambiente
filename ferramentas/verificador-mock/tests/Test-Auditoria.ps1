@@ -33,6 +33,7 @@ foreach ($relative in $files) {
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 . (Join-Path $repo 'compartilhado\configuracao\caminhos.ps1')
+. (Join-Path $repo 'compartilhado\definitions\leitor-definition.ps1')
 . (Join-Path $repo "$rt\motores\utilizacao\motor.ps1")
 . (Join-Path $repo "$rt\descoberta.ps1")
 
@@ -150,8 +151,18 @@ try {
     foreach($fixture in $allFixtures) {
         $currentResult=Get-ZipAnalysis $fixture 'Mock'
         $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
+        foreach($property in @('ZipName','ModelType','StructuralWarnings')){$currentResult.PSObject.Properties.Remove($property)}
+        if(-not $currentResult.DefinitionRead -and -not $baselineResult.DefinitionRead){Assert-Equal $currentResult.DefinitionName '' 'Unread identity must not be inferred';$baselineResult.DefinitionName=''}
         Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"
     }
+    $identityDir=Join-Path $temp 'identity'
+    New-Item -ItemType Directory -Path $identityDir -Force | Out-Null
+    $identity=New-Fixture $identityDir 'Physical' '<Product name="Logical" modelType="api"><ProductPolicyAttribute name="Mock"><DefaultValue>ALL</DefaultValue></ProductPolicyAttribute></Product>' -Raw
+    $identityResult=Get-ZipAnalysis $identity 'Mock'
+    Assert-True $identityResult.DefinitionRead 'Mismatched names must be audited'
+    Assert-Equal $identityResult.DefinitionName 'Logical' 'XML identity'
+    Assert-Equal $identityResult.ZipName 'Physical.zip' 'Physical identity'
+    Assert-Equal $identityResult.ModelType 'api' 'Declared type'
     $resolved=@(Resolve-EnvironmentGroup @{baseDirectory=$data;definitions=@('filho',$empty)} 'definitions')
     Assert-Equal $resolved.Count 2 'Lista mista'
     Assert-Equal $resolved[0] $child 'Caminho relativo'

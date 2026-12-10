@@ -274,34 +274,6 @@ function ConvertTo-VisibleWhitespace {
     return $builder.ToString()
 }
 
-function Read-ZipXmlEntry {
-    param([System.IO.Compression.ZipArchiveEntry]$Entry)
-
-    $stream = $Entry.Open()
-    $xmlReader = $null
-    try {
-        $settings = New-Object System.Xml.XmlReaderSettings
-        $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
-        $settings.XmlResolver = $null
-        $settings.CloseInput = $true
-
-        $xmlReader = [System.Xml.XmlReader]::Create($stream, $settings)
-        $document = New-Object System.Xml.XmlDocument
-        $document.XmlResolver = $null
-        $document.PreserveWhitespace = $true
-        $document.Load($xmlReader)
-        return $document
-    }
-    finally {
-        if ($null -ne $xmlReader) {
-            $xmlReader.Dispose()
-        }
-        else {
-            $stream.Dispose()
-        }
-    }
-}
-
 function Get-DefaultValueFromAttribute {
     param(
         [System.Xml.XmlNode]$AttributeNode,
@@ -368,7 +340,7 @@ function Get-HistoryAudit {
         [string]$CurrentValue
     )
 
-    $historyEntry = $Archive.GetEntry('Editor/History.log')
+    $historyEntry = (Get-BcPackageEntry -Archive $Archive -InternalPath 'Editor/History.log')
     if ($null -eq $historyEntry) {
         return [pscustomobject]@{
             User = ''
@@ -378,7 +350,7 @@ function Get-HistoryAudit {
         }
     }
 
-    $historyDocument = Read-ZipXmlEntry -Entry $historyEntry
+    $historyDocument = Read-BcDefinitionXmlEntry -Entry $historyEntry -MaxCharacters 0 -MaxBytes 33554432
     $candidateChanges = New-Object 'System.Collections.Generic.List[object]'
     $nameComparer = [StringComparer]::OrdinalIgnoreCase
 
@@ -563,7 +535,10 @@ function New-ZipResult {
 
     return [pscustomobject]@{
         ZipPath = $ZipPath
-        DefinitionName = [System.IO.Path]::GetFileNameWithoutExtension($ZipPath)
+        DefinitionName = ''
+        ZipName = [IO.Path]::GetFileName($ZipPath)
+        ModelType = ''
+        StructuralWarnings = @()
         DefinitionRead = $false
         AttributeFound = $false
         DefaultValue = ''
@@ -626,28 +601,15 @@ function Get-ZipAnalysis {
     $archive = $null
     try {
         $archive = [System.IO.Compression.ZipFile]::OpenRead($ZipFile.FullName)
-        $definitionEntries = @(
-            $archive.Entries | Where-Object {
-                $_.FullName -match '^Definition_[^/\\]+\.xml$'
-            }
-        )
-
-        if ($definitionEntries.Count -ne 1) {
-            throw ("Esperada exatamente uma Definition_*.xml na raiz do ZIP; encontradas: {0}." -f
-                $definitionEntries.Count)
-        }
-
-        $definitionDocument = Read-ZipXmlEntry -Entry $definitionEntries[0]
+        $package = Read-BcDefinitionPackage -Path $ZipFile.FullName -Archive $archive -MaxCharacters 0 -MaxBytes 0 -AllowQualifiedProduct -LegacyDiagnostics
+        $result.StructuralWarnings = @($package.diagnostics.warnings)
+        if ($package.diagnostics.status -ne 'Read') { throw ($package.diagnostics.errors -join '; ') }
+        $definitionDocument = $package.document
         $root = $definitionDocument.DocumentElement
-        if ($null -eq $root -or $root.LocalName -ne 'Product') {
-            throw 'A raiz da definicao XML nao e Product.'
-        }
-
-        $productName = $root.GetAttribute('name')
-        if (-not [StringComparer]::Ordinal.Equals($productName, $result.DefinitionName)) {
-            throw ("Nome da raiz '{0}' nao corresponde ao ZIP '{1}'." -f
-                $productName, $result.DefinitionName)
-        }
+        $productName = [string]$package.definition.name
+        $result.DefinitionName = $productName
+        $result.ModelType = [string]$package.definition.modelType
+        if ([string]::IsNullOrWhiteSpace($productName)) { throw 'Nome da Definition ausente ou vazio.' }
 
         $result.DefinitionRead = $true
         $result.AttributeLocationErrors = @(

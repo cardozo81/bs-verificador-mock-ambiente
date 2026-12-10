@@ -53,7 +53,7 @@ function Get-BcPackageEntry {
     if ($matches.Count -eq 1 -and $matches[0].FullName -ceq $InternalPath) { return $matches[0] }
 }
 function Read-BcDefinitionPackage {
-    param([Parameter(Mandatory)][string]$Path,[long]$MaxCharacters=33554432,[long]$MaxBytes=33554432)
+    param([Parameter(Mandatory)][string]$Path,[long]$MaxCharacters=33554432,[long]$MaxBytes=33554432,[IO.Compression.ZipArchive]$Archive,[switch]$AllowQualifiedProduct,[switch]$LegacyDiagnostics)
     $result=[ordered]@{
         contractVersion=1
         source=[ordered]@{fileName=[IO.Path]::GetFileName($Path);filePath=$Path}
@@ -62,9 +62,9 @@ function Read-BcDefinitionPackage {
         document=$null
         diagnostics=[ordered]@{status='Failed';warnings=@();errors=@()}
     }
-    $archive=$null
+    $ownsArchive=$null -eq $Archive
     try {
-        $archive=[IO.Compression.ZipFile]::OpenRead($Path)
+        if($ownsArchive){$archive=[IO.Compression.ZipFile]::OpenRead($Path)}
         $result.package.entries=@(foreach($entry in $archive.Entries){
             [pscustomobject]@{path=$entry.FullName;length=$entry.Length;compressedLength=$entry.CompressedLength}
         })
@@ -74,11 +74,11 @@ function Read-BcDefinitionPackage {
             if(-not $seen.Add($entry.FullName)){$result.diagnostics.warnings+='Ambiguous internal path: '+$entry.FullName}
         }
         $matches=@($archive.Entries | Where-Object { $_.FullName -match '^Definition_[^/\\]+\.xml$' })
-        if($matches.Count -ne 1){throw 'Expected exactly one root Definition_*.xml.'}
+        if($matches.Count -ne 1){if($LegacyDiagnostics){throw ('Esperada exatamente uma Definition_*.xml na raiz do ZIP; encontradas: {0}.' -f $matches.Count)};throw 'Expected exactly one root Definition_*.xml.'}
         $result.package.definitionEntry=$matches[0].FullName
         $xml=Read-BcDefinitionXmlEntry -Entry $matches[0] -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
         $root=$xml.DocumentElement
-        if($null -eq $root -or $root.PSBase.Name -cne 'Product'){throw 'Unrecognized root element.'}
+        if($null -eq $root -or (-not $AllowQualifiedProduct -and $root.PSBase.Name -cne 'Product') -or ($AllowQualifiedProduct -and $root.LocalName -ne 'Product')){if($LegacyDiagnostics){throw 'A raiz da definicao XML nao e Product.'};throw 'Unrecognized root element.'}
         $result.document=$xml
         foreach($key in @('name','modelType','subModelType','skyeEditorVersion','lastChanged')){
             if($root.HasAttribute($key)){$result.definition[$key]=$root.GetAttribute($key)}
@@ -93,7 +93,7 @@ function Read-BcDefinitionPackage {
     } catch {
         $result.diagnostics.errors+= $_.Exception.Message
     } finally {
-        if($null -ne $archive){$archive.Dispose()}
+        if($ownsArchive -and $null -ne $archive){$archive.Dispose()}
     }
     return $result
 }

@@ -1,6 +1,7 @@
 ﻿# Contrato executável da auditoria de utilização. Não abre navegador nem grava relatórios.
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
+. (Join-Path $PSScriptRoot '..\..\..\..\..\compartilhado\definitions\leitor-definition.ps1')
 . (Join-Path $PSScriptRoot 'motor.ps1')
 . (Join-Path $PSScriptRoot '..\..\descoberta.ps1')
 . (Join-Path $PSScriptRoot '..\..\..\..\..\compartilhado\configuracao\caminhos.ps1')
@@ -140,6 +141,9 @@ function New-MockUsagePayload {
             [ordered]@{
                 name = $result.DefinitionName
                 zip = $result.ZipPath
+                zipName = $result.ZipName
+                modelType = $result.ModelType
+                structuralWarnings = @($result.StructuralWarnings)
                 read = $result.DefinitionRead
                 found = $result.AttributeFound
                 status = Get-StatusText $result
