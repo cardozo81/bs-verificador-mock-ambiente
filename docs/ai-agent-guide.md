@@ -23,3 +23,7 @@ A fase 2 possui material estrutural e regras EMC autorizadas. Consulte o novo mo
 ## Fase 3
 
 Use o contrato estrutural compartilhado documentado em contrato-interpretacao-definitions.md. Novos motores consultam propriedades e arquivos sob demanda, sem incorporar regras ao leitor. Não filtre utilização por modelType, nem restrinja endpoints elegíveis por diretório. Não confunda nome lógico, tipo e ZIP físico. A CI final deve corresponder ao HEAD e os 54 critérios e 20 gates devem ter evidências; a issue #2 registra a certificação sem alterar o SHA final.
+
+## Evolução da finalidade de mock
+
+Aplique a matriz EMC atual em business-rules.md; ausência de identificador em API convencional não é violação. Evidências internas sem declaração geram EMC-001 leve, sem impor regras de mock aos outros endpoints. Mantenha fixtures de finalidade, ocorrências repetidas e reconciliação de contadores. Não reutilize CI de SHA anterior como certificação final.
