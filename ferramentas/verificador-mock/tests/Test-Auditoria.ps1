@@ -198,6 +198,9 @@ try {
         $protected=Get-AuditDirectories -Roots @($data) -Recursive
         Assert-True ($protected.Errors.ContainsKey($junction)) 'Junction excluida'
         Assert-Equal (Get-AuditPathDiagnostic -Path $junction -DiscoveryErrors $protected.Errors).Status 'ReparsePoint' 'Diagnostico bloqueia junction'
+        $directDiagnostic=Get-AuditPathDiagnostic -Path $junction
+        Assert-Equal $directDiagnostic.Status 'ReparsePoint' 'Diagnostico independente bloqueia junction'
+        Assert-Equal $directDiagnostic.ZipCount 0 'Nenhum ZIP externo enumerado'
         Assert-True (-not ($protected.Paths -contains $outside)) 'Nao atravessar junction'
         $partial=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($junction) -DirectoryErrors $protected.Errors
         Assert-Equal $partial.executionStatus 'Parcial' 'Junction causa cobertura parcial'
@@ -270,6 +273,19 @@ try {
     $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
     Assert-Equal $recursive.Count 1 'Relatório recursivo'
     Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
+    # A gravação com nome já ocupado nunca substitui relatório anterior.
+    . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+    $collisionDir=Join-Path $temp 'colisoes'
+    New-Item -ItemType Directory -Path $collisionDir | Out-Null
+    $first=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'primeiro'
+    $second=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'segundo'
+    $third=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'terceiro'
+    Assert-Equal (Split-Path -Leaf $first) 'relatorio-teste.html' 'Nome inicial'
+    Assert-Equal (Split-Path -Leaf $second) 'relatorio-teste-1.html' 'Primeira colisao'
+    Assert-Equal (Split-Path -Leaf $third) 'relatorio-teste-2.html' 'Segunda colisao'
+    Assert-Equal ([IO.File]::ReadAllText($first)) 'primeiro' 'Historico intacto'
+    Assert-Equal ([IO.File]::ReadAllText($second)) 'segundo' 'Segundo relatorio intacto'
+    Assert-Equal ([IO.File]::ReadAllText($third)) 'terceiro' 'Terceiro relatorio intacto'
     if ($env:BC_TEST_REPORT) {
         [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
         . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")

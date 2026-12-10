@@ -41,21 +41,25 @@ function Get-AuditPathDiagnostic {
     $detail = ''
     $zipCount = 0
     try {
-        # Nao enumerar um diretorio rejeitado pela descoberta, mesmo se acessivel.
-        if ($DiscoveryErrors.ContainsKey($Path)) {
+        # Defesa independente: não confiar na presença de erros da descoberta.
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        if (-not $item.PSIsContainer) { $status = 'NaoDiretorio'; $detail = 'O caminho aponta para um arquivo.' }
+        else {
+            $ancestor = $item
+            while ($null -ne $ancestor) {
+                if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    $status = 'ReparsePoint'
+                    $detail = "Reparse point ignorado: $($ancestor.FullName)"
+                    break
+                }
+                $ancestor = $ancestor.Parent
+            }
+        }
+        if ($status -eq 'OK' -and $DiscoveryErrors.ContainsKey($Path)) {
             $detail = [string]$DiscoveryErrors[$Path]
             $status = 'DescobertaFalhou'
-            # A consulta de metadados do proprio caminho nao abre arquivos.
-            $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
-            if (-not $item.PSIsContainer) { $status = 'NaoDiretorio' }
-            else {
-                $ancestor = $item
-                while ($null -ne $ancestor) {
-                    if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) { $status = 'ReparsePoint'; break }
-                    $ancestor = $ancestor.Parent
-                }
-            }
-        } else {
+        }
+        if ($status -eq 'OK') {
             $entries = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
             $zips = @($entries | Where-Object { -not $_.PSIsContainer -and $_.Extension -ieq '.zip' })
             $zipCount = @($zips | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }).Count

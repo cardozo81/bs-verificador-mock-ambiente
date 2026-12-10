@@ -178,14 +178,9 @@ try {
     New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
 
     $writeProbe = Join-Path $reportDirectory ('.write-check-' + [Guid]::NewGuid().ToString('N'))
-    try {
-        [System.IO.File]::WriteAllText($writeProbe, '')
-    }
-    finally {
-        if (Test-Path -LiteralPath $writeProbe) {
-            Remove-Item -LiteralPath $writeProbe -Force
-        }
-    }
+    $probeStream = [IO.File]::Open($writeProbe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+    try { $probeStream.Dispose() }
+    finally { Remove-Item -LiteralPath $writeProbe -Force }
     Write-Host ('Pasta de relatorios pronta: {0}' -f $reportDirectory)
 
     $engineErrors = @{}
@@ -198,13 +193,7 @@ try {
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $reportStem = 'relatorio-mock-{0}-{1}' -f $safeEnvironmentName, $timestamp
-    $reportPath = Join-Path $reportDirectory ($reportStem + '.html')
-    $suffix = 1
-    while (Test-Path -LiteralPath $reportPath) {
-        $reportPath = Join-Path $reportDirectory ('{0}-{1}.html' -f $reportStem, $suffix)
-        $suffix++
-    }
-    [System.IO.File]::WriteAllText($reportPath, $html, [System.Text.Encoding]::UTF8)
+    $reportPath = Save-HtmlReport -Directory $reportDirectory -Stem $reportStem -Html $html
 
     $finalCounts = $result.counts
     Write-Host ''
