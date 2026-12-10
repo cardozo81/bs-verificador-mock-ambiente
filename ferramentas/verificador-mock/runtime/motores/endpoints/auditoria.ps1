@@ -61,6 +61,9 @@ function Invoke-MockEndpointAudit {
             zipsFound=$zipCount; definitionsRead=@($definitions | Where-Object { $_.read }).Count
             apisIdentified=@($definitions | Where-Object { $_.modelType -ieq 'api' }).Count
             eligibleDefinitions=@($definitions | Where-Object { $_.eligible }).Count
+            nonEligibleDefinitions=@($definitions | Where-Object { $_.read -and -not $_.eligible }).Count
+            auditedDefinitions=@($definitions | Where-Object { $_.eligible -and $_.endpoints.Count -gt 0 }).Count
+            endpointsAnalyzed=$endpoints.Count
             endpointsFound=$endpoints.Count
             adherentEndpoints=@($endpoints | Where-Object { $_.classification -eq 'Aderente' }).Count
             minorEndpoints=@($endpoints | Where-Object { $_.classification -eq 'DesvioLeve' }).Count

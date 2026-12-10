@@ -38,5 +38,24 @@ try {
     $failed=$false
     try { Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($definitions) -MockIdentifier ' ' | Out-Null } catch { $failed=$true }
     Assert-EndpointTest $failed 'Blank identifier must fail'
+    foreach ($case in @(
+        @{ text='{"n":123456789012345678901,"n":2}'; format='JSON' },
+        @{ text='[1,{"x":true},null]'; format='JSON' },
+        @{ text='{"x":1,}'; format='JSONInvalido' },
+        @{ text='[1,]'; format='JSONInvalido' },
+        @{ text='<a> mixed <b/> text </a>'; format='XML' },
+        @{ text='<a>'; format='XMLInvalido' },
+        @{ text='<!DOCTYPE a SYSTEM "file:///invalid"><a/>'; format='XMLInvalido' },
+        @{ text='plain text'; format='Texto' }
+    )) {
+        $property=[ordered]@{ state='Presente'; value=$case.text }
+        Assert-EndpointTest ((Get-EndpointBodyFormat $property) -eq $case.format) ('Body detection: '+$case.text)
+        Assert-EndpointTest ($property.value -ceq $case.text) 'Original body must remain unchanged'
+    }
+    New-EndpointFixture (Join-Path $api 'ambiguous.zip') '<Product name="NoIdentifier" modelType="api"><ProductPolicyAttribute name="MockEndpoint" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/other</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
+    $ambiguous=Get-EndpointDefinitionResult (Join-Path $api 'ambiguous.zip') 'mock'
+    Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001') 'Definition name must be checked even without mock'
+    Assert-EndpointTest ($ambiguous.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Duplicate property'
+    Assert-EndpointTest ($ambiguous.endpoints[0].classification -eq 'Indeterminado') 'Ambiguous path cannot be adherent'
     Write-Host 'Synthetic endpoint tests passed.'
 } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force } }

@@ -104,7 +104,7 @@ function Get-EndpointDefinitionResult {
             $diagnostics = @(foreach ($key in $properties.Keys) { if ($properties[$key].state -ne 'Presente') { "$key : $($properties[$key].state)" } })
             if ($pathCheck.classification -eq 'Indeterminado') { $result.status='Parcial' }
             $checks = @($nameCheck,$pathCheck)
-            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; nameCheck=$nameCheck; pathCheck=$pathCheck; classification=(Get-EndpointSeverity $checks); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
+            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; classification=(Get-EndpointSeverity $checks); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
         }
         if ($result.endpoints.Count -eq 0) {
             $result.status='SemDados'
@@ -118,4 +118,69 @@ function Get-EndpointDefinitionResult {
         $result.classification='Indeterminado'
     }
     $result
+}
+
+# Detection only: never serialize parsed JSON/XML back over the original.
+function Get-EndpointBodyFormat {
+    param([System.Collections.IDictionary]$Property)
+    if ($Property.state -ne 'Presente') { return $Property.state }
+    $text=[string]$Property.value
+    $trim=$text.Trim()
+    if (-not $trim) { return 'Texto' }
+    if ($trim.StartsWith('<')) {
+        $settings=New-Object Xml.XmlReaderSettings
+        $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
+        $settings.XmlResolver=$null
+        $settings.MaxCharactersInDocument=33554432
+        $source=New-Object IO.StringReader($text)
+        try {
+            $reader=[Xml.XmlReader]::Create($source,$settings)
+            try { while ($reader.Read()) {} } finally { $reader.Dispose() }
+            return 'XML'
+        } catch { return 'XMLInvalido' } finally { $source.Dispose() }
+    }
+    # JSON grammar validation without conversion, duplicate-key loss or numeric coercion.
+    if ($trim -match '^[{\["0-9-]|^(true|false|null)(\s|$)') {
+        $tokenPattern='\G\s*(?:"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
+        $regex=New-Object Text.RegularExpressions.Regex($tokenPattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
+        $stack=New-Object 'System.Collections.Generic.Stack[string]'
+        $state='Value'
+        $pos=0
+        try {
+            while ($pos -lt $trim.Length) {
+                $match=$regex.Match($trim,$pos)
+                if (-not $match.Success -or $match.Index -ne $pos) { return 'JSONInvalido' }
+                $token=$match.Value.Trim()
+                $pos+=$match.Length
+                if ($state -in @('Value','ArrayFirst')) {
+                    if ($state -eq 'ArrayFirst' -and $token -eq ']') {
+                        $null=$stack.Pop()
+                    } elseif ($token -eq '{') {
+                        $stack.Push('Object'); $state='ObjectFirst'; continue
+                    } elseif ($token -eq '[') {
+                        $stack.Push('Array'); $state='ArrayFirst'; continue
+                    } elseif ($token -in @('}',']',',',':')) { return 'JSONInvalido' }
+                } elseif ($state -in @('ObjectFirst','Key')) {
+                    if ($state -eq 'ObjectFirst' -and $token -eq '}') { $null=$stack.Pop() }
+                    elseif ($token.StartsWith('"')) { $state='Colon'; continue }
+                    else { return 'JSONInvalido' }
+                } elseif ($state -eq 'Colon') {
+                    if ($token -ne ':') { return 'JSONInvalido' }
+                    $state='Value'; continue
+                } elseif ($state -eq 'AfterObjectValue') {
+                    if ($token -eq ',') { $state='Key'; continue }
+                    if ($token -ne '}') { return 'JSONInvalido' }
+                    $null=$stack.Pop()
+                } elseif ($state -eq 'AfterArrayValue') {
+                    if ($token -eq ',') { $state='Value'; continue }
+                    if ($token -ne ']') { return 'JSONInvalido' }
+                    $null=$stack.Pop()
+                } else { return 'JSONInvalido' }
+                $state=if ($stack.Count -eq 0) { 'Done' } elseif ($stack.Peek() -eq 'Object') { 'AfterObjectValue' } else { 'AfterArrayValue' }
+            }
+            if ($state -eq 'Done') { return 'JSON' }
+            return 'JSONInvalido'
+        } catch { return 'JSONIndeterminado' }
+    }
+    'Texto'
 }
