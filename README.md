@@ -35,7 +35,7 @@ Abra o inventário PSD1 e configure os caminhos externos reais. Transcreva cada 
 .\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Discovery Recursiva
 ```
 
-Antes de auditar, confira os caminhos: ` .\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -ValidatePathsOnly`. Para listar subpastas inclua -Discovery Recursiva. O modelo config.example.psd1 documenta directoryOverrides opcional.
+Antes de auditar, confira os caminhos: ` .\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -ValidatePathsOnly`. Para listar subpastas inclua -Discovery Recursiva. A validação nova enumera somente metadados, informa caminhos efetivos, duplicações, erros de descoberta e quantidade de ZIPs elegíveis por diretório. Diretório vazio ou sem ZIP é aviso (código 0 se não houver erros); caminho inacessível, não diretório ou reparse point rejeitado retorna 2. A ausência de ZIPs não comprova aderência. Diagnósticos UNC podem não distinguir indisponibilidade de inexistência quando o Windows não fornece essa informação. Resources não é validado neste escopo. O modelo config.example.psd1 documenta directoryOverrides opcional.
 
 Selecione ambiente. Somente utilização está disponível. O HTML do relatório primário é salvo em ferramentas/verificador-mock/runtime/relatorios/<AMBIENTE>/ e aberto automaticamente. A opção -NoOpen destina-se a testes. Se precisar da entrada legada, restaure o JSON local do backup somente se não existir e execute .\runtime\verificar-mock.ps1; saída histórica continua em runtime/relatorios/. Não sobrescreva arquivos existentes.
 

@@ -139,6 +139,23 @@ try {
     }
     if ($ValidatePathsOnly) {
         $invalid = $false
+        if (-not $Legacy) {
+            foreach ($warning in $configurationWarnings) { Write-Warning $warning }
+            $totalZip = 0
+            foreach ($path in $uniqueDirectories) {
+                $diagnostic = Get-AuditPathDiagnostic -Path $path -DiscoveryErrors $discoveryErrors
+                $totalZip += $diagnostic.ZipCount
+                $line = '[{0}] {1} | ZIPs elegiveis: {2} | {3}' -f $diagnostic.Status, $diagnostic.Path, $diagnostic.ZipCount, $diagnostic.Detail
+                if ($diagnostic.IsError) { Write-Warning $line; $invalid = $true }
+                elseif ($diagnostic.Status -ne 'OK') { Write-Warning $line }
+                else { Write-Host $line }
+            }
+            Write-Host ('ZIPs elegiveis encontrados: {0} (sem leitura de conteudo)' -f $totalZip)
+            if ($totalZip -eq 0) { Write-Warning 'Sem ZIP elegivel; nao ha evidencia de aderencia.' }
+            Write-Host 'Revise os caminhos efetivos, unidade, compartilhamento e permissoes no inventario local. Nenhum caminho foi alterado.'
+            if ($invalid) { exit 2 }
+            exit 0
+        }
         foreach ($path in $uniqueDirectories) {
             if ((-not $Legacy -and $discoveryErrors.ContainsKey($path)) -or -not (Test-Path -LiteralPath $path -PathType Container)) {
                 Write-Warning "Inacessivel ou fora do escopo seguro: $path"

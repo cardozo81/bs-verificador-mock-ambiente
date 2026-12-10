@@ -9,7 +9,7 @@ A central é um monorepo local e offline. O portal é independente da auditoria.
 - `ferramentas/verificador-mock/runtime/verificar-mock.ps1`: coordenação, escopo, discovery e saída.
 - `motores/utilizacao/motor.ps1`: funções extraídas sem alterações nas regras (baseline em docs/baseline.md).
 - `motores/utilizacao/auditoria.ps1`: entrada independente Invoke-MockUsageAudit; recebe diretórios resolvidos, ambiente e atributo, devolve contrato versionado com status, cobertura, contagens, avisos e resultados. Não grava HTML nem abre navegador.
-- `descoberta.ps1`: enumeração imediata/recursiva e registro de erros, sem seguir reparse points.
+- `descoberta.ps1`: enumeração imediata/recursiva e registro de erros, sem seguir reparse points. O diagnóstico de caminhos na entrada nova inspeciona metadados sem abrir arquivos; avisos de ausência de ZIP não mudam os códigos de saída nem as classificações do motor. A validação não certifica acesso futuro nem a causa exata de uma falha UNC.
 - `apresentacao/`: relatório autônomo, contrato de dados preservado; payload Base64 UTF-8.
 - `glossario/`: termos com IDs estáveis.
 - `runtime/verificar-mock.ps1`: encaminhador legado; não mover relatórios históricos.

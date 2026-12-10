@@ -54,6 +54,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await row.locator('td').first().textContent(),term,'Legenda contextual: '+legend);
   }
   assert.match(await page.locator('#contexto-sintaxe tbody tr').filter({has:page.getByText('endpoint_destino',{exact:true})}).textContent(),/Nome da variável no arquivo YAML de properties/,'Nome da variável YAML explícito');
+  assert.match(await page.locator('main').textContent(),/marcador didático, não um nome pronto para uso/,'Limite do marcador endpoint_simulado');
   assert.equal(await page.locator('#variavel-yaml').count(),1);
   const term=page.locator('[data-term]').first();
   const trigger=term.locator('button');

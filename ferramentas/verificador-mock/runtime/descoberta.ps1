@@ -32,3 +32,51 @@ function Get-AuditDirectories {
     }
     [pscustomobject]@{ Paths=$paths; Warnings=$warnings.ToArray(); Errors=$errors }
 }
+
+
+# Diagnostico exclusivo da validacao: enumera metadados, nunca abre ZIP/XML.
+function Get-AuditPathDiagnostic {
+    param([string]$Path,[hashtable]$DiscoveryErrors = @{})
+    $status = 'OK'
+    $detail = ''
+    $zipCount = 0
+    try {
+        # Nao enumerar um diretorio rejeitado pela descoberta, mesmo se acessivel.
+        if ($DiscoveryErrors.ContainsKey($Path)) {
+            $detail = [string]$DiscoveryErrors[$Path]
+            $status = 'DescobertaFalhou'
+            # A consulta de metadados do proprio caminho nao abre arquivos.
+            $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+            if (-not $item.PSIsContainer) { $status = 'NaoDiretorio' }
+            else {
+                $ancestor = $item
+                while ($null -ne $ancestor) {
+                    if ($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) { $status = 'ReparsePoint'; break }
+                    $ancestor = $ancestor.Parent
+                }
+            }
+        } else {
+            $entries = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
+            $zips = @($entries | Where-Object { -not $_.PSIsContainer -and $_.Extension -ieq '.zip' })
+            $zipCount = @($zips | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) }).Count
+            if ($zips.Count -gt $zipCount) { $status = 'ZipReparsePoint'; $detail = 'Ha ZIP em reparse point; nao sera analisado.' }
+            elseif ($entries.Count -eq 0) { $status = 'Vazio'; $detail = 'Diretorio sem arquivos ou subpastas.' }
+            elseif ($zipCount -eq 0) { $status = 'SemZip'; $detail = 'Nenhum ZIP no nivel imediato deste diretorio.' }
+        }
+    } catch {
+        $detail = $_.Exception.Message
+        $category = $_.CategoryInfo.Category
+        if ($category -eq 'PermissionDenied' -or $_.Exception -is [UnauthorizedAccessException]) { $status = 'AcessoNegado' }
+        elseif ($_.Exception -is [System.Management.Automation.DriveNotFoundException]) { $status = 'UnidadeIndisponivel' }
+        elseif ($Path.StartsWith('\\') -and $category -in @('ObjectNotFound','ResourceUnavailable','OpenError','ReadError')) { $status = 'UNCInacessivelOuInexistente' }
+        elseif ($category -eq 'ObjectNotFound') { $status = 'Inexistente' }
+        else { $status = 'FalhaAcesso' }
+    }
+    [pscustomobject]@{
+        Path = $Path
+        Status = $status
+        ZipCount = $zipCount
+        Detail = $detail
+        IsError = $status -notin @('OK','Vazio','SemZip')
+    }
+}

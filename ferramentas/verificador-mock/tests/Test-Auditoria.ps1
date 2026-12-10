@@ -163,6 +163,26 @@ try {
     Assert-Equal $discovery.Errors.Count 0 'Discovery'
     Assert-Equal (Get-AuditDirectories -Roots @((Join-Path $data 'inexistente'))).Errors.Count 1 'Cobertura parcial'
 
+    # Diagnostico por metadados: sem abrir ZIPs nem alterar configuracao.
+    $diagEmpty=Get-AuditPathDiagnostic -Path $empty
+    Assert-Equal $diagEmpty.Status 'Vazio' 'Diretorio vazio'
+    Assert-True (-not $diagEmpty.IsError) 'Vazio e aviso'
+    $diagNoZip=Join-Path $temp 'sem ZIP com espaços e acentos'
+    New-Item -ItemType Directory -Path $diagNoZip | Out-Null
+    $diagFile=Join-Path $diagNoZip 'texto.txt'
+    [IO.File]::WriteAllText($diagFile,'fixture')
+    Assert-Equal (Get-AuditPathDiagnostic -Path $diagNoZip).Status 'SemZip' 'Diretorio sem ZIP'
+    $diagMissing=Join-Path $temp 'inexistente'
+    $missingDiscovery=Get-AuditDirectories -Roots @($diagMissing)
+    $missing=Get-AuditPathDiagnostic -Path $diagMissing -DiscoveryErrors $missingDiscovery.Errors
+    Assert-Equal $missing.Status 'Inexistente' 'Caminho inexistente'
+    Assert-True $missing.IsError 'Inexistente e erro'
+    $fileDiscovery=Get-AuditDirectories -Roots @($diagFile)
+    Assert-Equal (Get-AuditPathDiagnostic -Path $diagFile -DiscoveryErrors $fileDiscovery.Errors).Status 'NaoDiretorio' 'Arquivo nao e diretorio'
+    $diagData=Get-AuditPathDiagnostic -Path $data
+    Assert-True ($diagData.ZipCount -gt 0) 'ZIPs elegiveis por metadados'
+    Assert-Equal $diagData.Status 'OK' 'ZIP presente, inclusive ZIP invalido ainda nao aberto'
+
     # Motor isolado, sem HTML, com cobertura sem dados e erros de descoberta.
     . (Join-Path $repo "$rt\motores\utilizacao\auditoria.ps1")
     $isolated=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($empty)
@@ -177,6 +197,7 @@ try {
     try {
         $protected=Get-AuditDirectories -Roots @($data) -Recursive
         Assert-True ($protected.Errors.ContainsKey($junction)) 'Junction excluida'
+        Assert-Equal (Get-AuditPathDiagnostic -Path $junction -DiscoveryErrors $protected.Errors).Status 'ReparsePoint' 'Diagnostico bloqueia junction'
         Assert-True (-not ($protected.Paths -contains $outside)) 'Nao atravessar junction'
         $partial=Invoke-MockUsageAudit -EnvironmentName TESTE -AttributeName Mock -Directories @($junction) -DirectoryErrors $protected.Errors
         Assert-Equal $partial.executionStatus 'Parcial' 'Junction causa cobertura parcial'
@@ -221,6 +242,8 @@ try {
     $shell=(Get-Process -Id $PID).Path
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -ValidatePathsOnly
     Assert-Equal $LASTEXITCODE 0 'Validação de caminhos'
+    Assert-True (-not (Test-Path (Join-Path $sandbox "$rt\relatorios"))) 'Validacao nao gera relatorio'
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'))) $config 'Validacao preserva inventario'
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída novo'
     $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
