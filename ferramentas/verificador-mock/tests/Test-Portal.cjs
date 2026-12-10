@@ -17,7 +17,15 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',async d=>{errors.push('Diálogo inesperado');await d.dismiss();});
   await page.goto(pathToFileURL(path.join(root,'index.html')).href);
-  assert.equal(await page.locator('#nav a').count(),6);
+  assert.equal(await page.locator('#nav a').count(),7);
+  await page.locator('#nav').getByText('Instalação e atualização',{exact:true}).click();
+  await page.waitForURL('**/instalacao/index.html');
+  assert.equal(await page.locator('h1').textContent(),'Instalação e atualização');
+  assert.equal(await page.locator('pre[data-copy]').count(),8);
+  assert.equal(await page.locator('.copy-button').count(),8);
+  assert.match(await page.locator('main').textContent(),/git pull --ff-only origin main/);
+  assert.match(await page.locator('main').textContent(),/git ls-files/);
+  assert.equal(await page.locator('pre[data-copy]').filter({hasText:'if (-not (Test-Path -LiteralPath'}).count(),2);
   await page.locator('#nav').getByText('Utilização de mocks',{exact:true}).click();
   await page.waitForURL('**/manuais/utilizacao-mocks/index.html');
   const expectedCopy="%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')";
@@ -67,7 +75,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await trigger.click();
   await term.getByRole('link',{name:'Ver glossário'}).click();
   await page.waitForURL('**/glossario/index.html#*');
-  const expectedTerms=38;
+  const expectedTerms=49;
   assert.equal(await page.locator('#termos article').count(),expectedTerms);
   for(const id of ['finalidade-mock','nao-aplicavel']) assert.equal(await page.locator('#'+id).count(),1,'New glossary term: '+id);
   const termSearch=page.getByRole('searchbox',{name:'Pesquisar termos'});
@@ -103,7 +111,11 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.goto(pathToFileURL(report).href);
   assert.match(await page.locator('#execution-summary').textContent(),/Execução parcial/);
   assert.match(await page.locator('#execution-summary').textContent(),/Diretórios com Definitions lidas/);
-  assert.equal(await page.title(),'Verificador de mock | Relatório de auditoria');
+  assert.equal(await page.title(),'Auditoria de Mocks | Central BC');
+  for(const [id,label] of [['visao','Indicadores'],['diretorios','Diretórios'],['definitions','Definitions e Atributos'],['ajuda','Diagnóstico e correção']]) {
+    assert.equal(await page.locator('#'+id+' h2').first().textContent(),label);
+    assert((await page.locator('.sidebar nav a[href="#'+id+'"]').textContent()).endsWith(label));
+  }
   await page.locator('#results .definition').first().waitFor();
   const usageDetails=await page.locator('#results .definition .detail-grid').first().textContent();
   for(const label of ['Nome da Definition','Tipo da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(usageDetails.includes(label),'Usage identity label: '+label);
@@ -145,6 +157,10 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.goto(pathToFileURL(integrated).href);
   assert(await page.locator('#visao').isVisible());
   assert(await page.locator('#endpoint-module').isVisible());
+  for(const [id,label] of [['endpoint-overview','Indicadores'],['endpoint-definitions','Definitions e Endpoints'],['endpoint-diagnostics','Cobertura e diagnósticos'],['endpoint-references','Diagnóstico e correção']]) {
+    assert.equal(await page.locator('#'+id+' h2').first().textContent(),label);
+    assert.equal(await page.locator('.sidebar nav a[href="#'+id+'"]').textContent(),label);
+  }
   assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: mock/);
   const metrics=await page.locator('#endpoint-metrics').textContent();
   // Keyboard entry, visible focus and named landmarks/controls.
