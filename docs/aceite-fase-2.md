@@ -49,3 +49,14 @@ As evidências da baseline não certificam commits posteriores.
 - Configurações/integração: revisar caminhos relativos, absolutos, UNC, overrides, deduplicação, ValidatePathsOnly, NoOpen, entrada legada e preservação de arquivos históricos.
 - Manuais: conferir links, legendas, catálogo e documentação de contratos antes do candidato.
 - Nenhum requisito pendente é dispensado. Atualizar a matriz com links de evidência no HEAD candidato antes de liberar validação visual.
+
+
+## Incremento de certificação — 2026-12-10
+
+- CI 36 (ea7b31a4): três jobs aprovados, abrangendo matriz EMC, limite ZIP, filtros com propriedades informativas e visualizador de 10.000 linhas.
+- CI 37 (d33c52a4): três jobs aprovados; junctions e raízes inexistentes geram cobertura parcial; caminho UNC validado apenas sintaticamente, sem acesso a rede; caminhos relativos e absolutos equivalentes e rejeição de escape da base.
+- CI 39 (65b0f527): três jobs aprovados, incluindo carga de 200 Definitions/2.000 endpoints e HTML sob carga. Logs: https://github.com/cardozo81/bs-verificador-mock-ambiente/actions/runs/48552202913 .
+- Medições CI 39: auditoria Windows PowerShell 5.1 = 3500 ms, PowerShell 7 = 4434 ms, job Edge = 2897 ms; geração HTML = 68, 91 e 71 ms respectivamente. HTML UTF-8 = 1.992.381 bytes sem BOM. Edge: abertura 301 ms, 70.331 elementos DOM, combinação de filtros 49 ms, limpeza 151 ms. Medições isoladas em runner de CI, não SLA nem garantia corporativa. Memória e expansão simultânea ainda não mensuradas.
+- 93dbbd53 adiciona fidelidade JSON/XML, cópia formatada, segurança de renderização e teclado; 0c1e45be corrige fallback manual do clipboard; 034d0cca adiciona regressão correspondente. Certificação desses commits ainda pendente no momento deste registro.
+- Main c3c07cdf e origem 72fd9690 novamente conferidas. Blobs e ancestralidade confirmados nos logs da CI 37.
+- Ainda pendentes: revisão final de configuração/override e contratos, casos de acesso negado e ZIP reparse point, navegação contextual e acessibilidade completa, documentação integrada e certificação final no candidato. Não liberar homologação.
