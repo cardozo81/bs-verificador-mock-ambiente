@@ -238,6 +238,13 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     await page.evaluate(()=>{const t=document.createElement('textarea');t.id='pretty-copy-probe';document.body.append(t);t.focus();});
     await page.keyboard.press('Control+v');
     assert.equal(await page.locator('#pretty-copy-probe').inputValue(),pretty);
+    await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied');}}});document.execCommand=()=>false;});
+    await page.getByRole('button',{name:'Copiar original',exact:true}).click();
+    const manualCopy=page.getByRole('textbox',{name:'Conteúdo integral para copiar manualmente'});
+    await manualCopy.waitFor();
+    assert.equal(await manualCopy.inputValue(),jsonRaw);
+    assert.equal(await manualCopy.evaluate(e=>e.selectionEnd-e.selectionStart),jsonRaw.length);
+
     await page.locator('#endpoint-filter-endpoint').fill('MockOperation2');
     await page.locator('#endpoint-results .endpoint-definition summary').first().click();
     await page.locator('#endpoint-results .service summary').click();
