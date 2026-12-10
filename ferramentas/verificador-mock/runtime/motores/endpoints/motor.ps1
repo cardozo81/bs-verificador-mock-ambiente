@@ -125,7 +125,7 @@ function Get-EndpointBodyFormat {
     param([System.Collections.IDictionary]$Property)
     if ($Property.state -ne 'Presente') { return $Property.state }
     $text=[string]$Property.value
-    $trim=$text.Trim()
+    $trim=$text.Trim([char[]]@([char]32,[char]9,[char]10,[char]13))
     if (-not $trim) { return 'Texto' }
     if ($trim.StartsWith('<')) {
         $settings=New-Object Xml.XmlReaderSettings
@@ -141,7 +141,7 @@ function Get-EndpointBodyFormat {
     }
     # JSON grammar validation without conversion, duplicate-key loss or numeric coercion.
     if ($trim -match '^[{\["0-9-]|^(true|false|null)(\s|$)') {
-        $tokenPattern='\G\s*(?:"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
+        $tokenPattern='\G[ \t\r\n]*(?:"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
         $regex=New-Object Text.RegularExpressions.Regex($tokenPattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
         $stack=New-Object 'System.Collections.Generic.Stack[string]'
         $state='Value'

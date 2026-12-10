@@ -8,4 +8,4 @@ A configuração de caminhos nova usa PSD1 literal; o JSON antigo é lido soment
 
 ## Fase 2
 
-Origem 72fd9690e0bebbcea3b51d11ba613c0b9d732ca8; main c3c07cdf28be22a37917abcbb0412b3381f98a1c. Blobs protegidos: utilizacao/motor.ps1 afdcf3863eeb5295d8e57e574dcecd331e36990b; utilizacao/auditoria.ps1 c8597ece94f4dcfd3213cafc88c5bcd11404286f. Desenvolvimento exclusivo em estudo/auditoria-configuracao-endpoints-mock. CI do motor independente aprovada em 48536704770; integração e relatório requerem validação própria.
+Origem 72fd9690e0bebbcea3b51d11ba613c0b9d732ca8; main c3c07cdf28be22a37917abcbb0412b3381f98a1c. Blobs protegidos: utilizacao/motor.ps1 afdcf3863eeb5295d8e57e574dcecd331e36990b; utilizacao/auditoria.ps1 c8597ece94f4dcfd3213cafc88c5bcd11404286f. Desenvolvimento exclusivo em estudo/auditoria-configuracao-endpoints-mock. CI do motor independente aprovada em 48536704770; integração e relatório aprovados no workflow 48537952417 (commit d404d80cfa7be1ee00e152f380d35d7584096f1f), com os três jobs concluídos com sucesso. Esta evidência não certifica commits posteriores.

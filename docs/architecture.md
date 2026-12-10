@@ -16,13 +16,13 @@ A central é um monorepo local e offline. O portal é independente da auditoria.
 
 ## Extensibilidade
 
-O futuro motor de endpoints terá funções e testes próprios e declarará os grupos necessários. O coordenador deverá compor resultados por ambiente/escopo/status/duração/diretórios/erros; não recalcular regras na apresentação. O motor independente e a composição estão implementados na fase 2; verificar a CI do commit utilizado. Não implementar segundo aplicativo independente.
+O motor de endpoints possui funções e testes próprios. O coordenador compõe resultados por ambiente/escopo/status/duração/diretórios/erros; não recalcula regras na apresentação. O motor independente e a composição estão implementados na fase 2; verificar a CI do commit utilizado. Não implementar segundo aplicativo independente.
 
 Adicionar manual ou ferramenta: criar módulo próprio, registrar ID, tipo, página e relações em portal/catalogo.js, usar CSS comum, testar links offline e documentar limites. Compartilhar somente componentes com uso real. Não introduzir servidor, CDN ou dependência de rede.
 
 ## Limites
 
-O módulo de utilização conserva o contrato e comportamento anteriores. CI anterior aprovada em Windows PowerShell 5.1 e 7; verificar o run associado a cada novo commit. O relatório mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação incorporados; contexto composto depende do segundo motor. O estudo é referência histórica de arquitetura, não estado executado.
+O módulo de utilização conserva o contrato e comportamento anteriores. CI anterior aprovada em Windows PowerShell 5.1 e 7; verificar o run associado a cada novo commit. O relatório mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação incorporados; contexto composto disponível nos escopos Endpoints e Ambos. O estudo é referência histórica de arquitetura, não estado executado.
 
 A apresentação deriva o resumo de evidência exclusivamente de `executionStatus`, `directoryErrors` e `folders[].counts.DefinitionsRead` do contrato v1. Não altera contagens, classificações, filtros ou códigos de saída. O componente de clipboard aceita código comum com quebras preservadas e expressões Skye com transformação específica para linha única.
 
