@@ -7,7 +7,7 @@
    const a=document.createElement('a');a.href=base+item.pagina;a.textContent=item.titulo;if(item.id===current)a.setAttribute('aria-current','page');nav.append(a);
  }
  for(const box of document.querySelectorAll('[data-catalog]')){
-   for(const item of (window.BC_CATALOGO||[]).filter(x=>x.tipo==='manual'||x.tipo==='ferramenta'||x.tipo==='configuracao')){
+   for(const item of (window.BC_CATALOGO||[]).filter(x=>x.tipo==='manual'||x.tipo==='ferramenta'||x.tipo==='configuracao'||x.tipo==='orientacao')){
      const card=document.createElement('article');card.className='card';
      const type=document.createElement('span');type.className='badge';type.textContent=item.categoria;
      const h=document.createElement('h3'),a=document.createElement('a');a.href=base+item.pagina;a.textContent=item.titulo;h.append(a);
