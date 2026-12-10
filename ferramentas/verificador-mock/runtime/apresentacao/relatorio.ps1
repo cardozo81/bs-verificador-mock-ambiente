@@ -4,7 +4,13 @@ function New-HtmlReport {
     $view = [ordered]@{}
     foreach ($key in $Payload.Keys) { $view[$key] = $Payload[$key] }
     $view['manualHref'] = $ManualHref
-    $json = ConvertTo-Json -InputObject $view -Depth 12 -Compress
+    if ($view['engine'] -eq 'composicao' -and $null -ne $view['usage']) {
+        $usageView=[ordered]@{}
+        foreach ($key in $view['usage'].Keys) { $usageView[$key]=$view['usage'][$key] }
+        $usageView['manualHref']=$ManualHref
+        $view['usage']=$usageView
+    }
+    $json = ConvertTo-Json -InputObject $view -Depth 20 -Compress
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))
     $templatePath = Join-Path $PSScriptRoot 'relatorio.template.html'
     $template = [System.IO.File]::ReadAllText($templatePath, [System.Text.Encoding]::UTF8)

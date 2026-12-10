@@ -8,6 +8,9 @@ $files = @(
     "$rt\verificar-mock.ps1",
     "$rt\motores\utilizacao\motor.ps1",
     "$rt\motores\utilizacao\auditoria.ps1",
+    "$rt\motores\endpoints\motor.ps1",
+    "$rt\motores\endpoints\auditoria.ps1",
+    "$rt\coordenacao.ps1",
     "$rt\descoberta.ps1",
     "$rt\apresentacao\relatorio.ps1",
     "$rt\apresentacao\relatorio.template.html",
@@ -248,11 +251,6 @@ try {
     [IO.File]::WriteAllText((Join-Path $sandbox 'configuracoes\ambientes.psd1'),$config,[Text.Encoding]::UTF8)
     $entry=Join-Path $sandbox "$rt\verificar-mock.ps1"
     $shell=(Get-Process -Id $PID).Path
-    foreach ($unsupported in @('Endpoints','Ambos')) {
-        & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Scope $unsupported -NoOpen
-        Assert-Equal $LASTEXITCODE 1 "Escopo indisponivel: $unsupported"
-        Assert-True (-not (Test-Path (Join-Path $sandbox "$rt\relatorios"))) 'Escopo indisponivel nao gera relatorio'
-    }
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -ValidatePathsOnly
     Assert-Equal $LASTEXITCODE 0 'Validação de caminhos'
     Assert-True (-not (Test-Path (Join-Path $sandbox "$rt\relatorios"))) 'Validacao nao gera relatorio'

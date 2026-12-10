@@ -13,17 +13,19 @@
 @media(max-width:1200px){.shell{grid-template-columns:184px minmax(0,1fr)}.sidebar{padding:22px 12px}.main{padding:24px 20px}.overview{gap:9px}.card{padding:14px}.filter-grid{grid-template-columns:1fr 1fr}.definition>summary{grid-template-columns:15px minmax(145px,1fr) 105px minmax(125px,.7fr) minmax(120px,.6fr);gap:7px}.inv-head{grid-template-columns:1fr 1fr}.dir-metrics{gap:10px}}@media(max-width:800px){.shell{display:block}.sidebar{position:static;height:auto;gap:10px;flex-direction:row;align-items:center;flex-wrap:wrap}.sidebar nav{display:flex;flex-wrap:wrap}.nav-title,.sidebar .foot{display:none}.overview,.dir-metrics,.meta{grid-template-columns:1fr 1fr}.definition>summary{grid-template-columns:16px minmax(0,1fr) 110px}.def-value,.badges{grid-column:2/-1;justify-content:flex-start}.dir-metrics>div+div{border:0;padding:0}.detail-grid{grid-template-columns:1fr}.top{flex-wrap:wrap}}
 @media print{.shell{display:block}.sidebar,.filters,.results-head button,.dir-head button{display:none}.main{padding:0}.card,.definition,.invoker{box-shadow:none;break-inside:avoid}.section{margin-top:18px}}
 .help-entry{padding:12px 0;border-bottom:1px solid var(--line);scroll-margin-top:20px}.help-entry:target{outline:2px solid var(--accent);outline-offset:3px}.help-link{font-size:12px;margin-left:6px}.help-links{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.help-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.endpoint-definition>summary{grid-template-columns:18px minmax(0,1fr) minmax(100px,.4fr) minmax(100px,.4fr)}.endpoint-code{max-height:480px;overflow:auto}.endpoint-code-line{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;min-height:18px}.endpoint-line-number{color:var(--muted);text-align:right;user-select:none;border-right:1px solid var(--line);padding-right:10px}.endpoint-code-line code{white-space:pre-wrap;overflow-wrap:anywhere}.endpoint-definition .detail-grid p{white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:800px){.endpoint-definition>summary{grid-template-columns:16px minmax(0,1fr) 95px}.endpoint-definition>summary>.muted{grid-column:2/-1}}
 </style>
 </head>
 <body>
 <div class="shell">
 <aside class="sidebar">
   <div class="brand"><span class="logo">BS</span><div><strong>Verificador de mock</strong><small>Relatório técnico</small></div></div>
-  <nav><div class="nav-title">UTILIZAÇÃO DE MOCKS</div>
+  <nav><div class="nav-title" id="usage-nav-title">UTILIZAÇÃO DE MOCKS</div>
     <a class="current" href="#visao"><span class="nav-num">01</span>Visão geral</a>
     <a href="#diretorios"><span class="nav-num">02</span>Diretórios</a>
     <a href="#definitions"><span class="nav-num">03</span>Definitions</a>
     <a href="#ajuda"><span class="nav-num">04</span>Ajuda e correção</a>
+    <div id="endpoint-nav" hidden><div class="nav-title">CONFIGURAÇÃO DE ENDPOINTS</div><a href="#endpoint-overview">Indicadores</a><a href="#endpoint-definitions">Definitions e endpoints</a><a href="#endpoint-diagnostics">Cobertura e diagnósticos</a></div>
   </nav>
   <div class="foot">Auditoria de configuração<br>Skye · análise estática<br>Uso interno</div>
 </aside>
@@ -86,13 +88,21 @@
       <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Utilização de mocks da Central BC. Esta ajuda permanece disponível offline.</p>
     </div>
   </section>
+  <div id="endpoint-module" hidden>
+    <section class="section" id="endpoint-overview"><div class="section-head"><div><h2>Configuração de endpoints de mock</h2><p id="endpoint-status"></p></div></div><div class="overview" id="endpoint-metrics"></div></section>
+    <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
+    <section class="section" id="endpoint-diagnostics"><div class="section-head"><div><h2>Cobertura e diagnósticos</h2><p>Erros, escopo organizacional e limitações de leitura.</p></div></div><div id="endpoint-alerts" class="alert-list"></div></section>
+  </div>
+  <section id="composition-failures" class="section" hidden><h2>Falhas de execução</h2><div id="composition-alerts" class="alert-list"></div></section>
   <footer class="footer">Relatório de auditoria · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
 </main></div>
 <script type="application/octet-stream" id="report-data">__REPORT_DATA_BASE64__</script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const data = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
+const report = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
+const data = report.engine==='composicao' ? report.usage : report;
+if(data){
 $('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(data.coverage||'Não informada');
 if(data.counts.DefinitionsRead===0) $('coverage').append(document.createTextNode(' · Nenhuma Definition lida; sem evidência de aderência.'));
 const allowedManualLinks=['../../../../../manuais/utilizacao-mocks/index.html','../../../manuais/utilizacao-mocks/index.html'];
@@ -371,6 +381,108 @@ const navLinks=[...document.querySelectorAll('.sidebar nav a')];
 function updateNav(){let current='visao';for(const id of ['visao','diretorios','definitions','ajuda']) if($(id).getBoundingClientRect().top<=100)current=id;navLinks.forEach(a=>a.classList.toggle('current',a.getAttribute('href')==='#'+current));}
 window.addEventListener('scroll',updateNav,{passive:true});
 applyFilters(); updateNav();
+}
+</script>
+<script>
+'use strict';
+(() => {
+ if(report.engine!=='composicao') return;
+ const get=id=>document.getElementById(id);
+ const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=String(text);return n;};
+ const add=(parent,...children)=>{parent.append(...children);return parent;};
+ const label=(k,v)=>add(node('div'),node('span','label',k),node('p','',v??'Não informado'));
+ const severity={Aderente:['Aderente','good'],DesvioLeve:['Desvio leve','warn'],Critico:['Erro crítico','danger'],Indeterminado:['Indeterminado','']};
+ const badge=s=>{const [text,cls]=severity[s]||[s||'Não avaliado',''];return node('span','pill '+cls,text);};
+ const alert=(title,text,cls='warning')=>add(node('div','alert '+cls),node('strong','',title),node('p','',text));
+ get('environment').textContent=report.environment;
+ document.querySelector('.top h1').textContent='Auditoria de Mocks — '+(report.scope==='Ambos'?'utilização e endpoints':'configuração de endpoints');
+ document.querySelector('.top p').textContent='Escopo '+report.scope+' · '+report.executionStatus+' · análise estática, sem execução de serviços.';
+ if(!data){
+  for(const id of ['visao','diretorios','definitions','ajuda','meta','execution-summary','coverage','usage-nav-title'])get(id).hidden=true;
+  for(const a of document.querySelectorAll('.sidebar nav > a'))a.hidden=true;
+ }
+ if(report.failures.length){
+  get('composition-failures').hidden=false;
+  for(const f of report.failures)get('composition-alerts').append(alert(f.engine,f.message,''));
+ }
+ const e=report.endpoints;
+ if(!e)return;
+ get('endpoint-module').hidden=false;get('endpoint-nav').hidden=false;
+ get('endpoint-status').textContent='Identificador: '+e.mockIdentifier+' · '+e.executionStatus+' · descoberta '+e.discovery+'. Aderência estática não comprova funcionamento.';
+ const c=e.counts;
+ const card=(title,rows)=>{const n=add(node('article','card'),node('h3','group-title',title));for(const [k,v,cls] of rows)n.append(add(node('div','metric-row'),node('span','',k),node('strong',cls,v)));return n;};
+ get('endpoint-metrics').append(
+ card('Cobertura',[['Diretórios descobertos',e.coverage.discoveredDirectories],['Diretórios analisados',e.coverage.analyzedDirectories],['ZIPs encontrados',c.zipsFound],['Definitions lidas',c.definitionsRead],['APIs identificadas',c.apisIdentified],['APIs elegíveis',c.eligibleDefinitions],['Definitions auditadas',c.auditedDefinitions],['Não elegíveis',c.nonEligibleDefinitions]]),
+ card('Endpoints',[['Encontrados',c.endpointsFound],['Analisados',c.endpointsAnalyzed],['Aderentes',c.adherentEndpoints,'good'],['Desvio leve',c.minorEndpoints,'warn'],['Críticos',c.criticalEndpoints,'danger'],['Indeterminados',c.undeterminedEndpoints]]),
+ card('Achados',[['Desvios leves',c.minorFindings,'warn'],['Críticos',c.criticalFindings,'danger'],['Erros de escopo',c.scopeErrors,'danger'],['Erros de leitura',c.readErrors,'danger'],['Erros de diretório',e.directoryErrors]])
+ );
+ const alerts=get('endpoint-alerts');
+ alerts.append(alert('Cobertura',e.coverage.partial?'Parcial: verifique as falhas e diagnósticos.':'Limitada às raízes autorizadas; nenhum endpoint foi executado.'));
+ for(const r of e.coverage.configuredRoots)alerts.append(alert('Raiz configurada',r));
+ for(const w of e.warnings)alerts.append(alert('Aviso',w));
+ for(const er of e.errors)alerts.append(alert('Erro de leitura ou diretório',er.path+' · '+er.message,''));
+ const rows=[];
+ for(const folder of e.folders)for(const d of folder.definitions){
+  for(const f of d.findings||[])if(f.rule==='EMC-007')alerts.append(alert('Erro de escopo · '+d.name,folder.path+' · '+f.guidance,''));
+  for(const w of d.warnings||[])alerts.append(alert(d.name||d.zip,w));
+  if(d.endpoints.length)for(const ep of d.endpoints)rows.push({folder,d,ep});
+  else if(d.eligible||d.error||(d.findings||[]).length||d.status==='Parcial')rows.push({folder,d,ep:null});
+ }
+ const fields=[
+ ['directory','Diretório',r=>r.folder.path],['definition','Definition',r=>r.d.name],['endpoint','Nome do endpoint',r=>r.ep?.name],
+ ['path','servicePath',r=>r.ep?.properties.servicePath.value],['type','Tipo',r=>r.ep?.type],
+ ['classification','Resultado',r=>r.ep?.classification||r.d.classification],['definitionClass','Nome da Definition',r=>r.d.nameCheck?.classification],
+ ['endpointClass','Nome do endpoint — classificação',r=>r.ep?.nameCheck.classification],['pathClass','servicePath — classificação',r=>r.ep?.pathCheck.classification],
+ ['method','httpMethod',r=>r.ep?.properties.httpMethod.value],['content','contentType',r=>r.ep?.properties.contentType.value],['action','serviceAction',r=>r.ep?.properties.serviceAction.value],
+ ['format','Formato responseBody',r=>r.ep?.responseFormat],['scope','Erro de escopo',r=>(r.d.findings||[]).some(f=>f.rule==='EMC-007')?'Sim':'Não'],['error','Erro de leitura',r=>r.d.error?'Sim':'Não']
+ ];
+ const controls=new Map();
+ for(const [key,title,value] of fields){
+  const input=node(['definition','endpoint','path'].includes(key)?'input':'select');
+  if(input.tagName==='INPUT'){input.type='search';input.placeholder='Pesquisar';}
+  else{input.append(node('option','','Todos'));input.firstChild.value='';for(const v of [...new Set(rows.map(value).filter(x=>x!==null&&x!==undefined&&x!==''))].sort()){const o=node('option','',severity[v]?.[0]||v);o.value=v;input.append(o);}}
+  input.id='endpoint-filter-'+key;controls.set(key,input);get('endpoint-filters').append(add(node('label'),node('span','label',title),input));
+ }
+ const findings=fs=>{const box=node('div','');for(const f of fs||[])box.append(add(node('div','reasons'),node('strong','',f.rule+' · '+(severity[f.classification]?.[0]||f.classification)),node('p','',f.guidance)));return box;};
+ function copyText(text,status){if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(()=>status.textContent='Copiado.').catch(()=>fallback());else fallback();function fallback(){const t=node('textarea');t.value=text;t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();try{status.textContent=document.execCommand('copy')?'Copiado.':'Selecione e copie o conteúdo.';}catch{status.textContent='Selecione e copie o conteúdo.';}finally{t.remove();}}}
+ function formatJson(raw){
+  // Token-preserving whitespace formatting: never parse numbers or object keys.
+  let out='',depth=0,inString=false,escaped=false;
+  const newline=()=>{out+='\n'+'  '.repeat(depth);};
+  for(const ch of raw){if(inString){out+=ch;if(escaped)escaped=false;else if(ch==='\\')escaped=true;else if(ch==='"')inString=false;continue;}
+   if(ch==='"'){inString=true;out+=ch;}else if(ch==='{'||ch==='['){out+=ch;depth++;newline();}else if(ch==='}'||ch===']'){depth--;newline();out+=ch;}else if(ch===','){out+=ch;newline();}else if(ch===':')out+=': ';else if(!/[ \t\r\n]/.test(ch))out+=ch;
+  }
+  return out;
+ }
+ function renderBody(ep){
+  const property=ep.properties.responseBody,box=node('details','service');box.append(node('summary','','ResponseBody · '+(ep.responseFormat||property.state)));
+  let built=false;
+  box.addEventListener('toggle',()=>{if(!box.open||built)return;built=true;if(property.state!=='Presente'){box.append(node('p','note','Estado: '+property.state));return;}
+   const raw=String(property.value),toolbar=node('div','filter-foot'),status=node('span','note'),search=node('input'),pre=node('pre','endpoint-code'),original=node('button','','Original'),formatted=node('button','','Formatado'),copyOriginal=node('button','','Copiar original'),copyFormatted=node('button','','Copiar formatado');search.type='search';search.placeholder='Pesquisar no conteúdo';search.setAttribute('aria-label','Pesquisar no responseBody');status.setAttribute('aria-live','polite');
+   // XML mixed content and significant whitespace are never rewritten. JSON formatting is bounded.
+   const canFormat=ep.responseFormat==='JSON'&&raw.length<=1000000;
+   const pretty=canFormat?formatJson(raw):raw;let current=raw;
+   if(!canFormat){formatted.disabled=true;copyFormatted.disabled=true;status.textContent='Original preservado; formatação indisponível para este conteúdo.';}
+   function paint(){pre.replaceChildren();const term=search.value.toLocaleLowerCase();let hits=0;
+    const lines=current.split('\n');const fragment=document.createDocumentFragment();for(let i=0;i<lines.length;i++){const line=lines[i],row=node('div','endpoint-code-line');row.append(node('span','endpoint-line-number',i+1));const code=node('code');if(term&&line.toLocaleLowerCase().includes(term)){code.append(node('mark','',line));hits++;}else code.textContent=line;row.append(code);fragment.append(row);}pre.append(fragment);if(term)status.textContent=hits+' linha(s) correspondente(s).';}
+   original.type=formatted.type=copyOriginal.type=copyFormatted.type='button';original.onclick=()=>{current=raw;paint();};formatted.onclick=()=>{current=pretty;paint();};copyOriginal.onclick=()=>copyText(raw,status);copyFormatted.onclick=()=>copyText(pretty,status);search.addEventListener('input',paint);
+   toolbar.append(original,formatted,copyOriginal,copyFormatted,search,status);box.append(toolbar,pre);paint();
+  });return box;
+ }
+ function render(){
+  const selected=rows.filter(row=>fields.every(([key,,value])=>{const input=controls.get(key),v=input.value;if(!v)return true;const actual=String(value(row)??'');return input.tagName==='INPUT'?actual.toLocaleLowerCase().includes(v.toLocaleLowerCase()):actual===v;}));
+  get('endpoint-results-count').textContent=selected.length+' registro(s) de '+rows.length+'; totais globais preservados.';
+  const target=get('endpoint-results');target.replaceChildren();const grouped=new Map();
+  for(const r of selected){if(!grouped.has(r.d))grouped.set(r.d,[]);grouped.get(r.d).push(r);}
+  for(const [d,group] of grouped){const box=node('details','definition endpoint-definition');box.append(add(node('summary'),node('span','def-name',d.name||d.zip),badge(d.classification),node('span','muted',d.status)));const body=node('div','def-body');body.append(add(node('div','detail-grid'),label('Diretório',group[0].folder.path),label('modelType',d.modelType),label('ZIP',d.zip),label('Nome da Definition',d.nameCheck?.classification||'Não avaliado')),findings(d.findings));if(d.error)body.append(alert('Erro de leitura',d.error,''));
+   for(const {ep} of group){if(!ep)continue;const panel=node('article','invoker');panel.append(add(node('div','section-head'),node('h3','',ep.name||'(sem nome)'),badge(ep.classification)));const grid=node('div','detail-grid');grid.append(label('Tipo',ep.type),label('Nome — classificação',severity[ep.nameCheck.classification]?.[0]),label('servicePath — classificação',severity[ep.pathCheck.classification]?.[0]));for(const key of ['servicePath','httpMethod','contentType','serviceAction']){const p=ep.properties[key];grid.append(label(key,p.state==='Presente'?p.value:p.state));}panel.append(grid,findings(ep.findings));for(const diagnostic of ep.diagnostics||[])panel.append(node('p','note',diagnostic));panel.append(renderBody(ep));body.append(panel);}
+   box.append(body);target.append(box);}
+  if(!selected.length)target.append(node('p','empty','Nenhum registro corresponde aos filtros ou não há dados auditáveis.'));
+ }
+ for(const input of controls.values())input.addEventListener(input.tagName==='INPUT'?'input':'change',render);
+ get('endpoint-clear').onclick=()=>{for(const input of controls.values())input.value='';render();};
+ render();
+})();
 </script>
 </body>
 </html>

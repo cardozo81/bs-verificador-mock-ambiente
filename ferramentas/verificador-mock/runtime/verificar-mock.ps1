@@ -19,7 +19,6 @@ if ($Legacy) { $reportRoot = Join-Path $projectDirectory 'runtime\relatorios' }
 $runStartedAt = [DateTimeOffset]::Now
 $runTimer = [Diagnostics.Stopwatch]::StartNew()
 
-. (Join-Path $scriptDirectory 'motores\utilizacao\auditoria.ps1')
 . (Join-Path $projectDirectory 'compartilhado\configuracao\caminhos.ps1')
 . (Join-Path $scriptDirectory 'descoberta.ps1')
 
@@ -31,10 +30,22 @@ try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
 
-    if ($Scope -ne 'Utilizacao') { throw 'A auditoria da configuracao dos endpoints ainda nao esta disponivel.' }
+    if (-not $Legacy -and -not $PSBoundParameters.ContainsKey('Scope') -and [string]::IsNullOrWhiteSpace($Environment) -and -not $ValidatePathsOnly) {
+        Write-Host 'Escopos: 1. Utilizacao  2. Endpoints  3. Ambos'
+        $scopeChoice=Read-Host 'Informe o numero ou nome do escopo (Enter: Utilizacao)'
+        switch ($scopeChoice) {
+            { $_ -in @('','1','Utilizacao') } { $Scope='Utilizacao' }
+            { $_ -in @('2','Endpoints') } { $Scope='Endpoints' }
+            { $_ -in @('3','Ambos') } { $Scope='Ambos' }
+            default { throw 'Escopo nao reconhecido.' }
+        }
+    }
+    if ($Legacy -and $Scope -ne 'Utilizacao') { throw 'Modo legado permite somente Utilizacao.' }
+    if ($Scope -eq 'Utilizacao') { . (Join-Path $scriptDirectory 'motores\utilizacao\auditoria.ps1') }
+    else { . (Join-Path $scriptDirectory 'coordenacao.ps1') }
     if ($Legacy -and $Discovery -ne 'Imediata') { throw 'Modo legado permite somente descoberta imediata.' }
     if (-not $Legacy) {
-        $config = Get-SharedMockConfiguration -ProjectDirectory $projectDirectory
+        $config = Get-SharedMockConfiguration -ProjectDirectory $projectDirectory -Scope $Scope
     }
     else {
     if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {
@@ -131,8 +142,10 @@ try {
         $uniqueDirectories.Add($fullPath)
     }
 
-    if (-not $Legacy) {
-        $discovered = Get-AuditDirectories -Roots $uniqueDirectories.ToArray() -Recursive:($Discovery -eq 'Recursiva')
+    $roots = $uniqueDirectories.ToArray()
+    $discoveryErrors = @{}
+    if (-not $Legacy -and ($Scope -ne 'Endpoints' -or $ValidatePathsOnly)) {
+        $discovered = Get-AuditDirectories -Roots $roots -Recursive:($Discovery -eq 'Recursiva' -or ($ValidatePathsOnly -and $Scope -ne 'Utilizacao'))
         $uniqueDirectories = $discovered.Paths
         foreach ($warning in $discovered.Warnings) { $configurationWarnings.Add($warning) }
         $discoveryErrors = $discovered.Errors
@@ -188,7 +201,12 @@ try {
 
     $engineErrors = @{}
     if (-not $Legacy) { $engineErrors = $discoveryErrors }
-    $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer
+    if ($Scope -eq 'Utilizacao') {
+        $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer
+    } else {
+        $compositionConfig=@{attributeName=$config.attributeName; mockIdentifier=$config.mockIdentifier}
+        $result=Invoke-MockAuditComposition -Scope $Scope -EnvironmentName $selectedEnvironment.Name -Roots $roots -UsageDirectories @($uniqueDirectories) -Config $compositionConfig -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Discovery $Discovery -StartedAt $runStartedAt
+    }
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
     $html = New-HtmlReport -Payload $result -ManualHref $manualHref
@@ -197,6 +215,7 @@ try {
     $reportStem = 'relatorio-mock-{0}-{1}' -f $safeEnvironmentName, $timestamp
     $reportPath = Save-HtmlReport -Directory $reportDirectory -Stem $reportStem -Html $html
 
+    if ($Scope -eq 'Utilizacao') {
     $finalCounts = $result.counts
     Write-Host ''
     Write-Host ('Definitions lidas: {0}; mock ativo: {1}; mock inativo: {2}; sem atributo: {3}; erros: {4}' -f
@@ -205,12 +224,17 @@ try {
         $finalCounts.Inactive,
         $finalCounts.WithoutAttribute,
         ($finalCounts.Errors + $result.directoryErrors))
+    } else {
+        Write-Host ('Escopo: {0}; situacao: {1}' -f $Scope,$result.executionStatus)
+        foreach ($failure in $result.failures) { Write-Warning ('{0}: {1}' -f $failure.engine,$failure.message) }
+    }
     Write-Host ('Relatório de auditoria salvo em: {0}' -f $reportPath)
     if (-not $NoOpen) {
         Start-Process -FilePath $reportPath
         Write-Host 'Relatório de auditoria aberto no navegador padrão.'
     }
 
+    if ($Scope -ne 'Utilizacao') { exit $result.exitCode }
     $hasErrors = ($finalCounts.Errors -gt 0) -or
         ($result.directoryErrors -gt 0)
     if ($hasErrors) {

@@ -33,18 +33,23 @@ function Resolve-EnvironmentGroup {
 }
 
 function Get-SharedMockConfiguration {
-    param([string]$ProjectDirectory)
+    param([string]$ProjectDirectory,[ValidateSet('Utilizacao','Endpoints','Ambos')][string]$Scope='Utilizacao')
     $file = Join-Path $ProjectDirectory 'configuracoes\ambientes.psd1'
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Crie $file a partir de ambientes.example.psd1." }
     $inventory = Import-PowerShellDataFile -LiteralPath $file
     if ($inventory.environments -isnot [hashtable] -or $inventory.environments.Count -eq 0) { throw 'environments deve ser uma tabela nao vazia.' }
     $toolPath = Join-Path $ProjectDirectory 'ferramentas\verificador-mock\runtime\config.psd1'
     $attribute = 'Mock'
+    $identifier = 'mock'
     $overrides = @{}
     if (Test-Path -LiteralPath $toolPath -PathType Leaf) {
         $tool = Import-PowerShellDataFile -LiteralPath $toolPath
-        if ($tool.attributeName -isnot [string] -or [string]::IsNullOrWhiteSpace($tool.attributeName)) { throw 'attributeName deve ser texto nao vazio.' }
-        $attribute = $tool.attributeName
+        if ($Scope -ne 'Endpoints') {
+            $attribute = $null
+            if ($tool.ContainsKey('attributeName')) { $attribute = $tool.attributeName }
+            if ($Scope -eq 'Utilizacao' -and ($attribute -isnot [string] -or [string]::IsNullOrWhiteSpace($attribute))) { throw 'attributeName deve ser texto nao vazio.' }
+        }
+        if ($Scope -ne 'Utilizacao' -and $tool.ContainsKey('mockIdentifier')) { $identifier = $tool.mockIdentifier }
         if ($tool.ContainsKey('directoryOverrides')) {
             if ($tool.directoryOverrides -isnot [hashtable]) { throw 'directoryOverrides deve ser uma tabela.' }
             $overrides = $tool.directoryOverrides
@@ -54,7 +59,7 @@ function Get-SharedMockConfiguration {
         if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9_-]+$') { throw 'Nome de ambiente invalido.' }
         if ($inventory.environments[$name] -isnot [hashtable]) { throw "Ambiente invalido: $name" }
     }
-    [pscustomobject]@{ attributeName = $attribute; environments = [pscustomobject]$inventory.environments; directoryOverrides = $overrides }
+    [pscustomobject]@{ attributeName = $attribute; mockIdentifier = $identifier; environments = [pscustomobject]$inventory.environments; directoryOverrides = $overrides }
 }
 
 # Substitui somente o grupo escolhido; nunca concatena listas implicitamente.

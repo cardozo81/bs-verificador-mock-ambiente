@@ -57,5 +57,47 @@ try {
     Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001') 'Definition name must be checked even without mock'
     Assert-EndpointTest ($ambiguous.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Duplicate property'
     Assert-EndpointTest ($ambiguous.endpoints[0].classification -eq 'Indeterminado') 'Ambiguous path cannot be adherent'
+    # Exercise the real entry in a synthetic copy, without local configuration.
+    $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+    $sandbox=Join-Path $temporary 'project'
+    $runtime='ferramentas\verificador-mock\runtime'
+    foreach($relative in @(
+        "$runtime\verificar-mock.ps1","$runtime\coordenacao.ps1","$runtime\descoberta.ps1",
+        "$runtime\motores\utilizacao\motor.ps1","$runtime\motores\utilizacao\auditoria.ps1",
+        "$runtime\motores\endpoints\motor.ps1","$runtime\motores\endpoints\auditoria.ps1",
+        "$runtime\apresentacao\relatorio.ps1","$runtime\apresentacao\relatorio.template.html",
+        'compartilhado\configuracao\caminhos.ps1'
+    )){
+        $destination=Join-Path $sandbox $relative
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repo $relative) -Destination $destination
+    }
+    New-Item -ItemType Directory -Path (Join-Path $sandbox 'configuracoes') | Out-Null
+    $inventory=Join-Path $sandbox 'configuracoes\ambientes.psd1'
+    $quoted=$definitions.Replace("'","''")
+    [IO.File]::WriteAllText($inventory,"@{environments=@{SYNTHETIC=@{definitions=@('$quoted')}}}",[Text.Encoding]::UTF8)
+    $shell=(Get-Process -Id $PID).Path
+    $entry=Join-Path $sandbox "$runtime\verificar-mock.ps1"
+    $out=Join-Path $sandbox "$runtime\relatorios\SYNTHETIC"
+    & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -ValidatePathsOnly
+    Assert-EndpointTest ($LASTEXITCODE -eq 0 -and -not (Test-Path $out)) 'Endpoint path check is metadata only'
+    foreach($scope in @('Endpoints','Ambos')){
+        & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope $scope -NoOpen
+        Assert-EndpointTest ($LASTEXITCODE -eq 2) ('Partial exit code: '+$scope)
+        $reports=@(Get-ChildItem -LiteralPath $out -Filter '*.html')
+        $latest=$reports | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        $reportText=[IO.File]::ReadAllText($latest.FullName)
+        $match=[regex]::Match($reportText,'id="report-data">([A-Za-z0-9+/=]+)</script>')
+        Assert-EndpointTest $match.Success 'Embedded safe payload'
+        $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
+        Assert-EndpointTest ($payload.scope -eq $scope -and $payload.endpoints.counts.endpointsFound -eq 9) 'Scope contract'
+        if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 2) 'Both motors, one report per run'}
+        else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 1) 'Endpoints only'}
+        if($scope -eq 'Ambos' -and $env:BC_TEST_ENDPOINT_REPORT){Copy-Item -LiteralPath $latest.FullName -Destination $env:BC_TEST_ENDPOINT_REPORT}
+    }
+    $settings=Join-Path $sandbox "$runtime\config.psd1"
+    [IO.File]::WriteAllText($settings,"@{attributeName='Mock';mockIdentifier=' '}",[Text.Encoding]::UTF8)
+    & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Ambos -NoOpen
+    Assert-EndpointTest ($LASTEXITCODE -eq 2) 'Isolated configuration failure must not stop usage'
     Write-Host 'Synthetic endpoint tests passed.'
 } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force } }
