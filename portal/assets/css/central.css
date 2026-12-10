@@ -3,3 +3,6 @@
 .term-panel{left:0;top:100%;max-width:calc(100vw - 40px)}.term-panel[hidden]{display:none!important}.term-panel a:focus-visible{outline:2px solid #b46b00}
 
 .activation{margin:0;min-width:0}.activation figcaption{margin:0 0 12px;font-size:15px;color:var(--ink)}.route-example{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;background:white;border:1px solid var(--line);padding:9px;margin-top:8px;border-radius:6px}.route-example span{font-weight:650;color:var(--accent)}@media(max-width:420px){.route-example{grid-template-columns:minmax(0,1fr) auto}.route-example span{grid-column:1/-1}}
+
+/* Não deslocar o acionador no meio do gesto de toque; painel fora do fluxo. */
+@media(max-width:600px){.term-panel{position:fixed;top:auto;left:16px;right:16px;bottom:16px;width:auto;max-width:none;z-index:30}}
