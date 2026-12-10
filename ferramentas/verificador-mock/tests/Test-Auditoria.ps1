@@ -64,7 +64,7 @@ function Read-Payload {
     $html=[IO.File]::ReadAllText($File)
     $m=[regex]::Match($html,'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-True $m.Success 'Payload Base64 ausente'
-    Assert-True ($html.Contains('Ajuda e correção')) 'Ajuda ausente'
+    Assert-True ($html.Contains('Diagnóstico e correção')) 'Diagnóstico e correção ausente'
     [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value)) | ConvertFrom-Json
 }
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('bc-fixtures-'+[guid]::NewGuid().ToString('N'))
