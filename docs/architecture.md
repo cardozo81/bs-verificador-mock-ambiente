@@ -37,3 +37,7 @@ O motor endpoints e coordenacao.ps1 compõem os resultados dos escopos Endpoints
 ## Fase 3: interpretação estrutural compartilhada
 
 Os dois motores consomem `compartilhado/definitions/leitor-definition.ps1`. O contrato estrutural é interno e não integra o payload HTML. Nome e tipo vêm dos atributos de Product; nome e caminho físicos do ZIP permanecem propriedades distintas. Endpoints usa exclusivamente modelType para elegibilidade técnica; EMC-007 permanece organizacional e independente. Utilização não filtra por modelType. A proteção de funções negociais compara a baseline da Fase 2, com exceções explícitas para funções de integração e contrato. Ver `contrato-interpretacao-definitions.md`.
+
+## Finalidade de mock
+
+A elegibilidade técnica por modelType permanece independente da finalidade negocial. O motor endpoints identifica declaração pelo nome lógico e evidências pelo nome RESTEndpoint e servicePath; fornece purpose, evidence e mockRulesApplicable ao relatório. A apresentação não pesquisa o conteúdo para inferir finalidade. Contadores de APIs convencionais e mocks são segregados, e EMC-007 permanece independente. A utilização e o leitor estrutural não recebem essas regras.
