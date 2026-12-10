@@ -13,4 +13,5 @@ Para as regras verificadas: docs/business-rules.md e motor.ps1. O manual usa 0/1
 
 ## Sintaxe preservada
 
-O modelo parametrizado do arquivo mock.html, fornecido junto às imagens, foi reintegrado ao manual. O Word apresenta rawVaue na primeira referência; o HTML de referência já usa rawValue nas duas. A expressão é apresentada em uma linha para cópia, mantendo os três identificadores brick_definition, endpoint_mock e endpoint_original e a condição inicial 0. Exemplos concretos são adicionais e não substituem o modelo original.
+O modelo parametrizado do arquivo mock.html, fornecido junto às imagens, foi reintegrado ao manual. O Word apresenta rawVaue na primeira referência; o HTML de referência já usa rawValue nas duas. A expressão original é preservada em múltiplas linhas como no HTML de referência, com variante em uma linha para cópia, mantendo os três identificadores brick_definition, endpoint_mock e endpoint_original e a condição inicial 0. Exemplos concretos são adicionais e não substituem o modelo original.
+ A tabela contextual explica cada operador, referência, literal, ramo, resolvedor e delimitador. A captura real não permite ler integralmente o ramo original; sua chave não foi inferida.

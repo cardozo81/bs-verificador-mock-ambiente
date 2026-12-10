@@ -225,7 +225,7 @@ try {
     Assert-Equal $LASTEXITCODE 2 'Código de saída novo'
     $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
     Assert-Equal $newReports.Count 1 'Relatório único'
-    Assert-True ($newReports[0].Name -match '^relatorio-mock-TESTE-\d{8}-\d{6}(?:-\d+)?\.html
+    Assert-True ($newReports[0].Name -match '^relatorio-mock-TESTE-\d{8}-\d{6}(?:-\d+)?\.html$') 'Nome primario sem sufixo de versao'
     $new=Read-Payload $newReports[0].FullName
     Assert-Equal $new.contractVersion 1 'Contrato'
     Assert-Equal $new.executionStatus 'Parcial' 'Cobertura parcial'
@@ -235,94 +235,8 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
     $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
-    Assert-Equal $oldReports.Count 1 'Relatório único legada'
-    Assert-True ($oldReports[0].Name -notmatch '-v[12](?:-\d+)?\.html
-    $legacyResult=Read-Payload $oldReports[0].FullName
-    Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
-    Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
-    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
-    Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
-    $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $all.Count 2 'Relatórios históricos preservados'
-    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
-    Assert-Equal $recursive.Count 1 'Relatório recursivo'
-    Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
-    if ($env:BC_TEST_REPORT) {
-        [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
-    }
-    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura.'
-} finally {
-    Remove-Item -LiteralPath $temp -Recurse -Force
-}
-
-# O último processo filho termina com código 2 por design (fixtures inválidas).
-# As asserções passaram; não propagar o código esperado ao runner de CI.
-exit 0
-) 'Nome do relatorio primario sem sufixo de versao'
-    $new=Read-Payload $newReports[0].FullName
-    Assert-Equal $new.contractVersion 1 'Contrato'
-    Assert-Equal $new.executionStatus 'Parcial' 'Cobertura parcial'
-    Assert-True (@($new.warnings | Where-Object { $_ -like '*politica ZIP*' }).Count -gt 0) 'Extensões ignoradas'
-    Assert-True (-not ([IO.File]::ReadAllText($newReports[0].FullName).Contains($attack))) 'Sem injeção literal no HTML'
-    Assert-Equal (@($new.folders[0].definitions | Where-Object {$_.name -eq 'Injecao'})[0].value) $attack 'Payload preservado'
-    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
-    Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
-    $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
-    Assert-Equal $oldReports.Count 1 'Relatório único legada'
-    $legacyResult=Read-Payload $oldReports[0].FullName
-    Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
-    Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
-    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
-    Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
-    $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $all.Count 2 'Relatórios históricos preservados'
-    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
-    Assert-Equal $recursive.Count 1 'Relatório recursivo'
-    Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
-    if ($env:BC_TEST_REPORT) {
-        [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
-    }
-    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura.'
-} finally {
-    Remove-Item -LiteralPath $temp -Recurse -Force
-}
-
-# O último processo filho termina com código 2 por design (fixtures inválidas).
-# As asserções passaram; não propagar o código esperado ao runner de CI.
-exit 0
-) 'Modo legado tambem gera relatorio primario'
-    $legacyResult=Read-Payload $oldReports[0].FullName
-    Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
-    Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
-    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
-    Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
-    $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $all.Count 2 'Relatórios históricos preservados'
-    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
-    Assert-Equal $recursive.Count 1 'Relatório recursivo'
-    Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
-    if ($env:BC_TEST_REPORT) {
-        [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
-    }
-    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura.'
-} finally {
-    Remove-Item -LiteralPath $temp -Recurse -Force
-}
-
-# O último processo filho termina com código 2 por design (fixtures inválidas).
-# As asserções passaram; não propagar o código esperado ao runner de CI.
-exit 0
-) 'Nome do relatorio primario sem sufixo de versao'
-    $new=Read-Payload $newReports[0].FullName
-    Assert-Equal $new.contractVersion 1 'Contrato'
-    Assert-Equal $new.executionStatus 'Parcial' 'Cobertura parcial'
-    Assert-True (@($new.warnings | Where-Object { $_ -like '*politica ZIP*' }).Count -gt 0) 'Extensões ignoradas'
-    Assert-True (-not ([IO.File]::ReadAllText($newReports[0].FullName).Contains($attack))) 'Sem injeção literal no HTML'
-    Assert-Equal (@($new.folders[0].definitions | Where-Object {$_.name -eq 'Injecao'})[0].value) $attack 'Payload preservado'
-    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
-    Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
-    $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
-    Assert-Equal $oldReports.Count 1 'Relatório único legada'
+    Assert-Equal $oldReports.Count 1 'Relatório único legado'
+    Assert-True ($oldReports[0].Name -notmatch '-v[12](?:-\d+)?\.html$') 'Modo legado gera relatorio primario'
     $legacyResult=Read-Payload $oldReports[0].FullName
     Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
     Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'

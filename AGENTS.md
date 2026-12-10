@@ -3,7 +3,7 @@
 Leia docs/architecture.md, docs/business-rules.md, docs/baseline.md e docs/ai-agent-guide.md antes de modificar. Para análise Skye, consulte .claude/skills/skye-mock-definition-audit/SKILL.md.
 
 - Trabalhe no módulo solicitado. Não altere regra do motor como efeito colateral de documentação, configuração ou UI.
-- A central é local, modular e offline. V2 é a única saída HTML de auditoria; mantenha payload seguro, contagens, filtros, códigos de saída e compatibilidade Windows PowerShell 5.1.
+- A central é local, modular e offline. O relatório primário (layout da antiga V2) é a única saída HTML de auditoria; mantenha payload seguro, contagens, filtros, códigos de saída e compatibilidade Windows PowerShell 5.1.
 - Inventário de ambientes em configuracoes/ambientes.psd1, configuração particular em ferramentas/verificador-mock/runtime/config.psd1, ambos ignorados. Caminhos Windows literais; JSON somente legado. Não publique ZIPs, configurações, relatórios, capturas ou informações internas.
 - Preserve runtime/verificar-mock.ps1 como entrada legada, com config e relatórios históricos locais. Não sobrescreva entradas. Não execute varredura real sem autorização.
 - Motor futuro de configuração de endpoints: não implementar regras sem material e validação; manter isolado do motor de utilização.

@@ -75,9 +75,9 @@ ou à mesma estrutura com a condição numérica antes de `ALL`.
 - Se não contiver `mock` e não houver motivo crítico, é endpoint local direto aderente.
 - Uma expressão `%if(...)` que contém uma URL local em um dos ramos não começa por localhost e não entra na classificação de endpoint direto.
 
-## Filtros do relatório V2
+## Filtros do relatório de auditoria
 
-A V2 é o único relatório gerado e não altera as classificações do motor. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
+O relatório primário, derivado da antiga V2, é a única saída gerada e não altera as classificações do motor. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
 
 ## Erros e códigos de saída
 

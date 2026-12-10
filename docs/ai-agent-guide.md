@@ -7,9 +7,9 @@ Fontes: código do motor, testes efetivamente executados, documentação derivad
 1. Delimite módulo e regra alterada. Confirme branch autorizada e baseline.
 2. Preserve contrato de resultados e comportamento atual, salvo mudança autorizada separadamente.
 3. Implemente com fixtures sintéticas, sem alterar configuração/relatórios reais.
-4. Valide parse Windows PowerShell 5.1 e PowerShell 7 quando disponível; compare resultados com baseline, valide V2 offline e links.
+4. Valide parse Windows PowerShell 5.1 e PowerShell 7 quando disponível; compare resultados com baseline, valide o relatório offline e links.
 5. Documente decisões, limitações e testes não executados; registre na issue.
 
 ## Novos módulos
 
-Manual: diretório em manuais, página index.html, referências e ativos seguros, IDs estáveis no catálogo e glossário. Ferramenta: runtime isolado, parâmetros próprios, grupos compartilhados declarados, testes próprios. Novo motor de mocks: regras, fixtures e resultados específicos, seleção de escopo no coordenador, composição V2 sem misturar métricas. Não criar menus ou resultados fictícios. Não executar endpoints nem modificar dados originais.
+Manual: diretório em manuais, página index.html, referências e ativos seguros, IDs estáveis no catálogo e glossário. Ferramenta: runtime isolado, parâmetros próprios, grupos compartilhados declarados, testes próprios. Novo motor de mocks: regras, fixtures e resultados específicos, seleção de escopo no coordenador, composição do relatório sem misturar métricas. Não criar menus ou resultados fictícios. Não executar endpoints nem modificar dados originais.

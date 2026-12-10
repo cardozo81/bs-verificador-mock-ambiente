@@ -10,7 +10,7 @@ A central é um monorepo local e offline. O portal é independente da auditoria.
 - `motores/utilizacao/motor.ps1`: funções extraídas sem alterações nas regras (baseline em docs/baseline.md).
 - `motores/utilizacao/auditoria.ps1`: entrada independente Invoke-MockUsageAudit; recebe diretórios resolvidos, ambiente e atributo, devolve contrato versionado com status, cobertura, contagens, avisos e resultados. Não grava HTML nem abre navegador.
 - `descoberta.ps1`: enumeração imediata/recursiva e registro de erros, sem seguir reparse points.
-- `apresentacao/`: V2 autônoma, contrato de dados preservado; payload Base64 UTF-8.
+- `apresentacao/`: relatório autônomo, contrato de dados preservado; payload Base64 UTF-8.
 - `glossario/`: termos com IDs estáveis.
 - `runtime/verificar-mock.ps1`: encaminhador legado; não mover relatórios históricos.
 
@@ -22,4 +22,4 @@ Adicionar manual ou ferramenta: criar módulo próprio, registrar ID, tipo, pág
 
 ## Limites
 
-O módulo de utilização conserva o contrato e comportamento anteriores. CI anterior aprovada em Windows PowerShell 5.1 e 7; verificar o run associado a cada novo commit. A V2 mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação incorporados; contexto composto depende do segundo motor. O estudo é referência histórica de arquitetura, não estado executado.
+O módulo de utilização conserva o contrato e comportamento anteriores. CI anterior aprovada em Windows PowerShell 5.1 e 7; verificar o run associado a cada novo commit. O relatório mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação incorporados; contexto composto depende do segundo motor. O estudo é referência histórica de arquitetura, não estado executado.
