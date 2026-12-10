@@ -160,6 +160,32 @@ try {
     Assert-EndpointTest ($pc.endpointsFound -eq 10 -and $pc.mockEndpoints -eq 6 -and $pc.notApplicableEndpoints -eq 4) 'Endpoint applicability counts reconcile'
     Assert-EndpointTest (($pc.adherentEndpoints+$pc.minorEndpoints+$pc.criticalEndpoints+$pc.undeterminedEndpoints+$pc.notApplicableEndpoints) -eq $pc.endpointsFound) 'Endpoint classification totals reconcile'
     Assert-EndpointTest ($pc.adherentEndpoints -eq 2 -and $pc.minorEndpoints -eq 1 -and $pc.criticalEndpoints -eq 3 -and $pc.minorFindings -eq 5 -and $pc.criticalFindings -eq 3) 'Independent findings and severity counts'
+    # Residual structural cases; keep outside the reconciliation fixture root.
+    $edgeRoot=Join-Path $temporary 'purpose-edge\definitions\API'
+    New-Item -ItemType Directory -Path $edgeRoot -Force | Out-Null
+    $edgeCases=@(
+        @{file='empty-conventional';xml='<Product name="Ordinary" modelType="api"/>';purpose='Indeterminada';classification='Indeterminado';status='SemDados'},
+        @{file='generic';xml='<Product name="Generic" modelType="generic"/>';purpose='NaoAplicavel';classification='NaoAplicavel';status='ForaEscopo'},
+        @{file='missing-name';xml='<Product name="Ordinary" modelType="api"><ProductPolicyAttribute type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/real</Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'},
+        @{file='missing-path';xml='<Product name="Ordinary" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"/></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'},
+        @{file='blank-path';xml='<Product name="Ordinary" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info xml:space="preserve">   </Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'},
+        @{file='duplicate-path';xml='<Product name="Ordinary" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/real</Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'},
+        @{file='declared-ambiguous';xml='<Product name="MockAmbiguous" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info><unknown/></Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='MockDeclarado';classification='Indeterminado';status='Parcial'},
+        @{file='unknown-identity';xml='<Product modelType="api"><ProductPolicyAttribute name="MockOperation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'}
+    )
+    foreach($case in $edgeCases){
+        $file=Join-Path $edgeRoot ($case.file+'.zip')
+        New-EndpointFixture $file $case.xml
+        $before=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+        $actual=Get-EndpointDefinitionResult $file 'mock'
+        Assert-EndpointTest ($actual.purpose -eq $case.purpose -and $actual.classification -eq $case.classification -and $actual.status -eq $case.status) ('Residual structure: '+$case.file)
+        Assert-EndpointTest ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $before) ('Original preserved: '+$case.file)
+        if($case.file -in @('missing-name','missing-path','blank-path','duplicate-path','declared-ambiguous')){
+            Assert-EndpointTest (@($actual.warnings | Where-Object {$_ -like 'EMC-008: RESTEndpoint #1*'}).Count -eq 1) ('Structural warning: '+$case.file)
+        }
+        if($case.file -eq 'duplicate-path'){Assert-EndpointTest ($actual.evidence.Count -eq 0 -and $actual.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Ambiguous route is not unambiguous evidence'}
+        if($case.file -eq 'unknown-identity'){Assert-EndpointTest ($actual.evidence.Count -eq 2 -and $actual.findings.Count -eq 0) 'Unknown identity preserves evidence without guessing declaration'}
+    }
     # A compressed fixture exceeding the declared uncompressed XML limit.
     $largeZip=Join-Path $inside 'oversize.zip'
     New-EndpointFixture $largeZip ('<Product name="MockOversize" modelType="api">'+('x'*33554432)+'</Product>')
