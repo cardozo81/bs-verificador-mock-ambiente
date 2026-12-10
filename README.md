@@ -1,50 +1,19 @@
 # Central de Padrões Técnicos BC
 
-Portal local de documentação técnica e auditoria de utilização e configuração de endpoints de mock em Definitions Skye. Nome provisório. O relatório de auditoria é a única saída; seu layout deriva da antiga V2, agora promovida ao formato primário. Não há servidor ou instalação de módulos externos.
+Portal local de documentação técnica e Auditoria de Mocks em Definitions Skye. Reúne dois motores independentes: Utilização de mocks e Configuração de endpoints de mock. Não exige servidor ou módulos externos para a auditoria.
 
-## Atualização segura da cópia existente
+## Instalação, atualização e configuração
 
-Antes de trocar de branch ou atualizar, verifique git status e faça backup de config.json e relatórios. A configuração anteriormente rastreada foi retirada do índice nesta branch; o checkout pode removê-la se estiver limpa ou ser bloqueado se estiver modificada. Não descarte alterações locais. O histórico remoto não foi reescrito.
+A branch oficial é `main`. Consulte [Instalação e atualização](instalacao/index.html) para os comandos de clone, criação não destrutiva dos PSD1, atualização Git e revisão eventual de parâmetros. Antes de atualizar, verifique o estado do Git e faça backup externo das configurações e relatórios. A exclusão pelo .gitignore não protege arquivos já rastreados.
 
-```powershell
-Set-Location 'C:\IA-PROJETOS\github\bs-verificador-mock-ambiente'
-git status
-git branch --show-current
-git remote -v
-$backup = Join-Path $env:USERPROFILE ('bc-backup-' + (Get-Date -Format yyyyMMdd-HHmmss))
-New-Item -ItemType Directory -Path $backup | Out-Null
-if (Test-Path .\runtime\config.json) { Copy-Item .\runtime\config.json $backup }
-if (Test-Path .\runtime\relatorios) { Copy-Item .\runtime\relatorios $backup -Recurse }
-git fetch origin
-```
-
-Se houver alterações locais, preserve-as em backup externo e resolva antes da troca. Não faça reset/clean. Se a branch já existir localmente: `git switch estudo/interpretacao-estrutural-definitions`. Se existir apenas no GitHub: `git switch --track origin/estudo/interpretacao-estrutural-definitions`. Depois: `git pull --ff-only` e `git log -1 --oneline`. Não faça merge na main.
-
-## Primeira execução
-
-```powershell
-.\iniciar.ps1
-if (-not (Test-Path .\configuracoes\ambientes.psd1)) { Copy-Item .\configuracoes\ambientes.example.psd1 .\configuracoes\ambientes.psd1 }
-```
-
-Abra o inventário PSD1 e configure os caminhos externos reais. Transcreva cada lista de directories do JSON anterior para definitions no ambiente correspondente. Preserve nomes dos ambientes e o valor de attributeName em ferramentas/verificador-mock/runtime/config.psd1 se diferente de Mock. Os arquivos PSD1 usam contrabarra literal, sem escapes. Resources não é necessário à ferramenta atual. A configuração nova e a legada não são combinadas. Salve PSD1 em UTF-8 com BOM. Veja o manual de ambientes no portal.
-
-```powershell
-.\ferramentas\verificador-mock\runtime\verificar-mock.ps1
-# Para descoberta explicitamente recursiva:
-.\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Discovery Recursiva
-```
-
-Antes de auditar, confira os caminhos: ` .\ferramentas\verificador-mock\runtime\verificar-mock.ps1 -Environment DEV -ValidatePathsOnly`. Para listar subpastas inclua -Discovery Recursiva. A validação nova enumera somente metadados, informa caminhos efetivos, duplicações, erros de descoberta e quantidade de ZIPs elegíveis por diretório. Diretório vazio ou sem ZIP é aviso (código 0 se não houver erros); caminho inacessível, não diretório ou reparse point rejeitado retorna 2. A ausência de ZIPs não comprova aderência. Diagnósticos UNC podem não distinguir indisponibilidade de inexistência quando o Windows não fornece essa informação. Resources não é validado neste escopo. O modelo config.example.psd1 documenta directoryOverrides opcional.
-
-Selecione escopo e ambiente. A execução parametrizada com -Environment e sem -Scope mantém Utilizacao. Endpoints percorre as raízes de Definitions recursivamente; Ambos combina resultados independentes em um único relatório. O HTML do relatório primário é salvo em ferramentas/verificador-mock/runtime/relatorios/<AMBIENTE>/ e aberto automaticamente. A opção -NoOpen destina-se a testes. Se precisar da entrada legada, restaure o JSON local do backup somente se não existir e execute .\runtime\verificar-mock.ps1; saída histórica continua em runtime/relatorios/. Não sobrescreva arquivos existentes.
+Configure os caminhos externos em `configuracoes/ambientes.psd1` e, se necessário, os identificadores independentes em `ferramentas/verificador-mock/runtime/config.psd1`. Consulte [Ambientes e diretórios](configuracoes/index.html).
 
 ## Uso
 
-1. Abra index.html ou iniciar.ps1. Consulte Manuais > Utilização de mocks ou Configuração de endpoints de mock.
-2. Configure ambientes e diretórios, consulte Ferramentas > Auditoria de Mocks.
-3. Execute no PowerShell, selecione ambiente e descoberta; examine o relatório, filtros e ajuda.
-4. Corrija no BC, exporte e repita. Teste funcionalmente em ambiente autorizado.
+1. Abra `index.html` no navegador.
+2. Consulte o manual [Utilização de mocks](manuais/utilizacao-mocks/index.html) ou [Configuração de endpoints de mock](manuais/configuracao-endpoints-mock/index.html).
+3. Valide os caminhos e execute a auditoria pelo procedimento em [Auditoria de Mocks](ferramentas/verificador-mock/index.html).
+4. Revise os indicadores, evidências, cobertura e diagnóstico; corrija na origem autorizada, exporte novamente e repita a auditoria. Valide funcionalmente em ambiente autorizado.
 
 ## Limites e fontes
 
@@ -54,9 +23,9 @@ A análise estática não executa serviços nem certifica conformidade. Código 
 
 O motor de utilização oferece Invoke-MockUsageAudit, independente da gravação HTML; ver docs/contrato-motores.md. O relatório incorpora ações de correção por classificação e links para os procedimentos correspondentes. Arquivos não ZIP são registrados como ignorados, sem serem abertos. Diretórios vazios exigem revisão de cobertura.
 
-## Migração automática opcional
+## Compatibilidade histórica — migração opcional (somente instalações legadas)
 
-Antes de criar qualquer PSD1 manualmente, use o JSON do backup externo. O migrador preserva a origem, rejeita destinos existentes e aceita `-WhatIf`:
+Somente se existir uma configuração JSON legada a migrar, antes de criar os PSD1, faça backup externo. O migrador preserva a origem, rejeita destinos existentes e aceita `-WhatIf`:
 
 ```powershell
 .\configuracoes\migrar-config-legada.ps1 -SourceJson (Join-Path $backup 'config.json') -WhatIf
@@ -83,6 +52,6 @@ O glossário permite pesquisa local por nome e conteúdo, sem distinção de ace
 
 O parâmetro opcional mockIdentifier no PSD1 da ferramenta é independente de attributeName. O default mock não exige migração. Endpoints não exige Resources. Para cobrir EMC-007 configure as raízes autorizadas que incluam API e seus irmãos. Preserve também os PSD1 locais e relatórios da nova estrutura em backup externo antes de atualizar.
 
-## Fase 3 — identidade e escopo
+## Identidade e escopo
 
-Os motores compartilham leitura estrutural de ZIP/XML. Nome e tipo vêm de Product; o nome e caminho físicos do ZIP são apresentados separadamente. Endpoints considera modelType api em qualquer pasta autorizada; separa API convencional, mock declarado, possível inconsistência e finalidade indeterminada. EMC-007 continua independente. O nome lógico e as evidências estruturadas de RESTEndpoint determinam a finalidade; APIs convencionais não são contabilizadas como mocks aderentes. Utilização não filtra por tipo. Consulte docs/contrato-interpretacao-definitions.md e docs/matriz-aceite-fase3.md. A homologação depende da certificação final na issue #2.
+Os motores compartilham leitura estrutural de ZIP/XML. Nome e tipo vêm de Product; o nome e caminho físicos do ZIP são apresentados separadamente. Endpoints considera modelType api em qualquer pasta autorizada; separa API convencional, mock declarado, possível inconsistência e finalidade indeterminada. EMC-007 continua independente. O nome lógico e as evidências estruturadas de RESTEndpoint determinam a finalidade; APIs convencionais não são contabilizadas como mocks aderentes. Utilização não filtra por tipo. Consulte docs/contrato-interpretacao-definitions.md e docs/matriz-aceite-fase3.md. A homologação corporativa requer validação no ambiente autorizado.
