@@ -15,3 +15,5 @@ Para as regras verificadas: docs/business-rules.md e motor.ps1. O manual usa 0/1
 
 O modelo parametrizado do arquivo mock.html, fornecido junto às imagens, foi reintegrado ao manual. O Word apresenta rawVaue na primeira referência; o HTML de referência já usa rawValue nas duas. A expressão original é preservada em múltiplas linhas como no HTML de referência, com variante em uma linha para cópia, mantendo os três identificadores brick_definition, endpoint_mock e endpoint_original e a condição inicial 0. Exemplos concretos são adicionais e não substituem o modelo original.
  A tabela contextual explica cada operador, referência, literal, ramo, resolvedor e delimitador. A captura real não permite ler integralmente o ramo original; sua chave não foi inferida.
+
+A legenda distingue termos nativos, identificadores substituíveis e nomes descritivos em português. Mock = nome_atributo_mock (nome padrão do atributo de controle); endpoint_original = endpoint_destino (chave de configuração que resolve o endpoint real). As legendas não substituem os tokens nativos. A URL de mock e as propriedades de destino devem ser conferidas no ambiente autorizado.

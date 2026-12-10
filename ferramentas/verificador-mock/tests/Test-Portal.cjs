@@ -21,7 +21,11 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.waitForURL('**/manuais/utilizacao-mocks/index.html');
   assert.equal(await page.locator('#sintaxe-padrao code').textContent(),"%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')",'Sintaxe original preservada em uma linha');
   assert.equal(await page.locator('#sintaxe-original code').textContent(),"%if(brick_definition.Mock->rawValue=='ALL' OR\nbrick_definition.Mock->rawValue=='0',\n'http://localhost:8443/apis/endpoint_mock',\n'%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')",'Modelo nativo original preservado');
-  assert.equal(await page.locator('#contexto-sintaxe tbody tr').count(),13);
+  assert.equal(await page.locator('#contexto-sintaxe tbody tr').count(),21);
+  for(const [term,legend] of [['Mock','nome_atributo_mock'],['endpoint_original','endpoint_destino'],['brick_definition','nome_brick_root'],['endpoint_mock','endpoint_simulado']]) {
+    const row=page.locator('#contexto-sintaxe tbody tr').filter({has:page.getByText(legend,{exact:true})});
+    assert.equal(await row.locator('td').first().textContent(),term,'Legenda contextual: '+legend);
+  }
   const term=page.locator('[data-term]').first();
   const trigger=term.locator('button');
   await trigger.hover();
