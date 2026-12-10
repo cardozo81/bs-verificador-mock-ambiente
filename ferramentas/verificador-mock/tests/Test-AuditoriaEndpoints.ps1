@@ -156,6 +156,23 @@ try {
         Assert-EndpointTest ($linked.counts.zipsFound -eq 1 -and $linked.counts.readErrors -eq 1 -and $linked.counts.definitionsRead -eq 0 -and $linked.coverage.partial) 'ZIP link is not audited'
     } finally { [IO.File]::Delete($zipLink) }
     Assert-EndpointTest (Test-Path -LiteralPath (Join-Path $target 'sentinel.zip')) 'ZIP link target preserved'
+    # Reproduce a real access denial on a disposable directory, without touching external ACLs.
+    $denied=Join-Path $safeApi 'denied'
+    New-Item -ItemType Directory -Path $denied | Out-Null
+    New-EndpointFixture (Join-Path $denied 'sentinel.zip') '<Product name="MockDenied" modelType="api"/>'
+    $originalAcl=Get-Acl -LiteralPath $denied
+    $acl=Get-Acl -LiteralPath $denied
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User
+    $rule=New-Object Security.AccessControl.FileSystemAccessRule($sid,[Security.AccessControl.FileSystemRights]::ListDirectory,[Security.AccessControl.AccessControlType]::Deny)
+    $acl.AddAccessRule($rule)
+    try {
+        Set-Acl -LiteralPath $denied -AclObject $acl
+        $diagnostic=Get-AuditPathDiagnostic -Path $denied
+        Assert-EndpointTest ($diagnostic.Status -eq 'AcessoNegado' -and $diagnostic.ZipCount -eq 0 -and $diagnostic.IsError) 'Denied directory diagnostic'
+        $deniedAudit=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($denied)
+        Assert-EndpointTest ($deniedAudit.executionStatus -eq 'Parcial' -and $deniedAudit.coverage.partial -and $deniedAudit.counts.zipsFound -eq 0 -and $deniedAudit.directoryErrors -eq 1) 'Access denial never certifies coverage'
+    } finally { Set-Acl -LiteralPath $denied -AclObject $originalAcl }
+    Assert-EndpointTest (Test-Path -LiteralPath (Join-Path $denied 'sentinel.zip')) 'Restore disposable ACL; preserve fixture'
     $missingDir=Join-Path $safeRoot 'missing'
     $missingAudit=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($missingDir)
     Assert-EndpointTest ($missingAudit.coverage.partial -and $missingAudit.directoryErrors -eq 1) 'Missing root is partial coverage'
