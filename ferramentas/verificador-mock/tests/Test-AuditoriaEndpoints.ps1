@@ -128,6 +128,18 @@ try {
     Assert-EndpointTest ($sec.executionStatus -eq 'Parcial' -and $sec.coverage.partial) 'Security failures are partial coverage'
     $after=@(Get-ChildItem -LiteralPath $security -File | Sort-Object Name | Get-FileHash -Algorithm SHA256 | ForEach-Object {$_.Hash})
     Assert-EndpointTest (($before -join ',') -ceq ($after -join ',')) 'Audit preserves original ZIP hashes'
+    # Reference workload is synthetic, not a guaranteed production capacity.
+    $perfRoot=Join-Path $temporary 'performance\definitions\API'
+    New-Item -ItemType Directory -Path $perfRoot -Force | Out-Null
+    $perfAttributes=@(1..10 | ForEach-Object { '<ProductPolicyAttribute type="RESTEndpoint" name="MockOperation'+$_+'"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock/operation'+$_+'</Info></ProductBackendInfo></ProductPolicyAttribute>' })
+    foreach($i in 1..200){
+        New-EndpointFixture (Join-Path $perfRoot ('perf'+$i+'.zip')) ('<Product name="MockPerf'+$i+'" modelType="api">'+($perfAttributes -join '')+'</Product>')
+    }
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $perf=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($perfRoot)
+    $clock.Stop()
+    Assert-EndpointTest ($perf.counts.definitionsRead -eq 200 -and $perf.counts.endpointsFound -eq 2000 -and $perf.counts.adherentEndpoints -eq 2000 -and $perf.executionStatus -eq 'Concluido') 'Reference workload counts'
+    Write-Host ("PERF audit: 200 definitions, 2000 endpoints, elapsedMs="+$clock.ElapsedMilliseconds)
     New-EndpointFixture (Join-Path $definitions 'UsageSynthetic.zip') '<Product name="UsageSynthetic" modelType="generic"/>'
     # Exercise the real entry in a synthetic copy, without local configuration.
     $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
