@@ -49,3 +49,7 @@ Selecione ambiente. Somente utilização está disponível. O novo HTML V2 é sa
 ## Limites e fontes
 
 A análise estática não executa serviços nem certifica conformidade. Código 0 não significa ausência de críticos. Escopo de configuração dos endpoints não implementado. Regras em docs/business-rules.md; arquitetura em docs/architecture.md; baseline em docs/baseline.md. O portal usa imagens representativas em HTML; não publica as capturas internas. A migração exige validação local em Windows antes de adoção. O detalhamento anterior pode ser consultado no commit f088e18861d5c25d94ea2291c1854aa6d5893e6b.
+
+## Contrato e ajuda contextual
+
+O motor de utilização oferece Invoke-MockUsageAudit, independente da gravação HTML; ver docs/contrato-motores.md. A V2 incorpora ações de correção por classificação e links para os procedimentos correspondentes. Arquivos não ZIP são registrados como ignorados, sem serem abertos. Diretórios vazios exigem revisão de cobertura.

@@ -6,8 +6,9 @@ A central é um monorepo local e offline. O portal é independente da auditoria.
 - `manuais/utilizacao-mocks/`: padrão técnico e diagramas representativos.
 - `configuracoes/`: inventário local de ambientes; somente modelo versionado.
 - `compartilhado/configuracao/caminhos.ps1`: leitura restrita de dados PSD1, resolução de caminhos e seleção dos grupos.
-- `ferramentas/verificador-mock/runtime/verificar-mock.ps1`: coordenação, escopo, discovery, loop de auditoria, saída.
+- `ferramentas/verificador-mock/runtime/verificar-mock.ps1`: coordenação, escopo, discovery e saída.
 - `motores/utilizacao/motor.ps1`: funções extraídas sem alterações nas regras (baseline em docs/baseline.md).
+- `motores/utilizacao/auditoria.ps1`: entrada independente Invoke-MockUsageAudit; recebe diretórios resolvidos, ambiente e atributo, devolve contrato versionado com status, cobertura, contagens, avisos e resultados. Não grava HTML nem abre navegador.
 - `descoberta.ps1`: enumeração imediata/recursiva e registro de erros, sem seguir reparse points.
 - `apresentacao/`: V2 autônoma, contrato de dados preservado; payload Base64 UTF-8.
 - `glossario/`: termos com IDs estáveis.
@@ -21,4 +22,4 @@ Adicionar manual ou ferramenta: criar módulo próprio, registrar ID, tipo, pág
 
 ## Limites
 
-O módulo de utilização conserva o contrato e comportamento anteriores. A migração não foi executada em Windows neste ambiente; regressão e compatibilidade precisam ser verificadas. A V2 mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação e contexto composto ainda pendentes. O estudo é referência histórica de arquitetura, não estado executado.
+O módulo de utilização conserva o contrato e comportamento anteriores. CI anterior aprovada em Windows PowerShell 5.1 e 7; verificar o run associado a cada novo commit. A V2 mantém contagens e filtros; ajuda geral incorporada, link complementar ao manual e metadados de escopo/descoberta/cobertura; links por classificação incorporados; contexto composto depende do segundo motor. O estudo é referência histórica de arquitetura, não estado executado.

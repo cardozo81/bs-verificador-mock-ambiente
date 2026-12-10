@@ -7,6 +7,7 @@ $rt = 'ferramentas\verificador-mock\runtime'
 $files = @(
     "$rt\verificar-mock.ps1",
     "$rt\motores\utilizacao\motor.ps1",
+    "$rt\motores\utilizacao\auditoria.ps1",
     "$rt\descoberta.ps1",
     "$rt\apresentacao\relatorio-v2.ps1",
     "$rt\apresentacao\relatorio-v2.template.html",
@@ -108,6 +109,42 @@ try {
     [IO.File]::WriteAllText((Join-Path $data 'ZipInvalido.zip'),'not a zip')
     Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis (Get-Item (Join-Path $data 'ZipInvalido.zip')) 'Mock').Error)) 'ZIP inválido'
     $null=New-Fixture $child 'Inativo' (New-AttributeXml '1')
+    $null=New-Fixture $data 'UUID' '<ProductPolicyAttribute name="Mock"><DefinitionValueRelation><DefinitionValueUUID>u1</DefinitionValueUUID></DefinitionValueRelation></ProductPolicyAttribute><ProductValue><UUID>u1</UUID><Value>ALL</Value></ProductValue>'
+    Assert-Equal (Get-ZipAnalysis (Get-Item (Join-Path $data 'UUID.zip')) 'Mock').DefaultValue 'ALL' 'UUID resolvido'
+    $f=New-Fixture $data 'UUIDAusente' '<ProductPolicyAttribute name="Mock"><DefinitionValueRelation><DefinitionValueUUID>missing</DefinitionValueUUID></DefinitionValueRelation></ProductPolicyAttribute>'
+    Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'UUID ausente'
+    $f=New-Fixture $data 'DTD' '<!DOCTYPE Product [<!ENTITY ex "ALL">]><Product name="DTD"><ProductPolicyAttribute name="Mock"><DefaultValue>&ex;</DefaultValue></ProductPolicyAttribute></Product>' -Raw
+    Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'DTD proibido'
+    $attack='</script><img src=x onerror=alert(1)>'
+    $f=New-Fixture $data 'Injecao' ((New-AttributeXml $attack)+(New-InvokerXml 'Injecao' $attack))
+    Assert-Equal (Get-ZipAnalysis $f 'Mock').DefaultValue $attack 'Texto preservado'
+    $f=New-Fixture $data 'Historico' (New-AttributeXml 'ALL')
+    $archive=[IO.Compression.ZipFile]::Open($f.FullName,[IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $writer=New-Object IO.StreamWriter($archive.CreateEntry('Editor/History.log').Open(),[Text.Encoding]::UTF8)
+        try {$writer.Write('<History><Entry Prop="DefaultValue" Timestamp="2026-01-01T10:00:00Z" User="FixtureA" NewStr="ALL"><Node Name="Mock" Type="Attribute"><Parent Name="Historico"/></Node></Entry><Entry Prop="DefaultValue" Timestamp="2026-01-02T10:00:00Z" User="FixtureB" NewStr="1"><Node Name="Mock" Type="Attribute"><Parent Name="Historico"/></Node></Entry></History>')} finally {$writer.Dispose()}
+    } finally {$archive.Dispose()}
+    $history=Get-ZipAnalysis $f 'Mock'
+    Assert-Equal $history.HistoryUser 'FixtureB' 'Histórico mais recente'
+    Assert-True $history.HistoryMismatch 'Divergência histórica'
+    [IO.File]::WriteAllText((Join-Path $data 'ignorado.txt'),'fixture')
+    # Comparação funcional com o snapshot original: executar somente funções extraídas por AST, sem entrada interativa.
+    $baselinePath = Join-Path $temp 'baseline.ps1'
+    $baselineLines = @(& git -C $repo show 'f088e18861d5c25d94ea2291c1854aa6d5893e6b:runtime/verificar-mock.ps1')
+    Assert-Equal $LASTEXITCODE 0 'Baseline Git disponível'
+    $baselineText = $baselineLines -join "\n"
+    $baselineTokens=$null; $baselineErrors=$null
+    $baselineAst=[System.Management.Automation.Language.Parser]::ParseInput($baselineText,[ref]$baselineTokens,[ref]$baselineErrors)
+    Assert-Equal $baselineErrors.Count 0 'Parse baseline'
+    $baselineFunctions=@($baselineAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] })
+    Assert-True ($baselineFunctions.Count -gt 0) 'Funções baseline'
+    $baselineBlock=[scriptblock]::Create(($baselineFunctions | ForEach-Object {$_.Extent.Text}) -join "\n")
+    $allFixtures=@(Get-ChildItem -LiteralPath $data -Filter '*.zip' -File)
+    foreach($fixture in $allFixtures) {
+        $currentResult=Get-ZipAnalysis $fixture 'Mock'
+        $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
+        Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"
+    }
     $resolved=@(Resolve-EnvironmentGroup @{baseDirectory=$data;definitions=@('filho',$empty)} 'definitions')
     Assert-Equal $resolved.Count 2 'Lista mista'
     Assert-Equal $resolved[0] $child 'Caminho relativo'
@@ -144,6 +181,11 @@ try {
     $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
     Assert-Equal $newReports.Count 1 'V2 única'
     $new=Read-Payload $newReports[0].FullName
+    Assert-Equal $new.contractVersion 1 'Contrato'
+    Assert-Equal $new.executionStatus 'Parcial' 'Cobertura parcial'
+    Assert-True (@($new.warnings | Where-Object { $_ -like '*politica ZIP*' }).Count -gt 0) 'Extensões ignoradas'
+    Assert-True (-not ([IO.File]::ReadAllText($newReports[0].FullName).Contains($attack))) 'Sem injeção literal no HTML'
+    Assert-Equal (@($new.folders[0].definitions | Where-Object {$_.name -eq 'Injecao'})[0].value) $attack 'Payload preservado'
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
     $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')

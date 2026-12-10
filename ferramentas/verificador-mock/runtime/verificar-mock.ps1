@@ -17,9 +17,8 @@ $configPath = Join-Path $projectDirectory 'runtime\config.json'
 $reportRoot = Join-Path $scriptDirectory 'relatorios'
 if ($Legacy) { $reportRoot = Join-Path $projectDirectory 'runtime\relatorios' }
 $runStartedAt = [DateTimeOffset]::Now
-$runTimer = [System.Diagnostics.Stopwatch]::StartNew()
 
-. (Join-Path $scriptDirectory 'motores\utilizacao\motor.ps1')
+. (Join-Path $scriptDirectory 'motores\utilizacao\auditoria.ps1')
 . (Join-Path $projectDirectory 'compartilhado\configuracao\caminhos.ps1')
 . (Join-Path $scriptDirectory 'descoberta.ps1')
 
@@ -171,82 +170,13 @@ try {
     }
     Write-Host ('Pasta de relatorios pronta: {0}' -f $reportDirectory)
 
-    $folderResults = New-Object 'System.Collections.Generic.List[object]'
-    foreach ($directory in $uniqueDirectories) {
-        $folderStart = [DateTimeOffset]::Now
-        $folderTimer = [System.Diagnostics.Stopwatch]::StartNew()
-        $folderResultsList = New-Object 'System.Collections.Generic.List[object]'
-        $folderError = ''
-
-        try {
-            if (-not $Legacy -and $discoveryErrors.ContainsKey($directory)) {
-                throw $discoveryErrors[$directory]
-            }
-            if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
-                throw ("Diretorio nao encontrado ou inacessivel: {0}" -f $directory)
-            }
-
-            $zipFiles = @(Get-ChildItem -LiteralPath $directory -Filter '*.zip' -File -Force |
-                Sort-Object -Property FullName)
-            if (-not $Legacy) {
-                if ($zipFiles.Count -eq 0) { $configurationWarnings.Add("Nenhum ZIP no diretorio: $directory") }
-                $skipped = @($zipFiles | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
-                if ($skipped.Count -gt 0) {
-                    $folderError = "Cobertura parcial: $($skipped.Count) ZIP(s) em reparse point ignorado(s)."
-                    Write-Warning $folderError
-                }
-                $zipFiles = @($zipFiles | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
-            }
-            foreach ($zipFile in $zipFiles) {
-                $zipResult = Get-ZipAnalysis -ZipFile $zipFile -AttributeName ([string]$config.attributeName)
-                $folderResultsList.Add($zipResult)
-                Write-Host ('[{0}] {1}: {2}' -f $selectedEnvironment.Name, $zipFile.Name, $zipResult.Status)
-            }
-        }
-        catch {
-            $folderError = $_.Exception.Message
-            Write-Warning $folderError
-        }
-        finally {
-            $folderTimer.Stop()
-        }
-
-        $folderResults.Add([pscustomobject]@{
-            Path = $directory
-            StartedAt = $folderStart
-            FinishedAt = [DateTimeOffset]::Now
-            Elapsed = $folderTimer.Elapsed
-            Error = $folderError
-            Results = $folderResultsList.ToArray()
-        })
-    }
-
-    $totalFiles = 0
-    $coverage = 'Arquivos analisados no escopo selecionado'
-    $incomplete = $false
-    foreach ($folder in $folderResults) {
-        $totalFiles += @($folder.Results).Count
-        if (-not [string]::IsNullOrEmpty($folder.Error) -or @($folder.Results | Where-Object { -not [string]::IsNullOrEmpty($_.Error) }).Count -gt 0) { $incomplete = $true }
-    }
-    if ($incomplete) { $coverage = 'Parcial - erros de leitura ou diretorio' }
-    elseif ($totalFiles -eq 0) { $coverage = 'Nenhum ZIP analisado - sem evidencia de aderencia' }
+    $engineErrors = @{}
+    if (-not $Legacy) { $engineErrors = $discoveryErrors }
+    $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
-    $runTimer.Stop()
-    $runFinishedAt = [DateTimeOffset]::Now
-    # Única apresentação dos resultados em memória.
     . (Join-Path $scriptDirectory 'apresentacao\relatorio-v2.ps1')
-    $htmlV2 = New-HtmlReportV2 `
-        -EnvironmentName $selectedEnvironment.Name `
-        -AttributeName ([string]$config.attributeName) `
-        -FolderResults $folderResults.ToArray() `
-        -ConfigurationWarnings $configurationWarnings.ToArray() `
-        -StartedAt $runStartedAt `
-        -FinishedAt $runFinishedAt `
-        -Elapsed $runTimer.Elapsed `
-        -Discovery $Discovery `
-        -Coverage $coverage `
-        -ManualHref $manualHref
+    $htmlV2 = New-HtmlReportV2 -Payload $result -ManualHref $manualHref
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $reportStemV2 = 'relatorio-mock-{0}-{1}-v2' -f $safeEnvironmentName, $timestamp
@@ -258,20 +188,14 @@ try {
     }
     [System.IO.File]::WriteAllText($reportPathV2, $htmlV2, [System.Text.Encoding]::UTF8)
 
-    $allFileResults = New-Object 'System.Collections.Generic.List[object]'
-    foreach ($folder in $folderResults) {
-        foreach ($result in $folder.Results) {
-            $allFileResults.Add($result)
-        }
-    }
-    $finalCounts = Get-ResultCounts -Results $allFileResults.ToArray()
+    $finalCounts = $result.counts
     Write-Host ''
     Write-Host ('Definitions lidas: {0}; mock ativo: {1}; mock inativo: {2}; sem atributo: {3}; erros: {4}' -f
         $finalCounts.DefinitionsRead,
         $finalCounts.Active,
         $finalCounts.Inactive,
         $finalCounts.WithoutAttribute,
-        ($finalCounts.Errors + @($folderResults | Where-Object { -not [string]::IsNullOrEmpty($_.Error) }).Count))
+        ($finalCounts.Errors + $result.directoryErrors))
     Write-Host ('Relatório V2 salvo em: {0}' -f $reportPathV2)
     if (-not $NoOpen) {
         Start-Process -FilePath $reportPathV2
@@ -279,7 +203,7 @@ try {
     }
 
     $hasErrors = ($finalCounts.Errors -gt 0) -or
-        (@($folderResults | Where-Object { -not [string]::IsNullOrEmpty($_.Error) }).Count -gt 0)
+        ($result.directoryErrors -gt 0)
     if ($hasErrors) {
         exit 2
     }

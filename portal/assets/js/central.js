@@ -22,9 +22,14 @@
    const p=document.createElement('span');p.textContent=term.resumo+' ';const a=document.createElement('a');a.href=base+'glossario/index.html#'+term.id;a.textContent='Ver glossário';panel.append(p,a);
    holder.classList.add('term');holder.replaceChildren(button,panel);
    function toggle(open){panel.hidden=!open;button.setAttribute('aria-expanded',String(open));}
-   button.addEventListener('click',()=>toggle(panel.hidden));
-   holder.addEventListener('keydown',e=>{if(e.key==='Escape'){toggle(false);button.focus();}});
-   document.addEventListener('click',e=>{if(!holder.contains(e.target))toggle(false);});
+   let pinned=false, dismissed=false;
+   button.addEventListener('click',()=>{if(pinned){pinned=false;dismissed=true;toggle(false);}else{pinned=true;dismissed=false;toggle(true);}});
+   holder.addEventListener('focusin',()=>{if(!dismissed)toggle(true);});
+   holder.addEventListener('focusout',e=>{if(!holder.contains(e.relatedTarget)){pinned=false;dismissed=false;toggle(false);}});
+   holder.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'&&!dismissed)toggle(true);});
+   holder.addEventListener('pointerleave',()=>{if(!pinned&&!holder.contains(document.activeElement))toggle(false);dismissed=false;});
+   holder.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();pinned=false;dismissed=true;toggle(false);button.focus();}});
+   document.addEventListener('click',e=>{if(!holder.contains(e.target)){pinned=false;dismissed=false;toggle(false);}});
  }
  const list=document.getElementById('termos');if(list){
   for(const term of window.BC_TERMOS||[]){const article=document.createElement('article');article.className='card';article.id=term.id;const h=document.createElement('h2');h.textContent=term.nome;const p=document.createElement('p');p.textContent=term.detalhe;const a=document.createElement('a');a.href=base+term.link;a.textContent='Procedimento relacionado';article.append(h,p,a);list.append(article);}

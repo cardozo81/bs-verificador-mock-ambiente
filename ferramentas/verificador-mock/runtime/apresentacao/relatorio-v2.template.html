@@ -12,6 +12,7 @@
 .filters{padding:17px;margin-bottom:12px;background:#fff;border:1px solid var(--line);border-radius:12px}.filter-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.filter-grid{display:grid;grid-template-columns:minmax(160px,1.2fr) minmax(130px,1fr) minmax(130px,.9fr) minmax(170px,1fr);gap:12px}.filter-grid label{min-width:0}.filter-grid input,.filter-grid select{height:40px;padding:8px 10px;border:1px solid #c7d5dd;background:#fff;border-radius:7px;width:100%;min-width:0;text-overflow:ellipsis}.filter-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}.filter-foot label{display:flex;align-items:center;gap:6px;font-size:12px}.filter-foot .spacer{flex:1}.primary{background:var(--accent);color:white;border-color:var(--accent)}.primary:hover{background:#12596b;color:white}.quick{font-size:12px}.results-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0 12px}.results-head button{font-size:12px;padding:6px 10px}.results-head>div{display:flex;gap:7px}.folder-label{margin:17px 0 8px;padding-left:5px;overflow-wrap:anywhere;color:var(--muted);font-size:12px}.folder-label code{font-weight:650}.definition{background:#fff;border:1px solid var(--line);border-radius:9px;margin-bottom:8px;overflow:hidden}.definition>summary{display:grid;grid-template-columns:18px minmax(180px,1fr) 128px minmax(155px,.8fr) minmax(150px,.75fr);gap:12px;align-items:center;padding:13px 16px;list-style:none}.definition>summary::-webkit-details-marker{display:none}.definition>summary::before{content:'›';font-size:23px;line-height:1;color:var(--muted);transform-origin:center}.definition[open]>summary::before{transform:rotate(90deg)}.definition[open]>summary{border-bottom:1px solid var(--line);background:#f7fafb}.definition>summary:hover{background:#f7fafb}.def-name{font-size:14px;font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere}.def-value{min-width:0;overflow-wrap:anywhere}.pill{display:inline-block;border-radius:5px;padding:3px 7px;background:#edf2f5;color:#4c6373;font-size:11px;font-weight:650;white-space:normal;max-width:100%}.pill.danger{background:var(--redbg)}.pill.warn{background:var(--amberbg)}.pill.good{background:var(--greenbg)}.badges{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}.def-body{padding:16px}.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;margin:14px 0}.detail-grid>div{min-width:0}.detail-grid p,.detail-grid code{white-space:pre-wrap;overflow-wrap:anywhere}.detail-grid .wide{grid-column:1/-1}.detail-grid pre{font-size:12px}.subhead{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);margin-top:18px;padding-bottom:8px}.invoker{border:1px solid var(--line);border-left:3px solid #95a8b5;border-radius:7px;padding:12px 14px;margin-top:9px}.invoker.critical{border-left-color:var(--red)}.invoker.local{border-left-color:var(--green)}.inv-head{display:grid;grid-template-columns:minmax(180px,1fr) minmax(140px,.7fr) minmax(130px,.6fr) minmax(180px,.8fr);gap:12px;align-items:start}.inv-head>div{min-width:0;overflow-wrap:anywhere}.inv-head code{font-size:12px;font-weight:600}.reasons{margin:10px 0 0;padding:9px 12px;background:var(--redbg);border-radius:5px;color:var(--red);white-space:pre-wrap;overflow-wrap:anywhere}.service{margin-top:10px}.service>summary{font-size:12px;font-weight:650;color:var(--accent);padding:6px 0}.service .label{margin-top:8px}.empty{border:1px dashed #c6d6df;padding:24px;text-align:center;border-radius:10px;background:#fff;color:var(--muted)}.footer{margin-top:25px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:15px}
 @media(max-width:1200px){.shell{grid-template-columns:184px minmax(0,1fr)}.sidebar{padding:22px 12px}.main{padding:24px 20px}.overview{gap:9px}.card{padding:14px}.filter-grid{grid-template-columns:1fr 1fr}.definition>summary{grid-template-columns:15px minmax(145px,1fr) 105px minmax(125px,.7fr) minmax(120px,.6fr);gap:7px}.inv-head{grid-template-columns:1fr 1fr}.dir-metrics{gap:10px}}@media(max-width:800px){.shell{display:block}.sidebar{position:static;height:auto;gap:10px;flex-direction:row;align-items:center;flex-wrap:wrap}.sidebar nav{display:flex;flex-wrap:wrap}.nav-title,.sidebar .foot{display:none}.overview,.dir-metrics,.meta{grid-template-columns:1fr 1fr}.definition>summary{grid-template-columns:16px minmax(0,1fr) 110px}.def-value,.badges{grid-column:2/-1;justify-content:flex-start}.dir-metrics>div+div{border:0;padding:0}.detail-grid{grid-template-columns:1fr}.top{flex-wrap:wrap}}
 @media print{.shell{display:block}.sidebar,.filters,.results-head button,.dir-head button{display:none}.main{padding:0}.card,.definition,.invoker{box-shadow:none;break-inside:avoid}.section{margin-top:18px}}
+.help-entry{padding:12px 0;border-bottom:1px solid var(--line);scroll-margin-top:20px}.help-entry:target{outline:2px solid var(--accent);outline-offset:3px}.help-link{font-size:12px;margin-left:6px}.help-links{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}.help-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -70,15 +71,18 @@
   <section id="ajuda" class="section">
     <div class="section-head"><div><h2>Ajuda e correção</h2><p>Escopo desta execução: utilização. Configuração dos próprios endpoints não analisada.</p></div></div>
     <div class="card">
-      <p><strong>Mock ativo:</strong> valor não vazio. Revise Default value, ALL e condição numérica; valor ativo não prova chamada real.</p>
-      <p><strong>Mock inativo / UNDEFINED:</strong> valor vazio. Confirme ausência de mock direto e teste o endpoint original.</p>
-      <p><strong>Sem atributo / fora da root:</strong> confira a localização na brick root e a unicidade do atributo.</p>
-      <p><strong>HTTPInvoker crítico / EMPTY / SPACE:</strong> revise IF, referência rawValue, ALL, número, ramo mock e resolvedores. Não insira os marcadores como valores.</p>
-      <p><strong>Mock direto:</strong> restabeleça roteamento condicional. Endpoint local aderente e sem relação não certificam configuração integral.</p>
-      <p><strong>Histórico:</strong> revise o XML atual e o registro de mudança. Histórico não comprova autorização.</p>
-      <p><strong>Cobertura:</strong> erros de leitura/diretório, reparse points ou ausência de ZIPs exigem revisão. Exit code 0 não certifica aderência.</p>
+      <div class="help-entry" id="help-ativo"><h3 tabindex="-1">Mock ativo</h3><p>Revise Default value, ALL e condição numérica. Valor ativo não prova chamada real. <a class="manual-procedure" data-anchor="ativacao" href="#help-ativo">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-inativo"><h3 tabindex="-1">Mock inativo / UNDEFINED</h3><p>Valor vazio: confira mock direto e teste a chamada original. <a class="manual-procedure" data-anchor="desativacao" href="#help-inativo">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-ausente"><h3 tabindex="-1">Sem atributo</h3><p>Confira existência e unicidade do atributo na brick root. <a class="manual-procedure" data-anchor="atributo" href="#help-ausente">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-root"><h3 tabindex="-1">Atributo fora da brick root</h3><p>Mova o controle para a raiz conforme o padrão; revise referências. <a class="manual-procedure" data-anchor="atributo" href="#help-root">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-if"><h3 tabindex="-1">HTTPInvoker crítico / EMPTY / SPACE</h3><p>Revise referência rawValue, ALL, número, URL mock e resolvedores; marcadores não são valores. <a class="manual-procedure" data-anchor="httpinvoker" href="#help-if">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-direto"><h3 tabindex="-1">Mock direto crítico</h3><p>Restabeleça o roteamento condicional e valide o endpoint original. <a class="manual-procedure" data-anchor="httpinvoker" href="#help-direto">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-local"><h3 tabindex="-1">Endpoint local aderente / sem relação</h3><p>A classificação é heurística; não comprova aderência nem execução real. <a class="manual-procedure" data-anchor="erros" href="#help-local">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-valor"><h3 tabindex="-1">Default value inválido / whitespace</h3><p>Revise o valor sem aparar caracteres invisíveis; não confunda ativo com válido. <a class="manual-procedure" data-anchor="ativacao" href="#help-valor">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-historico"><h3 tabindex="-1">Avisos de histórico</h3><p>O XML atual prevalece; verifique a mudança e a autorização. <a class="manual-procedure" data-anchor="validacao" href="#help-historico">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-cobertura"><h3 tabindex="-1">Erros de leitura / cobertura</h3><p>Revise exportação, diretórios, arquivos ignorados e permissões. Ausência de ZIP não prova aderência. <a class="manual-procedure" data-anchor="validacao" href="#help-cobertura">Procedimento no manual</a></p></div>
       <p><a id="manual-link" href="#ajuda">Abrir manual técnico no repositório local</a> (quando o relatório estiver na pasta original).</p>
-      <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Central BC 0.1, Utilização de mocks. Esta ajuda permanece disponível offline.</p>
+      <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Central BC 0.2, Utilização de mocks. Esta ajuda permanece disponível offline.</p>
     </div>
   </section>
   <footer class="footer">Relatório V2 · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
@@ -90,7 +94,18 @@ const $ = id => document.getElementById(id);
 const data = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
 $('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(data.coverage||'Não informada');
 const allowedManualLinks=['../../../../../manuais/utilizacao-mocks/index.html','../../../manuais/utilizacao-mocks/index.html'];
-if(allowedManualLinks.includes(data.manualHref)) $('manual-link').href=data.manualHref;
+if(allowedManualLinks.includes(data.manualHref)) {
+ $('manual-link').href=data.manualHref;
+ for(const a of document.querySelectorAll('.manual-procedure')) a.href=data.manualHref+'#'+a.dataset.anchor;
+} else { for(const a of document.querySelectorAll('.manual-procedure')) a.hidden=true; }
+const helpIds=new Set(["ativo","inativo","ausente","root","if","direto","local","valor","historico","cobertura"]);
+const metricHelp={'Sem atributo':'ausente','Mock ativo':'ativo','Mock inativo':'inativo','Endpoint local aderente':'local','Sem relação':'local','Mock direto crítico':'direto','HTTPInvokers críticos':'if','Atributo fora da brick root':'root','Avisos de histórico':'historico','Erros de leitura':'cobertura','Diretórios com erro':'cobertura'};
+function helpLink(id,label='Como corrigir') {
+ if(!helpIds.has(id)) return document.createTextNode('');
+ const link=el('a','help-link',label); link.href='#help-'+id;
+ link.addEventListener('click',()=>{const heading=document.querySelector('#help-'+id+' h3');if(heading)heading.focus({preventScroll:true});});
+ return link;
+}
 function el(tag, cls, value) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -101,7 +116,9 @@ function append(parent, ...children) { parent.append(...children); return parent
 function labelValue(label, value, cls) { return append(el('div'), el('span','label',label), el('strong',cls,value)); }
 function pill(text, cls) { return el('span','pill'+(cls?' '+cls:''),text); }
 function metric(label, value, cls) {
-  return append(el('div','metric-row'),el('span','',label),el('strong',Number(value)>0?cls:'',count(value)));
+  const name=el('span','',label);
+  if(Object.hasOwnProperty.call(metricHelp,label)) name.append(helpLink(metricHelp[label],'Ajuda'));
+  return append(el('div','metric-row'),name,el('strong',Number(value)>0?cls:'',count(value)));
 }
 function count(n){return Number(n).toLocaleString('pt-BR');}
 const yes = value => value ? 'Sim' : 'Não';
@@ -174,7 +191,7 @@ function buildDirectory(folder, index) {
     times.append(append(el('span'),el('strong','',key+': '),document.createTextNode(val)));
   }
   card.append(times);
-  if(folder.error) card.append(alertBox('Erro do diretório',folder.error));
+  if(folder.error) card.append(alertBox('Erro do diretório',folder.error),helpLink('cobertura'));
   else if(folder.definitions.length===0) card.append(el('p','note','Nenhum arquivo ZIP encontrado neste diretório.'));
   return card;
 }
@@ -198,6 +215,11 @@ function buildInvoker(i) {
   row.append(head);
   const state=append(el('div','service'),pill(critical?'Com erro crítico':'Sem erro crítico',critical?'danger':''));
   row.append(state);
+  const links=el('div','help-links');
+  if(i.directMock) links.append(helpLink('direto','Corrigir mock direto'));
+  else if(i.critical) links.append(helpLink('if','Revisar condição IF'));
+  if(i.localCompliant||!i.related) links.append(helpLink('local','Interpretar classificação'));
+  if(links.childNodes.length) row.append(links);
   if(i.critical) row.append(el('div','reasons',i.reasons.join('; ')));
   const service=append(el('details','service'),el('summary','','Consultar service original'),el('pre','',i.service));
   if(i.service==='') service.append(el('p','note','Service vazio.'));
@@ -238,6 +260,14 @@ function buildDefinition(d, folderIndex, group) {
     grid.append(detail('Erro crítico de configuração',link,true));
   }
   body.append(grid);
+  const links=el('div','help-links');
+  if(d.error) links.append(helpLink('cobertura','Revisar erro de leitura'));
+  else if(!d.found) links.append(helpLink('ausente','Configurar atributo'));
+  else links.append(helpLink(d.status==='Mock ativo'?'ativo':'inativo','Revisar default value'));
+  if(d.invalidValue||d.whitespace) links.append(helpLink('valor','Corrigir valor inválido'));
+  if(d.locationErrors.length) links.append(helpLink('root','Corrigir localização'));
+  if(d.counts.HistoryWarnings) links.append(helpLink('historico','Revisar histórico'));
+  body.append(links);
   const subtitle=el('span','muted');
   body.append(append(el('div','subhead'),el('h4','','HTTPInvokers'),subtitle));
   const invokers=[];
