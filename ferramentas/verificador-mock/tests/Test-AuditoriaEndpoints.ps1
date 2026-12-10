@@ -222,6 +222,9 @@ try {
     }
 
     New-EndpointFixture (Join-Path $definitions 'UsageSynthetic.zip') '<Product name="UsageSynthetic" modelType="generic"/>'
+    # The integrated homologation artifact must expose an API outside the organizational folder.
+    New-EndpointFixture (Join-Path $definitions 'PhysicalOutside.zip') '<Product name="MockLogicalOutside" modelType="API"><ProductPolicyAttribute name="MockOutsideOperation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock/outside</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
+    New-EndpointFixture (Join-Path $definitions 'UnknownIdentity.zip') '<Product modelType="api"/>'
     # Exercise the real entry in a synthetic copy, without local configuration.
     $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
     $sandbox=Join-Path $temporary 'project'
@@ -256,7 +259,12 @@ try {
         $match=[regex]::Match($reportText,'id="report-data">([A-Za-z0-9+/=]+)</script>')
         Assert-EndpointTest $match.Success 'Embedded safe payload'
         $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
-        Assert-EndpointTest ($payload.scope -eq $scope -and $payload.endpoints.counts.endpointsFound -eq 9) 'Scope contract'
+        Assert-EndpointTest ($payload.scope -eq $scope -and $payload.endpoints.counts.endpointsFound -eq 10) 'Scope contract'
+        $allDefinitions=@(foreach($folder in $payload.endpoints.folders){$folder.definitions})
+        $external=@($allDefinitions | Where-Object {$_.zipName -eq 'PhysicalOutside.zip'})[0]
+        Assert-EndpointTest ($external.name -ceq 'MockLogicalOutside' -and $external.modelType -ceq 'API' -and $external.eligible -and $external.endpoints.Count -eq 1 -and $external.classification -eq 'Critico') 'Artifact external API identity and severity'
+        $unknown=@($allDefinitions | Where-Object {$_.zipName -eq 'UnknownIdentity.zip'})[0]
+        Assert-EndpointTest ($unknown.name -eq '' -and $unknown.status -eq 'Parcial') 'Artifact unknown identity'
         if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 2) 'Both motors, one report per run'}
         else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 1) 'Endpoints only'}
         if($env:BC_TEST_ENDPOINT_REPORT){

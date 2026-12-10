@@ -60,3 +60,5 @@ Referências intermediárias: CI 71, 73, 74 e 76 (SHA a9198364e91e538bdbc328eeaa
 | CA3-54 | Homologação humana estrutural e visual. | entrega final | gate final | Pendente | Pendente de homologação humana |
 
 Pendências: CA3-08/38 (política de limite XML legado), CA3-50 (CI do HEAD definitivo), CA3-52 (entrega do script), CA3-54 (homologação). O artefato da CI 76 foi recuperado e conferido: SHA-256 189c388f372f73375d2e306b2cdde54986942d70e65e228b7f1146d523b0ee1b, quatro HTMLs esperados. O artefato final deve corresponder ao HEAD definitivo.
+
+Revisão CA3-08/38: política por consumidor expressamente prevista no escopo; teste de XML maior que 32 MiB adicionado, risco residual documentado em contrato-interpretacao-definitions.md. A conclusão desses critérios depende da aprovação do teste no HEAD subsequente. Fixtures de homologação agora incluem API externa à organização e nome ausente. CI 77 aprovada no SHA 49de78efc9bbbff032b004460afbb91cf27d5882.

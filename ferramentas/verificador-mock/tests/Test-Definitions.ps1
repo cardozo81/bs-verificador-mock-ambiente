@@ -120,3 +120,17 @@ $file=New-StructuralFixture @(@{name='Definition_bad:entry.xml';value='<Product 
 try{Assert-Structural ((Read-BcDefinitionPackage $file).diagnostics.status -eq 'Failed') 'Reject anomalous selected entry'}
 finally{Remove-Item -LiteralPath $file -Force}
 Write-Host 'PASS lazy complement, metadata and resource release'
+
+# Characterize the explicitly authorized consumer-specific legacy policy.
+# The same synthetic XML crosses the homologated endpoint limit.
+$file=New-StructuralFixture @(@{name='Definition_large.xml';value=('<Product name="SyntheticLarge" modelType="generic"><Unknown>'+('x'*33554432)+'</Unknown></Product>')})
+try{
+    $hash=(Get-FileHash -LiteralPath $file).Hash
+    $bounded=Read-BcDefinitionPackage -Path $file
+    Assert-Structural ($bounded.diagnostics.status -eq 'Failed') 'Endpoint XML limit preserved'
+    $legacy=Read-BcDefinitionPackage -Path $file -MaxBytes 0 -MaxCharacters 0 -AllowQualifiedProduct -LegacyDiagnostics
+    Assert-Structural ($legacy.diagnostics.status -eq 'Read' -and $legacy.definition.name -ceq 'SyntheticLarge') 'Legacy usage XML policy preserved'
+    Assert-Structural ((Get-FileHash -LiteralPath $file).Hash -ceq $hash) 'Large package unchanged'
+    $legacy=$null
+}finally{Remove-Item -LiteralPath $file -Force}
+Write-Host 'PASS consumer-specific XML limit compatibility'
