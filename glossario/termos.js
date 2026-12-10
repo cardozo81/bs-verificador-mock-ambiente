@@ -18,21 +18,21 @@ window.BC_TERMOS = [
     "id": "definition",
     "nome": "Definition",
     "resumo": "Unidade de configuração exportável.",
-    "detalhe": "O auditor trabalha com arquivos ZIP contendo XML de definição.",
+    "detalhe": "O nome lógico e o tipo são extraídos de Product/@name e Product/@modelType; o nome físico do ZIP é apresentado separadamente.",
     "link": "manuais/utilizacao-mocks/index.html#preparar"
   },
   {
     "id": "product",
     "nome": "Product",
-    "resumo": "Tipo de definição / raiz XML esperada.",
-    "detalhe": "O analisador exige elemento raiz Product com nome exatamente igual ao ZIP.",
+    "resumo": "Elemento XML estrutural; Product também designa uma categoria de Definition.",
+    "detalhe": "O elemento Product fornece a identidade lógica por seus atributos name e modelType. A seleção do XML de origem segue os critérios do leitor; o nome lógico não deve ser inferido do nome do ZIP.",
     "link": "manuais/utilizacao-mocks/index.html#preparar"
   },
   {
     "id": "generic",
     "nome": "Generic",
     "resumo": "Categoria de Definition.",
-    "detalhe": "O padrão contempla Product e Generic; a compatibilidade de cada exportação depende de estrutura XML reconhecida.",
+    "detalhe": "Categoria de Definition. A auditoria de utilização não filtra por modelType; a auditoria interna de endpoints exige modelType api.",
     "link": "manuais/utilizacao-mocks/index.html#preparar"
   },
   {
@@ -53,14 +53,14 @@ window.BC_TERMOS = [
     "id": "atributo",
     "nome": "Atributo",
     "resumo": "Elemento de configuração.",
-    "detalhe": "O auditor procura ProductPolicyAttribute com nome configurado.",
+    "detalhe": "ProductPolicyAttribute representa atributos da Definition. Cada motor seleciona as propriedades pertinentes ao seu escopo.",
     "link": "manuais/utilizacao-mocks/index.html#atributo"
   },
   {
     "id": "default-value",
     "nome": "Default value",
     "resumo": "Valor padrão do atributo.",
-    "detalhe": "Vazio indica inativo; não vazio indica ativo para o motor, mesmo quando inválido.",
+    "detalhe": "Para o atributo de controle em Utilização de mocks, vazio indica inativo e não vazio indica ativo, mesmo quando inválido.",
     "link": "manuais/utilizacao-mocks/index.html#ativacao"
   },
   {
@@ -131,7 +131,7 @@ window.BC_TERMOS = [
     "nome": "Resources",
     "resumo": "Arquivos externos de recursos.",
     "detalhe": "O contexto atual utiliza somente Definitions.",
-    "link": "manuais/utilizacao-mocks/index.html#preparar"
+    "link": "configuracoes/index.html"
   },
   {
     "id": "whitespace",
@@ -228,7 +228,7 @@ window.BC_TERMOS = [
     "id": "mockidentifier",
     "nome": "mockIdentifier",
     "resumo": "Identificador literal de nomenclatura.",
-    "detalhe": "Padrão mock; não se confunde com attributeName do motor de utilização.",
+    "detalhe": "Identificador literal, sem distinção de maiúsculas, com padrão mock. Configurado no PSD1 da ferramenta, independentemente de attributeName.",
     "link": "manuais/configuracao-endpoints-mock/index.html#nomenclatura"
   },
   {
@@ -265,5 +265,82 @@ window.BC_TERMOS = [
     "resumo": "Regra negocial fora do contexto avaliado.",
     "detalhe": "Não equivale a aderência; APIs convencionais não são contabilizadas como mocks aderentes.",
     "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
+  },
+  {
+    "id": "utilizacao-mocks",
+    "nome": "Utilização de mocks",
+    "resumo": "Motor que verifica o consumo e controle de mocks.",
+    "detalhe": "Analisa o atributo de controle e HTTPInvokers em exportações, sem executar chamadas.",
+    "link": "manuais/utilizacao-mocks/index.html#fundamentos"
+  },
+  {
+    "id": "configuracao-endpoints-mock",
+    "nome": "Configuração de endpoints de mock",
+    "resumo": "Motor que audita configuração de RESTEndpoints em APIs.",
+    "detalhe": "Distingue a elegibilidade técnica por modelType api da finalidade negocial de mock.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#objetivo"
+  },
+  {
+    "id": "arquivo-zip",
+    "nome": "Arquivo ZIP",
+    "resumo": "Exportação física auditada.",
+    "detalhe": "Possui nome e caminho próprios, distintos da identidade lógica da Definition.",
+    "link": "manuais/utilizacao-mocks/index.html#preparar"
+  },
+  {
+    "id": "api",
+    "nome": "API",
+    "resumo": "Modelo técnico elegível ao motor de endpoints.",
+    "detalhe": "Nem toda API é mock; a finalidade depende do nome lógico e das evidências internas.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#escopo"
+  },
+  {
+    "id": "attributename",
+    "nome": "attributeName",
+    "resumo": "Nome configurável do atributo de controle.",
+    "detalhe": "Padrão Mock no PSD1 da ferramenta; independente de mockIdentifier.",
+    "link": "configuracoes/index.html"
+  },
+  {
+    "id": "aderente",
+    "nome": "Aderente",
+    "resumo": "Classificação de conformidade às regras efetivamente verificadas.",
+    "detalhe": "Não comprova execução nem funcionamento do serviço.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
+  },
+  {
+    "id": "indeterminado",
+    "nome": "Indeterminado",
+    "resumo": "Evidência insuficiente para a classificação aplicável.",
+    "detalhe": "Não deve ser interpretado como aderência nem ausência de problema.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
+  },
+  {
+    "id": "cobertura",
+    "nome": "Cobertura",
+    "resumo": "Universo efetivamente alcançado pela auditoria.",
+    "detalhe": "Depende das raízes autorizadas, descoberta e limitações de leitura; não equivale a conformidade.",
+    "link": "configuracoes/index.html#diagnostico"
+  },
+  {
+    "id": "descoberta",
+    "nome": "Descoberta de arquivos",
+    "resumo": "Identificação de arquivos nas origens configuradas.",
+    "detalhe": "Utilização usa descoberta imediata por padrão ou recursiva; Endpoints usa recursiva.",
+    "link": "configuracoes/index.html"
+  },
+  {
+    "id": "evidencia",
+    "nome": "Evidência",
+    "resumo": "Informação de origem que fundamenta um achado.",
+    "detalhe": "Preserva a distinção entre propriedades extraídas, classificação e limitações de leitura.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
+  },
+  {
+    "id": "estado-execucao",
+    "nome": "Estado de execução",
+    "resumo": "Situação da execução, distinta das severidades negociais.",
+    "detalhe": "Conclusão ou ausência de falha operacional não implica aderência; cobertura parcial ou ausência de dados exige avaliação.",
+    "link": "manuais/utilizacao-mocks/index.html#validacao"
   }
 ];
