@@ -19,13 +19,14 @@ git -C $repo merge-base --is-ancestor 72fd9690e0bebbcea3b51d11ba613c0b9d732ca8 H
 if($LASTEXITCODE -ne 0){throw 'Authorized base is not an ancestor.'}
 Write-Host 'PASS authorized ancestry.'
 
-# Phase 3 allows only the named structural integration functions to differ.
+# Phase 3 allows named structural integration and explicitly authorized endpoint-purpose changes.
+# Usage exceptions remain unchanged; endpoint parsing and body validation remain protected.
 if($phase3){
     $allowed=@{
         'ferramentas/verificador-mock/runtime/motores/utilizacao/motor.ps1'=@('Read-ZipXmlEntry','Get-HistoryAudit','New-ZipResult','Get-ZipAnalysis')
         'ferramentas/verificador-mock/runtime/motores/utilizacao/auditoria.ps1'=@('New-MockUsagePayload')
-        'ferramentas/verificador-mock/runtime/motores/endpoints/motor.ps1'=@('Read-EndpointDefinitionXml','Get-EndpointDefinitionResult')
-        'ferramentas/verificador-mock/runtime/motores/endpoints/auditoria.ps1'=@()
+        'ferramentas/verificador-mock/runtime/motores/endpoints/motor.ps1'=@('Read-EndpointDefinitionXml','Get-EndpointDefinitionResult','Get-EndpointSeverity')
+        'ferramentas/verificador-mock/runtime/motores/endpoints/auditoria.ps1'=@('Invoke-MockEndpointAudit')
     }
     function Get-FunctionMap([string]$Source){
         $Source=$Source.TrimStart([char]0xFEFF)
