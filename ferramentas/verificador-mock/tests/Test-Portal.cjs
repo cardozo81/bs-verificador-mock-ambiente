@@ -103,6 +103,8 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(await page.locator('#execution-summary').textContent(),/Diretórios com Definitions lidas/);
   assert.equal(await page.title(),'Verificador de mock | Relatório de auditoria');
   await page.locator('#results .definition').first().waitFor();
+  const usageDetails=await page.locator('#results .definition .detail-grid').first().textContent();
+  for(const label of ['Nome da Definition','Tipo da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(usageDetails.includes(label),'Usage identity label: '+label);
   const total=await page.locator('#results .definition').count();
   assert(total>10);
   await page.locator('#active-shortcut').click();
@@ -163,7 +165,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert(!/DesvioLeve|Critico/.test(summary),'Visual classification vocabulary');
     const details=await card.locator('.detail-grid').first().textContent();
     assert(!/DesvioLeve|Critico/.test(details),'Visual detail classification vocabulary');
-    assert.match(details,/Nome da Definition/);
+    for(const label of ['Nome da Definition','Tipo da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(details.includes(label),'Endpoint identity label: '+label);
     assert.match(details,/Nome — classificação/);
   }
   // Independently exercise all controls against the existing synthetic fixture.

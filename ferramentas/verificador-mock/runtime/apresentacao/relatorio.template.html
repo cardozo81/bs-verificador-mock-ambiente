@@ -439,7 +439,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  const rows=[];
  for(const folder of e.folders)for(const d of folder.definitions){
   for(const f of d.findings||[])if(f.rule==='EMC-007')alerts.append(alert('Erro de escopo · '+d.name,folder.path+' · '+f.guidance,''));
-  for(const w of d.warnings||[])alerts.append(alert(d.name||d.zip,w));
+  for(const w of d.warnings||[])alerts.append(alert('Definition: '+(d.name||'Não identificado')+' — ZIP: '+(d.zipName||d.zip.split(/[\\/]/).pop()),w));
   if(d.endpoints.length)for(const ep of d.endpoints)rows.push({folder,d,ep});
   else if(d.eligible||d.error||(d.findings||[]).length||d.status==='Parcial')rows.push({folder,d,ep:null});
  }
