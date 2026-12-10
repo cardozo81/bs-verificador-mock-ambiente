@@ -284,6 +284,21 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),200);
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),2000);
   const domCount=await page.locator('*').count();
+  const cdp=await ctx.newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const heapBefore=(await cdp.send('Performance.getMetrics')).metrics.find(x=>x.name==='JSHeapUsedSize');
+  const expandStart=Date.now();
+  const expanded=page.locator('#endpoint-results .endpoint-definition > summary');
+  for(let i=0;i<20;i++)await expanded.nth(i).click();
+  assert.equal(await page.locator('#endpoint-results .endpoint-definition[open]').count(),20);
+  const expandMs=Date.now()-expandStart;
+  const heapAfter=(await cdp.send('Performance.getMetrics')).metrics.find(x=>x.name==='JSHeapUsedSize');
+  assert(heapBefore&&heapAfter&&heapBefore.value>0&&heapAfter.value>0,'Edge JS heap metrics');
+  console.log('PERF expansion: definitions=20 elapsedMs='+expandMs+' heapBeforeBytes='+heapBefore.value+' heapAfterBytes='+heapAfter.value);
+  for(let i=0;i<20;i++)await expanded.nth(i).click();
+  assert.equal(await page.locator('#endpoint-results .endpoint-definition[open]').count(),0);
+  await cdp.detach();
+
   const filterStart=Date.now();
   await page.locator('#endpoint-filter-definition').fill('MockPerf200');
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),10);
