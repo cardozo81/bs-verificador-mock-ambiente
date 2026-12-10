@@ -138,6 +138,17 @@ try {
     [IO.File]::WriteAllText($settings,"@{attributeName='Mock';mockIdentifier=' '}",[Text.Encoding]::UTF8)
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Ambos -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 2) 'Isolated configuration failure must not stop usage'
+    # Verify the actual composition payload, not only the exit code.
+    $latest=Get-ChildItem -LiteralPath $out -Filter '*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
+    Assert-EndpointTest $match.Success 'Partial report payload'
+    $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
+    Assert-EndpointTest ($null -ne $payload.usage -and $null -eq $payload.endpoints -and @($payload.failures).Count -eq 1 -and $payload.failures[0].engine -eq 'endpoints') 'Usage survives endpoint failure'
+    # Exercise the opposite direction directly through the coordinator.
+    . (Join-Path $sandbox "$runtime\coordenacao.ps1")
+    $reverse=Invoke-MockAuditComposition -Scope Ambos -EnvironmentName SYNTHETIC -Roots @($definitions) -UsageDirectories @($definitions) -Config @{attributeName=' ';mockIdentifier='mock'}
+    Assert-EndpointTest ($reverse.exitCode -eq 2 -and $null -eq $reverse.usage -and $null -ne $reverse.endpoints -and $reverse.endpoints.counts.endpointsFound -eq 9) 'Endpoints survive usage failure'
+    Assert-EndpointTest (@($reverse.failures).Count -eq 1 -and $reverse.failures[0].engine -eq 'utilizacao') 'Usage failure is isolated and identified'
     Write-Host 'Synthetic endpoint tests passed.'
 } finally { if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force } }
 
