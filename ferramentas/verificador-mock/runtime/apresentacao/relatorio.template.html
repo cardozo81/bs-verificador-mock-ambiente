@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Verificador de mock | Relatório de auditoria</title>
+<title>Auditoria de Mocks | Central BC</title>
 <style>
 :root{--nav:#18374f;--ink:#20394b;--muted:#607586;--bg:#f3f6f9;--line:#dce5ec;--accent:#176f83;--soft:#eaf4f6;--red:#a22c40;--redbg:#fff1f2;--amber:#865d1a;--amberbg:#fff7e8;--green:#246b5c;--greenbg:#eaf6f1;--white:#fff}
 *{box-sizing:border-box}html{scroll-behavior:smooth}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}body{margin:0;background:var(--bg);font:14px/1.5 'Segoe UI',Arial,sans-serif;color:var(--ink)}button,input,select{font:inherit;color:inherit}button,a,summary{cursor:pointer}button{background:var(--white);border:1px solid #c9d7df;border-radius:7px;padding:9px 13px;font-weight:600}button:hover{background:var(--soft);border-color:var(--accent)}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}h1,h2,h3,h4,p{margin:0}h1{font-size:28px;letter-spacing:-.8px;line-height:1.2}h2{font-size:22px;letter-spacing:-.35px}h3{font-size:16px}h4{font-size:14px}small,.muted{color:var(--muted)}code,pre{font:12px/1.55 Consolas,'Courier New',monospace;white-space:pre-wrap;overflow-wrap:anywhere}pre{margin:0;padding:12px;background:#f5f8fa;border:1px solid var(--line);border-radius:7px;min-height:20px;tab-size:4}mark{background:#ffe3a0;color:#553b12;border-radius:3px;padding:0 2px}[hidden]{display:none!important}
@@ -38,21 +38,21 @@
     <a class="current" href="#visao"><span class="nav-num">01</span>Indicadores</a>
     <a href="#diretorios"><span class="nav-num">02</span>Diretórios</a>
     <a href="#definitions"><span class="nav-num">03</span>Definitions e Atributos</a>
-    <a href="#ajuda"><span class="nav-num">04</span>Ajuda e correção</a>
-    <div id="endpoint-nav" hidden><div class="nav-title">CONFIGURAÇÃO DE ENDPOINTS</div><a href="#endpoint-overview">Indicadores</a><a href="#endpoint-definitions">Definitions e endpoints</a><a href="#endpoint-diagnostics">Cobertura e diagnósticos</a><a href="#endpoint-references">Referências</a></div>
+    <a href="#ajuda"><span class="nav-num">04</span>Diagnóstico e correção</a>
+    <div id="endpoint-nav" hidden><div class="nav-title">CONFIGURAÇÃO DE ENDPOINTS DE MOCK</div><a href="#endpoint-overview">Indicadores</a><a href="#endpoint-definitions">Definitions e Endpoints</a><a href="#endpoint-diagnostics">Cobertura e diagnósticos</a><a href="#endpoint-references">Diagnóstico e correção</a></div>
   </nav>
   <div class="foot">Auditoria de configuração<br>Skye · análise estática<br>Uso interno</div>
 </aside>
 <main class="main" id="report-main" tabindex="-1">
   <header class="top">
-    <div><div class="eyebrow">Auditoria de ambiente</div><h1>Auditoria de Mocks — utilização</h1><p>Inventário de definitions e configuração dos HTTPInvokers.</p></div>
+    <div><div class="eyebrow">Auditoria de ambiente</div><h1>Auditoria de Mocks — Utilização de mocks</h1><p>Inventário de definitions e configuração dos HTTPInvokers.</p></div>
     <div class="env"><span class="label">AMBIENTE</span><strong id="environment"></strong></div>
   </header>
   <div class="meta" id="meta"></div>
   <p id="coverage" class="note"></p>
   <div id="execution-summary" aria-label="Situação da execução e evidência"></div>
   <section id="visao" class="section">
-    <div class="section-head"><div><h2>Visão geral</h2><p>Totais da execução completa, independentes dos filtros.</p></div></div>
+    <div class="section-head"><div><h2>Indicadores</h2><p>Totais da execução completa, independentes dos filtros.</p></div></div>
     <div class="overview" id="overview"></div>
     <div class="alert-list" id="alerts"></div>
     <p class="note"><a href="#ajuda">Interpretar indicadores e corrigir configurações</a>.</p>
@@ -63,7 +63,7 @@
     <div id="dirs" class="dir-list"></div>
   </section>
   <section id="definitions" class="section">
-    <div class="section-head"><div><h2>Definitions</h2><p>Abra uma definition para consultar o atributo, o histórico e os services.</p></div></div>
+    <div class="section-head"><div><h2>Definitions e Atributos</h2><p>Abra uma definition para consultar o atributo, o histórico e os services.</p></div></div>
     <div class="filters">
       <div class="filter-top"><h3>Filtros de consulta</h3><button id="clear" type="button">Limpar filtros</button></div>
       <div class="filter-grid">
@@ -86,7 +86,7 @@
     <p id="no-results" class="empty" hidden>Nenhuma definition corresponde aos filtros selecionados.</p>
   </section>
   <section id="ajuda" class="section">
-    <div class="section-head"><div><h2>Ajuda e correção</h2><p>Escopo desta execução: utilização. Configuração dos próprios endpoints não analisada.</p></div></div>
+    <div class="section-head"><div><h2>Diagnóstico e correção</h2><p>Escopo desta execução: utilização. Configuração dos próprios endpoints não analisada.</p></div></div>
     <div class="card">
       <div class="help-entry" id="help-ativo"><h3 tabindex="-1">Mock ativo</h3><p>Revise Default value, ALL e condição numérica. Valor ativo não prova chamada real. <a class="manual-procedure" data-anchor="ativacao" href="#help-ativo">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-inativo"><h3 tabindex="-1">Mock inativo / UNDEFINED</h3><p>Valor vazio: confira mock direto e teste a chamada original. <a class="manual-procedure" data-anchor="desativacao" href="#help-inativo">Procedimento no manual</a></p></div>
@@ -98,15 +98,15 @@
       <div class="help-entry" id="help-valor"><h3 tabindex="-1">Default value inválido / whitespace</h3><p>Revise o valor sem aparar caracteres invisíveis; não confunda ativo com válido. <a class="manual-procedure" data-anchor="ativacao" href="#help-valor">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-historico"><h3 tabindex="-1">Avisos de histórico</h3><p>O XML atual prevalece; verifique a mudança e a autorização. <a class="manual-procedure" data-anchor="validacao" href="#help-historico">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-cobertura"><h3 tabindex="-1">Erros de leitura / cobertura</h3><p>Revise exportação, diretórios, arquivos ignorados e permissões. Ausência de ZIP não prova aderência. <a class="manual-procedure" data-anchor="validacao" href="#help-cobertura">Procedimento no manual</a></p></div>
-      <p><a id="manual-link" href="#ajuda">Abrir manual técnico no repositório local</a> (quando o relatório estiver na pasta original).</p>
+      <p><a id="manual-link" href="#ajuda">Abrir manual Utilização de mocks</a> (quando o relatório estiver na pasta original).</p>
       <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Utilização de mocks da Central BC. Esta ajuda permanece disponível offline.</p>
     </div>
   </section>
   <div id="endpoint-module" hidden>
-    <section class="section" id="endpoint-overview"><div class="section-head"><div><h2>Configuração de endpoints de mock</h2><p id="endpoint-status"></p></div></div><div class="overview" id="endpoint-metrics"></div></section>
-    <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
+    <section class="section" id="endpoint-overview"><div class="section-head"><div><h2>Indicadores</h2><p id="endpoint-status"></p></div></div><div class="overview" id="endpoint-metrics"></div></section>
+    <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e Endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
     <section class="section" id="endpoint-diagnostics"><div class="section-head"><div><h2>Cobertura e diagnósticos</h2><p>Erros, escopo organizacional e limitações de leitura.</p></div></div><div id="endpoint-alerts" class="alert-list"></div></section>
-    <section class="section" id="endpoint-references"><div class="section-head"><div><h2>Referências e orientações</h2><p>Revise os achados no contexto da Definition e das dependências.</p></div></div><div class="alert-list"><div class="alert"><strong>Correção de nomenclatura e escopo</strong><p>EMC-001: possível inconsistência quando há evidências internas sem declaração no nome. EMC-002 a EMC-006: confira presença e posição do identificador nos mocks declarados. EMC-007: revise a localização na estrutura definition(s)/API. EMC-008: confirme o modelType antes de interpretar a cobertura.</p></div><div class="alert"><strong>Validação estática</strong><p>Corrija somente na origem autorizada e exporte novamente. Nenhum resultado comprova execução ou disponibilidade. Propriedades informativas não são requisitos de nomenclatura.</p></div></div><p><a id="endpoint-manual-link" hidden href="#endpoint-references">Abrir manual de configuração de endpoints no repositório local</a></p></section>
+    <section class="section" id="endpoint-references"><div class="section-head"><div><h2>Diagnóstico e correção</h2><p>Revise os achados no contexto da Definition e das dependências.</p></div></div><div class="alert-list"><div class="alert"><strong>Correção de nomenclatura e escopo</strong><p>EMC-001: possível inconsistência quando há evidências internas sem declaração no nome. EMC-002 a EMC-006: confira presença e posição do identificador nos mocks declarados. EMC-007: revise a localização na estrutura definition(s)/API. EMC-008: confirme o modelType antes de interpretar a cobertura.</p></div><div class="alert"><strong>Validação estática</strong><p>Corrija somente na origem autorizada e exporte novamente. Nenhum resultado comprova execução ou disponibilidade. Propriedades informativas não são requisitos de nomenclatura.</p></div></div><p><a id="endpoint-manual-link" hidden href="#endpoint-references">Abrir manual de configuração de endpoints no repositório local</a></p></section>
   </div>
   <section id="composition-failures" class="section" hidden><h2>Falhas de execução</h2><div id="composition-alerts" class="alert-list"></div></section>
   <footer class="footer">Relatório de auditoria · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
