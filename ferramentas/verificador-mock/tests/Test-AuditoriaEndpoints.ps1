@@ -16,7 +16,7 @@ try {
     $api=Join-Path $definitions 'API\sub'
     $outside=Join-Path $definitions 'APIBackup'
     New-Item -ItemType Directory -Path $api,$outside -Force | Out-Null
-    $attributes=@(1..7 | ForEach-Object { '<ProductPolicyAttribute type="RESTEndpoint" name="MockOperation'+$_+'"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock/operation'+$_+'</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.responseBody"><Info>{"value":1}</Info></ProductBackendInfo></ProductPolicyAttribute>' })
+    $attributes=@(1..7 | ForEach-Object { '<ProductPolicyAttribute type="RESTEndpoint" name="MockOperation'+$_+'"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock/operation'+$_+'</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.httpMethod"><Info>post</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.contentType"><Info>json</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.serviceAction"><Info>create</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.responseBody"><Info>{"value":1}</Info></ProductBackendInfo></ProductPolicyAttribute>' })
     $attributes += '<ProductPolicyAttribute type="RESTEndpoint" name="OperationMock"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/operation</Info></ProductBackendInfo></ProductPolicyAttribute>'
     New-EndpointFixture (Join-Path $api 'UnrelatedZipName.zip') ('<Product name="MockSynthetic" modelType="api">'+($attributes -join '')+'</Product>')
     $result=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($definitions)
