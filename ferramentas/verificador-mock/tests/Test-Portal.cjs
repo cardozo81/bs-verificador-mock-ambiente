@@ -132,6 +132,33 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert(await page.locator('#endpoint-module').isVisible());
   assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: mock/);
   const metrics=await page.locator('#endpoint-metrics').textContent();
+  // Independently exercise all controls against the existing synthetic fixture.
+  const filterKeys=['directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
+  assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length);
+  const initialCount=await page.locator('#endpoint-results-count').textContent();
+  for(const key of filterKeys){
+    const control=page.locator('#endpoint-filter-'+key);
+    assert(await control.isVisible(),'Visible filter: '+key);
+    if(await control.evaluate(e=>e.tagName==='INPUT')){
+      await control.fill('xyz-no-match');
+      assert.match(await page.locator('#endpoint-results').textContent(),/Nenhum registro corresponde/);
+    }else{
+      const values=await control.locator('option').evaluateAll(options=>options.map(o=>o.value).filter(Boolean));
+      for(const value of values){
+        await control.selectOption(value);
+        assert(await page.locator('#endpoint-results .endpoint-definition').count()>0,'Filter option: '+key+' '+value);
+        assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
+      }
+    }
+    await page.locator('#endpoint-clear').click();
+    assert.equal(await control.inputValue(),'','Clear '+key);
+    assert.equal(await page.locator('#endpoint-results-count').textContent(),initialCount);
+  }
+  await page.locator('#endpoint-filter-definition').fill('MockSynthetic');
+  await page.locator('#endpoint-filter-path').fill('/mock/operation1');
+  assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),1);
+  assert.equal(await page.locator('#endpoint-results article.invoker').count(),1);
+  await page.locator('#endpoint-clear').click();
   await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
   assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),1);
   await page.locator('#endpoint-results .endpoint-definition summary').first().click();
