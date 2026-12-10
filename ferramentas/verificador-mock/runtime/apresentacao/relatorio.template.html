@@ -25,7 +25,7 @@
     <a href="#diretorios"><span class="nav-num">02</span>Diretórios</a>
     <a href="#definitions"><span class="nav-num">03</span>Definitions</a>
     <a href="#ajuda"><span class="nav-num">04</span>Ajuda e correção</a>
-    <div id="endpoint-nav" hidden><div class="nav-title">CONFIGURAÇÃO DE ENDPOINTS</div><a href="#endpoint-overview">Indicadores</a><a href="#endpoint-definitions">Definitions e endpoints</a><a href="#endpoint-diagnostics">Cobertura e diagnósticos</a></div>
+    <div id="endpoint-nav" hidden><div class="nav-title">CONFIGURAÇÃO DE ENDPOINTS</div><a href="#endpoint-overview">Indicadores</a><a href="#endpoint-definitions">Definitions e endpoints</a><a href="#endpoint-diagnostics">Cobertura e diagnósticos</a><a href="#endpoint-references">Referências</a></div>
   </nav>
   <div class="foot">Auditoria de configuração<br>Skye · análise estática<br>Uso interno</div>
 </aside>
@@ -92,6 +92,7 @@
     <section class="section" id="endpoint-overview"><div class="section-head"><div><h2>Configuração de endpoints de mock</h2><p id="endpoint-status"></p></div></div><div class="overview" id="endpoint-metrics"></div></section>
     <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
     <section class="section" id="endpoint-diagnostics"><div class="section-head"><div><h2>Cobertura e diagnósticos</h2><p>Erros, escopo organizacional e limitações de leitura.</p></div></div><div id="endpoint-alerts" class="alert-list"></div></section>
+    <section class="section" id="endpoint-references"><div class="section-head"><div><h2>Referências e orientações</h2><p>Revise os achados no contexto da Definition e das dependências.</p></div></div><div class="alert-list"><div class="alert"><strong>Correção de nomenclatura e escopo</strong><p>EMC-001 a EMC-006: confira presença e posição do identificador. EMC-007: revise a localização na estrutura definition(s)/API. EMC-008: confirme o modelType antes de interpretar a cobertura.</p></div><div class="alert"><strong>Validação estática</strong><p>Corrija somente na origem autorizada e exporte novamente. Nenhum resultado comprova execução ou disponibilidade. Propriedades informativas não são requisitos de nomenclatura.</p></div></div><p><a id="endpoint-manual-link" hidden href="#endpoint-references">Abrir manual de configuração de endpoints no repositório local</a></p></section>
   </div>
   <section id="composition-failures" class="section" hidden><h2>Falhas de execução</h2><div id="composition-alerts" class="alert-list"></div></section>
   <footer class="footer">Relatório de auditoria · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
@@ -419,6 +420,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  const e=report.endpoints;
  if(!e){setupNavigation();return;}
  get('endpoint-module').hidden=false;get('endpoint-nav').hidden=false;
+ if(report.manualHref==='../../../../../manuais/utilizacao-mocks/index.html'){const link=get('endpoint-manual-link');link.href='../../../../../manuais/configuracao-endpoints-mock/index.html#correcao';link.hidden=false;}
  get('endpoint-status').textContent='Identificador: '+e.mockIdentifier+' · '+e.executionStatus+' · descoberta '+e.discovery+'. Aderência estática não comprova funcionamento.';
  const c=e.counts;
  const card=(title,rows)=>{const n=add(node('article','card'),node('h3','group-title',title));for(const [k,v,cls] of rows)n.append(add(node('div','metric-row'),node('span','',k),node('strong',cls,v)));return n;};
