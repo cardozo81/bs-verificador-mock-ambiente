@@ -104,7 +104,7 @@
   </section>
   <div id="endpoint-module" hidden>
     <section class="section" id="endpoint-overview"><div class="section-head"><div><h2>Indicadores</h2><p id="endpoint-status"></p></div></div><div class="overview" id="endpoint-metrics"></div></section>
-    <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e Endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"></div><div class="filter-foot"><label><span class="label">Achados de configuração</span><select id="endpoint-findings"><option value="">Todos</option><option value="all">Somente erros e desvios</option><option value="Critico">Somente erros críticos</option><option value="DesvioLeve">Somente desvios leves</option></select></label></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
+    <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e Endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"><label><span class="label">Achados de configuração</span><select id="endpoint-findings"><option value="">Todos</option><option value="all">Somente erros e desvios</option><option value="Critico">Somente erros críticos</option><option value="DesvioLeve">Somente desvios leves</option></select></label></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
     <section class="section" id="endpoint-diagnostics"><div class="section-head"><div><h2>Cobertura e diagnósticos</h2><p>Erros, escopo organizacional e limitações de leitura.</p></div></div><div id="endpoint-alerts" class="alert-list"></div></section>
     <section class="section" id="endpoint-references"><div class="section-head"><div><h2>Diagnóstico e correção</h2><p>Revise os achados no contexto da Definition e das dependências.</p></div></div><div class="alert-list"><div class="alert"><strong>Correção de nomenclatura e escopo</strong><p>EMC (Endpoint Mock Configuration: E = Endpoint, M = Mock, C = Configuration) identifica as regras de configuração de endpoints de mock. EMC-001: erro crítico quando há evidências no nome RESTEndpoint ou no servicePath sem declaração no nome lógico da Definition. Corrija a declaração ou as evidências conforme a finalidade real. EMC-003: ausência do identificador no nome RESTEndpoint conhecido de mock declarado é erro crítico. EMC-005: ausência em servicePath é erro crítico. EMC-002, EMC-004 e EMC-006: posição inadequada é desvio leve. EMC-007: revise a localização na estrutura definition(s)/API. EMC-008: confirme o modelType antes de interpretar a cobertura.</p></div><div class="alert"><strong>Validação estática</strong><p>Corrija somente na origem autorizada e exporte novamente. Nenhum resultado comprova execução ou disponibilidade. Propriedades informativas não são requisitos de nomenclatura.</p></div></div><p><a id="endpoint-manual-link" hidden href="#endpoint-references">Abrir manual de configuração de endpoints no repositório local</a></p></section>
   </div>
@@ -117,6 +117,43 @@
 const $ = id => document.getElementById(id);
 const report = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
 const data = report.engine==='composicao' ? report.usage : report;
+// Rótulos de apresentação: valores do contrato e dados de origem permanecem intactos.
+const reportStatusLabels={ForaEscopo:'Fora do Escopo',Concluido:'Concluído',SemDados:'Sem dados',Parcial:'Parcial',Falha:'Falha'};
+const reportStateLabels={Presente:'Presente',Ausente:'Ausente',Vazio:'Vazio',Duplicado:'Duplicado',EstruturaDesconhecida:'Estrutura desconhecida',JSONInvalido:'JSON inválido',XMLInvalido:'XML inválido',JSONIndeterminado:'JSON indeterminado'};
+const reportScopeLabels={Utilizacao:'Utilização de mocks',Endpoints:'Configuração de endpoints de mock',Ambos:'Ambos'};
+const displayStatus=s=>reportStatusLabels[s]||'Situação não informada';
+const displayState=s=>reportStateLabels[s]||s||'Não informado';
+const displayScope=s=>reportScopeLabels[s]||'Não informado';
+const coverageLabels={
+ 'Arquivos analisados no escopo selecionado':'Arquivos analisados no escopo selecionado',
+ 'Parcial - erros de leitura ou diretorio':'Parcial — erros de leitura ou diretório',
+ 'Nenhum ZIP analisado - sem evidencia de aderencia':'Nenhum ZIP analisado — sem evidência de aderência',
+ 'ZIPs analisados; ha diretorios vazios - revisar cobertura esperada':'ZIPs analisados; há diretórios vazios — revisar cobertura esperada'
+};
+function displayHistory(s){
+ const text=String(s??'');
+ const labels={'Historico ausente':'Histórico ausente','Alteracao de DefaultValue nao encontrada':'Alteração de DefaultValue não encontrada','Historico consultado':'Histórico consultado','Divergencia: historico diferente da definicao atual':'Divergência: histórico diferente da Definition atual','Nao consultado: valor vazio':'Não consultado: valor vazio'};
+ if(Object.prototype.hasOwnProperty.call(labels,text))return labels[text];
+ return text.replace(/^Erro ao consultar historico: /,'Erro ao consultar histórico: ').replace(/^(Erro ao consultar histórico: Editor\/History\.log excede o limite de \d+ MiB \(tamanho declarado: \d+ bytes\)\. Aumente -HistoryMaxMiB na )proxima execucao, se autorizado \(maximo 512 MiB\)\.$/,'$1próxima execução, se autorizado (máximo 512 MiB).');
+}
+function displayGuidance(s){
+ const text=String(s??'');
+ const labels={'Nome da Definition nao identificado.':'Nome da Definition não identificado.','Finalidade nao identificada.':'Finalidade não identificada.','servicePath ausente ou vazio; evidencia incompleta.':'servicePath ausente ou vazio; evidência incompleta.','Nome RESTEndpoint nao identificado.':'Nome do RESTEndpoint não identificado.','Configuracao critica: nome da Definition sem identificador de mock, mas existem evidencias no nome RESTEndpoint ou servicePath. Corrija a declaracao ou as evidencias conforme a finalidade real.':'Configuração crítica: nome da Definition sem identificador de mock, mas existem evidências no nome RESTEndpoint ou servicePath. Corrija a declaração ou as evidências conforme a finalidade real.'};
+ if(Object.prototype.hasOwnProperty.call(labels,text))return labels[text];
+ return text.replace(/^(Posicione '.*' no )inicio\.$/,'$1início.');
+}
+function displayDiagnostic(s){
+ const text=String(s??'');
+ const labels={'EMC-008: modelType missing; eligibility undetermined.':'EMC-008: modelType ausente; elegibilidade indeterminada.','EMC-008: non-api Definition inside API.':'EMC-008: Definition de tipo diferente de API dentro de API.','No supported RESTEndpoint found.':'Nenhum RESTEndpoint reconhecido foi encontrado.','EMC-008: structural read failed.':'EMC-008: falha na leitura estrutural.','Definition exceeds 32 MiB safety limit.':'A Definition excede o limite de segurança de 32 MiB.','Expected exactly one root Definition_*.xml.':'Esperado exatamente um Definition_*.xml na raiz.','Invalid main XML internal path.':'Caminho interno do XML principal inválido.','Unrecognized root element.':'Elemento raiz não reconhecido.','Ambiguous package entry.':'Entrada ambígua no pacote.'};
+ if(Object.prototype.hasOwnProperty.call(labels,text))return labels[text];
+ return text.replace(/^(EMC-008: RESTEndpoint #\d+) name missing\.$/,'$1: nome ausente.')
+  .replace(/^(EMC-008: RESTEndpoint #\d+) servicePath incomplete \(([^)]+)\)\.$/,(_,prefix,state)=>prefix+': servicePath incompleto ('+displayState(state)+').')
+  .replace(/^(EMC-008: )?Missing or empty (Product\/@\w+)$/,(_,prefix,field)=>(prefix||'')+field+' ausente ou vazio')
+  .replace(/^(servicePath|httpMethod|contentType|serviceAction|responseBody) : (Ausente|Vazio|Duplicado|EstruturaDesconhecida)$/,(_,key,state)=>key+': '+displayState(state))
+  .replace(/^Limited scope: root inside API; siblings outside root are not checked: /,'Escopo limitado: raiz dentro de API; diretórios irmãos fora da raiz não são verificados: ')
+  .replace(/^(EMC-008: )?Anomalous internal path: /,(_,prefix)=>(prefix||'')+'Caminho interno anômalo: ')
+  .replace(/^(EMC-008: )?Ambiguous internal path: /,(_,prefix)=>(prefix||'')+'Caminho interno ambíguo: ');
+}
 // One floating tooltip for both modules. Text only; never interpret findings as HTML.
 const reportTip=document.createElement('div');reportTip.id='report-tooltip';reportTip.role='tooltip';reportTip.hidden=true;document.body.append(reportTip);
 let tipOwner=null,tipTimer;
@@ -156,7 +193,7 @@ window.addEventListener('scroll',e=>{
 },{passive:true,capture:true});
 
 if(data){
-$('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(data.coverage||'Não informada');
+$('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(coverageLabels[data.coverage]||data.coverage||'Não informada');
 if(data.counts.DefinitionsRead===0) $('coverage').append(document.createTextNode(' · Nenhuma Definition lida; sem evidência de aderência.'));
 const allowedManualLinks=['../../../../../manuais/utilizacao-mocks/index.html','../../../manuais/utilizacao-mocks/index.html'];
 if(allowedManualLinks.includes(data.manualHref)) {
@@ -340,7 +377,7 @@ function buildDefinition(d, folderIndex, group) {
     if(d.value!==d.visibleValue||d.value==='') grid.append(detail('Default value original',el('pre','',d.value),true));
     if(d.explanation) grid.append(detail('Interpretação do default value',d.invalidValue?issueTag(d.explanation,'warn','Default value inválido',helpText('valor')):el('p','',d.explanation),true));
     if(d.status==='Mock ativo') {
-      grid.append(textDetail('Usuário da última alteração',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',d.counts.HistoryWarnings?issueTag(d.historyStatus,'warn','Aviso de histórico',helpText('historico')):el('p','',d.historyStatus),true));
+      grid.append(textDetail('Usuário da última alteração',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',d.counts.HistoryWarnings?issueTag(displayHistory(d.historyStatus),'warn','Aviso de histórico',helpText('historico')):el('p','',displayHistory(d.historyStatus)),true));
     }
   }
   if(d.locationErrors.length) {
@@ -455,7 +492,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  const alert=(title,text,cls='warning')=>add(node('div','alert '+cls),node('strong','',title),node('p','',text));
  get('environment').textContent=report.environment;
  document.querySelector('.top h1').textContent='Auditoria de Mocks — '+(report.scope==='Ambos'?'Utilização de mocks e Configuração de endpoints de mock':'Configuração de endpoints de mock');
- document.querySelector('.top p').textContent='Escopo '+report.scope+' · '+report.executionStatus+' · análise estática, sem execução de serviços.';
+ document.querySelector('.top p').textContent='Escopo: '+displayScope(report.scope)+' · '+displayStatus(report.executionStatus)+' · análise estática, sem execução de serviços.';
  if(data){const p=document.querySelector('#ajuda .section-head p');if(p)p.textContent='Ajuda do motor de utilização; consulte também os achados de configuração de endpoints.';}
  if(!data){
   for(const id of ['visao','diretorios','definitions','ajuda','meta','execution-summary','coverage','usage-nav-title'])get(id).hidden=true;
@@ -464,7 +501,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  if(report.failures.length){
   get('composition-failures').hidden=false;
   const failureLink=node('a','','Falhas de execução');failureLink.href='#composition-failures';document.querySelector('.sidebar nav').append(failureLink);
-  for(const f of report.failures)get('composition-alerts').append(alert(f.engine,f.message,''));
+  for(const f of report.failures)get('composition-alerts').append(alert(f.engine==='utilizacao'?'Utilização de mocks':f.engine==='endpoints'?'Configuração de endpoints de mock':f.engine,displayDiagnostic(f.message),''));
  }
  function setupNavigation(){
   const links=[...document.querySelectorAll('.sidebar nav a')].filter(a=>!a.hidden&&!a.closest('[hidden]'));
@@ -478,7 +515,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  if(!e){setupNavigation();return;}
  get('endpoint-module').hidden=false;get('endpoint-nav').hidden=false;
  if(report.manualHref==='../../../../../manuais/utilizacao-mocks/index.html'){const link=get('endpoint-manual-link');link.href='../../../../../manuais/configuracao-endpoints-mock/index.html#correcao';link.hidden=false;}
- get('endpoint-status').textContent='Identificador: '+e.mockIdentifier+' · '+e.executionStatus+' · descoberta '+e.discovery+'. Aderência estática não comprova funcionamento.';
+ get('endpoint-status').textContent='Identificador: '+e.mockIdentifier+' · '+displayStatus(e.executionStatus)+' · descoberta '+e.discovery.toLocaleLowerCase('pt-BR')+'. Aderência estática não comprova funcionamento.';
  const c=e.counts;
  const card=(title,rows)=>{const n=add(node('article','card'),node('h3','group-title',title));for(const [k,v,cls] of rows)n.append(add(node('div','metric-row'),node('span','',k),node('strong',cls,v)));return n;};
  get('endpoint-metrics').append(
@@ -490,12 +527,12 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  const alerts=get('endpoint-alerts');
  alerts.append(alert('Cobertura',e.coverage.partial?'Parcial: verifique as falhas e diagnósticos.':'Limitada às raízes autorizadas; nenhum endpoint foi executado.'));
  for(const r of e.coverage.configuredRoots)alerts.append(alert('Raiz configurada',r));
- for(const w of e.warnings)alerts.append(alert('Aviso',w));
- for(const er of e.errors)alerts.append(alert('Erro de leitura ou diretório',er.path+' · '+er.message,''));
+ for(const w of e.warnings)alerts.append(alert('Aviso',displayDiagnostic(w)));
+ for(const er of e.errors)alerts.append(alert('Erro de leitura ou diretório',er.path+' · '+displayDiagnostic(er.message),''));
  const rows=[];
  for(const folder of e.folders)for(const d of folder.definitions){
-  for(const f of d.findings||[])if(f.rule==='EMC-007')alerts.append(alert('Erro de escopo · '+d.name,folder.path+' · '+f.guidance,''));
-  for(const w of d.warnings||[])alerts.append(alert('Definition: '+(d.name||'Não identificado')+' — ZIP: '+(d.zipName||d.zip.split(/[\\/]/).pop()),w));
+  for(const f of d.findings||[])if(f.rule==='EMC-007')alerts.append(alert('Erro de escopo · '+d.name,folder.path+' · '+displayGuidance(f.guidance),''));
+  for(const w of d.warnings||[])alerts.append(alert('Definition: '+(d.name||'Não identificado')+' — ZIP: '+(d.zipName||d.zip.split(/[\\/]/).pop()),displayDiagnostic(w)));
   if(d.endpoints.length)for(const ep of d.endpoints)rows.push({folder,d,ep});
   else if(d.read||d.eligible||d.error||(d.findings||[]).length||d.status==='Parcial')rows.push({folder,d,ep:null});
  }
@@ -511,11 +548,11 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  for(const [key,title,value] of fields){
   const input=node(['definition','endpoint','path'].includes(key)?'input':'select');
   if(input.tagName==='INPUT'){input.type='search';input.placeholder='Pesquisar';}
-  else{input.append(node('option','','Todos'));input.firstChild.value='';for(const v of [...new Set(rows.map(value).filter(x=>x!==null&&x!==undefined&&x!==''))].sort()){const o=node('option','',key==='purpose'?purposeLabel(v):severity[v]?severityLabel(v):v);o.value=v;input.append(o);}}
+  else{input.append(node('option','','Todos'));input.firstChild.value='';for(const v of [...new Set(rows.map(value).filter(x=>x!==null&&x!==undefined&&x!==''))].sort()){const o=node('option','',key==='purpose'?purposeLabel(v):['classification','definitionClass','endpointClass','pathClass'].includes(key)?severityLabel(v):key==='format'?displayState(v):v);o.value=v;input.append(o);}}
   input.id='endpoint-filter-'+key;controls.set(key,input);get('endpoint-filters').append(add(node('label'),node('span','label',title),input));
  }
- const findingTag=(value,f)=>{const cls=severity[f?.classification]?.[1];return cls==='danger'||cls==='warn'?issueTag(value,cls,f.rule+' · '+severityLabel(f.classification),f.guidance):node('span','',value??'Não informado');};
- const evidenceCheck=(d,ep,key,check)=>{const evidence=(d.evidence||[]).find(x=>x.endpointIndex===ep.endpointIndex&&x.property===key);return d.purpose==='PossivelInconsistencia'&&evidence?{classification:d.nameCheck.classification,rule:d.nameCheck.rule,guidance:'Evidência interna: '+key+' contém o identificador. '+d.nameCheck.guidance}:check;};
+ const findingTag=(value,f)=>{const cls=severity[f?.classification]?.[1];return cls==='danger'||cls==='warn'?issueTag(value,cls,f.rule+' · '+severityLabel(f.classification),displayGuidance(f.guidance)):node('span','',value??'Não informado');};
+ const evidenceCheck=(d,ep,key,check)=>{const evidence=(d.evidence||[]).find(x=>x.endpointIndex===ep.endpointIndex&&x.property===key);return d.purpose==='PossivelInconsistencia'&&evidence?{classification:d.nameCheck.classification,rule:d.nameCheck.rule,guidance:'Evidência interna: '+key+' contém o identificador. '+displayGuidance(d.nameCheck.guidance)}:check;};
  const findingField=(k,v,f)=>add(node('div'),node('span','label',k),add(node('p'),findingTag(v,f)));
  function copyText(text,status){
   const prior=status.parentElement.querySelector('textarea[data-copy-fallback]');if(prior)prior.remove();
@@ -538,9 +575,9 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
   return out;
  }
  function renderBody(ep){
-  const property=ep.properties.responseBody,box=node('details','service');box.append(node('summary','','ResponseBody · '+(ep.responseFormat||property.state)));
+  const property=ep.properties.responseBody,box=node('details','service');box.append(node('summary','','ResponseBody · '+displayState(ep.responseFormat||property.state)));
   let built=false;
-  box.addEventListener('toggle',()=>{if(!box.open||built)return;built=true;if(property.state!=='Presente'){box.append(node('p','note','Estado: '+property.state));return;}
+  box.addEventListener('toggle',()=>{if(!box.open||built)return;built=true;if(property.state!=='Presente'){box.append(node('p','note','Estado: '+displayState(property.state)));return;}
    const raw=String(property.value),toolbar=node('div','filter-foot'),status=node('span','note'),search=node('input'),pre=node('pre','endpoint-code'),original=node('button','','Original'),formatted=node('button','','Formatado'),copyOriginal=node('button','','Copiar original'),copyFormatted=node('button','','Copiar formatado');search.type='search';search.placeholder='Pesquisar no conteúdo';search.setAttribute('aria-label','Pesquisar no responseBody');status.setAttribute('aria-live','polite');
    // XML mixed content and significant whitespace are never rewritten. JSON formatting is bounded.
    let canFormat=ep.responseFormat==='JSON'&&raw.length<=1000000;
@@ -572,8 +609,8 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
   get('endpoint-results-count').textContent=selected.length+' registro(s) de '+rows.length+'; totais globais preservados.';
   const target=get('endpoint-results');hideReportTip();target.replaceChildren();const grouped=new Map();
   for(const r of selected){if(!grouped.has(r.d))grouped.set(r.d,[]);grouped.get(r.d).push(r);}
-  for(const [d,group] of grouped){const box=node('details','definition endpoint-definition');box.append(add(node('summary'),node('span','def-name',d.name||'Não identificado'),badge(d.classification),node('span','muted',d.status)));const body=node('div','def-body');body.append(add(node('div','detail-grid'),findingField('Diretório',group[0].folder.path,(d.findings||[]).find(f=>f.rule==='EMC-007')),label('Tipo da Definition',d.modelType||'Indeterminado'),label('Finalidade da Definition',purposeLabel(d.purpose)),label('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),label('Caminho do arquivo ZIP',d.zip),findingField('Nome da Definition',d.name||'Não identificado',d.nameCheck),label('Nome — classificação',severityLabel(d.nameCheck?.classification))));if(d.error)body.append(alert('Erro de leitura',d.error,''));
-   for(const {ep} of group){if(!ep)continue;const panel=node('article','invoker');panel.append(add(node('div','section-head'),add(node('h3'),findingTag(ep.name||'(sem nome)',evidenceCheck(d,ep,'name',ep.nameCheck))),badge(ep.classification)));const grid=node('div','detail-grid');grid.append(label('Tipo',ep.type),label('Nome — classificação',severityLabel(ep.nameCheck.classification)),label('servicePath — classificação',severityLabel(ep.pathCheck.classification)));for(const key of ['servicePath','httpMethod','contentType','serviceAction']){const p=ep.properties[key];grid.append(key==='servicePath'?findingField(key,p.state==='Presente'?p.value:p.state,evidenceCheck(d,ep,'servicePath',ep.pathCheck)):label(key,p.state==='Presente'?p.value:p.state));}panel.append(grid);for(const diagnostic of ep.diagnostics||[])panel.append(node('p','note',diagnostic));panel.append(renderBody(ep));body.append(panel);}
+  for(const [d,group] of grouped){const box=node('details','definition endpoint-definition');box.append(add(node('summary'),node('span','def-name',d.name||'Não identificado'),badge(d.classification),node('span','muted',displayStatus(d.status))));const body=node('div','def-body');body.append(add(node('div','detail-grid'),findingField('Diretório',group[0].folder.path,(d.findings||[]).find(f=>f.rule==='EMC-007')),label('Tipo da Definition',d.modelType||'Indeterminado'),label('Finalidade da Definition',purposeLabel(d.purpose)),label('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),label('Caminho do arquivo ZIP',d.zip),findingField('Nome da Definition',d.name||'Não identificado',d.nameCheck),label('Nome — classificação',severityLabel(d.nameCheck?.classification))));if(d.error)body.append(alert('Erro de leitura',displayDiagnostic(d.error),''));
+   for(const {ep} of group){if(!ep)continue;const panel=node('article','invoker');panel.append(add(node('div','section-head'),add(node('h3'),findingTag(ep.name||'(sem nome)',evidenceCheck(d,ep,'name',ep.nameCheck))),badge(ep.classification)));const grid=node('div','detail-grid');grid.append(label('Tipo',ep.type),label('Nome — classificação',severityLabel(ep.nameCheck.classification)),label('servicePath — classificação',severityLabel(ep.pathCheck.classification)));for(const key of ['servicePath','httpMethod','contentType','serviceAction']){const p=ep.properties[key];grid.append(key==='servicePath'?findingField(key,p.state==='Presente'?p.value:displayState(p.state),evidenceCheck(d,ep,'servicePath',ep.pathCheck)):label(key,p.state==='Presente'?p.value:displayState(p.state)));}panel.append(grid);for(const diagnostic of ep.diagnostics||[])panel.append(node('p','note',displayDiagnostic(diagnostic)));panel.append(renderBody(ep));body.append(panel);}
    box.append(body);target.append(box);}
   if(!selected.length)target.append(node('p','empty',rows.length?'Nenhum registro corresponde aos filtros.':'Não há dados auditáveis neste escopo.'));
  }

@@ -197,7 +197,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   // Visual labels must not expose internal classification enums.
   for(const card of await page.locator('#endpoint-results .endpoint-definition').all()){
     const summary=await card.locator('summary').first().textContent();
-    assert(!/DesvioLeve|Critico/.test(summary),'Visual classification vocabulary');
+    assert(!/DesvioLeve|Critico|ForaEscopo|Concluido|SemDados/.test(summary),'Visual classification vocabulary');
     const details=await card.locator('.detail-grid').first().textContent();
     assert(!/DesvioLeve|Critico/.test(details),'Visual detail classification vocabulary');
     for(const label of ['Nome da Definition','Tipo da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(details.includes(label),'Endpoint identity label: '+label);
@@ -232,8 +232,12 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(await page.locator('#report-tooltip').textContent(),/EMC-001/);
   await page.keyboard.press('Escape');
   await page.locator('#endpoint-clear').click();
+  assert(await page.locator('#endpoint-results .endpoint-definition > summary').filter({hasText:'Fora do Escopo'}).count()>0,'Localized out-of-scope status');
   const findingFilter=page.locator('#endpoint-findings');
   assert(await findingFilter.isVisible());
+  assert.equal(await findingFilter.locator('xpath=../..').getAttribute('id'),'endpoint-filters');
+  const filterStyle=el=>{const s=getComputedStyle(el);return [s.height,s.padding,s.borderRadius,s.borderColor,s.fontSize];};
+  assert.deepEqual(await findingFilter.evaluate(filterStyle),await page.locator('#endpoint-filter-purpose').evaluate(filterStyle),'Shared filter style');
   for(const mode of ['all','Critico','DesvioLeve']){
     await findingFilter.selectOption(mode);
     assert(await page.locator('#endpoint-results .endpoint-definition').count()>0,'Finding filter: '+mode);
@@ -243,7 +247,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.locator('#endpoint-clear').click();
   assert.equal(await findingFilter.inputValue(),'');
   const filterKeys=['purpose','directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
-  assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length);
+  assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length+1);
   const initialCount=await page.locator('#endpoint-results-count').textContent();
   for(const key of filterKeys){
     const control=page.locator('#endpoint-filter-'+key);
