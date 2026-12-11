@@ -57,7 +57,7 @@ try {
     }
     New-EndpointFixture (Join-Path $api 'ambiguous.zip') '<Product name="NoIdentifier" modelType="api"><ProductPolicyAttribute name="MockEndpoint" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/other</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
     $ambiguous=Get-EndpointDefinitionResult (Join-Path $api 'ambiguous.zip') 'mock'
-    Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001') 'Internal evidence triggers EMC-001 even with ambiguous path'
+    Assert-EndpointTest ($ambiguous.nameCheck.rule -eq 'EMC-001' -and $ambiguous.nameCheck.classification -eq 'Critico' -and $ambiguous.classification -eq 'Critico') 'Internal evidence triggers EMC-001 even with ambiguous path'
     Assert-EndpointTest ($ambiguous.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Duplicate property'
     Assert-EndpointTest ($ambiguous.endpoints[0].classification -eq 'Indeterminado') 'Ambiguous path cannot be adherent'
     # Isolated matrix: no interference with integrated fixture counts.
@@ -99,7 +99,7 @@ try {
             if($case.name.StartsWith('Mock',[StringComparison]::OrdinalIgnoreCase)){
                 Assert-EndpointTest ($actual.purpose -eq 'MockDeclarado' -and $actual.endpoints[0].nameCheck.rule -eq 'EMC-004' -and $actual.endpoints[0].pathCheck.rule -eq 'EMC-006') 'Independent prefix findings for declared mock'
             }else{
-                Assert-EndpointTest ($actual.purpose -eq 'PossivelInconsistencia' -and $actual.nameCheck.rule -eq 'EMC-001' -and $actual.nameCheck.classification -eq 'DesvioLeve') 'Undeclared mock evidence is a minor inconsistency'
+                Assert-EndpointTest ($actual.purpose -eq 'PossivelInconsistencia' -and $actual.nameCheck.rule -eq 'EMC-001' -and $actual.nameCheck.classification -eq 'Critico' -and $actual.classification -eq 'Critico' -and @($actual.findings | Where-Object {$_.rule -eq 'EMC-001'}).Count -eq 1) 'Undeclared mock evidence is one critical Definition finding'
                 Assert-EndpointTest ($actual.evidence.Count -eq 2 -and $actual.endpoints[0].findings.Count -eq 0 -and $actual.endpoints[0].classification -eq 'NaoAplicavel') 'Both evidence values retained without imposing mock prefix rules'
             }
         }else{Assert-EndpointTest ($actual.endpoints.Count -eq 0) 'Ineligible API must not be audited internally'}
@@ -134,9 +134,9 @@ try {
     New-Item -ItemType Directory -Path $purposeRoot -Force | Out-Null
     $casesPurpose=@(
         @{name='Ordinary';endpoint='Operation';route='/operation';purpose='ApiConvencional';severity='NaoAplicavel';evidence=0},
-        @{name='NameEvidence';endpoint='MockOperation';route='/operation';purpose='PossivelInconsistencia';severity='DesvioLeve';evidence=1},
-        @{name='PathEvidence';endpoint='Operation';route='/mock';purpose='PossivelInconsistencia';severity='DesvioLeve';evidence=1},
-        @{name='BothEvidence';endpoint='MockOperation';route='/mock';purpose='PossivelInconsistencia';severity='DesvioLeve';evidence=2},
+        @{name='NameEvidence';endpoint='MockOperation';route='/operation';purpose='PossivelInconsistencia';severity='Critico';evidence=1},
+        @{name='PathEvidence';endpoint='Operation';route='/mock';purpose='PossivelInconsistencia';severity='Critico';evidence=1},
+        @{name='BothEvidence';endpoint='MockOperation';route='/mock';purpose='PossivelInconsistencia';severity='Critico';evidence=2},
         @{name='MockGood';endpoint='MockOperation';route='/mock';purpose='MockDeclarado';severity='Aderente';evidence=2},
         @{name='MockMinor';endpoint='Operation';route='/mock';purpose='MockDeclarado';severity='DesvioLeve';evidence=1},
         @{name='MockCritical';endpoint='MockOperation';route='/operation';purpose='MockDeclarado';severity='Critico';evidence=1},
@@ -159,7 +159,7 @@ try {
     Assert-EndpointTest ($pc.conventionalApis -eq 1 -and $pc.declaredMocks -eq 5 -and $pc.possibleInconsistencies -eq 3 -and $pc.undeterminedPurpose -eq 0) 'Purpose counts reconcile'
     Assert-EndpointTest ($pc.endpointsFound -eq 10 -and $pc.mockEndpoints -eq 6 -and $pc.notApplicableEndpoints -eq 4) 'Endpoint applicability counts reconcile'
     Assert-EndpointTest (($pc.adherentEndpoints+$pc.minorEndpoints+$pc.criticalEndpoints+$pc.undeterminedEndpoints+$pc.notApplicableEndpoints) -eq $pc.endpointsFound) 'Endpoint classification totals reconcile'
-    Assert-EndpointTest ($pc.adherentEndpoints -eq 2 -and $pc.minorEndpoints -eq 1 -and $pc.criticalEndpoints -eq 3 -and $pc.minorFindings -eq 5 -and $pc.criticalFindings -eq 3) 'Independent findings and severity counts'
+    Assert-EndpointTest ($pc.adherentEndpoints -eq 2 -and $pc.minorEndpoints -eq 1 -and $pc.criticalEndpoints -eq 3 -and $pc.minorFindings -eq 2 -and $pc.criticalFindings -eq 6) 'Independent findings and severity counts'
     # Residual structural cases; keep outside the reconciliation fixture root.
     $edgeRoot=Join-Path $temporary 'purpose-edge\definitions\API'
     New-Item -ItemType Directory -Path $edgeRoot -Force | Out-Null

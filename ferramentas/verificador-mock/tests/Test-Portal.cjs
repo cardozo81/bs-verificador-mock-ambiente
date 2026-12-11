@@ -75,9 +75,9 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await trigger.click();
   await term.getByRole('link',{name:'Ver glossário'}).click();
   await page.waitForURL('**/glossario/index.html#*');
-  const expectedTerms=49;
+  const expectedTerms=58;
   assert.equal(await page.locator('#termos article').count(),expectedTerms);
-  for(const id of ['finalidade-mock','nao-aplicavel']) assert.equal(await page.locator('#'+id).count(),1,'New glossary term: '+id);
+  for(const id of ['finalidade-mock','nao-aplicavel','emc','xml','uuid','url','json','yaml','html','ci','bom']) assert.equal(await page.locator('#'+id).count(),1,'New glossary term: '+id);
   const termSearch=page.getByRole('searchbox',{name:'Pesquisar termos'});
   await termSearch.fill('atributo');
   assert(await page.locator('#termos article:visible').count()>0);
@@ -200,7 +200,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   // Independently exercise all controls against the existing synthetic fixture.
   const criticalTag=page.locator('#endpoint-results .field-alert.danger').first();
   const minorTag=page.locator('#endpoint-results .field-alert.warn').first();
-  for(const [tag,expected] of [[criticalTag,/EMC-00[57]/],[minorTag,/EMC-00[12346]/]]){
+  for(const [tag,expected] of [[criticalTag,/EMC-00[157]/],[minorTag,/EMC-00[2346]/]]){
     const parent=tag.locator('xpath=ancestor::details[contains(@class,"endpoint-definition")][1]');
     await parent.evaluate(el=>el.open=true);
     await tag.scrollIntoViewIfNeeded();
@@ -218,10 +218,12 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   const suspect=page.locator('#endpoint-results .endpoint-definition').first();
   await suspect.locator('summary').first().click();
   assert.match(await suspect.textContent(),/Possível inconsistência/);
-  const evidenceTag=suspect.locator('article.invoker .field-alert.warn').first();
+  assert.match(await suspect.locator('summary').first().textContent(),/Erro crítico/);
+  const evidenceTag=suspect.locator('article.invoker .field-alert.danger').first();
   await evidenceTag.focus();
   await page.locator('#report-tooltip:visible').waitFor();
   assert.match(await page.locator('#report-tooltip').textContent(),/Evidência interna/);
+  assert.match(await page.locator('#report-tooltip').textContent(),/EMC-001/);
   await page.keyboard.press('Escape');
   await page.locator('#endpoint-clear').click();
   const filterKeys=['purpose','directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];

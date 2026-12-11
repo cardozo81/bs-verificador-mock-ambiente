@@ -88,11 +88,13 @@ O relatório primário, derivado da antiga V2, é a única saída gerada e não 
 
 ## Configuração de endpoints (EMC)
 
+EMC significa **Endpoint Mock Configuration** (E = Endpoint, M = Mock, C = Configuration; configuração de endpoints de mock). É o prefixo dos códigos das regras deste motor.
+
 Somente Product/@modelType igual a api, sem distinção de maiúsculas, determina elegibilidade técnica. O nome lógico vem exclusivamente de Product/@name. API é tipo técnico; mock é finalidade. O identificador configurável é literal e comparado sem distinção de maiúsculas.
 
 | Regra | Aplicação | Resultado |
 |---|---|---|
-| EMC-001 | API sem identificador no nome, com evidência interna no nome RESTEndpoint ou servicePath | Desvio leve; possível inconsistência, sem impor regras de mock aos outros endpoints |
+| EMC-001 | API sem identificador no nome, com evidência interna no nome RESTEndpoint ou servicePath | Crítico; inconsistência grave de configuração da Definition, sem impor regras de mock aos outros endpoints |
 | EMC-002 | Mock declarado com identificador fora do início do nome lógico | Desvio leve |
 | EMC-003 | Mock declarado com nome RESTEndpoint sem identificador | Desvio leve |
 | EMC-004 | Mock declarado com identificador fora do início do nome RESTEndpoint | Desvio leve |
@@ -100,6 +102,8 @@ Somente Product/@modelType igual a api, sem distinção de maiúsculas, determin
 | EMC-006 | Mock declarado com identificador fora do início da rota após a barra estrutural | Desvio leve |
 | EMC-007 | Nome lógico com identificador fora de definition(s)/API | Crítico, independente de elegibilidade |
 | EMC-008 | Diagnóstico estrutural ou de enquadramento | Limitação de cobertura, não novo crítico |
+
+EMC-001 é um único achado crítico por Definition com nome lógico conhecido sem o identificador e evidência em pelo menos um nome RESTEndpoint ou servicePath reconhecido. As evidências individuais são preservadas; a finalidade continua `PossivelInconsistencia` e não se transformam os demais endpoints em mocks declarados. Nome lógico ausente permanece diagnóstico de cobertura. A correção deve respeitar a finalidade real: declarar corretamente o mock ou remover a indicação indevida de mock.
 
 APIs convencionais, sem declaração nem evidências internas, não são mocks aderentes ou não aderentes. Evidências são propriedades estruturadas de RESTEndpoint (nome e servicePath), não ocorrências em ZIP, comentários ou responseBody. Identidade ausente e propriedades ambíguas não comprovam aderência; estados ausente, vazio e ambíguo são preservados. A ausência de nome RESTEndpoint é indeterminada. Achados independentes são preservados; crítico prevalece sobre indeterminado, que prevalece sobre desvio leve. A classificação Não aplicável não representa aderência. A organização de diretórios e as regras de utilização permanecem independentes. Nenhuma classificação comprova funcionamento.
 

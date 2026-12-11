@@ -2,7 +2,7 @@
 window.BC_TERMOS = [
   {
     "id": "bc",
-    "nome": "Business Canvas",
+    "nome": "Business Canvas (BC)",
     "resumo": "Interface de configuração do Skye.",
     "detalhe": "Ambiente de modelagem e configuração. Este manual não comprova o comportamento de versões específicas.",
     "link": "manuais/utilizacao-mocks/index.html#fundamentos"
@@ -73,7 +73,7 @@ window.BC_TERMOS = [
   {
     "id": "httpinvoker",
     "nome": "HTTPInvoker",
-    "resumo": "Delegate de chamada HTTP.",
+    "resumo": "Delegate de chamada HTTP (Hypertext Transfer Protocol; protocolo de transferência de hipertexto).",
     "detalhe": "Service > URL contém a expressão condicional e os destinos.",
     "link": "manuais/utilizacao-mocks/index.html#httpinvoker"
   },
@@ -179,7 +179,7 @@ window.BC_TERMOS = [
     "id": "critico",
     "nome": "Erro crítico",
     "resumo": "Ocorrência crítica sinalizada pelo motor.",
-    "detalhe": "Pode existir com código de saída zero; revisar classificação e contexto.",
+    "detalhe": "Pode existir com código de saída zero; revisar classificação e contexto. No motor de endpoints, EMC-001, EMC-005 e EMC-007 são críticos.",
     "link": "manuais/utilizacao-mocks/index.html#erros"
   },
   {
@@ -213,7 +213,7 @@ window.BC_TERMOS = [
   {
     "id": "restendpoint",
     "nome": "RESTEndpoint",
-    "resumo": "Tipo de atributo que configura um endpoint REST.",
+    "resumo": "Tipo de atributo que configura um endpoint REST (Representational State Transfer; transferência de estado representacional).",
     "detalhe": "Único tipo auditável no motor de configuração atual.",
     "link": "manuais/configuracao-endpoints-mock/index.html#propriedades"
   },
@@ -249,14 +249,14 @@ window.BC_TERMOS = [
     "id": "desvio-leve",
     "nome": "Desvio leve",
     "resumo": "Achado de menor severidade, conforme a regra e a finalidade.",
-    "detalhe": "Inclui posição inadequada, ausência do identificador no nome RESTEndpoint de mock declarado ou possível inconsistência EMC-001. Não prova funcionamento.",
+    "detalhe": "Inclui posição inadequada ou ausência do identificador no nome RESTEndpoint de mock declarado (EMC-002, 003, 004 e 006). EMC-001 é crítico. Não prova funcionamento.",
     "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
   },
   {
     "id": "finalidade-mock",
     "nome": "Finalidade de mock",
     "resumo": "Contexto negocial distinto do tipo técnico API.",
-    "detalhe": "Declarada pelo nome lógico; evidências internas sem declaração indicam possível inconsistência. Ausência de evidências em inspeção suficiente identifica API convencional.",
+    "detalhe": "Declarada pelo nome lógico; evidências no nome RESTEndpoint ou servicePath sem declaração no nome lógico conhecido constituem erro crítico EMC-001. Ausência de evidências em inspeção suficiente identifica API convencional.",
     "link": "manuais/configuracao-endpoints-mock/index.html#escopo"
   },
   {
@@ -290,7 +290,7 @@ window.BC_TERMOS = [
   {
     "id": "api",
     "nome": "API",
-    "resumo": "Modelo técnico elegível ao motor de endpoints.",
+    "resumo": "API (Application Programming Interface; interface de programação de aplicações). Modelo técnico elegível ao motor de endpoints.",
     "detalhe": "Nem toda API é mock; a finalidade depende do nome lógico e das evidências internas.",
     "link": "manuais/configuracao-endpoints-mock/index.html#escopo"
   },
@@ -342,5 +342,68 @@ window.BC_TERMOS = [
     "resumo": "Situação da execução, distinta das severidades negociais.",
     "detalhe": "Conclusão ou ausência de falha operacional não implica aderência; cobertura parcial ou ausência de dados exige avaliação.",
     "link": "manuais/utilizacao-mocks/index.html#validacao"
+  },
+  {
+    "id": "emc",
+    "nome": "EMC",
+    "resumo": "Endpoint Mock Configuration — E = Endpoint, M = Mock, C = Configuration.",
+    "detalhe": "Prefixo das regras de configuração de endpoints de mock (EMC-001 a EMC-008). EMC-001 indica erro crítico de configuração: evidência de mock sem declaração no nome lógico conhecido.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
+  },
+  {
+    "id": "xml",
+    "nome": "XML",
+    "resumo": "Extensible Markup Language — linguagem de marcação extensível.",
+    "detalhe": "Formato estruturado do conteúdo principal das Definitions; o XML original é a fonte de verdade da configuração.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#escopo"
+  },
+  {
+    "id": "uuid",
+    "nome": "UUID",
+    "resumo": "Universally Unique Identifier — identificador universalmente único.",
+    "detalhe": "Identificador usado em relações internas, cuja resolução deve respeitar o escopo e a unicidade aplicáveis.",
+    "link": "manuais/utilizacao-mocks/index.html#fundamentos"
+  },
+  {
+    "id": "url",
+    "nome": "URL",
+    "resumo": "Uniform Resource Locator — localizador uniforme de recursos.",
+    "detalhe": "Endereço de um recurso ou serviço; a auditoria não executa as chamadas.",
+    "link": "manuais/utilizacao-mocks/index.html#httpinvoker"
+  },
+  {
+    "id": "json",
+    "nome": "JSON",
+    "resumo": "JavaScript Object Notation — notação de objetos JavaScript.",
+    "detalhe": "Formato textual de dados, inclusive em responseBody; a formatação visual não altera o valor original.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#propriedades"
+  },
+  {
+    "id": "yaml",
+    "nome": "YAML",
+    "resumo": "YAML Ain’t Markup Language — YAML não é linguagem de marcação.",
+    "detalhe": "Formato textual de configuração usado no contexto de properties.",
+    "link": "manuais/utilizacao-mocks/index.html#fundamentos"
+  },
+  {
+    "id": "html",
+    "nome": "HTML",
+    "resumo": "Hypertext Markup Language — linguagem de marcação de hipertexto.",
+    "detalhe": "Formato dos manuais e relatórios locais da Central BC.",
+    "link": "ferramentas/verificador-mock/index.html"
+  },
+  {
+    "id": "ci",
+    "nome": "CI",
+    "resumo": "Continuous Integration — integração contínua.",
+    "detalhe": "Execução automatizada de testes de regressão e certificação sobre um commit específico; não substitui homologação corporativa.",
+    "link": "ferramentas/verificador-mock/index.html"
+  },
+  {
+    "id": "bom",
+    "nome": "BOM",
+    "resumo": "Byte Order Mark — marca de ordem de bytes.",
+    "detalhe": "Marcador de codificação; os arquivos PSD1 locais seguem UTF-8 com BOM para compatibilidade com Windows PowerShell 5.1.",
+    "link": "configuracoes/index.html"
   }
 ];

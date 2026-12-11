@@ -120,7 +120,7 @@ function Get-EndpointDefinitionResult {
         if (-not $identityMissing -and -not $hasIdentifier) {
             if ($result.evidence.Count -gt 0) {
                 $result.purpose='PossivelInconsistencia'
-                $result.nameCheck=[ordered]@{classification='DesvioLeve';rule='EMC-001';value=$result.name;guidance='Nome sem identificador de mock, mas existem evidencias internas. Revise a finalidade.'}
+                $result.nameCheck=[ordered]@{classification='Critico';rule='EMC-001';value=$result.name;guidance='Configuracao critica: nome da Definition sem identificador de mock, mas existem evidencias no nome RESTEndpoint ou servicePath. Corrija a declaracao ou as evidencias conforme a finalidade real.'}
                 $result.findings += $result.nameCheck
             } elseif ($result.status -eq 'Concluido' -and $result.endpoints.Count -gt 0) { $result.purpose='ApiConvencional' }
         }

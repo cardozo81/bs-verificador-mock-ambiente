@@ -71,7 +71,7 @@ Os resultados históricos acima são preservados como histórico, não certifica
 |---|---|---|---|
 | MF-01 | Tipo técnico separado de finalidade | Test-AuditoriaEndpoints.ps1, matriz de finalidade | CI 95, recertificar |
 | MF-02 | API convencional sem penalização | Matriz de finalidade, ZIP e responseBody irrelevantes | CI 95, recertificar |
-| MF-03 | Evidência de nome, rota ou ambas sem declaração; EMC-001 leve | Matriz de finalidade | CI 95, recertificar |
+| MF-03 | Evidência de nome, rota ou ambas sem declaração; EMC-001 crítico | Matriz de finalidade | CI 95 histórica (severidade anterior); recertificar a regra revisada |
 | MF-04 | Nome de endpoint sem identificador em mock declarado; EMC-003 leve | Matriz de finalidade | CI 95, recertificar |
 | MF-05 | Rota sem identificador em mock declarado; EMC-005 crítico | Matriz de finalidade | CI 95, recertificar |
 | MF-06 | Ocorrências repetidas e severidades independentes | Matriz mista | CI 95, recertificar |
