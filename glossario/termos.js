@@ -186,7 +186,7 @@ window.BC_TERMOS = [
     "id": "historico",
     "nome": "Histórico",
     "resumo": "Registro auxiliar de alterações, consultado sob demanda no arquivo Editor/History.log.",
-    "detalhe": "O XML atual prevalece; histórico não confirma autorização. Limite de Editor/History.log: 128 MiB por padrão, ajustável de 1 a 512 MiB por execução com -HistoryMaxMiB.",
+    "detalhe": "O XML atual prevalece; histórico não confirma autorização. Limite de Editor/History.log: 128 MiB por padrão, ajustável de 1 a 512 MiB com historyMaxMiB em config.psd1 ou -HistoryMaxMiB por execução (argumento prevalece).",
     "link": "manuais/utilizacao-mocks/index.html#validacao"
   },
   {

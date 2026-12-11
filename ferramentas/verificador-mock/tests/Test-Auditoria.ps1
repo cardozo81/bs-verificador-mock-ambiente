@@ -331,7 +331,43 @@ try {
         $emptyReport=New-HtmlReport -Payload $isolated
         [IO.File]::WriteAllText(($env:BC_TEST_REPORT+'.sem-dados.html'),$emptyReport,[Text.Encoding]::UTF8)
     }
-    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura.'
+    # Configuracao persistente e precedencia real no entry point, sem alterar fixtures anteriores.
+    $historyRoot=$largeHistoryDir.Replace("'","''")
+    $historyInventory=Join-Path $sandbox 'configuracoes\ambientes.psd1'
+    [IO.File]::WriteAllText($historyInventory,"@{environments=@{HISTORY=@{definitions=@('$historyRoot')}}}",[Text.Encoding]::UTF8)
+    $historyConfig=Join-Path $sandbox "$rt\config.psd1"
+    $historyReports=Join-Path $sandbox "$rt\relatorios\HISTORY"
+    foreach($case in @(
+        @{settings="@{attributeName='Mock';mockIdentifier='mock'}"; scope='Utilizacao'; cli=@(); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@(); user=''; limited=$true; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Ambos'; cli=@(); user=''; limited=$true; exit=2},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB='invalid'}"; scope='Ambos'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=2}
+    )){
+        [IO.File]::WriteAllText($historyConfig,$case.settings,[Text.Encoding]::UTF8)
+        $before=@()
+        if(Test-Path -LiteralPath $historyReports){$before=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | ForEach-Object {$_.FullName})}
+        $extra=$case.cli
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope $case.scope -NoOpen @extra
+        Assert-Equal $LASTEXITCODE $case.exit 'History configuration entry exit'
+        $added=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | Where-Object {$_.FullName -notin $before})
+        Assert-Equal $added.Count 1 'One new history report'
+        $payload=Read-Payload $added[0].FullName
+        $usage=if($case.scope -eq 'Ambos'){$payload.usage}else{$payload}
+        $historyDef=$usage.folders[0].definitions[0]
+        Assert-Equal ([string]$historyDef.historyUser) $case.user 'Effective history limit and precedence'
+        Assert-Equal ($historyDef.historyStatus -like '*32 MiB*HistoryMaxMiB*') $case.limited 'Effective history warning'
+        Assert-Equal ([IO.File]::ReadAllText($historyConfig)) $case.settings 'Persistent settings preserved'
+    }
+    foreach($invalid in @('0','513','1.5',"'64'",'$true','$null')){
+        [IO.File]::WriteAllText($historyConfig,"@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=$invalid}",[Text.Encoding]::UTF8)
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Utilizacao -ValidatePathsOnly
+        Assert-Equal $LASTEXITCODE 1 "Reject invalid configured history limit: $invalid"
+    }
+    & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Endpoints -ValidatePathsOnly
+    Assert-Equal $LASTEXITCODE 0 'Endpoints ignores history configuration'
+    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 5 'Validation does not generate reports'
+    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura; configuração do histórico.'
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force
 }

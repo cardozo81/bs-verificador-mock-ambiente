@@ -41,6 +41,7 @@ function Get-SharedMockConfiguration {
     $toolPath = Join-Path $ProjectDirectory 'ferramentas\verificador-mock\runtime\config.psd1'
     $attribute = 'Mock'
     $identifier = 'mock'
+    $historyLimit = 128
     $overrides = @{}
     if (Test-Path -LiteralPath $toolPath -PathType Leaf) {
         $tool = Import-PowerShellDataFile -LiteralPath $toolPath
@@ -49,6 +50,7 @@ function Get-SharedMockConfiguration {
             if ($tool.ContainsKey('attributeName')) { $attribute = $tool.attributeName }
             if ($Scope -eq 'Utilizacao' -and ($attribute -isnot [string] -or [string]::IsNullOrWhiteSpace($attribute))) { throw 'attributeName deve ser texto nao vazio.' }
         }
+        if ($Scope -ne 'Endpoints' -and $tool.ContainsKey('historyMaxMiB')) { $historyLimit = $tool.historyMaxMiB }
         if ($Scope -ne 'Utilizacao' -and $tool.ContainsKey('mockIdentifier')) { $identifier = $tool.mockIdentifier }
         if ($tool.ContainsKey('directoryOverrides')) {
             if ($tool.directoryOverrides -isnot [hashtable]) { throw 'directoryOverrides deve ser uma tabela.' }
@@ -59,7 +61,7 @@ function Get-SharedMockConfiguration {
         if ($name -isnot [string] -or $name -notmatch '^[A-Za-z0-9_-]+$') { throw 'Nome de ambiente invalido.' }
         if ($inventory.environments[$name] -isnot [hashtable]) { throw "Ambiente invalido: $name" }
     }
-    [pscustomobject]@{ attributeName = $attribute; mockIdentifier = $identifier; environments = [pscustomobject]$inventory.environments; directoryOverrides = $overrides }
+    [pscustomobject]@{ attributeName = $attribute; mockIdentifier = $identifier; historyMaxMiB = $historyLimit; environments = [pscustomobject]$inventory.environments; directoryOverrides = $overrides }
 }
 
 # Substitui somente o grupo escolhido; nunca concatena listas implicitamente.

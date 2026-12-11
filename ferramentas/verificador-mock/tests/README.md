@@ -22,7 +22,7 @@ O teste Edge também percorre as páginas do catálogo, verifica unicidade de ID
 
 ## Regressões pontuais vigentes
 
-Test-Auditoria.ps1 inclui histórico sintético acima de 32 MiB, rejeição com teto de 32 MiB e leitura integral com 64 MiB. Test-AuditoriaEndpoints.ps1 verifica EMC-003 crítico e a reconciliação de contadores; Test-Portal.cjs verifica o filtro transversal de achados, exclusão de endpoints aderentes sem evidência, reset e preservação de indicadores. Consulte o run do SHA atual para o resultado.
+Test-Auditoria.ps1 inclui histórico sintético acima de 32 MiB, rejeição com teto de 32 MiB e leitura integral com 64 MiB. Também verifica no entry point o padrão sem propriedade, configuração persistente, precedência do argumento, escopo Ambos, rejeição de valores efetivos inválidos e isolamento de Endpoints, sem sobrescrever configurações ou relatórios. Test-AuditoriaEndpoints.ps1 verifica EMC-003 crítico e a reconciliação de contadores; Test-Portal.cjs verifica o filtro transversal de achados, exclusão de endpoints aderentes sem evidência, reset e preservação de indicadores. Consulte o run do SHA atual para o resultado.
 
 ## Fase 2
 

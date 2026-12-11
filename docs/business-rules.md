@@ -41,7 +41,7 @@ A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida
 2. São consideradas entradas cujo `Prop` seja `DefaultValue`, nó `Node` tenha `Name` igual ao `attributeName` sem diferenciar maiúsculas/minúsculas, `Type` igual a `Attribute` e `Parent` igual ao nome do produto root.
 3. O registro com timestamp válido mais recente é usado para apresentar usuário e data/hora.
 4. Divergência entre `NewStr` do histórico e o valor atual é sinalizada. O histórico é auxiliar; XML permanece fonte do valor atual.
-5. `Editor/History.log` tem limite padrão de 128 MiB de bytes descomprimidos, ajustável por execução com `-HistoryMaxMiB` (inteiro de 1 a 512; 1 MiB = 1.048.576 bytes). Acima do teto, a consulta histórica falha com orientação para ajuste; a leitura da Definition, seu status de mock e os HTTPInvokers são preservados. O limite não altera a leitura de outros arquivos. DTD e resolução externa continuam proibidas. Aumentar o teto eleva o consumo potencial de memória.
+5. `Editor/History.log` tem limite padrão de 128 MiB de bytes descomprimidos, ajustável no `config.psd1` da ferramenta com `historyMaxMiB` ou por execução com `-HistoryMaxMiB` (inteiro de 1 a 512; 1 MiB = 1.048.576 bytes). Precedência: argumento explícito, propriedade persistente, padrão 128. Configuração efetiva inválida impede a execução (código 1); Endpoints isolado ignora a propriedade. O modo legado JSON conserva argumento/padrão. Acima do teto, a consulta histórica falha com orientação para ajuste; a leitura da Definition, seu status de mock e os HTTPInvokers são preservados. O limite não altera a leitura de outros arquivos. DTD e resolução externa continuam proibidas. Aumentar o teto eleva o consumo potencial de memória.
 
 ## HTTPInvokers e relacionamentos
 

@@ -47,6 +47,14 @@ try {
     if ($Legacy -and $Discovery -ne 'Imediata') { throw 'Modo legado permite somente descoberta imediata.' }
     if (-not $Legacy) {
         $config = Get-SharedMockConfiguration -ProjectDirectory $projectDirectory -Scope $Scope
+        # Parametro explicito prevalece; validar somente o valor persistente efetivamente utilizado.
+        if ($Scope -ne 'Endpoints' -and -not $PSBoundParameters.ContainsKey('HistoryMaxMiB')) {
+            $configuredLimit = $config.historyMaxMiB
+            if (($configuredLimit -isnot [int] -and $configuredLimit -isnot [long]) -or $configuredLimit -lt 1 -or $configuredLimit -gt 512) {
+                throw 'historyMaxMiB em config.psd1 deve ser um inteiro de 1 a 512 MiB.'
+            }
+            $HistoryMaxMiB = [int]$configuredLimit
+        }
     }
     else {
     if (-not (Test-Path -LiteralPath $configPath -PathType Leaf)) {

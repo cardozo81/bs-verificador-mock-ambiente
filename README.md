@@ -48,7 +48,7 @@ if (-not (Test-Path -LiteralPath .\ferramentas\verificador-mock\runtime\config.p
 | Arquivo local | Finalidade |
 | --- | --- |
 | `configuracoes/ambientes.psd1` | Obrigatório. Define os ambientes e as origens externas de Definitions. |
-| `ferramentas/verificador-mock/runtime/config.psd1` | Opcional. Personaliza os identificadores `attributeName` (padrão `Mock`) e `mockIdentifier` (padrão `mock`), além de overrides de diretórios. |
+| `ferramentas/verificador-mock/runtime/config.psd1` | Opcional. Personaliza os identificadores `attributeName` (padrão `Mock`) e `mockIdentifier` (padrão `mock`), configura o limite opcional `historyMaxMiB` (padrão 128 MiB), além de overrides de diretórios. |
 
 Edite o inventário local com os caminhos reais; os caminhos dos modelos são ilustrativos. Use PSD1 com UTF-8 com BOM e contrabarras literais. `resources` não é exigido pelos motores atuais. Se houver configurações anteriores em backup, preserve ou recupere seus valores antes de preencher um novo modelo.
 
@@ -70,7 +70,7 @@ Para escolher escopo e ambiente pelo menu, execute:
 .\ferramentas\verificador-mock\runtime\verificar-mock.ps1
 ```
 
-Também é possível selecionar diretamente `-Scope Utilizacao`, `-Scope Endpoints` ou `-Scope Ambos`. Utilização usa descoberta imediata por padrão; adicione `-Discovery Recursiva` para incluir subpastas. Endpoints é sempre recursivo. `-Environment` seleciona o ambiente e `-NoOpen` evita a abertura automática do relatório. Em Utilizacao ou Ambos, `-HistoryMaxMiB 256` (opcional) aumenta o teto de leitura de `Editor/History.log` de 128 MiB (padrão) para 256 MiB. Aceita inteiros de 1 a 512 MiB descomprimidos; não altera os limites de outros arquivos. Aumente apenas se necessário: há custo de memória e CPU.
+Também é possível selecionar diretamente `-Scope Utilizacao`, `-Scope Endpoints` ou `-Scope Ambos`. Utilização usa descoberta imediata por padrão; adicione `-Discovery Recursiva` para incluir subpastas. Endpoints é sempre recursivo. `-Environment` seleciona o ambiente e `-NoOpen` evita a abertura automática do relatório. Em Utilizacao ou Ambos, configure `historyMaxMiB = 256` dentro da tabela existente de `ferramentas/verificador-mock/runtime/config.psd1` para persistir o teto de leitura de `Editor/History.log`. A opção `-HistoryMaxMiB 256` prevalece apenas na execução atual. Sem ambos, usa 128 MiB. O valor persistente deve ser um inteiro de 1 a 512 MiB descomprimidos, sem aspas; um valor efetivo inválido impede a execução (código 1). Endpoints isolado ignora a propriedade. Não altera os limites de outros arquivos. Aumente apenas se necessário: há custo de memória e CPU.
 
 ### 4. Abrir a Central BC
 
