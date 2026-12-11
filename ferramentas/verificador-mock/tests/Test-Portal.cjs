@@ -112,9 +112,12 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(await page.locator('#execution-summary').textContent(),/Execução parcial/);
   assert.match(await page.locator('#execution-summary').textContent(),/Diretórios com Definitions lidas/);
   assert.equal(await page.title(),'Auditoria de Mocks | Central BC');
-  for(const [id,label] of [['visao','Indicadores'],['diretorios','Diretórios'],['definitions','Definitions e Atributos'],['ajuda','Diagnóstico e correção']]) {
+  for(const [id,label] of [['visao','Indicadores'],['diretorios','Diretórios'],['definitions','Definitions e Attributes'],['ajuda','Diagnóstico e correção']]) {
     assert.equal(await page.locator('#'+id+' h2').first().textContent(),label);
-    assert((await page.locator('.sidebar nav a[href="#'+id+'"]').textContent()).endsWith(label));
+    const link=page.locator('.sidebar nav a[href="#'+id+'"]');
+    const ordinal=String(['visao','diretorios','definitions','ajuda'].indexOf(id)+1).padStart(2,'0');
+    assert.equal(await link.locator('.nav-num').textContent(),ordinal);
+    assert.equal(await link.textContent(),ordinal+label);
   }
   await page.locator('#results .definition').first().waitFor();
   const usageDetails=await page.locator('#results .definition .detail-grid').first().textContent();
@@ -159,7 +162,10 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert(await page.locator('#endpoint-module').isVisible());
   for(const [id,label] of [['endpoint-overview','Indicadores'],['endpoint-definitions','Definitions e Endpoints'],['endpoint-diagnostics','Cobertura e diagnósticos'],['endpoint-references','Diagnóstico e correção']]) {
     assert.equal(await page.locator('#'+id+' h2').first().textContent(),label);
-    assert.equal(await page.locator('.sidebar nav a[href="#'+id+'"]').textContent(),label);
+    const link=page.locator('.sidebar nav a[href="#'+id+'"]');
+    const ordinal=String(['endpoint-overview','endpoint-definitions','endpoint-diagnostics','endpoint-references'].indexOf(id)+1).padStart(2,'0');
+    assert.equal(await link.locator('.nav-num').textContent(),ordinal);
+    assert.equal(await link.textContent(),ordinal+label);
   }
   assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: mock/);
   const metrics=await page.locator('#endpoint-metrics').textContent();
