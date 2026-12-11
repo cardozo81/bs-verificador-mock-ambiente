@@ -170,7 +170,8 @@ try {
         @{file='missing-path';xml='<Product name="Ordinary" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"/></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'},
         @{file='blank-path';xml='<Product name="Ordinary" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info xml:space="preserve">   </Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'},
         @{file='duplicate-path';xml='<Product name="Ordinary" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/real</Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'},
-        @{file='declared-ambiguous';xml='<Product name="MockAmbiguous" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info><unknown/></Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='MockDeclarado';classification='Indeterminado';status='Parcial'},
+        @{file='declared-ambiguous';xml='<Product name="MockAmbiguous" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info><unknown/></Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='MockDeclarado';classification='Critico';status='Parcial'},
+        @{file='declared-ambiguous-valid-name';xml='<Product name="MockAmbiguous" modelType="api"><ProductPolicyAttribute name="MockOperation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info><unknown/></Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='MockDeclarado';classification='Indeterminado';status='Parcial'},
         @{file='unknown-identity';xml='<Product modelType="api"><ProductPolicyAttribute name="MockOperation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/mock</Info></ProductBackendInfo></ProductPolicyAttribute></Product>';purpose='Indeterminada';classification='Indeterminado';status='Parcial'}
     )
     foreach($case in $edgeCases){
@@ -180,7 +181,7 @@ try {
         $actual=Get-EndpointDefinitionResult $file 'mock'
         Assert-EndpointTest ($actual.purpose -eq $case.purpose -and $actual.classification -eq $case.classification -and $actual.status -eq $case.status) ('Residual structure: '+$case.file)
         Assert-EndpointTest ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $before) ('Original preserved: '+$case.file)
-        if($case.file -in @('missing-name','missing-path','blank-path','duplicate-path','declared-ambiguous')){
+        if($case.file -in @('missing-name','missing-path','blank-path','duplicate-path','declared-ambiguous','declared-ambiguous-valid-name')){
             Assert-EndpointTest (@($actual.warnings | Where-Object {$_ -like 'EMC-008: RESTEndpoint #1*'}).Count -eq 1) ('Structural warning: '+$case.file)
         }
         if($case.file -eq 'duplicate-path'){Assert-EndpointTest ($actual.evidence.Count -eq 0 -and $actual.endpoints[0].properties.servicePath.state -eq 'Duplicado') 'Ambiguous route is not unambiguous evidence'}
