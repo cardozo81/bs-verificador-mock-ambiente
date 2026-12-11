@@ -41,6 +41,7 @@ A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida
 2. São consideradas entradas cujo `Prop` seja `DefaultValue`, nó `Node` tenha `Name` igual ao `attributeName` sem diferenciar maiúsculas/minúsculas, `Type` igual a `Attribute` e `Parent` igual ao nome do produto root.
 3. O registro com timestamp válido mais recente é usado para apresentar usuário e data/hora.
 4. Divergência entre `NewStr` do histórico e o valor atual é sinalizada. O histórico é auxiliar; XML permanece fonte do valor atual.
+5. `Editor/History.log` tem limite padrão de 128 MiB de bytes descomprimidos, ajustável por execução com `-HistoryMaxMiB` (inteiro de 1 a 512; 1 MiB = 1.048.576 bytes). Acima do teto, a consulta histórica falha com orientação para ajuste; a leitura da Definition, seu status de mock e os HTTPInvokers são preservados. O limite não altera a leitura de outros arquivos. DTD e resolução externa continuam proibidas. Aumentar o teto eleva o consumo potencial de memória.
 
 ## HTTPInvokers e relacionamentos
 
@@ -96,7 +97,7 @@ Somente Product/@modelType igual a api, sem distinção de maiúsculas, determin
 |---|---|---|
 | EMC-001 | API sem identificador no nome, com evidência interna no nome RESTEndpoint ou servicePath | Crítico; inconsistência grave de configuração da Definition, sem impor regras de mock aos outros endpoints |
 | EMC-002 | Mock declarado com identificador fora do início do nome lógico | Desvio leve |
-| EMC-003 | Mock declarado com nome RESTEndpoint sem identificador | Desvio leve |
+| EMC-003 | Mock declarado com nome RESTEndpoint conhecido sem identificador | Crítico |
 | EMC-004 | Mock declarado com identificador fora do início do nome RESTEndpoint | Desvio leve |
 | EMC-005 | Mock declarado com servicePath sem identificador, ausente ou vazio | Crítico |
 | EMC-006 | Mock declarado com identificador fora do início da rota após a barra estrutural | Desvio leve |
@@ -106,6 +107,8 @@ Somente Product/@modelType igual a api, sem distinção de maiúsculas, determin
 EMC-001 é um único achado crítico por Definition com nome lógico conhecido sem o identificador e evidência em pelo menos um nome RESTEndpoint ou servicePath reconhecido. As evidências individuais são preservadas; a finalidade continua `PossivelInconsistencia` e não se transformam os demais endpoints em mocks declarados. Nome lógico ausente permanece diagnóstico de cobertura. A correção deve respeitar a finalidade real: declarar corretamente o mock ou remover a indicação indevida de mock.
 
 APIs convencionais, sem declaração nem evidências internas, não são mocks aderentes ou não aderentes. Evidências são propriedades estruturadas de RESTEndpoint (nome e servicePath), não ocorrências em ZIP, comentários ou responseBody. Identidade ausente e propriedades ambíguas não comprovam aderência; estados ausente, vazio e ambíguo são preservados. A ausência de nome RESTEndpoint é indeterminada. Achados independentes são preservados; crítico prevalece sobre indeterminado, que prevalece sobre desvio leve. A classificação Não aplicável não representa aderência. A organização de diretórios e as regras de utilização permanecem independentes. Nenhuma classificação comprova funcionamento.
+
+O filtro Achados de configuração oferece somente erros e desvios, somente erros críticos ou somente desvios leves. Considera achados independentes da Definition, nome RESTEndpoint e servicePath; também inclui erros de leitura nos modos de erro e preserva evidências EMC-001. Endpoints aderentes sem evidência são omitidos; a Definition com achado próprio permanece mesmo sem endpoint correspondente. Combina por E com os demais filtros, sem alterar dados ou totais globais.
 
 A nomenclatura ilustrativa `<identificador_mock><nome_produto>` representa um prefixo configurável seguido do nome variável do produto. Nomes de produtos e operações de exemplos nunca são constantes de validação. Não se exige correspondência entre o sufixo do nome da Definition, nome do endpoint e servicePath; somente as regras EMC autorizadas se aplicam.
 

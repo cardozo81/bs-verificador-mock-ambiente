@@ -104,9 +104,9 @@
   </section>
   <div id="endpoint-module" hidden>
     <section class="section" id="endpoint-overview"><div class="section-head"><div><h2>Indicadores</h2><p id="endpoint-status"></p></div></div><div class="overview" id="endpoint-metrics"></div></section>
-    <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e Endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
+    <section class="section" id="endpoint-definitions"><div class="section-head"><div><h2>Definitions e Endpoints</h2><p>Classificações estáticas e achados independentes. Os totais gerais não mudam com filtros.</p></div></div><div class="filters"><div class="filter-top"><h3>Filtros de consulta</h3><button type="button" id="endpoint-clear">Limpar filtros</button></div><div class="filter-grid" id="endpoint-filters"></div><div class="filter-foot"><label><span class="label">Achados de configuração</span><select id="endpoint-findings"><option value="">Todos</option><option value="all">Somente erros e desvios</option><option value="Critico">Somente erros críticos</option><option value="DesvioLeve">Somente desvios leves</option></select></label></div></div><p id="endpoint-results-count" class="results-head" aria-live="polite"></p><div id="endpoint-results"></div></section>
     <section class="section" id="endpoint-diagnostics"><div class="section-head"><div><h2>Cobertura e diagnósticos</h2><p>Erros, escopo organizacional e limitações de leitura.</p></div></div><div id="endpoint-alerts" class="alert-list"></div></section>
-    <section class="section" id="endpoint-references"><div class="section-head"><div><h2>Diagnóstico e correção</h2><p>Revise os achados no contexto da Definition e das dependências.</p></div></div><div class="alert-list"><div class="alert"><strong>Correção de nomenclatura e escopo</strong><p>EMC (Endpoint Mock Configuration: E = Endpoint, M = Mock, C = Configuration) identifica as regras de configuração de endpoints de mock. EMC-001: erro crítico quando há evidências no nome RESTEndpoint ou no servicePath sem declaração no nome lógico da Definition. Corrija a declaração ou as evidências conforme a finalidade real. EMC-002 a EMC-006: confira presença e posição do identificador nos mocks declarados. EMC-007: revise a localização na estrutura definition(s)/API. EMC-008: confirme o modelType antes de interpretar a cobertura.</p></div><div class="alert"><strong>Validação estática</strong><p>Corrija somente na origem autorizada e exporte novamente. Nenhum resultado comprova execução ou disponibilidade. Propriedades informativas não são requisitos de nomenclatura.</p></div></div><p><a id="endpoint-manual-link" hidden href="#endpoint-references">Abrir manual de configuração de endpoints no repositório local</a></p></section>
+    <section class="section" id="endpoint-references"><div class="section-head"><div><h2>Diagnóstico e correção</h2><p>Revise os achados no contexto da Definition e das dependências.</p></div></div><div class="alert-list"><div class="alert"><strong>Correção de nomenclatura e escopo</strong><p>EMC (Endpoint Mock Configuration: E = Endpoint, M = Mock, C = Configuration) identifica as regras de configuração de endpoints de mock. EMC-001: erro crítico quando há evidências no nome RESTEndpoint ou no servicePath sem declaração no nome lógico da Definition. Corrija a declaração ou as evidências conforme a finalidade real. EMC-003: ausência do identificador no nome RESTEndpoint conhecido de mock declarado é erro crítico. EMC-005: ausência em servicePath é erro crítico. EMC-002, EMC-004 e EMC-006: posição inadequada é desvio leve. EMC-007: revise a localização na estrutura definition(s)/API. EMC-008: confirme o modelType antes de interpretar a cobertura.</p></div><div class="alert"><strong>Validação estática</strong><p>Corrija somente na origem autorizada e exporte novamente. Nenhum resultado comprova execução ou disponibilidade. Propriedades informativas não são requisitos de nomenclatura.</p></div></div><p><a id="endpoint-manual-link" hidden href="#endpoint-references">Abrir manual de configuração de endpoints no repositório local</a></p></section>
   </div>
   <section id="composition-failures" class="section" hidden><h2>Falhas de execução</h2><div id="composition-alerts" class="alert-list"></div></section>
   <footer class="footer">Relatório de auditoria · Gerado a partir dos resultados da análise. Dados de origem e mensagens do motor preservados.</footer>
@@ -555,8 +555,20 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
    toolbar.append(original,formatted,copyOriginal,copyFormatted,search,status);box.append(toolbar,pre);paint();
   });return box;
  }
+ const findingsControl=get('endpoint-findings');
+ const matchesSeverity=(check,mode)=>mode==='all'?['Critico','DesvioLeve'].includes(check?.classification):check?.classification===mode;
+ const definitionFinding=(d,mode)=>[d.nameCheck,...(d.findings||[])].some(f=>matchesSeverity(f,mode));
+ const endpointFinding=(d,ep,mode)=>!!ep&&([ep.nameCheck,ep.pathCheck,...(ep.findings||[])].some(f=>matchesSeverity(f,mode))||(definitionFinding(d,mode)&&d.purpose==='PossivelInconsistencia'&&(d.evidence||[]).some(x=>x.endpointIndex===ep.endpointIndex)));
  function render(){
-  const selected=rows.filter(row=>fields.every(([key,,value])=>{const input=controls.get(key),v=input.value;if(!v)return true;const actual=String(value(row)??'');return input.tagName==='INPUT'?actual.toLocaleLowerCase().includes(v.toLocaleLowerCase()):actual===v;}));
+  let selected=rows.filter(row=>fields.every(([key,,value])=>{const input=controls.get(key),v=input.value;if(!v)return true;const actual=String(value(row)??'');return input.tagName==='INPUT'?actual.toLocaleLowerCase().includes(v.toLocaleLowerCase()):actual===v;}));
+  const mode=findingsControl.value;
+  if(mode){
+   const matching=selected.filter(r=>endpointFinding(r.d,r.ep,mode));
+   const represented=new Set(matching.map(r=>r.d));
+   const definitionOnly=[];
+   for(const r of selected){if(!represented.has(r.d)&&(definitionFinding(r.d,mode)||(r.d.error&&mode!=='DesvioLeve'))){represented.add(r.d);definitionOnly.push({...r,ep:null});}}
+   selected=[...matching,...definitionOnly];
+  }
   get('endpoint-results-count').textContent=selected.length+' registro(s) de '+rows.length+'; totais globais preservados.';
   const target=get('endpoint-results');hideReportTip();target.replaceChildren();const grouped=new Map();
   for(const r of selected){if(!grouped.has(r.d))grouped.set(r.d,[]);grouped.get(r.d).push(r);}
@@ -566,7 +578,8 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
   if(!selected.length)target.append(node('p','empty',rows.length?'Nenhum registro corresponde aos filtros.':'Não há dados auditáveis neste escopo.'));
  }
  for(const input of controls.values())input.addEventListener(input.tagName==='INPUT'?'input':'change',render);
- get('endpoint-clear').onclick=()=>{for(const input of controls.values())input.value='';render();};
+ findingsControl.addEventListener('change',render);
+ get('endpoint-clear').onclick=()=>{for(const input of controls.values())input.value='';findingsControl.value='';render();};
  render();
  setupNavigation();
 })();

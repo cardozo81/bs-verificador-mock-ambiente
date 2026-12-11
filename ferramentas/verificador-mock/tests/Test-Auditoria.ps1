@@ -135,6 +135,25 @@ try {
     $history=Get-ZipAnalysis $f 'Mock'
     Assert-Equal $history.HistoryUser 'FixtureB' 'Histórico mais recente'
     Assert-True $history.HistoryMismatch 'Divergência histórica'
+    # Large history regression outside the baseline fixture directory.
+    $largeHistoryDir=Join-Path $temp 'large-history'
+    New-Item -ItemType Directory -Path $largeHistoryDir -Force | Out-Null
+    $largeHistory=New-Fixture $largeHistoryDir 'HistoricoGrande' (New-AttributeXml 'ALL')
+    $archive=[IO.Compression.ZipFile]::Open($largeHistory.FullName,[IO.Compression.ZipArchiveMode]::Update)
+    try {
+        $writer=New-Object IO.StreamWriter($archive.CreateEntry('Editor/History.log').Open(),[Text.Encoding]::UTF8)
+        try {
+            $writer.Write('<History>')
+            $chunk=' '*1048576
+            for($i=0;$i -lt 33;$i++){$writer.Write($chunk)}
+            $writer.Write('<Entry Prop="DefaultValue" Timestamp="2026-01-02T10:00:00Z" User="FixtureLarge" NewStr="ALL"><Node Name="Mock" Type="Attribute"><Parent Name="HistoricoGrande"/></Node></Entry></History>')
+        } finally {$writer.Dispose()}
+    } finally {$archive.Dispose()}
+    $limited=Get-ZipAnalysis $largeHistory 'Mock' -HistoryMaxMiB 32
+    Assert-True ($limited.HistoryStatus -like '*32 MiB*HistoryMaxMiB*' -and $limited.IsActive -and $limited.DefinitionRead) 'History limit is isolated and actionable'
+    $expanded=Get-ZipAnalysis $largeHistory 'Mock' -HistoryMaxMiB 64
+    Assert-Equal $expanded.HistoryUser 'FixtureLarge' 'History above 32 MiB with optional limit'
+    Assert-Equal $expanded.HistoryStatus 'Historico consultado' 'Large history fully parsed'
     [IO.File]::WriteAllText((Join-Path $data 'ignorado.txt'),'fixture')
     # Comparação funcional com o snapshot original: executar somente funções extraídas por AST, sem entrada interativa.
     $baselineLines = @(& git -C $repo show 'f088e18861d5c25d94ea2291c1854aa6d5893e6b:runtime/verificar-mock.ps1')

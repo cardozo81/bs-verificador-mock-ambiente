@@ -95,7 +95,6 @@ function Get-EndpointDefinitionResult {
             if ($nameHasMock) { $result.evidence += [ordered]@{ endpoint=$name; endpointIndex=$endpointIndex; property='name'; value=$name } }
             if ($pathHasMock) { $result.evidence += [ordered]@{ endpoint=$name; endpointIndex=$endpointIndex; property='servicePath'; value=$properties.servicePath.value } }
             $nameCheck = Get-EndpointNameCheck $name $Identifier 'EMC-003' 'EMC-004'
-            if ($nameCheck.rule -eq 'EMC-003') { $nameCheck.classification='DesvioLeve' }
             $pathCheck = if ($properties.servicePath.state -in @('Duplicado','EstruturaDesconhecida')) {
                 [ordered]@{ classification='Indeterminado'; rule=$null; value=$null; guidance='Resolva a ambiguidade de servicePath.' }
             } else { Get-EndpointNameCheck ([string]$properties.servicePath.value) $Identifier 'EMC-005' 'EMC-006' -Route }

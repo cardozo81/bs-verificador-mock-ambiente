@@ -5,7 +5,8 @@ param(
     [ValidateSet('Imediata','Recursiva')][string]$Discovery = 'Imediata',
     [switch]$Legacy,
     [switch]$NoOpen,
-    [switch]$ValidatePathsOnly
+    [switch]$ValidatePathsOnly,
+    [ValidateRange(1,512)][int]$HistoryMaxMiB = 128
 )
 
 Set-StrictMode -Version 2.0
@@ -202,10 +203,10 @@ try {
     $engineErrors = @{}
     if (-not $Legacy) { $engineErrors = $discoveryErrors }
     if ($Scope -eq 'Utilizacao') {
-        $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer
+        $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer -HistoryMaxMiB $HistoryMaxMiB
     } else {
         $compositionConfig=@{attributeName=$config.attributeName; mockIdentifier=$config.mockIdentifier}
-        $result=Invoke-MockAuditComposition -Scope $Scope -EnvironmentName $selectedEnvironment.Name -Roots $roots -UsageDirectories @($uniqueDirectories) -Config $compositionConfig -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Discovery $Discovery -StartedAt $runStartedAt
+        $result=Invoke-MockAuditComposition -Scope $Scope -EnvironmentName $selectedEnvironment.Name -Roots $roots -UsageDirectories @($uniqueDirectories) -Config $compositionConfig -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Discovery $Discovery -StartedAt $runStartedAt -HistoryMaxMiB $HistoryMaxMiB
     }
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }

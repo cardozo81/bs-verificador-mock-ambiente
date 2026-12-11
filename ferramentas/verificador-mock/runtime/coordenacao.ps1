@@ -6,7 +6,8 @@ function Invoke-MockAuditComposition {
         [string]$EnvironmentName,[string[]]$Roots,[string[]]$UsageDirectories,
         [System.Collections.IDictionary]$Config,[hashtable]$DirectoryErrors=@{},
         [string[]]$InitialWarnings=@(),[string]$Discovery='Imediata',
-        [DateTimeOffset]$StartedAt=[DateTimeOffset]::Now
+        [DateTimeOffset]$StartedAt=[DateTimeOffset]::Now,
+        [ValidateRange(1,512)][int]$HistoryMaxMiB=128
     )
     $usage=$null
     $endpoints=$null
@@ -15,7 +16,7 @@ function Invoke-MockAuditComposition {
         try {
             . (Join-Path $PSScriptRoot 'motores\utilizacao\auditoria.ps1')
             if ($Config.attributeName -isnot [string] -or [string]::IsNullOrWhiteSpace($Config.attributeName)) { throw 'attributeName deve ser texto nao vazio.' }
-            $usage=Invoke-MockUsageAudit -EnvironmentName $EnvironmentName -AttributeName $Config.attributeName -Directories $UsageDirectories -DirectoryErrors $DirectoryErrors -InitialWarnings $InitialWarnings -Discovery $Discovery -StartedAt $StartedAt
+            $usage=Invoke-MockUsageAudit -EnvironmentName $EnvironmentName -AttributeName $Config.attributeName -Directories $UsageDirectories -DirectoryErrors $DirectoryErrors -InitialWarnings $InitialWarnings -Discovery $Discovery -StartedAt $StartedAt -HistoryMaxMiB $HistoryMaxMiB
         } catch { $failures += [ordered]@{ engine='utilizacao'; status='Falha'; message=$_.Exception.Message } }
     }
     try {

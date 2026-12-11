@@ -179,14 +179,14 @@ window.BC_TERMOS = [
     "id": "critico",
     "nome": "Erro crítico",
     "resumo": "Ocorrência crítica sinalizada pelo motor.",
-    "detalhe": "Pode existir com código de saída zero; revisar classificação e contexto. No motor de endpoints, EMC-001, EMC-005 e EMC-007 são críticos.",
+    "detalhe": "Pode existir com código de saída zero; revisar classificação e contexto. No motor de endpoints, EMC-001, EMC-003, EMC-005 e EMC-007 são críticos.",
     "link": "manuais/utilizacao-mocks/index.html#erros"
   },
   {
     "id": "historico",
     "nome": "Histórico",
     "resumo": "Registro auxiliar de alterações, consultado sob demanda no arquivo Editor/History.log.",
-    "detalhe": "O XML atual prevalece; histórico não confirma autorização.",
+    "detalhe": "O XML atual prevalece; histórico não confirma autorização. Limite de Editor/History.log: 128 MiB por padrão, ajustável de 1 a 512 MiB por execução com -HistoryMaxMiB.",
     "link": "manuais/utilizacao-mocks/index.html#validacao"
   },
   {
@@ -249,7 +249,7 @@ window.BC_TERMOS = [
     "id": "desvio-leve",
     "nome": "Desvio leve",
     "resumo": "Achado de menor severidade, conforme a regra e a finalidade.",
-    "detalhe": "Inclui posição inadequada ou ausência do identificador no nome RESTEndpoint de mock declarado (EMC-002, 003, 004 e 006). EMC-001 é crítico. Não prova funcionamento.",
+    "detalhe": "Inclui posição inadequada do identificador (EMC-002, 004 e 006). EMC-001 e EMC-003 são críticos. Não prova funcionamento.",
     "link": "manuais/configuracao-endpoints-mock/index.html#classificacoes"
   },
   {

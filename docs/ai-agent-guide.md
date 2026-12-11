@@ -26,4 +26,4 @@ Use o contrato estrutural compartilhado documentado em contrato-interpretacao-de
 
 ## Evolução da finalidade de mock
 
-Aplique a matriz EMC atual em business-rules.md; ausência de identificador em API convencional não é violação. Evidências internas no nome RESTEndpoint ou servicePath sem declaração no nome lógico conhecido da Definition geram EMC-001 crítico, sem impor regras de mock aos outros endpoints. Mantenha fixtures de finalidade, ocorrências repetidas e reconciliação de contadores. Não reutilize CI de SHA anterior como certificação final.
+Aplique a matriz EMC atual em business-rules.md; ausência de identificador em API convencional não é violação. Evidências internas no nome RESTEndpoint ou servicePath sem declaração no nome lógico conhecido da Definition geram EMC-001 crítico, sem impor regras de mock aos outros endpoints. EMC-003 é crítico para nome RESTEndpoint conhecido sem identificador de mock declarado; EMC-004 permanece leve para posição inadequada. Mantenha fixtures de finalidade, ocorrências repetidas e reconciliação de contadores. Não reutilize CI de SHA anterior como certificação final.

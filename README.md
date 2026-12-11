@@ -70,7 +70,7 @@ Para escolher escopo e ambiente pelo menu, execute:
 .\ferramentas\verificador-mock\runtime\verificar-mock.ps1
 ```
 
-Também é possível selecionar diretamente `-Scope Utilizacao`, `-Scope Endpoints` ou `-Scope Ambos`. Utilização usa descoberta imediata por padrão; adicione `-Discovery Recursiva` para incluir subpastas. Endpoints é sempre recursivo. `-Environment` seleciona o ambiente e `-NoOpen` evita a abertura automática do relatório.
+Também é possível selecionar diretamente `-Scope Utilizacao`, `-Scope Endpoints` ou `-Scope Ambos`. Utilização usa descoberta imediata por padrão; adicione `-Discovery Recursiva` para incluir subpastas. Endpoints é sempre recursivo. `-Environment` seleciona o ambiente e `-NoOpen` evita a abertura automática do relatório. Em Utilizacao ou Ambos, `-HistoryMaxMiB 256` (opcional) aumenta o teto de leitura de `Editor/History.log` de 128 MiB (padrão) para 256 MiB. Aceita inteiros de 1 a 512 MiB descomprimidos; não altera os limites de outros arquivos. Aumente apenas se necessário: há custo de memória e CPU.
 
 ### 4. Abrir a Central BC
 
@@ -113,6 +113,8 @@ Os arquivos locais efetivos e os relatórios HTML gerados são excluídos do ver
 ## Relatórios e limites
 
 Os relatórios são gravados em `ferramentas/verificador-mock/runtime/relatorios/<AMBIENTE>/` e abertos automaticamente, salvo com `-NoOpen`. Novas execuções não sobrescrevem relatórios históricos.
+
+Em Configuração de endpoints de mock, use Achados de configuração para listar somente erros e desvios, somente críticos ou somente leves, sem alterar os totais. A ausência do identificador configurado no nome conhecido de RESTEndpoint de mock declarado é erro crítico EMC-003.
 
 Consulte os indicadores, a cobertura dos diretórios, a identidade lógica das Definitions (distinta do nome físico do ZIP), os atributos/endpoints, as evidências e o diagnóstico de correção.
 

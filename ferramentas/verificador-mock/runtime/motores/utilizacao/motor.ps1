@@ -337,7 +337,8 @@ function Get-HistoryAudit {
         [System.IO.Compression.ZipArchive]$Archive,
         [string]$AttributeName,
         [string]$ProductName,
-        [string]$CurrentValue
+        [string]$CurrentValue,
+        [ValidateRange(1,512)][int]$HistoryMaxMiB = 128
     )
 
     $historyEntry = (Get-BcPackageEntry -Archive $Archive -InternalPath 'Editor/History.log')
@@ -350,7 +351,15 @@ function Get-HistoryAudit {
         }
     }
 
-    $historyDocument = Read-BcDefinitionXmlEntry -Entry $historyEntry -MaxCharacters 0 -MaxBytes 33554432
+    $historyMaxBytes = [long]$HistoryMaxMiB * 1MB
+    try {
+        $historyDocument = Read-BcDefinitionXmlEntry -Entry $historyEntry -MaxCharacters 0 -MaxBytes $historyMaxBytes
+    } catch {
+        if ($_.Exception.Message -like '*Entry exceeds byte limit*') {
+            throw ('Editor/History.log excede o limite de {0} MiB (tamanho declarado: {1} bytes). Aumente -HistoryMaxMiB na proxima execucao, se autorizado (maximo 512 MiB).' -f $HistoryMaxMiB,$historyEntry.Length)
+        }
+        throw
+    }
     $candidateChanges = New-Object 'System.Collections.Generic.List[object]'
     $nameComparer = [StringComparer]::OrdinalIgnoreCase
 
@@ -594,7 +603,8 @@ function Get-AttributeLocationErrors {
 function Get-ZipAnalysis {
     param(
         [System.IO.FileInfo]$ZipFile,
-        [string]$AttributeName
+        [string]$AttributeName,
+        [ValidateRange(1,512)][int]$HistoryMaxMiB = 128
     )
 
     $result = New-ZipResult -ZipPath $ZipFile.FullName
@@ -665,7 +675,7 @@ function Get-ZipAnalysis {
                     -Archive $archive `
                     -AttributeName $AttributeName `
                     -ProductName $productName `
-                    -CurrentValue $result.DefaultValue
+                    -CurrentValue $result.DefaultValue -HistoryMaxMiB $HistoryMaxMiB
                 $result.HistoryUser = $audit.User
                 $result.HistoryTimestamp = $audit.Timestamp
                 $result.HistoryStatus = $audit.Status

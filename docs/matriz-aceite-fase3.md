@@ -72,7 +72,7 @@ Os resultados históricos acima são preservados como histórico, não certifica
 | MF-01 | Tipo técnico separado de finalidade | Test-AuditoriaEndpoints.ps1, matriz de finalidade | CI 95, recertificar |
 | MF-02 | API convencional sem penalização | Matriz de finalidade, ZIP e responseBody irrelevantes | CI 95, recertificar |
 | MF-03 | Evidência de nome, rota ou ambas sem declaração; EMC-001 crítico | Matriz de finalidade | CI 95 histórica (severidade anterior); recertificar a regra revisada |
-| MF-04 | Nome de endpoint sem identificador em mock declarado; EMC-003 leve | Matriz de finalidade | CI 95, recertificar |
+| MF-04 | Nome de endpoint sem identificador em mock declarado; EMC-003 crítico | Matriz de finalidade | CI 95 histórica (severidade anterior); recertificar a regra revisada |
 | MF-05 | Rota sem identificador em mock declarado; EMC-005 crítico | Matriz de finalidade | CI 95, recertificar |
 | MF-06 | Ocorrências repetidas e severidades independentes | Matriz mista | CI 95, recertificar |
 | MF-07 | Contadores reconciliados | Matriz de nove Definitions e dez endpoints | CI 95, recertificar |
@@ -81,5 +81,7 @@ Os resultados históricos acima são preservados como histórico, não certifica
 | MF-10 | Filtro e tooltip por evidência, sem duplicação de achados | Test-Portal.cjs | CI 95, recertificar |
 | MF-11 | Glossário consistente | Test-Portal.cjs | Pendente CI da onda A |
 | MF-12 | Atualização local e artefatos do HEAD final | Workflow e roteiro operacional | Pendente onda B |
+| MF-13 | Histórico acima de 32 MiB e teto ajustável | Test-Auditoria.ps1 | Recertificar |
+| MF-14 | Filtro transversal de achados | Test-Portal.cjs | Recertificar |
 
 Gate final: nenhuma evidência anterior substitui a CI do SHA definitivo. Resultados efetivamente verificados serão registrados na issue #2, sem modificar o commit certificado.

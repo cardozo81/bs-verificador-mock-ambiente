@@ -17,7 +17,8 @@ function Invoke-MockUsageAudit {
         [switch]$Legacy,
         [string]$Discovery = 'Imediata',
         [DateTimeOffset]$StartedAt = [DateTimeOffset]::Now,
-        [Diagnostics.Stopwatch]$RunTimer
+        [Diagnostics.Stopwatch]$RunTimer,
+        [ValidateRange(1,512)][int]$HistoryMaxMiB = 128
     )
     $timer = if ($null -ne $RunTimer) { $RunTimer } else { [Diagnostics.Stopwatch]::StartNew() }
     $configurationWarnings = New-Object 'System.Collections.Generic.List[string]'
@@ -70,7 +71,7 @@ function Invoke-MockUsageAudit {
                 $zipFiles = @($zipFiles | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
             }
             foreach ($zipFile in $zipFiles) {
-                $zipResult = Get-ZipAnalysis -ZipFile $zipFile -AttributeName $AttributeName
+                $zipResult = Get-ZipAnalysis -ZipFile $zipFile -AttributeName $AttributeName -HistoryMaxMiB $HistoryMaxMiB
                 $folderResultsList.Add($zipResult)
                 Write-Host ('[{0}] {1}: {2}' -f $EnvironmentName, $zipFile.Name, $zipResult.Status)
             }

@@ -206,7 +206,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   // Independently exercise all controls against the existing synthetic fixture.
   const criticalTag=page.locator('#endpoint-results .field-alert.danger').first();
   const minorTag=page.locator('#endpoint-results .field-alert.warn').first();
-  for(const [tag,expected] of [[criticalTag,/EMC-00[157]/],[minorTag,/EMC-00[2346]/]]){
+  for(const [tag,expected] of [[criticalTag,/EMC-00[1357]/],[minorTag,/EMC-00[246]/]]){
     const parent=tag.locator('xpath=ancestor::details[contains(@class,"endpoint-definition")][1]');
     await parent.evaluate(el=>el.open=true);
     await tag.scrollIntoViewIfNeeded();
@@ -232,6 +232,16 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(await page.locator('#report-tooltip').textContent(),/EMC-001/);
   await page.keyboard.press('Escape');
   await page.locator('#endpoint-clear').click();
+  const findingFilter=page.locator('#endpoint-findings');
+  assert(await findingFilter.isVisible());
+  for(const mode of ['all','Critico','DesvioLeve']){
+    await findingFilter.selectOption(mode);
+    assert(await page.locator('#endpoint-results .endpoint-definition').count()>0,'Finding filter: '+mode);
+    assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
+    assert.equal(await page.locator('#endpoint-results article.invoker').filter({hasText:'MockOperation1'}).count(),0,'Adherent endpoint excluded');
+  }
+  await page.locator('#endpoint-clear').click();
+  assert.equal(await findingFilter.inputValue(),'');
   const filterKeys=['purpose','directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
   assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length);
   const initialCount=await page.locator('#endpoint-results-count').textContent();

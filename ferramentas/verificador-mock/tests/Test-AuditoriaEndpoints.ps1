@@ -128,7 +128,7 @@ try {
     New-EndpointFixture $conventional '<Product name="Conventional" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/operation</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.responseBody"><Info>mock</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
     $ordinary=Get-EndpointDefinitionResult $conventional 'mock'
     Assert-EndpointTest ($ordinary.purpose -eq 'ApiConvencional' -and $ordinary.classification -eq 'NaoAplicavel' -and $ordinary.evidence.Count -eq 0 -and $ordinary.findings.Count -eq 0 -and $ordinary.endpoints[0].classification -eq 'NaoAplicavel') 'Conventional API is not mock compliant or noncompliant'
-    Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.classification -eq 'DesvioLeve' -and $propertyResult.endpoints[0].pathCheck.classification -eq 'Critico') 'Independent name and path severities'
+    Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.classification -eq 'Critico' -and $propertyResult.endpoints[0].pathCheck.classification -eq 'Critico') 'Independent name and path severities'
     # Purpose matrix in a separate root, including repeated endpoint names.
     $purposeRoot=Join-Path $temporary 'purpose-matrix\definitions\API'
     New-Item -ItemType Directory -Path $purposeRoot -Force | Out-Null
@@ -138,7 +138,7 @@ try {
         @{name='PathEvidence';endpoint='Operation';route='/mock';purpose='PossivelInconsistencia';severity='Critico';evidence=1},
         @{name='BothEvidence';endpoint='MockOperation';route='/mock';purpose='PossivelInconsistencia';severity='Critico';evidence=2},
         @{name='MockGood';endpoint='MockOperation';route='/mock';purpose='MockDeclarado';severity='Aderente';evidence=2},
-        @{name='MockMinor';endpoint='Operation';route='/mock';purpose='MockDeclarado';severity='DesvioLeve';evidence=1},
+        @{name='MockMinor';endpoint='Operation';route='/mock';purpose='MockDeclarado';severity='Critico';evidence=1},
         @{name='MockCritical';endpoint='MockOperation';route='/operation';purpose='MockDeclarado';severity='Critico';evidence=1},
         @{name='MockBoth';endpoint='Operation';route='/operation';purpose='MockDeclarado';severity='Critico';evidence=0}
     )
@@ -159,7 +159,7 @@ try {
     Assert-EndpointTest ($pc.conventionalApis -eq 1 -and $pc.declaredMocks -eq 5 -and $pc.possibleInconsistencies -eq 3 -and $pc.undeterminedPurpose -eq 0) 'Purpose counts reconcile'
     Assert-EndpointTest ($pc.endpointsFound -eq 10 -and $pc.mockEndpoints -eq 6 -and $pc.notApplicableEndpoints -eq 4) 'Endpoint applicability counts reconcile'
     Assert-EndpointTest (($pc.adherentEndpoints+$pc.minorEndpoints+$pc.criticalEndpoints+$pc.undeterminedEndpoints+$pc.notApplicableEndpoints) -eq $pc.endpointsFound) 'Endpoint classification totals reconcile'
-    Assert-EndpointTest ($pc.adherentEndpoints -eq 2 -and $pc.minorEndpoints -eq 1 -and $pc.criticalEndpoints -eq 3 -and $pc.minorFindings -eq 2 -and $pc.criticalFindings -eq 6) 'Independent findings and severity counts'
+    Assert-EndpointTest ($pc.adherentEndpoints -eq 2 -and $pc.minorEndpoints -eq 0 -and $pc.criticalEndpoints -eq 4 -and $pc.minorFindings -eq 0 -and $pc.criticalFindings -eq 8) 'Independent findings and severity counts'
     # Residual structural cases; keep outside the reconciliation fixture root.
     $edgeRoot=Join-Path $temporary 'purpose-edge\definitions\API'
     New-Item -ItemType Directory -Path $edgeRoot -Force | Out-Null
