@@ -20,6 +20,10 @@ Regressões adicionais: colisões de nomes de relatório, proteção do destino 
 
 O teste Edge também percorre as páginas do catálogo, verifica unicidade de IDs e existência de referências locais renderizadas (links, scripts, CSS e âncoras dinâmicas). Referências HTTP externas não são abertas nem validadas por essa suíte.
 
+## Regressões pontuais vigentes
+
+Test-Auditoria.ps1 inclui histórico sintético acima de 32 MiB, rejeição com teto de 32 MiB e leitura integral com 64 MiB. Test-AuditoriaEndpoints.ps1 verifica EMC-003 crítico e a reconciliação de contadores; Test-Portal.cjs verifica o filtro transversal de achados, exclusão de endpoints aderentes sem evidência, reset e preservação de indicadores. Consulte o run do SHA atual para o resultado.
+
 ## Fase 2
 
 Test-AuditoriaEndpoints.ps1 cobre regras EMC, leitura protegida, formatos e escopos integrados com dados sintéticos. O job Edge recebe BC_TEST_ENDPOINT_REPORT para testar o relatório integrado e o escopo Endpoints isolado. Não execute a suíte contra ambientes reais. Código 2 esperado nos cenários parciais; a suíte retorna 0 apenas após todas as asserções.
