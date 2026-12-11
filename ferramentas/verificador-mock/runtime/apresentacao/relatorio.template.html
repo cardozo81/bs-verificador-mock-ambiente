@@ -34,7 +34,7 @@
 <div class="shell">
 <aside class="sidebar">
   <div class="brand"><span class="logo">BS</span><div><strong>Verificador de mock</strong><small>Relatório técnico</small></div></div>
-  <nav aria-label="Navegação do relatório"><div class="nav-title" id="usage-nav-title">UTILIZAÇÃO DE MOCKS</div>
+  <nav aria-label="Navegação do relatório"><div id="central-nav" hidden><a id="central-link" target="_blank" rel="noopener" title="Abrir a Central BC em nova aba"><span class="nav-num" aria-hidden="true">⌂</span>Central BC</a></div><div class="nav-title" id="usage-nav-title">UTILIZAÇÃO DE MOCKS</div>
     <a class="current" href="#visao"><span class="nav-num">01</span>Indicadores</a>
     <a href="#diretorios"><span class="nav-num">02</span>Diretórios</a>
     <a href="#definitions"><span class="nav-num">03</span>Definitions e Attributes</a>
@@ -117,6 +117,15 @@
 const $ = id => document.getElementById(id);
 const report = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
 const data = report.engine==='composicao' ? report.usage : report;
+// Reutiliza a localização relativa já conhecida dos manuais; não depende da rede.
+const centralPaths={
+ '../../../../../manuais/utilizacao-mocks/index.html':'../../../../../index.html',
+ '../../../manuais/utilizacao-mocks/index.html':'../../../index.html'
+};
+if(Object.prototype.hasOwnProperty.call(centralPaths,report.manualHref)){
+ $('central-link').href=centralPaths[report.manualHref];
+ $('central-nav').hidden=false;
+}
 // Rótulos de apresentação: valores do contrato e dados de origem permanecem intactos.
 const reportStatusLabels={ForaEscopo:'Fora do Escopo',Concluido:'Concluído',SemDados:'Sem dados',Parcial:'Parcial',Falha:'Falha'};
 const reportStateLabels={Presente:'Presente',Ausente:'Ausente',Vazio:'Vazio',Duplicado:'Duplicado',EstruturaDesconhecida:'Estrutura desconhecida',JSONInvalido:'JSON inválido',XMLInvalido:'XML inválido',JSONIndeterminado:'JSON indeterminado'};
@@ -469,7 +478,7 @@ $('active-shortcut').addEventListener('click',()=>{resetFilters();$('status').va
 $('critical-shortcut').addEventListener('click',()=>{resetFilters();$('invfilter').value='critical';applyFilters();});
 $('expand').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=true;}));
 $('collapse').addEventListener('click',()=>entries.forEach(e=>{if(!e.node.hidden)e.node.open=false;}));
-const navLinks=[...document.querySelectorAll('.sidebar nav a')];
+const navLinks=[...document.querySelectorAll('.sidebar nav a[href^="#"]')];
 
 function updateNav(){let current='visao';for(const id of ['visao','diretorios','definitions','ajuda']) if($(id).getBoundingClientRect().top<=100)current=id;navLinks.forEach(a=>{const active=a.getAttribute('href')==='#'+current;a.classList.toggle('current',active);if(active)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');});}
 if(report.engine!=='composicao'){window.addEventListener('scroll',updateNav,{passive:true});window.addEventListener('hashchange',updateNav);}
@@ -504,7 +513,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
   for(const f of report.failures)get('composition-alerts').append(alert(f.engine==='utilizacao'?'Utilização de mocks':f.engine==='endpoints'?'Configuração de endpoints de mock':f.engine,displayDiagnostic(f.message),''));
  }
  function setupNavigation(){
-  const links=[...document.querySelectorAll('.sidebar nav a')].filter(a=>!a.hidden&&!a.closest('[hidden]'));
+  const links=[...document.querySelectorAll('.sidebar nav a[href^="#"]')].filter(a=>!a.hidden&&!a.closest('[hidden]'));
   const sections=links.map(a=>get(a.hash.slice(1))).filter(n=>n&&!n.hidden&&!n.closest('[hidden]'));
   function mark(id){for(const link of links){const active=link.hash==='#'+id;link.classList.toggle('current',active);if(active)link.setAttribute('aria-current','location');else link.removeAttribute('aria-current');}}
   function nav(){let active=sections[0]?.id;for(const section of sections)if(section.getBoundingClientRect().top<=100)active=section.id;if(window.scrollY>0&&window.scrollY+window.innerHeight>=document.documentElement.scrollHeight-2)active=sections.at(-1)?.id;mark(active);}

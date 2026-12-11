@@ -104,7 +104,15 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.evaluate(()=>{const area=document.createElement('textarea');area.id='inventory-probe';document.body.append(area);area.focus();});
   await page.keyboard.press('Control+v');
   assert.equal(await page.locator('#inventory-probe').inputValue(),expectedInventory,'Cópia PSD1 preserva quebras');
+  async function assertCentralLink(expected){
+    const link=page.locator('#central-link');
+    assert(await link.isVisible(),'Central BC visible');
+    assert.equal(await link.getAttribute('href'),expected);
+    assert.equal(await link.getAttribute('target'),'_blank');
+    assert.equal(await link.getAttribute('aria-current'),null);
+  }
   await page.goto(pathToFileURL(report+'.sem-dados.html').href);
+  assert(!(await page.locator('#central-link').isVisible()),'No guessed path for standalone fixture');
   assert.match(await page.locator('#execution-summary').textContent(),/Execução sem dados/);
   assert.match(await page.locator('#execution-summary').textContent(),/Nenhuma Definition lida/);
   assert.match(await page.locator('#no-results').textContent(),/Nenhuma Definition disponível/);
@@ -112,6 +120,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(await page.locator('#execution-summary').textContent(),/Execução parcial/);
   assert.match(await page.locator('#execution-summary').textContent(),/Diretórios com Definitions lidas/);
   assert.equal(await page.title(),'Auditoria de Mocks | Central BC');
+  await assertCentralLink('../../../../../index.html');
   for(const [id,label] of [['visao','Indicadores'],['diretorios','Diretórios'],['definitions','Definitions e Attributes'],['ajuda','Diagnóstico e correção']]) {
     assert.equal(await page.locator('#'+id+' h2').first().textContent(),label);
     const link=page.locator('.sidebar nav a[href="#'+id+'"]');
@@ -158,6 +167,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   const integrated=process.env.BC_TEST_ENDPOINT_REPORT;
   assert(integrated,'Fixture integrada obrigatória');
   await page.goto(pathToFileURL(integrated).href);
+  await assertCentralLink('../../../../../index.html');
   assert(await page.locator('#visao').isVisible());
   assert(await page.locator('#endpoint-module').isVisible());
   for(const [id,label] of [['endpoint-overview','Indicadores'],['endpoint-definitions','Definitions e Endpoints'],['endpoint-diagnostics','Cobertura e diagnósticos'],['endpoint-references','Diagnóstico e correção']]) {
@@ -296,6 +306,28 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   const source=fs.readFileSync(integrated,'utf8');
   const payloadMatch=source.match(/id="report-data">([A-Za-z0-9+/=]+)<\/script>/);
   assert(payloadMatch,'Embedded report payload');
+  // Verify the link resolves to the root in the normal and legacy directory layouts.
+  const centralTemp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'bc-central-link-'));
+  try{
+    fs.writeFileSync(path.join(centralTemp,'index.html'),'<title>Central BC fixture</title><h1>Central BC fixture</h1>');
+    for(const [layout,manualHref,expected] of [
+      ['ferramentas/verificador-mock/runtime/relatorios/SYNTHETIC','../../../../../manuais/utilizacao-mocks/index.html','../../../../../index.html'],
+      ['runtime/relatorios/SYNTHETIC','../../../manuais/utilizacao-mocks/index.html','../../../index.html']
+    ]){
+      const folder=path.join(centralTemp,layout);fs.mkdirSync(folder,{recursive:true});
+      const fixture=JSON.parse(Buffer.from(payloadMatch[1],'base64').toString('utf8'));
+      fixture.manualHref=manualHref;
+      const reportPath=path.join(folder,'report.html');
+      fs.writeFileSync(reportPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(fixture),'utf8').toString('base64')));
+      await page.goto(pathToFileURL(reportPath).href);
+      await assertCentralLink(expected);
+      const [portal]=await Promise.all([page.waitForEvent('popup'),page.locator('#central-link').click()]);
+      await portal.waitForLoadState();
+      assert.equal(fileURLToPath(portal.url()),path.join(centralTemp,'index.html'));
+      assert.equal(await portal.title(),'Central BC fixture');
+      await portal.close();
+    }
+  }finally{fs.rmSync(centralTemp,{recursive:true,force:true});}
   const stress=JSON.parse(Buffer.from(payloadMatch[1],'base64').toString('utf8'));
   const definition=stress.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
   const endpoint=definition.endpoints.find(e=>e.name==='MockOperation1');
@@ -423,6 +455,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),2000);
   console.log('PERF Edge: openMs='+openMs+' domCount='+domCount+' filterMs='+filterMs+' clearMs='+(Date.now()-clearStart)+' htmlBytes='+fs.statSync(perfPath).size);
   await page.goto(pathToFileURL(integrated+'.endpoints.html').href);
+  await assertCentralLink('../../../../../index.html');
   assert.equal(await page.locator('#visao').isVisible(),false);
   assert(await page.locator('#endpoint-module').isVisible());
   await page.setViewportSize({width:390,height:844});
