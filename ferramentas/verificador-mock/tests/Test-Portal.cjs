@@ -142,6 +142,11 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.locator('#status').inputValue(),'');
   await page.locator('#clear').click();
   assert.equal(await page.locator('#results .definition:visible').count(),total);
+  await page.locator('#search').fill('Global');
+  await page.locator('#expand').click();
+  const canonicalInput=page.locator('#results .definition:visible .detail-grid');
+  assert.match(await canonicalInput.textContent(),/Input type do atributo de mockHiddenField/);
+  await page.locator('#clear').click();
   await page.locator('#usage-findings').selectOption('inputType');
   const inputCritical=page.locator('#results .definition:visible');
   assert.equal(await inputCritical.count(),2,'Only explicitly noncompliant Input types');

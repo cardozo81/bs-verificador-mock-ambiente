@@ -657,12 +657,19 @@ function Get-ZipAnalysis {
         }
 
         $result.AttributeFound = $true
-        # Reuse the original attribute node; do not infer Input type from the data type.
-        $result.AttributeInputType = $matches[0].GetAttribute('inputType')
+        # InputType is a direct child of the control attribute, not an XML attribute.
+        # Preserve its literal value; do not infer it from UUID or the data type.
+        $inputTypes = @($matches[0].ChildNodes | Where-Object {
+            $_.NodeType -eq [System.Xml.XmlNodeType]::Element -and
+            [StringComparer]::OrdinalIgnoreCase.Equals($_.LocalName, 'InputType')
+        })
+        if ($inputTypes.Count -eq 1) {
+            $result.AttributeInputType = $inputTypes[0].InnerText
+        }
         if ([string]::IsNullOrWhiteSpace($result.AttributeInputType)) {
             $result.AttributeInputTypeStatus = 'Indeterminado'
         }
-        elseif ([StringComparer]::OrdinalIgnoreCase.Equals($result.AttributeInputType, 'Hidden field')) {
+        elseif ([StringComparer]::OrdinalIgnoreCase.Equals($result.AttributeInputType, 'HiddenField')) {
             $result.AttributeInputTypeStatus = 'Aderente'
         }
         else {

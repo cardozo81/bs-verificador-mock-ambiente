@@ -39,7 +39,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function New-AttributeXml {
     param([string]$Value)
-    '<ProductPolicyAttribute name="Mock" inputType="Hidden field"><DefaultValue>' + [Security.SecurityElement]::Escape($Value) + '</DefaultValue></ProductPolicyAttribute>'
+    '<ProductPolicyAttribute name="Mock"><InputType>HiddenField</InputType><DefaultValue>' + [Security.SecurityElement]::Escape($Value) + '</DefaultValue></ProductPolicyAttribute>'
 }
 function New-InvokerXml {
     param([string]$Id,[string]$Url)
@@ -91,12 +91,12 @@ try {
         $filesByName[$case.Name]=$f
     }
     foreach($typeCase in @(
-        @{Name='InputTypeCase';Type='hIDDEN FIELD';State='Aderente'},
-        @{Name='InputTypeCritical';Type='Text field';State='Critico'},
+        @{Name='InputTypeCase';Type='hIDDENfIELD';State='Aderente'},
+        @{Name='InputTypeCritical';Type='TextField';State='Critico'},
         @{Name='InputTypeUnknown';Type='';State='Indeterminado'},
-        @{Name='InputTypeSpacing';Type='Hidden field ';State='Critico'}
+        @{Name='InputTypeSpacing';Type='HiddenField ';State='Critico'}
     )) {
-        $xml='<ProductPolicyAttribute name="Mock" inputType="'+$typeCase.Type+'"><DefaultValue></DefaultValue></ProductPolicyAttribute>'
+        $xml='<ProductPolicyAttribute name="mock"><UUID>synthetic-attribute-id</UUID><InputType>'+$typeCase.Type+'</InputType><DefaultValue></DefaultValue></ProductPolicyAttribute>'
         $typeResult=Get-ZipAnalysis (New-Fixture $data $typeCase.Name $xml) 'Mock'
         Assert-Equal $typeResult.AttributeInputType $typeCase.Type 'Input type literal'
         Assert-Equal $typeResult.AttributeInputTypeStatus $typeCase.State 'Input type classification'
@@ -104,6 +104,18 @@ try {
         $typeCounts=Get-ResultCounts @($typeResult)
         Assert-Equal $typeCounts.AttributeInputTypeCritical ([int]($typeCase.State -eq 'Critico')) 'Input type critical count'
         Assert-Equal $typeCounts.AttributeInputTypeUnknown ([int]($typeCase.State -eq 'Indeterminado')) 'Input type unknown count'
+    }
+    Assert-Equal (Get-ZipAnalysis $filesByName['Global'] 'Mock').AttributeInputType 'HiddenField' 'Canonical XML InputType'
+    Assert-Equal (Get-ZipAnalysis $filesByName['Global'] 'Mock').AttributeInputTypeStatus 'Aderente' 'Canonical HiddenField'
+    foreach($structuralCase in @(
+        @{Name='InputTypeMissing';Xml='<ProductPolicyAttribute name="Mock"><DefaultValue/></ProductPolicyAttribute>'},
+        @{Name='InputTypeLegacyAttributeOnly';Xml='<ProductPolicyAttribute name="Mock" inputType="HiddenField"><DefaultValue/></ProductPolicyAttribute>'},
+        @{Name='InputTypeDuplicate';Xml='<ProductPolicyAttribute name="Mock"><InputType>HiddenField</InputType><InputType>TextField</InputType><DefaultValue/></ProductPolicyAttribute>'},
+        @{Name='InputTypeNested';Xml='<ProductPolicyAttribute name="Mock"><Other><InputType>HiddenField</InputType></Other><DefaultValue/></ProductPolicyAttribute>'}
+    )) {
+        $structuralResult=Get-ZipAnalysis (New-Fixture $data $structuralCase.Name $structuralCase.Xml) 'Mock'
+        Assert-Equal $structuralResult.AttributeInputTypeStatus 'Indeterminado' 'InputType requires one direct child'
+        Assert-Equal $structuralResult.AttributeInputType '' 'No inferred InputType'
     }
     Assert-True (Test-ValidMockDefaultValue 'ALL') 'ALL válido'
     Assert-True (Test-ValidMockDefaultValue '2.5') 'Número válido'
