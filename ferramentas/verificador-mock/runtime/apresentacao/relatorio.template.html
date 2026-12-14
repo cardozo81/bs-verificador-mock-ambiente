@@ -63,7 +63,7 @@
     <div id="dirs" class="dir-list"></div>
   </section>
   <section id="definitions" class="section">
-    <div class="section-head"><div><h2>Definitions e Attributes</h2><p>Abra uma definition para consultar o atributo, o histórico e os services.</p></div></div>
+    <div class="section-head"><div><h2>Definitions e Attributes</h2><p>Abra uma Definition para consultar o atributo de mock, o histórico de seu Default value e os services.</p></div></div>
     <div class="filters">
       <div class="filter-top"><h3>Filtros de consulta</h3><button id="clear" type="button">Limpar filtros</button></div>
       <div class="filter-grid">
@@ -98,7 +98,7 @@
       <div class="help-entry" id="help-direto"><h3 tabindex="-1">Mock direto crítico</h3><p>Restabeleça o roteamento condicional e valide o endpoint original. <a class="manual-procedure" data-anchor="httpinvoker" href="#help-direto">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-local"><h3 tabindex="-1">Endpoint local aderente / sem relação</h3><p>A classificação é heurística; não comprova aderência nem execução real. <a class="manual-procedure" data-anchor="erros" href="#help-local">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-valor"><h3 tabindex="-1">Default value inválido / whitespace</h3><p>Revise o valor sem aparar caracteres invisíveis; não confunda ativo com válido. <a class="manual-procedure" data-anchor="ativacao" href="#help-valor">Procedimento no manual</a></p></div>
-      <div class="help-entry" id="help-historico"><h3 tabindex="-1">Avisos de histórico</h3><p>A consulta identifica somente alterações de DefaultValue do atributo de mock na brick root, não a última alteração geral da Definition. O XML atual prevalece; verifique a mudança e a autorização. Se Editor/History.log exceder o teto de leitura (padrão 128 MiB descomprimidos), ajuste <code>historyMaxMiB = 256</code> no config.psd1 local ou repita a auditoria com <code>-HistoryMaxMiB 256</code> (argumento explícito prevalece). Use um inteiro de 1 a 512, conforme o tamanho e a memória disponíveis. O aviso não altera o status do mock. <a class="manual-procedure" data-anchor="validacao" href="#help-historico">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-historico"><h3 tabindex="-1">Avisos de histórico do Default value do mock</h3><p>A consulta a Editor/History.log identifica exclusivamente quem alterou e quando foi alterado o Default value do atributo de mock na brick root, considerando o registro elegível mais recente. Não representa a última alteração geral da Definition, de outros atributos ou de HTTPInvokers. A consulta ocorre somente quando o Default value atual não está vazio. O XML atual prevalece; verifique a mudança e a autorização. Se Editor/History.log exceder o teto de leitura (padrão 128 MiB descomprimidos), ajuste <code>historyMaxMiB = 256</code> no config.psd1 local ou repita a auditoria com <code>-HistoryMaxMiB 256</code> (argumento explícito prevalece). Use um inteiro de 1 a 512, conforme o tamanho e a memória disponíveis. O aviso não altera o status do mock. <a class="manual-procedure" data-anchor="validacao" href="#help-historico">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-cobertura"><h3 tabindex="-1">Erros de leitura / cobertura</h3><p>Revise exportação, diretórios, arquivos ignorados e permissões. Ausência de ZIP não prova aderência. <a class="manual-procedure" data-anchor="validacao" href="#help-cobertura">Procedimento no manual</a></p></div>
       <p><a id="manual-link" href="#ajuda">Abrir manual Utilização de mocks</a> (quando o relatório estiver na pasta original).</p>
       <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Utilização de mocks da Central BC. Esta ajuda permanece disponível offline.</p>
@@ -143,7 +143,7 @@ const coverageLabels={
 };
 function displayHistory(s){
  const text=String(s??'');
- const labels={'Historico ausente':'Histórico ausente','Alteracao de DefaultValue nao encontrada':'Alteração de DefaultValue não encontrada','Historico consultado':'Histórico consultado','Divergencia: historico diferente da definicao atual':'Divergência: histórico diferente da Definition atual','Nao consultado: valor vazio':'Não consultado: valor vazio'};
+ const labels={'Historico ausente':'Histórico ausente','Alteracao de DefaultValue nao encontrada':'Nenhuma alteração do Default value do mock encontrada','Historico consultado':'Histórico do Default value do mock consultado','Divergencia: historico diferente da definicao atual':'Divergência: último Default value registrado no histórico difere do valor atual no XML','Nao consultado: valor vazio':'Não consultado: valor vazio'};
  if(Object.prototype.hasOwnProperty.call(labels,text))return labels[text];
  return text.replace(/^Erro ao consultar historico: /,'Erro ao consultar histórico: ').replace(/^(Erro ao consultar histórico: Editor\/History\.log excede o limite de \d+ MiB \(tamanho declarado: \d+ bytes\)\. Aumente -HistoryMaxMiB na )proxima execucao, se autorizado \(maximo 512 MiB\)\.$/,'$1próxima execução, se autorizado (máximo 512 MiB).');
 }
@@ -400,7 +400,10 @@ function buildDefinition(d, folderIndex, group) {
     if(d.value!==d.visibleValue||d.value==='') grid.append(detail('Default value original',el('pre','',d.value),true));
     if(d.explanation) grid.append(detail('Interpretação do default value',d.invalidValue?issueTag(d.explanation,'warn','Default value inválido',helpText('valor')):el('p','',d.explanation),true));
     if(d.status==='Mock ativo') {
-      grid.append(textDetail('Usuário da última alteração do Default value do mock',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração do Default value do mock',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',d.counts.HistoryWarnings?issueTag(displayHistory(d.historyStatus),'warn','Aviso de histórico',helpText('historico')):el('p','',displayHistory(d.historyStatus)),true));
+      grid.append(detail('Histórico exclusivo do Default value do mock',el('p','note','Fonte: Editor/History.log. Usuário e data/hora correspondem à última alteração registrada do Default value do atributo de mock na brick root. Não representam a última alteração da Definition, de outros atributos ou de HTTPInvokers. O XML da Definition é a fonte do valor atual.'),true));
+      grid.append(textDetail('Usuário da última alteração do Default value do mock',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração do Default value do mock',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico do Default value do mock',d.counts.HistoryWarnings?issueTag(displayHistory(d.historyStatus),'warn','Aviso de histórico do Default value do mock',helpText('historico')):el('p','',displayHistory(d.historyStatus)),true));
+    } else if(d.status==='Mock inativo') {
+      grid.append(textDetail('Histórico do Default value do mock','Não consultado: o Default value atual está vazio. Não é o histórico geral da Definition.',true));
     }
   }
   if(d.locationErrors.length) {
