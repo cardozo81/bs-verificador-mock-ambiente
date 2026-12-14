@@ -93,7 +93,7 @@
       <div class="help-entry" id="help-inativo"><h3 tabindex="-1">Mock inativo / UNDEFINED</h3><p>Valor vazio: confira mock direto e teste a chamada original. <a class="manual-procedure" data-anchor="desativacao" href="#help-inativo">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-ausente"><h3 tabindex="-1">Sem atributo</h3><p>Confira existência e unicidade do atributo na brick root. <a class="manual-procedure" data-anchor="atributo" href="#help-ausente">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-root"><h3 tabindex="-1">Atributo fora da brick root</h3><p>Mova o controle para a raiz conforme o padrão; revise referências. <a class="manual-procedure" data-anchor="atributo" href="#help-root">Procedimento no manual</a></p></div>
-      <div class="help-entry" id="help-input-type"><h3 tabindex="-1">Input type do atributo de mock</h3><p>O padrão na interface do Skye é Hidden field, representado no XML pelo elemento InputType com valor HiddenField. O valor literal é comparado sem distinguir maiúsculas/minúsculas. Outro valor identificado é crítico; elemento ausente, vazio ou ambíguo exige revisão da exportação. Confira o Input type na brick root. A classificação independe do Default value. <a class="manual-procedure" data-anchor="atributo" href="#help-input-type">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-input-type"><h3 tabindex="-1">Input type do atributo de mock</h3><p>O padrão é exibido no relatório como Hidden Field, representado no XML pelo elemento InputType com valor HiddenField. O valor literal é comparado sem distinguir maiúsculas/minúsculas. Outro valor identificado é crítico; elemento ausente, vazio ou ambíguo exige revisão da exportação. Confira o Input type na brick root. A classificação independe do Default value. <a class="manual-procedure" data-anchor="atributo" href="#help-input-type">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-if"><h3 tabindex="-1">HTTPInvoker crítico / EMPTY / SPACE</h3><p>Revise referência rawValue, ALL, número, URL mock e resolvedores; marcadores não são valores. <a class="manual-procedure" data-anchor="httpinvoker" href="#help-if">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-direto"><h3 tabindex="-1">Mock direto crítico</h3><p>Restabeleça o roteamento condicional e valide o endpoint original. <a class="manual-procedure" data-anchor="httpinvoker" href="#help-direto">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-local"><h3 tabindex="-1">Endpoint local aderente / sem relação</h3><p>A classificação é heurística; não comprova aderência nem execução real. <a class="manual-procedure" data-anchor="erros" href="#help-local">Procedimento no manual</a></p></div>
@@ -391,7 +391,8 @@ function buildDefinition(d, folderIndex, group) {
     const state=d.inputTypeStatus;
     const value=state==='Critico'?issueTag(type+' · Crítico','danger','Input type · erro crítico',helpText('input-type')):
       state==='Indeterminado'?issueTag('Não identificado','warn','Input type · revisar',helpText('input-type')):
-      el('code','',type);
+      el('code','',state==='Aderente'?'Hidden Field':type);
+    if(state==='Aderente') value.title='Valor no XML: '+type;
     grid.append(detail('Input type do atributo de mock',value));
   }
   if(d.found&&!d.error) {

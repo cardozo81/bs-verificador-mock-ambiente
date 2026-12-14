@@ -145,7 +145,8 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.locator('#search').fill('Global');
   await page.locator('#expand').click();
   const canonicalInput=page.locator('#results .definition:visible .detail-grid');
-  assert.match(await canonicalInput.textContent(),/Input type do atributo de mockHiddenField/);
+  assert.match(await canonicalInput.textContent(),/Input type do atributo de mockHidden Field/);
+  assert.equal(await canonicalInput.locator('code[title="Valor no XML: HiddenField"]').textContent(),'Hidden Field');
   await page.locator('#clear').click();
   await page.locator('#usage-findings').selectOption('inputType');
   const inputCritical=page.locator('#results .definition:visible');
