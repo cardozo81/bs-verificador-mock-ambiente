@@ -70,6 +70,7 @@
         <label><span class="label">Nome da definition</span><input id="search" type="search" placeholder="Digite parte do nome" autocomplete="off"></label>
         <label><span class="label">Diretório</span><select id="dir"><option value="">Todos os diretórios</option></select></label>
         <label><span class="label">Status do mock / leitura</span><select id="status"><option value="">Todos os status</option><option>Mock ativo</option><option>Mock inativo</option><option>Sem atributo</option><option>Erro de leitura</option></select></label>
+        <label><span class="label">Achados da Definition</span><select id="usage-findings"><option value="">Todos</option><option value="critical">Somente erros críticos</option><option value="review">Erros e pontos a revisar</option><option value="inputType">Input type crítico</option><option value="inputUnknown">Input type não identificado</option></select></label>
         <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
       </div>
       <div class="filter-foot">
@@ -79,7 +80,7 @@
         <button class="quick" id="active-shortcut" type="button">Mocks ativos</button>
         <button class="primary quick" id="critical-shortcut" type="button">HTTPInvokers críticos</button>
       </div>
-      <p class="note">Os filtros combinam entre si (E). O filtro de HTTPInvoker mantém apenas definitions com linhas correspondentes. Os dois botões de atalho substituem os filtros atuais.</p>
+      <p class="note">Os filtros combinam entre si (E). O filtro de HTTPInvoker mantém apenas definitions com linhas correspondentes. Achados da Definition considera o atributo e os HTTPInvokers sem modificar os totais. Os dois botões de atalho substituem os filtros atuais.</p>
     </div>
     <div class="results-head"><strong id="result-count" aria-live="polite"></strong><div><button id="expand" type="button">Expandir visíveis</button><button id="collapse" type="button">Recolher visíveis</button></div></div>
     <div id="results"></div>
@@ -92,11 +93,12 @@
       <div class="help-entry" id="help-inativo"><h3 tabindex="-1">Mock inativo / UNDEFINED</h3><p>Valor vazio: confira mock direto e teste a chamada original. <a class="manual-procedure" data-anchor="desativacao" href="#help-inativo">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-ausente"><h3 tabindex="-1">Sem atributo</h3><p>Confira existência e unicidade do atributo na brick root. <a class="manual-procedure" data-anchor="atributo" href="#help-ausente">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-root"><h3 tabindex="-1">Atributo fora da brick root</h3><p>Mova o controle para a raiz conforme o padrão; revise referências. <a class="manual-procedure" data-anchor="atributo" href="#help-root">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-input-type"><h3 tabindex="-1">Input type do atributo de mock</h3><p>O padrão é Hidden field. Um valor identificado diferente é crítico; um valor não identificado exige revisão da exportação. Confira o Input type na brick root. A classificação independe do Default value. <a class="manual-procedure" data-anchor="atributo" href="#help-input-type">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-if"><h3 tabindex="-1">HTTPInvoker crítico / EMPTY / SPACE</h3><p>Revise referência rawValue, ALL, número, URL mock e resolvedores; marcadores não são valores. <a class="manual-procedure" data-anchor="httpinvoker" href="#help-if">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-direto"><h3 tabindex="-1">Mock direto crítico</h3><p>Restabeleça o roteamento condicional e valide o endpoint original. <a class="manual-procedure" data-anchor="httpinvoker" href="#help-direto">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-local"><h3 tabindex="-1">Endpoint local aderente / sem relação</h3><p>A classificação é heurística; não comprova aderência nem execução real. <a class="manual-procedure" data-anchor="erros" href="#help-local">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-valor"><h3 tabindex="-1">Default value inválido / whitespace</h3><p>Revise o valor sem aparar caracteres invisíveis; não confunda ativo com válido. <a class="manual-procedure" data-anchor="ativacao" href="#help-valor">Procedimento no manual</a></p></div>
-      <div class="help-entry" id="help-historico"><h3 tabindex="-1">Avisos de histórico</h3><p>O XML atual prevalece; verifique a mudança e a autorização. Se Editor/History.log exceder o teto de leitura (padrão 128 MiB descomprimidos), ajuste <code>historyMaxMiB = 256</code> no config.psd1 local ou repita a auditoria com <code>-HistoryMaxMiB 256</code> (argumento explícito prevalece). Use um inteiro de 1 a 512, conforme o tamanho e a memória disponíveis. O aviso não altera o status do mock. <a class="manual-procedure" data-anchor="validacao" href="#help-historico">Procedimento no manual</a></p></div>
+      <div class="help-entry" id="help-historico"><h3 tabindex="-1">Avisos de histórico</h3><p>A consulta identifica somente alterações de DefaultValue do atributo de mock na brick root, não a última alteração geral da Definition. O XML atual prevalece; verifique a mudança e a autorização. Se Editor/History.log exceder o teto de leitura (padrão 128 MiB descomprimidos), ajuste <code>historyMaxMiB = 256</code> no config.psd1 local ou repita a auditoria com <code>-HistoryMaxMiB 256</code> (argumento explícito prevalece). Use um inteiro de 1 a 512, conforme o tamanho e a memória disponíveis. O aviso não altera o status do mock. <a class="manual-procedure" data-anchor="validacao" href="#help-historico">Procedimento no manual</a></p></div>
       <div class="help-entry" id="help-cobertura"><h3 tabindex="-1">Erros de leitura / cobertura</h3><p>Revise exportação, diretórios, arquivos ignorados e permissões. Ausência de ZIP não prova aderência. <a class="manual-procedure" data-anchor="validacao" href="#help-cobertura">Procedimento no manual</a></p></div>
       <p><a id="manual-link" href="#ajuda">Abrir manual Utilização de mocks</a> (quando o relatório estiver na pasta original).</p>
       <p class="note">Após a correção no BC, exporte novamente e execute outra auditoria. Manual de referência: Utilização de mocks da Central BC. Esta ajuda permanece disponível offline.</p>
@@ -250,6 +252,8 @@ function invokerRows(c) {return [
 function problemRows(c) {return [
   ['HTTPInvokers críticos',c.HttpInvokerCriticalConfigurationErrors,'danger'],
   ['Atributo fora da brick root',c.AttributeLocationsOutsideRoot,'danger'],
+  ['Input type crítico',c.AttributeInputTypeCritical??0,'danger'],
+  ['Input type não identificado',c.AttributeInputTypeUnknown??0,'warn'],
   ['Avisos de histórico',c.HistoryWarnings,'warn']
 ];}
 $('environment').textContent = data.environment;
@@ -290,7 +294,7 @@ const groups=[];
 let sequence=0;
 function goToDefinitions() { $('definitions').scrollIntoView({block:'start'}); }
 function resetFilters() {
-  ['search','dir','status','invfilter'].forEach(id=>$(id).value='');
+  ['search','dir','status','invfilter','usage-findings'].forEach(id=>$(id).value='');
   ['location','history'].forEach(id=>$(id).checked=false);
 }
 function openEntry(entry) {
@@ -373,6 +377,8 @@ function buildDefinition(d, folderIndex, group) {
   const badges=el('div','badges');
   if(d.counts.HttpInvokerCriticalConfigurationErrors>0) badges.append(pill(count(d.counts.HttpInvokerCriticalConfigurationErrors)+' críticos','danger'));
   if(d.locationErrors.length>0) badges.append(pill('Fora da raiz','danger'));
+  if(d.inputTypeStatus==='Critico') badges.append(pill('Input type crítico','danger'));
+  if(d.inputTypeStatus==='Indeterminado') badges.append(pill('Input type não identificado','warn'));
   if(d.counts.HistoryWarnings>0) badges.append(pill('Histórico','warn'));
   badges.append(pill(count(d.counts.HttpInvokers)+' HTTPInvokers'));
   node.append(append(el('summary'),el('span','def-name',d.name||'Não identificado'),pill(d.status,statusClass(d.status)),append(el('div','def-value'),displayValue(d)),badges));
@@ -380,13 +386,21 @@ function buildDefinition(d, folderIndex, group) {
   const grid=el('div','detail-grid');
   grid.append(textDetail('Nome da Definition',d.name||'Não identificado'),textDetail('Tipo da Definition',d.modelType||'Indeterminado'),textDetail('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),detail('Caminho do arquivo ZIP',el('code','',d.zip),true),textDetail('Atributo encontrado na raiz',yes(d.found)));
   if(d.error) grid.append(detail('Erro de leitura',issueTag(d.error,'danger','Erro de leitura',helpText('cobertura')),true));
+  if(d.found&&d.inputTypeStatus) {
+    const type=d.inputType||'Não identificado';
+    const state=d.inputTypeStatus;
+    const value=state==='Critico'?issueTag(type+' · Crítico','danger','Input type · erro crítico',helpText('input-type')):
+      state==='Indeterminado'?issueTag('Não identificado','warn','Input type · revisar',helpText('input-type')):
+      el('code','',type);
+    grid.append(detail('Input type do atributo de mock',value));
+  }
   if(d.found&&!d.error) {
     grid.append(textDetail('Contém espaços em branco (whitespace)',yes(d.whitespace)));
     // O resumo mostra o valor com marcadores. Exibe a versão literal apenas quando distinta.
     if(d.value!==d.visibleValue||d.value==='') grid.append(detail('Default value original',el('pre','',d.value),true));
     if(d.explanation) grid.append(detail('Interpretação do default value',d.invalidValue?issueTag(d.explanation,'warn','Default value inválido',helpText('valor')):el('p','',d.explanation),true));
     if(d.status==='Mock ativo') {
-      grid.append(textDetail('Usuário da última alteração',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',d.counts.HistoryWarnings?issueTag(displayHistory(d.historyStatus),'warn','Aviso de histórico',helpText('historico')):el('p','',displayHistory(d.historyStatus)),true));
+      grid.append(textDetail('Usuário da última alteração do Default value do mock',d.historyUser||'Não disponível'),textDetail('Data/hora da última alteração do Default value do mock',d.historyTimestamp||'Não disponível'),detail('Resultado da consulta ao histórico',d.counts.HistoryWarnings?issueTag(displayHistory(d.historyStatus),'warn','Aviso de histórico',helpText('historico')):el('p','',displayHistory(d.historyStatus)),true));
     }
   }
   if(d.locationErrors.length) {
@@ -402,6 +416,7 @@ function buildDefinition(d, folderIndex, group) {
   if(d.invalidValue||d.whitespace) links.append(helpLink('valor','Corrigir valor inválido'));
   if(d.locationErrors.length) links.append(helpLink('root','Corrigir localização'));
   if(d.counts.HistoryWarnings) links.append(helpLink('historico','Revisar histórico'));
+  if(d.inputTypeStatus==='Critico'||d.inputTypeStatus==='Indeterminado') links.append(helpLink('input-type','Revisar Input type'));
   body.append(links);
   const subtitle=el('span','muted');
   body.append(append(el('div','subhead'),el('h4','','HTTPInvokers'),subtitle));
@@ -448,15 +463,25 @@ function matchesInvoker(i,filter) {
     default:return true;
   }
 }
+function matchesUsageFinding(d,filter) {
+  const critical=d.inputTypeStatus==='Critico'||d.locationErrors.length>0||d.counts.HttpInvokerCriticalConfigurationErrors>0;
+  switch(filter) {
+    case 'critical': return critical;
+    case 'review': return critical||d.inputTypeStatus==='Indeterminado'||d.invalidValue||d.whitespace||d.counts.HistoryWarnings>0||!!d.error;
+    case 'inputType': return d.inputTypeStatus==='Critico';
+    case 'inputUnknown': return d.inputTypeStatus==='Indeterminado';
+    default: return true;
+  }
+}
 function matchesDefinition(d,folderIndex,f) {
   return (!f.search||d.name.toLowerCase().includes(f.search)) &&
     (!f.dir||String(folderIndex)===f.dir) &&
     (!f.status||d.status===f.status) &&
     (!f.location||d.locationErrors.length>0) &&
-    (!f.history||d.counts.HistoryWarnings>0);
+    (!f.history||d.counts.HistoryWarnings>0) && matchesUsageFinding(d,f.findings);
 }
 function applyFilters() {
-  const f={search:$('search').value.toLowerCase(),dir:$('dir').value,status:$('status').value,inv:$('invfilter').value,location:$('location').checked,history:$('history').checked};
+  const f={search:$('search').value.toLowerCase(),dir:$('dir').value,status:$('status').value,inv:$('invfilter').value,findings:$('usage-findings').value,location:$('location').checked,history:$('history').checked};
   let shown=0,invokerCount=0;
   const visibleGroups=new Set();
   for(const entry of entries){
@@ -472,7 +497,7 @@ function applyFilters() {
   $('no-results').hidden=shown!==0;
 }
 $('search').addEventListener('input',applyFilters);
-for(const id of ['dir','status','invfilter','location','history']) $(id).addEventListener('change',applyFilters);
+for(const id of ['dir','status','invfilter','usage-findings','location','history']) $(id).addEventListener('change',applyFilters);
 $('clear').addEventListener('click',()=>{resetFilters();applyFilters();});
 $('active-shortcut').addEventListener('click',()=>{resetFilters();$('status').value='Mock ativo';applyFilters();});
 $('critical-shortcut').addEventListener('click',()=>{resetFilters();$('invfilter').value='critical';applyFilters();});

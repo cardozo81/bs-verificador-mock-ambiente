@@ -24,6 +24,7 @@ A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida
 6. Mais de uma ocorrência correspondente na root é erro de leitura/configuração do ZIP.
 7. Cada ocorrência do mesmo `attributeName` sob uma `ProductBrick` interna é registrada como erro crítico, incluindo o nome da brick. A checagem é independente da ocorrência na root: raiz mais brick interna também é erro.
 8. Erros de localização em bricks internas são exibidos no resumo global e no detalhe da definition. O status de mock ainda representa o atributo da root, se houver.
+9. Para o atributo único da root, o Input type esperado é `Hidden field`, comparado por igualdade ordinal sem distinguir maiúsculas/minúsculas e sem aparar o valor. O motor consulta o atributo XML `inputType` no nó original `ProductPolicyAttribute`; valor identificado diferente é crítico, independentemente da ativação. Ausência ou valor em branco é indeterminado e exige revisão da exportação; não se infere o Input type de `type` ou de outros campos. A correspondência entre a propriedade XML e a representação real do Skye deve ser confirmada com exportação autorizada.
 
 ## Default value e status do mock
 
@@ -39,7 +40,7 @@ A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida
 
 1. `Editor/History.log` só é consultado quando o atributo existe na root e seu default value não está vazio.
 2. São consideradas entradas cujo `Prop` seja `DefaultValue`, nó `Node` tenha `Name` igual ao `attributeName` sem diferenciar maiúsculas/minúsculas, `Type` igual a `Attribute` e `Parent` igual ao nome do produto root.
-3. O registro com timestamp válido mais recente é usado para apresentar usuário e data/hora.
+3. O registro com timestamp válido mais recente entre as entradas elegíveis é usado para apresentar usuário e data/hora da última alteração do DefaultValue do mock na root. Alterações de outros atributos, bricks ou propriedades não são consideradas. Não representa a última alteração geral da Definition ou de seus HTTPInvokers.
 4. Divergência entre `NewStr` do histórico e o valor atual é sinalizada. O histórico é auxiliar; XML permanece fonte do valor atual.
 5. `Editor/History.log` tem limite padrão de 128 MiB de bytes descomprimidos, ajustável no `config.psd1` da ferramenta com `historyMaxMiB` ou por execução com `-HistoryMaxMiB` (inteiro de 1 a 512; 1 MiB = 1.048.576 bytes). Precedência: argumento explícito, propriedade persistente, padrão 128. Configuração efetiva inválida impede a execução (código 1); Endpoints isolado ignora a propriedade. O modo legado JSON conserva argumento/padrão. Acima do teto, a consulta histórica falha com orientação para ajuste; a leitura da Definition, seu status de mock e os HTTPInvokers são preservados. O limite não altera a leitura de outros arquivos. DTD e resolução externa continuam proibidas. Aumentar o teto eleva o consumo potencial de memória.
 
@@ -78,14 +79,14 @@ ou à mesma estrutura com a condição numérica antes de `ALL`.
 
 ## Filtros do relatório de auditoria
 
-O relatório primário, derivado da antiga V2, é a única saída gerada e não altera as classificações do motor. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
+O relatório primário, derivado da antiga V2, é a única saída gerada e não altera as classificações do motor. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. O filtro Achados da Definition permite reunir críticos de Input type, localização e HTTPInvoker; o modo de revisão inclui também Input type indeterminado, default inválido/whitespace, avisos de histórico e erros de leitura. Há seleções específicas de Input type crítico ou não identificado. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
 
 ## Erros e códigos de saída
 
 - `0`: execução concluída sem erros de leitura de definitions nem erros de diretório coletados.
 - `1`: erro fatal de configuração, ambiente ou inicialização.
 - `2`: um ou mais ZIPs/definitions não puderam ser lidos ou um diretório falhou.
-- Erros críticos de sintaxe de HTTPInvoker, mock direto e atributo em brick interna são sinalizados no HTML. No código atual, esses críticos não são incluídos no cálculo do exit code `2`.
+- Erros críticos de Input type, sintaxe de HTTPInvoker, mock direto e atributo em brick interna são sinalizados no HTML. No código atual, esses críticos não são incluídos no cálculo do exit code `2`.
 
 ## Configuração de endpoints (EMC)
 

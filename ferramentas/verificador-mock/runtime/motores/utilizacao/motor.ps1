@@ -550,6 +550,8 @@ function New-ZipResult {
         StructuralWarnings = @()
         DefinitionRead = $false
         AttributeFound = $false
+        AttributeInputType = ''
+        AttributeInputTypeStatus = 'NaoAplicavel'
         DefaultValue = ''
         IsActive = $false
         ContainsWhitespace = $false
@@ -655,6 +657,17 @@ function Get-ZipAnalysis {
         }
 
         $result.AttributeFound = $true
+        # Reuse the original attribute node; do not infer Input type from the data type.
+        $result.AttributeInputType = $matches[0].GetAttribute('inputType')
+        if ([string]::IsNullOrWhiteSpace($result.AttributeInputType)) {
+            $result.AttributeInputTypeStatus = 'Indeterminado'
+        }
+        elseif ([StringComparer]::OrdinalIgnoreCase.Equals($result.AttributeInputType, 'Hidden field')) {
+            $result.AttributeInputTypeStatus = 'Aderente'
+        }
+        else {
+            $result.AttributeInputTypeStatus = 'Critico'
+        }
         $result.DefaultValue = Get-DefaultValueFromAttribute `
             -AttributeNode $matches[0] `
             -DefinitionDocument $definitionDocument
@@ -759,6 +772,8 @@ function Get-ResultCounts {
         Inactive = $inactive
         Errors = $errors
         HistoryWarnings = $historyWarnings
+        AttributeInputTypeCritical = @($Results | Where-Object { $_.AttributeInputTypeStatus -eq 'Critico' }).Count
+        AttributeInputTypeUnknown = @($Results | Where-Object { $_.AttributeInputTypeStatus -eq 'Indeterminado' }).Count
         HttpInvokers = $httpInvokers.Count
         HttpInvokersRelated = $httpInvokerRelated
         HttpInvokersUnrelated = $httpInvokerUnrelated

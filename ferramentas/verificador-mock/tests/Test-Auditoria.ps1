@@ -39,7 +39,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function New-AttributeXml {
     param([string]$Value)
-    '<ProductPolicyAttribute name="Mock"><DefaultValue>' + [Security.SecurityElement]::Escape($Value) + '</DefaultValue></ProductPolicyAttribute>'
+    '<ProductPolicyAttribute name="Mock" inputType="Hidden field"><DefaultValue>' + [Security.SecurityElement]::Escape($Value) + '</DefaultValue></ProductPolicyAttribute>'
 }
 function New-InvokerXml {
     param([string]$Id,[string]$Url)
@@ -90,6 +90,21 @@ try {
         Assert-Equal $result.DefaultValue $case.Value $case.Name
         $filesByName[$case.Name]=$f
     }
+    foreach($typeCase in @(
+        @{Name='InputTypeCase';Type='hIDDEN FIELD';State='Aderente'},
+        @{Name='InputTypeCritical';Type='Text field';State='Critico'},
+        @{Name='InputTypeUnknown';Type='';State='Indeterminado'},
+        @{Name='InputTypeSpacing';Type='Hidden field ';State='Critico'}
+    )) {
+        $xml='<ProductPolicyAttribute name="Mock" inputType="'+$typeCase.Type+'"><DefaultValue></DefaultValue></ProductPolicyAttribute>'
+        $typeResult=Get-ZipAnalysis (New-Fixture $data $typeCase.Name $xml) 'Mock'
+        Assert-Equal $typeResult.AttributeInputType $typeCase.Type 'Input type literal'
+        Assert-Equal $typeResult.AttributeInputTypeStatus $typeCase.State 'Input type classification'
+        Assert-Equal $typeResult.Status 'Mock inativo' 'Input type independent of activation'
+        $typeCounts=Get-ResultCounts @($typeResult)
+        Assert-Equal $typeCounts.AttributeInputTypeCritical ([int]($typeCase.State -eq 'Critico')) 'Input type critical count'
+        Assert-Equal $typeCounts.AttributeInputTypeUnknown ([int]($typeCase.State -eq 'Indeterminado')) 'Input type unknown count'
+    }
     Assert-True (Test-ValidMockDefaultValue 'ALL') 'ALL válido'
     Assert-True (Test-ValidMockDefaultValue '2.5') 'Número válido'
     Assert-True (-not (Test-ValidMockDefaultValue 'all')) 'all inválido'
@@ -130,10 +145,11 @@ try {
     $archive=[IO.Compression.ZipFile]::Open($f.FullName,[IO.Compression.ZipArchiveMode]::Update)
     try {
         $writer=New-Object IO.StreamWriter($archive.CreateEntry('Editor/History.log').Open(),[Text.Encoding]::UTF8)
-        try {$writer.Write('<History><Entry Prop="DefaultValue" Timestamp="2026-01-01T10:00:00Z" User="FixtureA" NewStr="ALL"><Node Name="Mock" Type="Attribute"><Parent Name="Historico"/></Node></Entry><Entry Prop="DefaultValue" Timestamp="2026-01-02T10:00:00Z" User="FixtureB" NewStr="1"><Node Name="Mock" Type="Attribute"><Parent Name="Historico"/></Node></Entry></History>')} finally {$writer.Dispose()}
+        try {$writer.Write('<History><Entry Prop="DefaultValue" Timestamp="2026-01-01T10:00:00Z" User="FixtureA" NewStr="ALL"><Node Name="Mock" Type="Attribute"><Parent Name="Historico"/></Node></Entry><Entry Prop="DefaultValue" Timestamp="2026-01-02T10:00:00Z" User="FixtureB" NewStr="1"><Node Name="Mock" Type="Attribute"><Parent Name="Historico"/></Node></Entry><Entry Prop="DefaultValue" Timestamp="2026-01-03T10:00:00Z" User="UnrelatedAttribute" NewStr="ALL"><Node Name="Other" Type="Attribute"><Parent Name="Historico"/></Node></Entry><Entry Prop="DefaultValue" Timestamp="2026-01-04T10:00:00Z" User="UnrelatedBrick" NewStr="ALL"><Node Name="Mock" Type="Attribute"><Parent Name="OtherBrick"/></Node></Entry><Entry Prop="Description" Timestamp="2026-01-05T10:00:00Z" User="UnrelatedProperty" NewStr="ALL"><Node Name="Mock" Type="Attribute"><Parent Name="Historico"/></Node></Entry></History>')} finally {$writer.Dispose()}
     } finally {$archive.Dispose()}
     $history=Get-ZipAnalysis $f 'Mock'
-    Assert-Equal $history.HistoryUser 'FixtureB' 'Histórico mais recente'
+    Assert-Equal $history.HistoryUser 'FixtureB' 'Histórico mais recente do DefaultValue de Mock, não de outros nós'
+    Assert-Equal $history.HistoryTimestamp '2026-01-02T10:00:00Z' 'Timestamp do DefaultValue de Mock'
     Assert-True $history.HistoryMismatch 'Divergência histórica'
     # Large history regression outside the baseline fixture directory.
     $largeHistoryDir=Join-Path $temp 'large-history'
@@ -170,7 +186,7 @@ try {
     foreach($fixture in $allFixtures) {
         $currentResult=Get-ZipAnalysis $fixture 'Mock'
         $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
-        foreach($property in @('ZipName','ModelType','StructuralWarnings')){$currentResult.PSObject.Properties.Remove($property)}
+        foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus')){$currentResult.PSObject.Properties.Remove($property)}
         if(-not $currentResult.DefinitionRead -and -not $baselineResult.DefinitionRead){Assert-Equal $currentResult.DefinitionName '' 'Unread identity must not be inferred';$baselineResult.DefinitionName=''}
         Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"
     }

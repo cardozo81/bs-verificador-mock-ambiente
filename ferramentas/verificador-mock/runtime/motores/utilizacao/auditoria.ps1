@@ -147,6 +147,8 @@ function New-MockUsagePayload {
                 structuralWarnings = @($result.StructuralWarnings)
                 read = $result.DefinitionRead
                 found = $result.AttributeFound
+                inputType = $result.AttributeInputType
+                inputTypeStatus = $result.AttributeInputTypeStatus
                 status = Get-StatusText $result
                 error = $result.Error
                 value = $result.DefaultValue

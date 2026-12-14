@@ -116,7 +116,7 @@ Os relatórios são gravados em `ferramentas/verificador-mock/runtime/relatorios
 
 Em Configuração de endpoints de mock, use Achados de configuração para listar somente erros e desvios, somente críticos ou somente leves, sem alterar os totais. A ausência do identificador configurado no nome conhecido de RESTEndpoint de mock declarado é erro crítico EMC-003.
 
-Consulte os indicadores, a cobertura dos diretórios, a identidade lógica das Definitions (distinta do nome físico do ZIP), os atributos/endpoints, as evidências e o diagnóstico de correção.
+Consulte os indicadores, a cobertura dos diretórios, a identidade lógica das Definitions (distinta do nome físico do ZIP), os atributos/endpoints, as evidências e o diagnóstico de correção. Em Utilização de mocks, o Input type esperado do atributo de controle é Hidden field; tipos identificados diferentes são críticos e tipos não identificados exigem revisão. O filtro Achados da Definition reúne os críticos e pontos a revisar. O histórico mostrado refere-se ao DefaultValue do mock na brick root, não à última edição geral da Definition.
 
 - A análise é estática: não comprova funcionamento, disponibilidade de serviços ou autorização de uso.
 - Código de saída `0` não significa ausência de achados críticos; `2` indica falha coletada ou execução parcial; `1`, falha fatal.
