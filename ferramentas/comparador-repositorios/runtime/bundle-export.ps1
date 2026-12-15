@@ -143,3 +143,91 @@ function Export-BcComparisonBundleToStream {
         finally{if(-not $completed){$Destination.SetLength(0);$Destination.Position=0}}
     }
 }
+
+
+# Verify the manifest against the exact archive stream, without extraction.
+function Test-BcComparisonBundleStream {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][IO.Stream]$Stream,[Parameter(Mandatory)][string]$SessionId,
+        [ValidateRange(1,8589934592)][long]$MaxUncompressedBytes=1073741824,
+        [ValidateRange(1,1000000)][int]$MaxEntries=100000,
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None)
+    $ErrorActionPreference='Stop'
+    if(-not $Stream.CanRead -or -not $Stream.CanSeek){throw 'Readable seekable bundle required.'}
+    $archive=$null
+    try{
+        $CancellationToken.ThrowIfCancellationRequested()
+        $Stream.Position=0
+        $archive=[IO.Compression.ZipArchive]::new($Stream,[IO.Compression.ZipArchiveMode]::Read,$true)
+        if($archive.Entries.Count -gt $MaxEntries){throw 'Bundle entry limit exceeded.'}
+        $index=New-Object 'System.Collections.Generic.Dictionary[string,object]' ([StringComparer]::Ordinal)
+        $total=[long]0
+        foreach($entry in $archive.Entries){
+            $CancellationToken.ThrowIfCancellationRequested()
+            if($entry.FullName -cnotmatch '^(index\.html|inventory\.csv|manifest\.json|list-[1-9][0-9]*\.html|pair-[1-9][0-9]*\.(html|json)|diff-[1-9][0-9]*-[0-9]+-[1-9][0-9]*\.html)$' -or $index.ContainsKey($entry.FullName)){throw 'Invalid bundle member identity.'}
+            if($entry.Length -gt $MaxUncompressedBytes-$total){throw 'Bundle expansion limit exceeded.'}
+            $total+=$entry.Length;$index.Add($entry.FullName,$entry)
+        }
+        foreach($name in @('manifest.json','index.html','inventory.csv')){
+            if(-not $index.ContainsKey($name)){throw "Missing required bundle member: $name"}
+        }
+        $manifestEntry=$index['manifest.json']
+        if($manifestEntry.Length -gt 134217728){throw 'Manifest exceeds 128 MiB verification limit.'}
+        $data=$manifestEntry.Open();$manifestMemory=[IO.MemoryStream]::new()
+        try{
+            $buffer=New-Object byte[] 65536
+            while(($n=$data.Read($buffer,0,$buffer.Length)) -gt 0){
+                $CancellationToken.ThrowIfCancellationRequested()
+                if($manifestMemory.Length+$n -gt $manifestEntry.Length){throw 'Manifest expanded beyond declared size.'}
+                $manifestMemory.Write($buffer,0,$n)
+            }
+            if($manifestMemory.Length -ne $manifestEntry.Length){throw 'Manifest size mismatch.'}
+            $manifest=ConvertFrom-Json -InputObject ([Text.UTF8Encoding]::new($false,$true).GetString($manifestMemory.ToArray())) -ErrorAction Stop
+        }finally{$manifestMemory.Dispose();$data.Dispose()}
+        if($manifest.contractVersion -ne 1 -or $manifest.sessionId -cne $SessionId -or $manifest.status -cne 'ObservedStable' -or
+           $manifest.publishable -ne $false -or @($manifest.components).Count -ne $index.Count-1){throw 'Bundle manifest contract mismatch.'}
+        $seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+        $buffer=New-Object byte[] 65536
+        foreach($component in $manifest.components){
+            $CancellationToken.ThrowIfCancellationRequested()
+            if($component.path -ceq 'manifest.json' -or -not $index.ContainsKey($component.path) -or -not $seen.Add($component.path) -or
+               $component.sha256 -cnotmatch '^[0-9a-f]{64}$'){throw 'Invalid manifest component.'}
+            $entry=$index[$component.path]
+            if($entry.Length -ne $component.size){throw 'Bundle member size mismatch.'}
+            $data=$entry.Open();$sha=[Security.Cryptography.SHA256]::Create()
+            try{
+                $read=[long]0
+                while(($n=$data.Read($buffer,0,$buffer.Length)) -gt 0){
+                    $CancellationToken.ThrowIfCancellationRequested()
+                    $read+=$n;if($read -gt $entry.Length){throw 'Bundle member grew.'}
+                    [void]$sha.TransformBlock($buffer,0,$n,$buffer,0)
+                }
+                [void]$sha.TransformFinalBlock([byte[]]@(),0,0)
+                $hash=[BitConverter]::ToString($sha.Hash).Replace('-','').ToLowerInvariant()
+                if($read -ne $entry.Length -or $hash -cne $component.sha256){throw 'Bundle member integrity mismatch.'}
+            }finally{$sha.Dispose();$data.Dispose()}
+        }
+        [pscustomobject]@{status='VerifiedExperimental';sessionId=$SessionId;entries=$index.Count;uncompressedBytes=$total}
+    }finally{if($null -ne $archive){$archive.Dispose()};$Stream.Position=0}
+}
+function Export-BcComparisonBundle {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory,
+        [ValidateRange(1,8589934592)][long]$MaxUncompressedBytes=1073741824,
+        [ValidateRange(1,1000000)][int]$MaxEntries=100000,
+        [ValidateRange(1,500)][int]$PageSize=100,
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None)
+    $ErrorActionPreference='Stop'
+    Assert-BcSealedPresentationSession $Session
+    $CancellationToken.ThrowIfCancellationRequested()
+    if([string]::IsNullOrWhiteSpace($Session.initial.rootIdentityA) -or [string]::IsNullOrWhiteSpace($Session.initial.rootIdentityB)){throw 'Source identities required for protected export.'}
+    $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
+    try{
+        $built=Export-BcComparisonBundleToStream $Session $staging -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -PageSize $PageSize -CancellationToken $CancellationToken
+        $verified=Test-BcComparisonBundleStream $staging $Session.id -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -CancellationToken $CancellationToken
+        $published=[CentralBC.Comparator.TemporaryWorkspace]::PublishVerified($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,
+            $Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,$CancellationToken)
+        [pscustomobject]@{status='ExportedExperimental';publishable=$false;sessionId=$Session.id;path=$published.Path;size=$published.Size;
+            sha256=$published.Sha256;entries=$verified.entries;uncompressedBytes=$verified.uncompressedBytes}
+    }finally{$staging.Dispose()}
+}

@@ -85,6 +85,32 @@ namespace CentralBC.Comparator {
             }
             return result;
         }
+        private static bool DirectChild(string path,string directory) {
+            if(!Under(path,directory))return false;
+            int start=directory.Length==0?0:directory.Length+1;
+            return path.IndexOf('\\',start)<0;
+        }
+        public int DirectoryChildCount(string directory) {
+            Check(true);if(directory==null)directory="";
+            int count=0;foreach(var row in rows)if(DirectChild(row.Path,directory))count++;
+            return count;
+        }
+        // Children of a real directory prefix; no invented folders or case folding.
+        public EvidenceIndexRow[] DirectoryPage(string directory,int offset,int limit) {
+            Check(true);
+            if(directory==null)directory="";
+            if(offset<0||limit<1||limit>500)throw new ArgumentOutOfRangeException("page");
+            if(directory.IndexOf('/')>=0||directory.IndexOf(':')>=0)throw new ArgumentException("Relative directory required.");
+            if(directory.Length>0)foreach(string part in directory.Split('\\'))
+                if(part.Length==0||part=="."||part=="..")throw new ArgumentException("Relative directory required.");
+            var result=new List<EvidenceIndexRow>();
+            foreach(var row in rows) {
+                if(!DirectChild(row.Path,directory))continue;
+                if(offset>0){offset--;continue;}
+                result.Add(row);if(result.Count==limit)break;
+            }
+            return result.ToArray();
+        }
         public int MatchCount(string category,string query,string contentKind,bool incompleteOnly) {
             Check(true);int count=0;
             foreach(var row in rows) if(Matches(row,category,query,contentKind,incompleteOnly)) count++;

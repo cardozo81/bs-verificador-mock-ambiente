@@ -40,6 +40,15 @@ window.BC_CATALOGO = [
     ]
   },
   {
+    "id": "manual-comparador-repositorios",
+    "tipo": "manual",
+    "titulo": "Comparação de repositórios (experimental)",
+    "categoria": "Manuais",
+    "pagina": "manuais/comparador-repositorios/index.html",
+    "descricao": "Premissas, análise de diferenças, segurança e limites do comparador em desenvolvimento.",
+    "relacoes": ["comparador-repositorios"]
+  },
+  {
     "id": "auditoria-mocks",
     "tipo": "ferramenta",
     "titulo": "Auditoria de Mocks",
@@ -51,6 +60,15 @@ window.BC_CATALOGO = [
       "ambientes",
       "configuracao-endpoints-mock"
     ]
+  },
+  {
+    "id": "comparador-repositorios",
+    "tipo": "ferramenta",
+    "titulo": "Comparador de Repositórios (experimental)",
+    "categoria": "Ferramentas",
+    "pagina": "ferramentas/comparador-repositorios/index.html",
+    "descricao": "Comparação local A/B, somente leitura. Candidato técnico ainda não homologado.",
+    "relacoes": ["manual-comparador-repositorios"]
   },
   {
     "id": "ambientes",

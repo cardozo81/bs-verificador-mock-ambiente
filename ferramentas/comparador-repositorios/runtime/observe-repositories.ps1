@@ -27,7 +27,7 @@ function Invoke-BcRepositoryObservation {
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow};return
     }
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
-    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;startedUtc=$start;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=1;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells};coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $processed=0;$pairedObserved=0;$exclusiveObserved=0

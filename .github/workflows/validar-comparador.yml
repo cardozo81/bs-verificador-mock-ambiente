@@ -30,7 +30,7 @@ jobs:
           $changed = @(git diff --name-only $base HEAD)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect baseline' }
           foreach ($path in $changed) {
-            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1')) {
+            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1','portal/catalogo.js','README.md','instalacao/index.html','glossario/termos.js','manuais/comparador-repositorios/index.html','ferramentas/verificador-mock/tests/Test-Portal.cjs')) {
               throw "Change outside initial isolated scope: $path"
             }
           }
@@ -60,6 +60,13 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-ImagesAndCli.ps1
       - name: Read-only presentation and offline bundle candidate
         run: .\ferramentas\comparador-repositorios\tests\Test-Presentation.ps1
+      - name: Operational candidate worker, export and navigation
+        run: .\ferramentas\comparador-repositorios\tests\Test-OperationalCandidate.ps1
+      - name: Static native WPF construction
+        run: |
+          $hostExe = (Get-Process -Id $PID).Path
+          & $hostExe -NoProfile -STA -File .\ferramentas\comparador-repositorios\tests\Test-ViewerXaml.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'WPF construction failed' }
       - name: Synthetic persistence equivalence and timing
         run: .\ferramentas\comparador-repositorios\tests\Measure-Persistence.ps1 -Records 6150 -PayloadChars 2048 -Repetitions 3 | ConvertTo-Json -Depth 4
       - name: Existing definition reader
@@ -68,3 +75,27 @@ jobs:
         run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
       - name: Existing mock endpoints
         run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
+
+  portal:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate synthetic mock reports for regression
+        shell: pwsh
+        run: |
+          $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
+          .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+          $env:BC_TEST_ENDPOINT_REPORT = Join-Path $env:RUNNER_TEMP 'bc-endpoint-report.html'
+          .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
+      - name: Install test-only browser library
+        shell: pwsh
+        run: npm install --no-save --package-lock=false --ignore-scripts playwright@1.51.1
+      - name: Offline portal and existing report regression
+        shell: pwsh
+        run: |
+          $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
+          $env:BC_TEST_ENDPOINT_REPORT = Join-Path $env:RUNNER_TEMP 'bc-endpoint-report.html'
+          node .\ferramentas\verificador-mock\tests\Test-Portal.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Portal regression failed' }

@@ -405,5 +405,33 @@ window.BC_TERMOS = [
     "resumo": "Byte Order Mark — marca de ordem de bytes.",
     "detalhe": "Marcador de codificação; os arquivos PSD1 locais seguem UTF-8 com BOM para compatibilidade com Windows PowerShell 5.1.",
     "link": "configuracoes/index.html"
+  },
+  {
+    "id": "snapshot-comparador",
+    "nome": "Snapshot atômico",
+    "resumo": "Estado simultâneo de uma fonte em um único instante.",
+    "detalhe": "A revalidação sequencial do comparador não constitui snapshot atômico.",
+    "link": "manuais/comparador-repositorios/index.html#premissas"
+  },
+  {
+    "id": "sha256-comparador",
+    "nome": "SHA-256",
+    "resumo": "Função de resumo criptográfico de 256 bits.",
+    "detalhe": "Com tamanho, fundamenta a evidência de integridade binária; não comprova equivalência visual, autoria ou semântica.",
+    "link": "manuais/comparador-repositorios/index.html#interpretar"
+  },
+  {
+    "id": "diff-comparador",
+    "nome": "Diff",
+    "resumo": "Sequência de diferenças entre conteúdos.",
+    "detalhe": "Split e Unified apresentam a mesma evidência oficial, sem recalcular alterações.",
+    "link": "manuais/comparador-repositorios/index.html#diff"
+  },
+  {
+    "id": "grt-comparador",
+    "nome": "GRT",
+    "resumo": "Gerenciador de Recursos Técnicos.",
+    "detalhe": "Planeja dependências locais fixadas em manifesto; o comparador atual não adota dependências portáteis externas.",
+    "link": "manuais/comparador-repositorios/index.html#limites"
   }
 ];

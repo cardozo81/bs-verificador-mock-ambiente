@@ -52,3 +52,23 @@ function Get-BcPresentationDetail {
     }
     [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray()}
 }
+
+
+function Get-BcDirectoryPresentationPage {
+    param([Parameter(Mandatory)]$Session,[string]$Directory='',
+        [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    Assert-BcSealedPresentationSession $Session
+    $rows=@($Session.store.DirectoryPage($Directory,$Offset,$Limit))
+    [pscustomobject]@{sessionId=$Session.id;directory=$Directory;offset=$Offset;limit=$Limit;rows=$rows;total=$Session.store.DirectoryChildCount($Directory);
+        counts=$Session.store.DirectoryCounts($Directory)}
+}
+function Get-BcNextDifference {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+        [ValidateRange(-1,2000000)][int]$Index=-1,[switch]$Previous)
+    if($Previous){
+        for($i=[Math]::Min($Index-1,$Rows.Count-1);$i -ge 0;$i--){if($Rows[$i].Kind -cne 'Equal'){return $i}}
+    }else{
+        for($i=$Index+1;$i -lt $Rows.Count;$i++){if($Rows[$i].Kind -cne 'Equal'){return $i}}
+    }
+    return -1
+}

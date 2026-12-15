@@ -11,6 +11,10 @@ A **Auditoria de Mocks** inspeciona exportações ZIP/XML sem modificar os arqui
 
 Os motores são independentes e podem ser executados separadamente ou em conjunto, com um único relatório HTML por execução.
 
+## Comparador de Repositórios — candidato experimental (Issue #4)
+
+Disponível exclusivamente nesta branch de implementação, ainda sem homologação. O comparador é um módulo independente, somente leitura sobre A/B, com evidências de integridade, diff textual/estrutural, imagens e ZIPs, interface WPF e exportação offline em desenvolvimento. Consulte a [página da ferramenta](ferramentas/comparador-repositorios/index.html), o [manual experimental](manuais/comparador-repositorios/index.html) e o [estado técnico](ferramentas/comparador-repositorios/estado-tecnico.html). A branch oficial da Auditoria de Mocks permanece main; não usar o comparador com fontes reais antes da liberação.
+
 ## Requisitos
 
 - Windows PowerShell 5.1 ou PowerShell 7+.

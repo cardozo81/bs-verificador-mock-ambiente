@@ -45,6 +45,11 @@ namespace CentralBC.Comparator {
             if(info.Links!=1 || info.SizeHigh!=0 || info.SizeLow!=0)
                 throw new IOException("New workspace file is not empty with a single link.");
         }
+        internal static void ValidateOwnedFile(SafeFileHandle handle,string path,long size) {
+            NativeInfo info=Inspect(handle,path,false);
+            if(info.Links!=1 || (((long)info.SizeHigh<<32)|info.SizeLow)!=size)
+                throw new IOException("Owned file link count or size changed.");
+        }
         private static NativeInfo Inspect(SafeFileHandle handle,string path,bool directory) {
             if(GetFileType(handle)!=1) throw new IOException("Not a disk handle.");
             NativeInfo info;

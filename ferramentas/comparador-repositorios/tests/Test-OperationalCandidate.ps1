@@ -1,0 +1,64 @@
+﻿$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../runtime'
+& (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
+. (Join-Path $runtime 'current-comparison.ps1')
+. (Join-Path $runtime 'comparison-worker.ps1')
+. (Join-Path $runtime 'bundle-export.ps1')
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bc-operational-'+[guid]::NewGuid().ToString('N'))
+$controller=$null;$worker=$null;$file=$null
+try{
+    $a=Join-Path $root 'A';$b=Join-Path $root 'B';$dest=Join-Path $root 'Output'
+    foreach($dir in @($a,$b,$dest,(Join-Path $a 'nested'),(Join-Path $b 'nested'))){[void][IO.Directory]::CreateDirectory($dir)}
+    $fa=Join-Path $a 'nested/source.skye';$fb=Join-Path $b 'nested/source.skye'
+    [IO.File]::WriteAllText($fa,'old');[IO.File]::WriteAllText($fb,'new')
+    $hashA=(Get-FileHash -LiteralPath $fa).Hash;$hashB=(Get-FileHash -LiteralPath $fb).Hash
+    $sentinel=Join-Path $dest 'existing.zip';[IO.File]::WriteAllText($sentinel,'do not overwrite')
+    $controller=New-BcCurrentComparisonController
+    $worker=Start-BcComparisonWorker -Controller $controller -A $a -B $b
+    if(-not $worker.async.AsyncWaitHandle.WaitOne(120000)){Stop-BcComparisonWorker $worker;throw 'Synthetic worker timeout.'}
+    $attempt=Complete-BcComparisonWorker $worker
+    Assert-True ($attempt.replaced -and $controller.current.status -ceq 'ObservedStable') "Worker: $($attempt.attempt.diagnostic)"
+    $session=$controller.current
+    $folder=Get-BcDirectoryPresentationPage $session
+    Assert-True ($folder.rows.Count -eq 1 -and $folder.rows[0].Path -ceq 'nested' -and $folder.rows[0].ContentKind -ceq 'Directory') 'Root folder navigation'
+    $folder=Get-BcDirectoryPresentationPage $session -Directory nested
+    Assert-True ($folder.rows.Count -eq 1 -and $folder.rows[0].Path -ceq 'nested\source.skye') 'Directory children'
+    $view=Get-BcPresentationDetail $session $folder.rows[0].Id
+    Assert-True ((Get-BcNextDifference -Rows $view.diffSections[0].rows) -eq 0 -and (Get-BcNextDifference -Rows $view.diffSections[0].rows -Index 1 -Previous) -eq 0) 'Change navigation'
+    $export=Export-BcComparisonBundle $session $dest
+    Assert-True ($export.status -ceq 'ExportedExperimental' -and [IO.File]::Exists($export.path) -and $export.sha256 -ceq (Get-FileHash -LiteralPath $export.path).Hash.ToLowerInvariant()) 'Physical export and hash'
+    $file=[IO.File]::OpenRead($export.path)
+    $verified=Test-BcComparisonBundleStream $file $session.id
+    Assert-True ($verified.status -ceq 'VerifiedExperimental' -and $verified.entries -eq $export.entries) 'Independent verification of physical ZIP'
+    $file.Dispose();$file=$null
+    Assert-True (([IO.File]::ReadAllText($sentinel)) -ceq 'do not overwrite' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'No overwritten or residual staging files'
+    $rejected=$false
+    try{Export-BcComparisonBundle $session $a|Out-Null}catch{$rejected=$true}
+    Assert-True $rejected 'Overlap blocked'
+    $rejected=$false
+    try{Export-BcComparisonBundle $session $dest -MaxEntries 1|Out-Null}catch{$rejected=$true}
+    Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Failed export leaves no final file'
+    $cts=[Threading.CancellationTokenSource]::new()
+    try{
+        $cts.Cancel();$rejected=$false
+        try{Export-BcComparisonBundle $session $dest -CancellationToken $cts.Token|Out-Null}catch{$rejected=$true}
+        Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Cancelled export leaves no final file'
+    }finally{$cts.Dispose()}
+    Assert-True ((Get-FileHash -LiteralPath $fa).Hash -ceq $hashA -and (Get-FileHash -LiteralPath $fb).Hash -ceq $hashB) 'Sources unchanged'
+    foreach($name in @('viewer.ps1','iniciar-comparador.ps1','comparison-worker.ps1')){
+        $tokens=$null;$errors=$null
+        [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $runtime $name),[ref]$tokens,[ref]$errors)
+        Assert-True ($errors.Count -eq 0) "Parse $name"
+    }
+    Write-Host 'PASS worker, navigation, protected export and verification'
+}finally{
+    if($file){$file.Dispose()}
+    if($worker -and -not $worker.completed){
+        Stop-BcComparisonWorker $worker
+        [void]$worker.async.AsyncWaitHandle.WaitOne()
+        try{[void](Complete-BcComparisonWorker $worker)}catch{}
+    }
+    if($controller -and -not $controller.disposed){Close-BcCurrentComparisonController $controller}
+    if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
+}

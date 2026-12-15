@@ -17,7 +17,14 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',async d=>{errors.push('Diálogo inesperado');await d.dismiss();});
   await page.goto(pathToFileURL(path.join(root,'index.html')).href);
-  assert.equal(await page.locator('#nav a').count(),7);
+  assert.equal(await page.locator('#nav a').count(),9);
+  await page.locator('#nav').getByText('Comparador de Repositórios (experimental)',{exact:true}).click();
+  await page.waitForURL('**/ferramentas/comparador-repositorios/index.html');
+  assert.match(await page.locator('main').textContent(),/não homologado/);
+  assert.equal(await page.locator('pre[data-copy]').count(),1);
+  await page.locator('#nav').getByText('Comparação de repositórios (experimental)',{exact:true}).click();
+  await page.waitForURL('**/manuais/comparador-repositorios/index.html');
+  assert.match(await page.locator('main').textContent(),/SHA-256/);
   await page.locator('#nav').getByText('Instalação e atualização',{exact:true}).click();
   await page.waitForURL('**/instalacao/index.html');
   assert.equal(await page.locator('h1').textContent(),'Instalação e atualização');
@@ -75,7 +82,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await trigger.click();
   await term.getByRole('link',{name:'Ver glossário'}).click();
   await page.waitForURL('**/glossario/index.html#*');
-  const expectedTerms=58;
+  const expectedTerms=62;
   assert.equal(await page.locator('#termos article').count(),expectedTerms);
   for(const id of ['finalidade-mock','nao-aplicavel','emc','xml','uuid','url','json','yaml','html','ci','bom']) assert.equal(await page.locator('#'+id).count(),1,'New glossary term: '+id);
   const termSearch=page.getByRole('searchbox',{name:'Pesquisar termos'});
