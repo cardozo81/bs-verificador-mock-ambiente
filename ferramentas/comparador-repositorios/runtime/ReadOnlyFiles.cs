@@ -185,12 +185,5 @@ namespace CentralBC.Comparator {
                 return new FileEvidence{Status="Inconclusive",Diagnostic=ex.Message,CaptureStatus="Unavailable"};
             }
         }
-        private static readonly HashSet<string> TextExtensions=new HashSet<string>(
-            new string[]{".skye",".txt",".css",".js",".cjs",".mjs",".html",".htm",".xml",".json",".yaml",".yml",
-                ".properties",".log",".sql",".ps1",".psd1",".psm1",".cs",".java",".md",".csv",".ini",".config",".bat",".cmd",".sh"},
-            StringComparer.OrdinalIgnoreCase);
-        public static bool IsTextCandidate(string name) {
-            return TextExtensions.Contains(Path.GetExtension(name));
-        }
     }
 }

@@ -40,6 +40,8 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-ReadOnlyFiles.ps1
       - name: Nominal pairing and external skye
         run: .\ferramentas\comparador-repositorios\tests\Test-Pairing.ps1
+      - name: Independent module contracts
+        run: .\ferramentas\comparador-repositorios\tests\Test-Modules.ps1
       - name: Existing definition reader
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Existing mock usage

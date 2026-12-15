@@ -1,5 +1,5 @@
 $ErrorActionPreference='Stop'
-Add-Type -Path (Join-Path $PSScriptRoot '../runtime/ReadOnlyFiles.cs')
+Add-Type -Path @((Join-Path $PSScriptRoot '../runtime/ReadOnlyFiles.cs'),(Join-Path $PSScriptRoot '../runtime/ContentPolicy.cs'))
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-comparator-'+[guid]::NewGuid().ToString('N'))
 try{
@@ -27,7 +27,7 @@ try{
     Assert-True ($left.Bytes.Length -eq 2 -and $left.Bytes[0] -eq 97 -and $left.Bytes[1] -eq 10) 'Captured original'
     $limited=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,1,$true)
     Assert-True ($limited.Status -ceq 'Observed' -and $limited.CaptureStatus -ceq 'LimitExceeded' -and $null -eq $limited.Bytes -and $limited.Sha256 -ceq $left.Sha256) 'Hash despite capture limit'
-    Assert-True ([CentralBC.Comparator.ReadOnlyFiles]::IsTextCandidate('foo.SKYE')) 'Explicit .skye policy'
+    Assert-True ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate('foo.SKYE')) 'Explicit .skye policy'
     $missing=[CentralBC.Comparator.ReadOnlyFiles]::Read((Join-Path $a 'missing'),100,$true)
     Assert-True ($missing.Status -ceq 'Inconclusive' -and $null -eq $missing.Sha256) 'Missing read is not evidence'
     $lock=[IO.File]::Open($fileA,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite)

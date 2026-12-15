@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
-Add-Type -Path @((Join-Path $runtime 'ReadOnlyFiles.cs'),(Join-Path $runtime 'ExactText.cs'),(Join-Path $runtime 'Pairing.cs'))
+Add-Type -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-pairing-'+[guid]::NewGuid().ToString('N'))
 try{
@@ -26,15 +26,15 @@ try{
     Assert-True (@($plan|Where-Object {$_.Condition -ceq 'OnlyA' -and $_.A[0].RelativePath -ceq 'left\same.skye'}).Count -eq 1) 'Homonym in A'
     Assert-True (@($plan|Where-Object {$_.Condition -ceq 'OnlyB' -and $_.B[0].RelativePath -ceq 'right\same.skye'}).Count -eq 1) 'Homonym in B'
     $pair=$plan|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'paired.skye'}
-    $result=[CentralBC.Comparator.Pairing]::CompareFile($ia,$ib,$pair,100,100,10000)
-    Assert-True ($result.BinaryStatus -ceq 'Different' -and $result.TextStatus -ceq 'Different') 'External .skye diff'
+    $result=[CentralBC.Comparator.PairCoordinator]::CompareFile($ia,$ib,$pair,100,100,10000)
+    Assert-True ($result.BinaryStatus -ceq 'Different' -and $result.TextStatus -ceq 'Different') 'Root .skye diff'
     Assert-True ($result.Diff.Rows.Count -eq 3 -and $result.Diff.Rows[0].Kind -ceq 'Equal') 'Exact .skye line evidence'
     Assert-True ($result.Diff.Rows[1].LineA -eq 2 -and $result.Diff.Rows[2].LineB -eq 2) 'Line numbers'
     $pair=$plan|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'bom.skye'}
-    $result=[CentralBC.Comparator.Pairing]::CompareFile($ia,$ib,$pair,100,100,10000)
+    $result=[CentralBC.Comparator.PairCoordinator]::CompareFile($ia,$ib,$pair,100,100,10000)
     Assert-True ($result.BinaryStatus -ceq 'Different' -and $result.TextStatus -ceq 'Equal' -and -not $result.BomA -and $result.BomB) 'Representation is not textual change'
     $pair=$plan|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'invalid.skye'}
-    $result=[CentralBC.Comparator.Pairing]::CompareFile($ia,$ib,$pair,100,100,10000)
+    $result=[CentralBC.Comparator.PairCoordinator]::CompareFile($ia,$ib,$pair,100,100,10000)
     Assert-True ($result.BinaryStatus -ceq 'Different' -and $result.TextStatus -ceq 'Inconclusive') 'Invalid encoding'
     $partial=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($b,1)
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$partial)

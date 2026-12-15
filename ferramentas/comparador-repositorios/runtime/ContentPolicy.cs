@@ -1,0 +1,18 @@
+// Content dispatch policy shared by external files and package entries.
+using System;
+using System.IO;
+using System.Collections.Generic;
+namespace CentralBC.Comparator {
+    public static class ContentPolicy {
+        private static readonly HashSet<string> TextExtensions=new HashSet<string>(
+            new string[]{".skye",".txt",".css",".js",".cjs",".mjs",".html",".htm",".xml",".json",".yaml",".yml",
+                ".properties",".log",".sql",".ps1",".psd1",".psm1",".cs",".java",".md",".csv",".ini",".config",".bat",".cmd",".sh"},
+            StringComparer.OrdinalIgnoreCase);
+        public static bool IsTextCandidate(string name) {
+            return TextExtensions.Contains(Path.GetExtension(name));
+        }
+        public static bool IsZipCandidate(string name) {
+            return String.Equals(Path.GetExtension(name),".zip",StringComparison.OrdinalIgnoreCase);
+        }
+    }
+}
