@@ -117,21 +117,16 @@ function Show-BcComparisonViewer {
         $state.changeIndex=$Index;$displayIndex=$Index
         $projection=Get-BcActiveDiffIndex $section
         if($null -ne $projection){
-            for($j=0;$j -lt $projection.Count;$j++){
-                $item=$projection[$j]
-                if($Index -ge $item.start -and $Index -lt ($item.start+$item.count)){
-                    if($item.kind -ceq 'Context'){
-                        $controls.FoldContext.IsChecked=$false
-                        $projection=Get-BcActiveDiffIndex $section
-                        if($null -ne $projection){
-                            for($k=0;$k -lt $projection.Count;$k++){
-                                if($Index -ge $projection[$k].start -and $Index -lt ($projection[$k].start+$projection[$k].count)){$displayIndex=$k;break}
-                            }
-                        }
-                    }else{$displayIndex=$j}
-                    break
+            $j=Find-BcProjectedIndex -Index $projection -OriginalIndex $Index
+            if($j -lt 0){throw 'Original line is missing from the projection.'}
+            if($projection[$j].kind -ceq 'Context'){
+                $controls.FoldContext.IsChecked=$false
+                $projection=Get-BcActiveDiffIndex $section
+                if($null -ne $projection){
+                    $displayIndex=Find-BcProjectedIndex -Index $projection -OriginalIndex $Index
+                    if($displayIndex -lt 0){throw 'Original line is missing from the expanded projection.'}
                 }
-            }
+            }else{$displayIndex=$j}
         }
         $state.diffOffset=[int]([Math]::Floor($displayIndex/$state.limit)*$state.limit)
         Update-BcViewerDiff

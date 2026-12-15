@@ -22,6 +22,7 @@ $estimated=[long]2*($spec.zip*$spec.zipBytes+[long]$spec.excel*$spec.excelBytes+
 $temp=[IO.Path]::GetTempPath()
 $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp))
 $required=$estimated+$(if($Profile -ceq 'Reference'){[long]2147483648}else{[long]67108864})
+if($IncludeExport){$required+=[long]2147483648}
 if($drive.AvailableFreeSpace -lt $required){throw "Synthetic benchmark needs $required free bytes on its temporary drive."}
 $root=Join-Path $temp ('bc-benchmark-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
@@ -99,10 +100,19 @@ try{
     $physicalFiles=$null
     $hardware=[ordered]@{os=[Environment]::OSVersion.VersionString;hostVersion=$PSVersionTable.PSVersion.ToString();architecture=$env:PROCESSOR_ARCHITECTURE;
         logicalProcessors=[Environment]::ProcessorCount;driveType=$drive.DriveType.ToString();physicalRamBytes=$null;processorName=$null;
-        diskModelNotEstablished=$true}
+        diskModelNotEstablished=$true;diskModel=$null;diskBusType=$null;diskMediaType=$null;initialFreeBytes=$drive.AvailableFreeSpace;requiredFreeBytes=$required}
     try{
         $hardware.physicalRamBytes=(Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory
         $hardware.processorName=@(Get-CimInstance Win32_Processor -ErrorAction Stop|ForEach-Object {$_.Name}) -join '; '
+    }catch{}
+    try{
+        $letter=$drive.Name.Substring(0,1)
+        $partition=Get-Partition -DriveLetter $letter -ErrorAction Stop
+        $disk=Get-Disk -Number $partition.DiskNumber -ErrorAction Stop
+        $hardware.diskModel=[string]$disk.FriendlyName;$hardware.diskBusType=[string]$disk.BusType
+        $hardware.diskModelNotEstablished=[string]::IsNullOrWhiteSpace($hardware.diskModel)
+        $physical=@(Get-PhysicalDisk -ErrorAction Stop|Where-Object {$_.DeviceId -eq [string]$disk.Number})
+        if($physical.Count -eq 1){$hardware.diskMediaType=[string]$physical[0].MediaType}
     }catch{}
     $samples=New-Object 'System.Collections.Generic.List[object]'
     foreach($percent in @(0,25,100)){
@@ -137,6 +147,7 @@ try{
                     $row=if($page.rows.Count){$page.rows[0]}else{$equalPage=Get-BcPresentationPage $session -Category Equal -Limit 1;$equalPage.rows[0]}
                     $view=Get-BcPresentationDetail $session $row.Id
                     $timer.Stop();$detail=$timer.Elapsed.TotalMilliseconds
+                    $timer.Restart();$overview=Get-BcDirectoryPresentationPage $session -Limit 100;$timer.Stop();$summaryMs=$timer.Elapsed.TotalMilliseconds
                     $exportMs=$null;$exportBytes=$null
                     if($IncludeExport){
                         $timer.Restart();$export=Export-BcComparisonBundle $session $workspace;$timer.Stop()
@@ -147,7 +158,7 @@ try{
                     $samples.Add([pscustomobject]@{profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
                         files=$expected*2;sourceBytes=$actualBytes;elapsedMs=$elapsed;stageTimings=$session.final.timings;cpuMs=$cpu;
                         processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;
-                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;exportMs=$exportMs;exportBytes=$exportBytes})
+                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;exportMs=$exportMs;exportBytes=$exportBytes})
                 }finally{if($session -and $session.store){$session.store.Dispose()};$session=$null}
             }
         }
@@ -158,6 +169,7 @@ try{
             elapsedP50Ms=Get-NearRank @($rows.elapsedMs) 0.50;elapsedP95Ms=Get-NearRank @($rows.elapsedMs) 0.95;
             filterP50Ms=Get-NearRank @($rows.filterMs) 0.50;filterP95Ms=Get-NearRank @($rows.filterMs) 0.95;
             treeP50Ms=Get-NearRank @($rows.treePageMs) 0.50;treeP95Ms=Get-NearRank @($rows.treePageMs) 0.95;
+            summaryQueryP50Ms=Get-NearRank @($rows.summaryQueryMs) 0.50;summaryQueryP95Ms=Get-NearRank @($rows.summaryQueryMs) 0.95;
             detailP50Ms=Get-NearRank @($rows.detailMs) 0.50;detailP95Ms=Get-NearRank @($rows.detailMs) 0.95;
             exportP50Ms=$(if($IncludeExport){Get-NearRank @($rows.exportMs) 0.50});exportP95Ms=$(if($IncludeExport){Get-NearRank @($rows.exportMs) 0.95})}
     })

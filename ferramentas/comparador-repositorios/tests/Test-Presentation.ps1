@@ -83,6 +83,11 @@ try{
         [pscustomobject]@{Kind=$(if($i -eq 10){'Remove'}else{'Equal'});Text=('line'+$i+[char]10);LineA=$i+1;LineB=$i+1;ChangedSpans=@()}
     })
     $context=@(Get-BcDiffContextIndex -Rows $contextRows -Context 3)
+    for($i=0;$i -lt $contextRows.Count;$i++){
+        $j=Find-BcProjectedIndex -Index $context -OriginalIndex $i
+        Assert-True ($j -ge 0 -and $i -ge $context[$j].start -and $i -lt $context[$j].start+$context[$j].count) 'Binary projection lookup covers every original row'
+    }
+    Assert-True ((Find-BcProjectedIndex -Index $context -OriginalIndex -1) -eq -1 -and (Find-BcProjectedIndex -Index $context -OriginalIndex $contextRows.Count) -eq -1) 'Projection lookup rejects out-of-range indices'
     $covered=0
     foreach($entry in $context){
         Assert-True ($entry.start -eq $covered) 'Context projection is ordered and lossless'

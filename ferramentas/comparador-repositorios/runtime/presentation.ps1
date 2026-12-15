@@ -318,16 +318,26 @@ function Get-BcSplitCapturedLineForCopy {
     }
     Get-BcCapturedLineForCopy $Row
 }
+# Binary search on the ordered, lossless projection (no diff recomputation).
+function Find-BcProjectedIndex {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,[int]$OriginalIndex)
+    $low=0;$high=$Index.Count-1
+    while($low -le $high){
+        $mid=$low+[int][Math]::Floor(($high-$low)/2)
+        $item=$Index[$mid]
+        if($OriginalIndex -lt $item.start){$high=$mid-1}
+        elseif($OriginalIndex -ge $item.start+$item.count){$low=$mid+1}
+        else{return $mid}
+    }
+    return -1
+}
 # Navigate visible changed items without visiting the same aligned row twice.
 function Get-BcProjectedDifference {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
           [int]$OriginalIndex=-1,[switch]$Previous)
     if($Index.Count -eq 0){return -1}
-    $current=-1
-    for($i=0;$i -lt $Index.Count;$i++){
-        if($OriginalIndex -ge $Index[$i].start -and $OriginalIndex -lt $Index[$i].start+$Index[$i].count){$current=$i;break}
-    }
+    $current=Find-BcProjectedIndex -Index $Index -OriginalIndex $OriginalIndex
     if($Previous){
         for($i=$current-1;$i -ge 0;$i--){if($Index[$i].kind -cne 'Context' -and $Rows[$Index[$i].start].Kind -cne 'Equal'){return $Index[$i].start}}
     }else{

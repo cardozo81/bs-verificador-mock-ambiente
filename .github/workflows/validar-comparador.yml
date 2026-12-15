@@ -71,6 +71,8 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Presentation.ps1
       - name: Operational candidate worker, export and navigation
         run: .\ferramentas\comparador-repositorios\tests\Test-OperationalCandidate.ps1
+      - name: Deterministic in-flight cancellation and concurrent publication
+        run: .\ferramentas\comparador-repositorios\tests\Test-AdversarialOperations.ps1
       - name: Reproducible practical homologation fixture
         run: .\ferramentas\comparador-repositorios\tests\Test-HomologationFixture.ps1
       - name: Static native WPF construction
@@ -87,9 +89,6 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Measure-Persistence.ps1 -Records 6150 -PayloadChars 2048 -Repetitions 3 -IncludeSqlite | ConvertTo-Json -Depth 4
       - name: Synthetic end-to-end repository benchmark smoke
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Smoke -Storage Both -Repetitions 1 -IncludeExport | ConvertTo-Json -Depth 12
-      - name: Opt-in full Reference on hosted runner
-        if: github.event_name == 'workflow_dispatch' && inputs.reference_benchmark && matrix.shell == 'pwsh'
-        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12
       - name: Existing definition reader
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Existing mock usage
@@ -97,6 +96,18 @@ jobs:
       - name: Existing mock endpoints
         run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
 
+  reference:
+    if: github.ref_name == 'feat/comparador-repositorios' && ((github.event_name == 'workflow_dispatch' && inputs.reference_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reference-benchmark]')))
+    runs-on: windows-latest
+    needs: precision
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Opt-in full Reference on hosted runner
+        shell: pwsh
+        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12
   portal:
     runs-on: windows-latest
     steps:
