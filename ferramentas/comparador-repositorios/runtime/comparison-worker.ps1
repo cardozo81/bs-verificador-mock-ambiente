@@ -15,7 +15,26 @@ function Start-BcOperationWorker {
             $command='param($engine,$arguments) $ErrorActionPreference="Stop"; . $engine; Invoke-BcCurrentComparison @arguments'
         }else{
             $engine=Join-Path $PSScriptRoot 'bundle-export.ps1'
-            $command='param($engine,$arguments) $ErrorActionPreference="Stop"; . $engine; try{Export-BcComparisonBundle @arguments}catch{if($arguments.CancellationToken.IsCancellationRequested){[pscustomobject]@{status="Cancelled";publishable=$false;diagnostic=$_.Exception.Message}}else{throw}}'
+            $command=@'
+param($engine,$arguments)
+$ErrorActionPreference="Stop"
+. $engine
+$token=$arguments.CancellationToken
+if($token.IsCancellationRequested){
+    [pscustomobject]@{status="Cancelled";publishable=$false;diagnostic="Cancelled before export.";cancellationObserved=$true}
+    return
+}
+try{Export-BcComparisonBundle @arguments}
+catch{
+    # Only a cancellation exception for this token is an expected outcome.
+    # Do not mask an I/O, integrity or cleanup error merely because Cancel was pressed.
+    $cause=$_.Exception
+    while($null -ne $cause -and $cause -isnot [OperationCanceledException]){$cause=$cause.InnerException}
+    if($token.IsCancellationRequested -and $null -ne $cause -and $cause.CancellationToken.Equals($token)){
+        [pscustomobject]@{status="Cancelled";publishable=$false;diagnostic=$cause.Message;cancellationObserved=$true}
+    }else{throw}
+}
+'@
         }
         [void]$ps.AddScript($command)
         [void]$ps.AddArgument($engine)
@@ -59,8 +78,17 @@ function Complete-BcComparisonWorker {
     if($Worker.completed -or -not $Worker.async.IsCompleted){throw 'Worker is not ready for completion.'}
     try{
         $output=$Worker.powerShell.EndInvoke($Worker.async)
-        if($Worker.powerShell.HadErrors -or $output.Count -ne 1){throw 'Comparison worker returned an invalid result.'}
-        return $output[0]
+        $errors=@($Worker.powerShell.Streams.Error)
+        if($output.Count -ne 1 -or $errors.Count -ne 0){
+            throw ("Worker {0}: invalid result (outputs={1}; errors={2})." -f $Worker.operation,$output.Count,$errors.Count)
+        }
+        $result=$output[0]
+        # HadErrors also reflects terminating errors handled inside the pipeline.
+        # Only the explicit, verified cooperative cancellation can be accepted.
+        $expectedCancellation=$Worker.operation -ceq 'Export' -and $Worker.cts.IsCancellationRequested -and
+            $result.status -ceq 'Cancelled' -and $result.cancellationObserved -eq $true -and $result.publishable -eq $false
+        if($Worker.powerShell.HadErrors -and -not $expectedCancellation){throw "Worker $($Worker.operation): unexpected error state."}
+        return $result
     }finally{
         $Worker.completed=$true
         $Worker.powerShell.Dispose();$Worker.runspace.Dispose();$Worker.cts.Dispose()
