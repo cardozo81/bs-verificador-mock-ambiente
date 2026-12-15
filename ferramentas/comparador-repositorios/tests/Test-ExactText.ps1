@@ -87,3 +87,18 @@ foreach($bytes in @(@(0xC0,0xAF),@(0xFF,0xFE,0x61),@(0,65))){
     Assert-True $blocked 'Invalid/ambiguous input must fail'
 }
 Write-Host 'PASS exact textual diff and encoding candidates'
+
+# One-line block: literal spans, including supplementary Unicode and terminators.
+$emoji=[char]::ConvertFromUtf32(0x1F600)
+$other=[char]::ConvertFromUtf32(0x1F601)
+$x='p'+$emoji+'s'+[char]13+[char]10
+$y='p'+$other+'s'+[char]10
+$d=[CentralBC.Comparator.ExactText]::Compare($x,$y,100,1000)
+Assert-True ($d.InlineStatus -ceq 'Complete' -and $d.Rows.Count -eq 2) 'Inline complete'
+$l=$d.Rows[0];$r=$d.Rows[1]
+Assert-True ($l.ChangedSpans.Count -eq 2 -and $l.ChangedSpans[0].Start -eq 1 -and $l.ChangedSpans[0].Length -eq 2 -and $l.ChangedSpans[1].Start -eq 4 -and $l.ChangedSpans[1].Length -eq 1) 'A spans preserve scalar boundaries and CR'
+Assert-True ($r.ChangedSpans.Count -eq 1 -and $r.ChangedSpans[0].Start -eq 1 -and $r.ChangedSpans[0].Length -eq 2 -and $l.AlignedLine -eq 1 -and $r.AlignedLine -eq 1) 'B spans and line alignment'
+$d=[CentralBC.Comparator.ExactText]::Compare("a`nb","x`ny",100,1000)
+Assert-True ($d.Status -ceq 'Complete' -and $d.InlineStatus -ceq 'UnalignedBlocks') 'No speculative multi-line alignment'
+$d=[CentralBC.Comparator.ExactText]::Compare(('a'*5000),('b'*5000),100,1000)
+Assert-True ($d.Status -ceq 'Complete' -and $d.InlineStatus -ceq 'Inconclusive') 'Inline limit independent from literal line script'

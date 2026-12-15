@@ -11,6 +11,11 @@ namespace CentralBC.Comparator {
         public static bool IsTextCandidate(string name) {
             return TextExtensions.Contains(Path.GetExtension(name));
         }
+        // Extensionless inputs can be tried under the strict round-trip text
+        // policy, but a successful decode does not prove their format.
+        public static bool IsExtensionlessCandidate(string name) {
+            return String.IsNullOrEmpty(Path.GetExtension(name));
+        }
         // Explicit first-release binary-only formats. Do not infer document semantics
         // from bytes, and do not dispatch XLSX to the Definition ZIP reader.
         public static bool IsDocumentBinaryCandidate(string name) {

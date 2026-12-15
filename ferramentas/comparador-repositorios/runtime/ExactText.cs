@@ -8,7 +8,15 @@ namespace CentralBC.Comparator {
         public bool HasBom { get; internal set; }
         public string Text { get; internal set; }
     }
+    public sealed class TextSpan {
+        // UTF-16 offsets into the original row, never split surrogate pairs.
+        public int Start { get; internal set; }
+        public int Length { get; internal set; }
+    }
     public sealed class DiffRow {
+        public TextSpan[] ChangedSpans { get; internal set; }
+        public int? AlignedLine { get; internal set; }
+        public string InlineStatus { get; internal set; }
         public string Kind { get; internal set; }
         public int? LineA { get; internal set; }
         public int? LineB { get; internal set; }
@@ -18,6 +26,8 @@ namespace CentralBC.Comparator {
         public string Status { get; internal set; }
         public string Diagnostic { get; internal set; }
         public DiffRow[] Rows { get; internal set; }
+        public string InlineStatus { get; internal set; }
+        public string InlineDiagnostic { get; internal set; }
     }
     public static class ExactText {
         // BOM-free input uses the explicit strict UTF-8 policy, not encoding inference.
@@ -145,6 +155,13 @@ namespace CentralBC.Comparator {
             if (maxCells < 1 || maxCells > 16000000) throw new ArgumentOutOfRangeException("maxCells");
             try {
                 string[] a=Lines(textA,maxLines), b=Lines(textB,maxLines);
+                DiffResult result=CompareUnits(a,b,maxCells);
+                if(result.Status=="Complete") AddInline(result,maxCells);
+                return result;
+            } catch(InvalidOperationException ex) { return Partial(ex.Message); }
+        }
+        private static DiffResult CompareUnits(string[] a,string[] b,long maxCells) {
+            {
                 int prefix=0,suffix=0;
                 while(prefix<a.Length && prefix<b.Length && Eq(a[prefix],b[prefix])) prefix++;
                 while(suffix<a.Length-prefix && suffix<b.Length-prefix &&
@@ -186,7 +203,68 @@ namespace CentralBC.Comparator {
                 }
                 if(ia!=a.Length || ib!=b.Length) return Partial("Incomplete edit script.");
                 return new DiffResult { Status="Complete", Rows=rows.ToArray() };
-            } catch(InvalidOperationException ex) { return Partial(ex.Message); }
+            }
+        }
+        private static string[] Scalars(string value) {
+            var units=new List<string>();
+            for(int i=0;i<value.Length;i++) {
+                int len=Char.IsHighSurrogate(value[i]) && i+1<value.Length && Char.IsLowSurrogate(value[i+1])?2:1;
+                units.Add(value.Substring(i,len)); i+=len-1;
+            }
+            return units.ToArray();
+        }
+        private static void AppendSpan(List<TextSpan> spans,int offset,int len) {
+            if(spans.Count>0) {
+                TextSpan last=spans[spans.Count-1];
+                if(last.Start+last.Length==offset) { last.Length+=len; return; }
+            }
+            spans.Add(new TextSpan{Start=offset,Length=len});
+        }
+        // Only a single removed/added line within an edit block is aligned.
+        // Multi-line blocks are intentionally not guessed: entire rows remain
+        // changed, with explicit unaligned status. No semantic line matching.
+        private static void AddInline(DiffResult result,long maxCells) {
+            long remaining=Math.Min(maxCells,4000000);
+            bool limited=false,unaligned=false;
+            DiffRow[] rows=result.Rows;
+            int i=0;
+            while(i<rows.Length) {
+                if(rows[i].Kind=="Equal") { i++; continue; }
+                int start=i, removals=0, additions=0;
+                DiffRow a=null,b=null;
+                while(i<rows.Length && rows[i].Kind!="Equal") {
+                    if(rows[i].Kind=="Remove") { a=rows[i]; removals++; }
+                    else { b=rows[i]; additions++; }
+                    i++;
+                }
+                if(removals!=1 || additions!=1) {
+                    bool mixed=removals>0 && additions>0;
+                    if(mixed) unaligned=true;
+                    for(int j=start;j<i;j++) rows[j].InlineStatus=mixed?"UnalignedBlock":"WholeLine";
+                    continue;
+                }
+                long cost=((long)a.Text.Length+1)*((long)b.Text.Length+1);
+                if(a.Text.Length>4096 || b.Text.Length>4096 || cost>remaining || cost>65536) {
+                    a.InlineStatus=b.InlineStatus="Inconclusive"; limited=true; continue;
+                }
+                remaining-=cost;
+                DiffResult script=CompareUnits(Scalars(a.Text),Scalars(b.Text),cost);
+                if(script.Status!="Complete") { a.InlineStatus=b.InlineStatus="Inconclusive"; limited=true; continue; }
+                var left=new List<TextSpan>(); var right=new List<TextSpan>();
+                int offsetA=0,offsetB=0;
+                foreach(DiffRow part in script.Rows) {
+                    if(part.Kind=="Remove") AppendSpan(left,offsetA,part.Text.Length);
+                    if(part.Kind=="Add") AppendSpan(right,offsetB,part.Text.Length);
+                    if(part.Kind!="Add") offsetA+=part.Text.Length;
+                    if(part.Kind!="Remove") offsetB+=part.Text.Length;
+                }
+                a.ChangedSpans=left.ToArray(); b.ChangedSpans=right.ToArray();
+                a.AlignedLine=b.LineB; b.AlignedLine=a.LineA;
+                a.InlineStatus=b.InlineStatus="Complete";
+            }
+            result.InlineStatus=limited?"Inconclusive":unaligned?"UnalignedBlocks":"Complete";
+            result.InlineDiagnostic=limited?"Inline work/length budget exceeded; original line diff retained.":
+                unaligned?"Mixed multi-line edit blocks retained without speculative alignment.":null;
         }
     }
 }

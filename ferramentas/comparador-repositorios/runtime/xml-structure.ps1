@@ -54,3 +54,37 @@ function Compare-BcXmlStructure {
         [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
     }
 }
+
+# External XML has no archive entry; use the same native reader policy as
+# Read-BcDefinitionXmlEntry, without changing its legacy contract.
+function Read-BcCapturedXml {
+    param([byte[]]$Bytes,[long]$MaxCharacters=33554432)
+    if($null -eq $Bytes){throw 'Original XML capture unavailable.'}
+    $stream=[IO.MemoryStream]::new($Bytes,$false)
+    $reader=$null
+    try{
+        $settings=New-Object Xml.XmlReaderSettings
+        $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
+        $settings.XmlResolver=$null
+        $settings.MaxCharactersInDocument=$MaxCharacters
+        $reader=[Xml.XmlReader]::Create($stream,$settings)
+        $xml=New-Object Xml.XmlDocument
+        $xml.XmlResolver=$null
+        $xml.PreserveWhitespace=$true
+        $xml.Load($reader)
+        return ,$xml
+    }finally{
+        if($null -ne $reader){$reader.Dispose()}
+        $stream.Dispose()
+    }
+}
+function Compare-BcCapturedXml {
+    param([byte[]]$A,[byte[]]$B,[long]$MaxCharacters=33554432)
+    try{
+        $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters
+        $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters
+        Compare-BcXmlStructure -A $left -B $right
+    }catch{
+        [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
+    }
+}

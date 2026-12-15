@@ -17,5 +17,29 @@ try{
         $_
     })
     Assert-True ($events[-1].status -ceq 'Inconclusive' -and $events[-1].revalidationB.ChangedPaths -ccontains 'added.txt') 'Mutated repository not stable'
+    [IO.File]::Delete((Join-Path $b 'added.txt'))
+    $file=Join-Path $b 'source.skye'
+    $stamp=[IO.File]::GetLastWriteTimeUtc($file)
+    $events=@(Invoke-BcRepositoryObservation $a $b | ForEach-Object {
+        if($_.event -ceq 'Pair'){
+            [IO.File]::WriteAllText($file,'C')
+            [IO.File]::SetLastWriteTimeUtc($file,$stamp)
+        }
+        $_
+    })
+    Assert-True ($events[-1].status -ceq 'Inconclusive' -and @($events[-1].contentRevalidationChanges).Count -eq 1) 'Same-size mutation detected by second hash'
+    [IO.File]::WriteAllText((Join-Path $a 'data.xml'),'<r a="1"><x/></r>')
+    [IO.File]::WriteAllText((Join-Path $b 'data.xml'),'<r a="2"><x/></r>')
+    [IO.File]::WriteAllText((Join-Path $a 'README'),'first')
+    [IO.File]::WriteAllText((Join-Path $b 'README'),'second')
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $xml=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'data.xml'})[0]
+    Assert-True ($xml.xmlStructure.status -ceq 'Different' -and $xml.file.TextStatus -ceq 'Different') 'External XML original and structure'
+    $plain=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'README'})[0]
+    Assert-True ($plain.file.TextStatus -ceq 'Different' -and $plain.file.TextPolicy -ceq 'ExtensionlessStrictDecodeCandidate') 'Extensionless strict policy'
+    [IO.File]::WriteAllText((Join-Path $b 'data.xml'),'<!DOCTYPE r [<!ENTITY e SYSTEM "file:///C:/not-read">]><r>&e;</r>')
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $xml=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'data.xml'})[0]
+    Assert-True ($xml.xmlStructure.status -ceq 'Inconclusive' -and $events[-1].status -ceq 'Partial') 'External DTD blocked'
     Write-Host 'PASS provisional streaming observation and final revalidation'
 }finally{if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}}

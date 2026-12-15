@@ -99,17 +99,19 @@ function Compare-BcCapturedPackage {
             $condition=if($null -eq $x){'OnlyB'}elseif($null -eq $y){'OnlyA'}elseif($x.size -eq $y.size -and $x.sha256 -ceq $y.sha256){'Equal'}else{'Different'}
             if($condition -ne 'Equal'){$different=$true}
             $textStatus='NotApplicable'
-            if($condition -eq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key)){
+            if($condition -eq 'Different' -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))){
+                $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
                 $comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells)
                 $textStatus=$comparison.Status
-                if($textStatus -eq 'Inconclusive'){$analysisIncomplete=$true}
+                if($textStatus -eq 'Inconclusive' -or ($null -ne $comparison.Diff -and $comparison.Diff.InlineStatus -ne 'Complete')){$analysisIncomplete=$true}
                 if($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $remaining){
                     $textStatus='Inconclusive';$analysisIncomplete=$true
                     $text=[pscustomobject]@{status='Inconclusive';diagnostic='Package result row budget exceeded.';rows=@()}
                 }else{
                     if($null -ne $comparison.Diff){$remaining-=$comparison.Diff.Rows.Length}
                     $text=[pscustomobject]@{
-                        status=$comparison.Status;diagnostic=$comparison.Diagnostic
+                        status=$comparison.Status;diagnostic=$comparison.Diagnostic;textPolicy=$textPolicy
+                        inlineStatus=$(if($comparison.Diff){$comparison.Diff.InlineStatus});inlineDiagnostic=$(if($comparison.Diff){$comparison.Diff.InlineDiagnostic})
                         encodingA=$(if($comparison.A){$comparison.A.EncodingName});encodingB=$(if($comparison.B){$comparison.B.EncodingName})
                         bomA=$(if($comparison.A){$comparison.A.HasBom});bomB=$(if($comparison.B){$comparison.B.HasBom})
                         rows=@(if($comparison.Diff){$comparison.Diff.Rows})

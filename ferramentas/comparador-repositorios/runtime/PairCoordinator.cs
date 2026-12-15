@@ -16,6 +16,7 @@ namespace CentralBC.Comparator {
         public bool? BomA { get; internal set; }
         public bool? BomB { get; internal set; }
         public DiffResult Diff { get; internal set; }
+        public string TextPolicy { get; internal set; }
     }
     // Transient original captures; never serialize this object into a workspace.
     public sealed class CapturedPair {
@@ -36,7 +37,7 @@ namespace CentralBC.Comparator {
             if(Path.IsPathRooted(relative) || Array.Exists(relative.Split('\\'),delegate(string s){return s.Length==0 || s=="." || s=="..";})) throw new ArgumentException("Relative identity required.");
             string pathA=ReadOnlyFiles.LocalPath(Path.Combine(a.Root,relative));
             string pathB=ReadOnlyFiles.LocalPath(Path.Combine(b.Root,relative));
-            bool text=ContentPolicy.IsTextCandidate(relative);
+            bool text=ContentPolicy.IsTextCandidate(relative)||ContentPolicy.IsExtensionlessCandidate(relative);
             bool zip=ContentPolicy.IsZipCandidate(relative);
             FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip);
             FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip);
@@ -59,7 +60,7 @@ namespace CentralBC.Comparator {
             if(result.BinaryStatus=="Inconclusive") return result;
             FileEvidence left=captured.Left,right=captured.Right;
             string relative=result.RelativePath;
-            bool zip=ContentPolicy.IsZipCandidate(relative),text=ContentPolicy.IsTextCandidate(relative);
+            bool zip=ContentPolicy.IsZipCandidate(relative),text=ContentPolicy.IsTextCandidate(relative)||ContentPolicy.IsExtensionlessCandidate(relative);
             if(result.BinaryStatus=="Equal") {
                 result.TextStatus="NotEvaluatedIdenticalBytes"; return result;
             }
@@ -74,6 +75,7 @@ namespace CentralBC.Comparator {
                     "Text nature not established; binary evidence only.";
                 return result;
             }
+            result.TextPolicy=ContentPolicy.IsExtensionlessCandidate(relative)?"ExtensionlessStrictDecodeCandidate":"DeclaredTextExtension";
             var compared=TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells);
             result.TextStatus=compared.Status; result.Diagnostic=compared.Diagnostic; result.Diff=compared.Diff;
             if(compared.A!=null){result.EncodingA=compared.A.EncodingName;result.BomA=compared.A.HasBom;}
