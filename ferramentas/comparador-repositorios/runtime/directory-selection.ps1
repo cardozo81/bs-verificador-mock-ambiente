@@ -159,6 +159,7 @@ function Show-BcDirectorySelection {
         $controls.Sources.Visibility='Collapsed'
         $controls.DestinationLabel.Content='Pasta do _resultado'
         $controls.Accept.Content='Exportar ZIP'
+        if($PreviousSelection -and $PreviousSelection.Directory){$controls.PathDestination.Text=$PreviousSelection.Directory}
     }
     function Update-BcDiskSpace {
         $controls.DiskSpace.Text=''

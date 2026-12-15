@@ -22,7 +22,7 @@ function Resolve-BcPackageLimits {
 function Get-BcComparatorLimits {
     param([string]$Path=(Join-Path $PSScriptRoot 'config.psd1'),[System.Collections.IDictionary]$Overrides=@{})
     $limits=@{MaxEntries=100000;MaxCaptureBytes=33554432;MaxLines=100000;MaxCells=4000000;MaxWorkers=4}
-    $bounds=@{MaxEntries=1000000;MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592}
+    $bounds=@{MaxEntries=1000000;MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592;MaxExportBytes=[long]8589934592;MaxExportEntries=1000000}
     $packageBounds=Get-BcPackageLimitBounds
     foreach($key in $packageBounds.Keys){$bounds[$key]=$packageBounds[$key]}
     $config=@{}
@@ -41,5 +41,9 @@ function Get-BcComparatorLimits {
     $package=@{}
     foreach($key in $packageBounds.Keys){if($limits.ContainsKey($key)){$package[$key]=$limits[$key];$limits.Remove($key)}}
     $limits.PackageLimits=Resolve-BcPackageLimits $package
+    $export=@{MaxUncompressedBytes=[long]1073741824;MaxEntries=100000}
+    if($limits.ContainsKey('MaxExportBytes')){$export.MaxUncompressedBytes=[long]$limits.MaxExportBytes;$limits.Remove('MaxExportBytes')}
+    if($limits.ContainsKey('MaxExportEntries')){$export.MaxEntries=[int]$limits.MaxExportEntries;$limits.Remove('MaxExportEntries')}
+    $limits.ExportLimits=$export
     $limits
 }

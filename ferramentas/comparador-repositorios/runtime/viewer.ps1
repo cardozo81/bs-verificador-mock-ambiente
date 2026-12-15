@@ -6,7 +6,7 @@
 . (Join-Path $PSScriptRoot 'directory-selection.ps1')
 function Show-BcComparisonViewer {
     [CmdletBinding()]
-    param([Parameter(Mandatory)]$Session,[scriptblock]$EngineeringInteractionTest)
+    param([Parameter(Mandatory)]$Session,[scriptblock]$EngineeringInteractionTest,[hashtable]$ExportLimits=@{MaxUncompressedBytes=[long]1073741824;MaxEntries=100000})
     Assert-BcReadablePresentationSession $Session
     $diagnosticOnly=$Session.status -ceq 'Partial'
     if([Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'WPF requires an STA host.'}
@@ -54,9 +54,9 @@ function Show-BcComparisonViewer {
        <DataGrid Name="Members" AutomationProperties.Name="Entradas do ZIP"><DataGrid.Columns><DataGridTextColumn Header="Entrada" Binding="{Binding path}" Width="*"/><DataGridTextColumn Header="Papel" Binding="{Binding roleLabel}" Width="110"/><DataGridTextColumn Header="Condição" Binding="{Binding conditionLabel}" Width="100"/><DataGridTextColumn Header="Bytes A" Binding="{Binding sizeA}" Width="75"/><DataGridTextColumn Header="Bytes B" Binding="{Binding sizeB}" Width="75"/></DataGrid.Columns></DataGrid>
        <TextBox Name="MemberEvidence" Grid.Row="1" AutomationProperties.Name="Evidência da entrada ZIP" IsReadOnly="True" FontFamily="Consolas" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></Grid></TabItem>
      <TabItem Name="StructureTab" Header="Estrutura XML" Visibility="Collapsed"><TextBox Name="Structure" AutomationProperties.Name="Estrutura XML e comentários" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem><TabItem Name="UuidTab" Header="UUID" Visibility="Collapsed"><DockPanel>
-       <WrapPanel DockPanel.Dock="Top" Margin="0,4"><TextBlock Text="Valor, campo ou posição" VerticalAlignment="Center"/><TextBox Name="UuidQuery" Width="175" Margin="4" AutomationProperties.Name="Pesquisar UUID"/><ComboBox Name="UuidSide" Width="75" Margin="4" AutomationProperties.Name="Lado UUID"/><ComboBox Name="UuidResolution" Width="120" Margin="4" AutomationProperties.Name="Resolução candidata"/><Button Name="UuidApply" Content="Filtrar"/><Button Name="UuidPrev" Content="Anterior"/><Button Name="UuidNext" Content="Próxima"/><TextBlock Name="UuidInfo" VerticalAlignment="Center"/></WrapPanel>
+       <WrapPanel DockPanel.Dock="Top" Margin="0,4"><TextBlock Text="Valor, campo ou posição" VerticalAlignment="Center"/><TextBox Name="UuidQuery" Width="175" Margin="4" AutomationProperties.Name="Pesquisar UUID"/><ComboBox Name="UuidSide" Width="85" DisplayMemberPath="Label" SelectedValuePath="Key" Margin="4" AutomationProperties.Name="Lado UUID"/><ComboBox Name="UuidResolution" Width="160" DisplayMemberPath="Label" SelectedValuePath="Key" Margin="4" AutomationProperties.Name="Resolução candidata"/><Button Name="UuidApply" Content="Filtrar"/><Button Name="UuidPrev" Content="Anterior"/><Button Name="UuidNext" Content="Próxima"/><TextBlock Name="UuidInfo" VerticalAlignment="Center"/></WrapPanel>
        <TextBlock DockPanel.Dock="Top" Text="Ocorrências literais candidatas; não são erros nem pareamento de arquivos." TextWrapping="Wrap" Margin="4"/>
-       <DataGrid Name="UuidRows" AutomationProperties.Name="Inventário de UUIDs" IsReadOnly="True"><DataGrid.Columns><DataGridTextColumn Header="Lado" Binding="{Binding side}" Width="48"/><DataGridTextColumn Header="Campo" Binding="{Binding name}" Width="110"/><DataGridTextColumn Header="Valor" Binding="{Binding value}" Width="*"/><DataGridTextColumn Header="Posição" Binding="{Binding position}" Width="125"/><DataGridTextColumn Header="Contexto" Binding="{Binding ownerPosition}" Width="125"/><DataGridTextColumn Header="Resolução" Binding="{Binding resolution}" Width="95"/><DataGridTextColumn Header="Declarações" Binding="{Binding declarationCount}" Width="85"/><DataGridTextColumn Header="Declaração única" Binding="{Binding uniqueDeclarationPosition}" Width="125"/></DataGrid.Columns></DataGrid>
+       <DataGrid Name="UuidRows" AutomationProperties.Name="Inventário de UUIDs" IsReadOnly="True" AutoGenerateColumns="False" EnableRowVirtualization="True"><DataGrid.Columns><DataGridTextColumn Header="Lado" Binding="{Binding side}" Width="48"/><DataGridTextColumn Header="Campo" Binding="{Binding name}" Width="110"/><DataGridTextColumn Header="Valor" Binding="{Binding value}" Width="*"/><DataGridTextColumn Header="Posição" Binding="{Binding position}" Width="125"/><DataGridTextColumn Header="Contexto" Binding="{Binding ownerPosition}" Width="125"/><DataGridTextColumn Header="Resolução" Binding="{Binding resolutionLabel}" Width="95"/><DataGridTextColumn Header="Declarações" Binding="{Binding declarationCount}" Width="85"/><DataGridTextColumn Header="Declaração única" Binding="{Binding uniqueDeclarationPosition}" Width="125"/></DataGrid.Columns></DataGrid>
      </DockPanel></TabItem><TabItem Header="Evidência JSON"><TextBox Name="Raw" AutomationProperties.Name="Evidência JSON integral" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
     </TabControl>
    </DockPanel>
@@ -94,14 +94,20 @@ function Show-BcComparisonViewer {
     $controls.ContentKind.ItemsSource=@(New-BcViewerChoices @('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified'))
     $controls.Mode.ItemsSource=@('Lado a lado','Unificado')
     $controls.Category.SelectedIndex=0;$controls.ContentKind.SelectedIndex=0;$controls.Mode.SelectedIndex=0
-    $controls.UuidSide.ItemsSource=@('Both','A','B')
-    $controls.UuidResolution.ItemsSource=@('All','Unique','Missing','Ambiguous','Empty')
+    $controls.UuidSide.ItemsSource=@([pscustomobject]@{Key='Both';Label='Ambos'},[pscustomobject]@{Key='A';Label='A'},[pscustomobject]@{Key='B';Label='B'})
+    $controls.UuidResolution.ItemsSource=@(
+        [pscustomobject]@{Key='All';Label='Todas'},
+        [pscustomobject]@{Key='Unique';Label='Única'},
+        [pscustomobject]@{Key='Missing';Label='Não localizada'},
+        [pscustomobject]@{Key='Ambiguous';Label='Ambígua'},
+        [pscustomobject]@{Key='Empty';Label='Vazia'}
+    )
     $controls.UuidSide.SelectedIndex=0;$controls.UuidResolution.SelectedIndex=0
     function Update-BcUuidPage {
         if($null -eq $state.package){$controls.UuidRows.ItemsSource=$null;$controls.UuidInfo.Text='';$state.uuidTotal=0;return}
-        $page=Get-BcUuidEvidencePage -Package $state.package -Query $controls.UuidQuery.Text -Side ([string]$controls.UuidSide.SelectedItem) -Resolution ([string]$controls.UuidResolution.SelectedItem) -Offset $state.uuidOffset -Limit 100
+        $page=Get-BcUuidEvidencePage -Package $state.package -Query $controls.UuidQuery.Text -Side ([string]$controls.UuidSide.SelectedValue) -Resolution ([string]$controls.UuidResolution.SelectedValue) -Offset $state.uuidOffset -Limit 100
         $state.uuidTotal=$page.total
-        $controls.UuidRows.ItemsSource=@($page.rows)
+        $controls.UuidRows.ItemsSource=@($page.rows|Select-Object *,@{Name='resolutionLabel';Expression={switch -CaseSensitive ($_.resolution){'Unique'{'Única'} 'Missing'{'Não localizada'} 'Ambiguous'{'Ambígua'} 'Empty'{'Vazia'} default{$_.resolution}}}})
         $controls.UuidInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
         $controls.UuidPrev.IsEnabled=$state.uuidOffset -gt 0
         $controls.UuidNext.IsEnabled=($state.uuidOffset+100) -lt $state.uuidTotal
@@ -255,11 +261,11 @@ function Show-BcComparisonViewer {
         if($diagnosticOnly){return}
         # Explicit destination and warning; never automatic or inside a source.
         try{
-            $selection=Show-BcDirectorySelection -Mode Export -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window
+            $selection=Show-BcDirectorySelection -Mode Export -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window -PreviousSelection $(if($state.lastExportDirectory){@{Directory=$state.lastExportDirectory}})
             if($null -eq $selection){return}
             $dest=$selection.Directory
             $controls.Export.IsEnabled=$false
-            $worker=Start-BcExportWorker -Session $Session -Directory $dest
+            $worker=Start-BcExportWorker -Session $Session -Directory $dest @ExportLimits
             $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...' -Owner $window
             if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | Sessão: '+$Session.id+' | SHA-256: '+$result.sha256;$state.lastExportDirectory=[IO.Path]::GetDirectoryName($result.path);$controls.OpenExport.IsEnabled=$true}
             else{$controls.Status.Text='Exportação não concluída: '+(Get-BcPresentationLabel $result.status)+' | '+$result.diagnostic}

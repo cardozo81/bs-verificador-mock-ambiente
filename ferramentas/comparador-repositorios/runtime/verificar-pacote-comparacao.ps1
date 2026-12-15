@@ -10,6 +10,10 @@ $file=$null;$sha=$null
 try{
     . (Join-Path $PSScriptRoot '../../../compartilhado/recursos-tecnicos/gerenciador.ps1')
     . (Join-Path $PSScriptRoot 'bundle-export.ps1')
+    . (Join-Path $PSScriptRoot 'comparator-config.ps1')
+    $exportLimits=(Get-BcComparatorLimits).ExportLimits
+    if(-not $PSBoundParameters.ContainsKey('MaxUncompressedBytes')){$MaxUncompressedBytes=$exportLimits.MaxUncompressedBytes}
+    if(-not $PSBoundParameters.ContainsKey('MaxEntries')){$MaxEntries=$exportLimits.MaxEntries}
     Add-Type -AssemblyName System.IO.Compression
     $before=Get-BcResourcePathObservation $Path
     if($before.status -cne 'Observed' -or $before.item.PSIsContainer){throw 'Unsafe or unavailable bundle path.'}

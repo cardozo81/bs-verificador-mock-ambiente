@@ -1,39 +1,6 @@
 ﻿# Internal experimental read-only session. Requires comparator types preloaded.
 # Bounded RAM or explicitly selected leased temporary stream; no public CLI.
 . (Join-Path $PSScriptRoot 'observe-repositories.ps1')
-function Get-BcEvidenceIndexRow {
-    param($Pair)
-    $a=@($Pair.identity.A);$b=@($Pair.identity.B)
-    $path=if($a.Count){$a[0].RelativePath}else{$b[0].RelativePath}
-    $other=if($a.Count -and $b.Count -and $a[0].RelativePath -cne $b[0].RelativePath){$b[0].RelativePath}else{$null}
-    $category=switch -CaseSensitive ($Pair.identity.Condition){
-        'PairedFile' {$Pair.file.BinaryStatus}
-        'PairedDirectory' {'Directory'}
-        'AmbiguousPath' {'Inconclusive'}
-        'InconclusiveCoverage' {'Inconclusive'}
-        default {$Pair.identity.Condition}
-    }
-    $incomplete=$category -ceq 'Inconclusive' -or
-        ($null -ne $Pair.file -and ($Pair.file.TextStatus -ceq 'Inconclusive' -or ($null -ne $Pair.file.Diff -and $Pair.file.Diff.InlineStatus -ceq 'Inconclusive'))) -or
-        ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
-        ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
-        ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed') -or
-        ($null -ne $Pair.conflictFile -and $Pair.conflictFile.status -cne 'Observed')
-    $contentKind=if($null -ne $Pair.file){$Pair.file.ContentKind}
-        elseif($null -ne $Pair.exclusiveFile){$Pair.exclusiveFile.contentKind}
-        elseif($null -ne $Pair.conflictFile){$Pair.conflictFile.contentKind}
-        elseif($category -ceq 'Directory' -or ($category -cin @('OnlyA','OnlyB') -and (($a.Count -eq 1 -and $a[0].Kind -ceq 'Directory') -or ($b.Count -eq 1 -and $b[0].Kind -ceq 'Directory')))){'Directory'}
-        else{'Unclassified'}
-    $sizeA=$null;$sizeB=$null
-    if($null -ne $Pair.file){$sizeA=$Pair.file.SizeA;$sizeB=$Pair.file.SizeB}
-    foreach($single in @($Pair.exclusiveFile,$Pair.conflictFile)){
-        if($null -ne $single -and $single.status -ceq 'Observed'){
-            if($single.side -ceq 'A'){$sizeA=$single.size}else{$sizeB=$single.size}
-        }
-    }
-    $folder=@(($a+$b)|Where-Object {$_.Kind -ceq 'Directory'}).Count -gt 0
-    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder}
-}
 function New-BcComparisonSession {
     [CmdletBinding()]
     param(
@@ -72,7 +39,7 @@ function New-BcComparisonSession {
         }
         $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000,($storageMode -ceq 'TemporaryFile'))
         $backing=$null
-        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress | ForEach-Object {
+        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
             $observationEvent=$_
             switch -CaseSensitive ($observationEvent.event){
@@ -86,17 +53,17 @@ function New-BcComparisonSession {
                 }
                 'Pair' {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
-                    $index=Get-BcEvidenceIndexRow $observationEvent
-                    $state.currentPath=$index.path;$state.currentPhase='Serialization'
-                    $mark=$clock.Elapsed.TotalMilliseconds
-                    $json=ConvertTo-Json -InputObject $observationEvent -Depth 100 -Compress -WarningAction Stop
-                    $state.serializationMs+=$clock.Elapsed.TotalMilliseconds-$mark
+                    $index=$observationEvent.index
+                    if($null -eq $index -or [string]::IsNullOrEmpty($observationEvent.json)){throw 'Missing serialized pair transport.'}
+                    $state.currentPath=$index.path
+                    $json=$observationEvent.json
+                    $state.serializationMs+=$observationEvent.serializationMs
                     $mark=$clock.Elapsed.TotalMilliseconds
                     $state.currentPhase='StoreAppend'
-                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.package.packageCondition)
+                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition)
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     $state.count++;$state.currentPhase='Observation';$state.currentPath=$null
-                    if($observationEvent.identity.Condition -ceq 'PairedFile'){
+                    if($observationEvent.condition -ceq 'PairedFile'){
                         $state.pairsProcessed++
                         if($index.category -ceq 'Equal'){$state.equal++}
                         elseif($index.category -ceq 'Different'){$state.different++}
@@ -104,7 +71,7 @@ function New-BcComparisonSession {
                     if($index.incomplete){
                         $state.incomplete++
                         if($state.issues.Count -lt 100){
-                            $state.issues.Add([pscustomobject]@{path=$index.path;condition=$observationEvent.identity.Condition;binary=$observationEvent.file.BinaryStatus;text=$observationEvent.file.TextStatus;inline=$observationEvent.file.Diff.InlineStatus;package=$observationEvent.package.status;xml=$observationEvent.xmlStructure.status;exclusive=$observationEvent.exclusiveFile.status;conflict=$observationEvent.conflictFile.status;diagnostic=@($(if($null -eq $observationEvent.package){$observationEvent.file.Diagnostic}),$observationEvent.file.Diff.InlineDiagnostic,$observationEvent.package.diagnostic,$observationEvent.xmlStructure.diagnostic,$observationEvent.exclusiveFile.diagnostic,$observationEvent.conflictFile.diagnostic | Where-Object {$_}) -join '; '})
+                            $state.issues.Add($observationEvent.issue)
                         }
                     }
                     if($ShowProgress -and ($clock.ElapsedMilliseconds-$state.lastProgressMs -ge 500 -or $state.count -eq $state.initial.pairCount)){
@@ -135,6 +102,7 @@ function New-BcComparisonSession {
         if($null -eq $state.final){throw 'Missing Final event.'}
         if($state.final.timings){
             $state.final.timings|Add-Member -NotePropertyName serializationMs -NotePropertyValue $state.serializationMs
+            $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue 'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'
             $state.final.timings|Add-Member -NotePropertyName storeAppendIncludingCompressionMs -NotePropertyValue $state.storeAppendMs
             $state.final.timings|Add-Member -NotePropertyName storeCompressionMs -NotePropertyValue $store.CompressionMs
             $state.final.timings|Add-Member -NotePropertyName storePayloadHashMs -NotePropertyValue $store.PayloadHashMs

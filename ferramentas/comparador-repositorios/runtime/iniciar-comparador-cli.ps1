@@ -18,6 +18,7 @@ $ErrorActionPreference='Stop'
 try{
     . (Join-Path $PSScriptRoot 'comparator-config.ps1')
     $limits=Get-BcComparatorLimits -Overrides $PSBoundParameters
+    $limits.Remove('ExportLimits') # CLI comparison does not export
     $prepare=@{}
     if($PSCmdlet.ParameterSetName -ceq 'Direct'){$prepare.RuntimeManifest=$RuntimeManifest;$prepare.ExpectedManifestSha256=$ExpectedManifestSha256}
     if($NoProgress){$ProgressPreference='SilentlyContinue'}

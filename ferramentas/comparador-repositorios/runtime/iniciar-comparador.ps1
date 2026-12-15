@@ -10,6 +10,7 @@ param([string]$RuntimeManifest,[string]$ExpectedManifestSha256,
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'comparator-config.ps1')
 $limits=Get-BcComparatorLimits -Overrides $PSBoundParameters
+$exportLimits=$limits.ExportLimits;$limits.Remove('ExportLimits')
 if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
    [Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'Use Windows PowerShell 5.1 ou PowerShell 7 em STA.'}
 $prepare=@{}
@@ -33,10 +34,10 @@ try{
         foreach($key in $selection.Keys){$params[$key]=$selection[$key]}
         $attempt=Show-BcWorkerProgress (Start-BcComparisonWorker @params)
         if($attempt.replaced){
-            Show-BcComparisonViewer $controller.current
+            Show-BcComparisonViewer $controller.current -ExportLimits $exportLimits
         }else{
             if($attempt.diagnosticReady){
-                try{Show-BcComparisonViewer $controller.diagnosticSession}
+                try{Show-BcComparisonViewer $controller.diagnosticSession -ExportLimits $exportLimits}
                 finally{Close-BcDiagnosticComparison $controller}
             }
             $failure=$attempt.attempt
@@ -57,7 +58,7 @@ try{
             if($failure.diagnosticsTruncated){[void]$diagnostic.AppendLine('Diagnóstico limitado aos primeiros 100 registros retidos; resultado não publicado.')}
             Show-BcFailureDiagnostic -Text $diagnostic.ToString()
             if($controller.current -and [Windows.MessageBox]::Show('Consultar resultado anterior? Ele não representa a nova tentativa.','Resultado anterior','YesNo','Question') -eq [Windows.MessageBoxResult]::Yes){
-                Show-BcComparisonViewer $controller.current
+                Show-BcComparisonViewer $controller.current -ExportLimits $exportLimits
             }
         }
     }while([Windows.MessageBox]::Show('Executar nova comparação?','Central BC','YesNo','Question') -eq [Windows.MessageBoxResult]::Yes)

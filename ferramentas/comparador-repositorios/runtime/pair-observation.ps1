@@ -7,9 +7,58 @@ function New-BcPairStageTimings {
         zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
         definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0}
 }
+function Get-BcEvidenceIndexRow {
+    param($Pair)
+    $a=@($Pair.identity.A);$b=@($Pair.identity.B)
+    $path=if($a.Count){$a[0].RelativePath}else{$b[0].RelativePath}
+    $other=if($a.Count -and $b.Count -and $a[0].RelativePath -cne $b[0].RelativePath){$b[0].RelativePath}else{$null}
+    $category=switch -CaseSensitive ($Pair.identity.Condition){
+        'PairedFile' {$Pair.file.BinaryStatus}
+        'PairedDirectory' {'Directory'}
+        'AmbiguousPath' {'Inconclusive'}
+        'InconclusiveCoverage' {'Inconclusive'}
+        default {$Pair.identity.Condition}
+    }
+    $incomplete=$category -ceq 'Inconclusive' -or
+        ($null -ne $Pair.file -and ($Pair.file.TextStatus -ceq 'Inconclusive' -or ($null -ne $Pair.file.Diff -and $Pair.file.Diff.InlineStatus -ceq 'Inconclusive'))) -or
+        ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
+        ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
+        ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed') -or
+        ($null -ne $Pair.conflictFile -and $Pair.conflictFile.status -cne 'Observed')
+    $contentKind=if($null -ne $Pair.file){$Pair.file.ContentKind}
+        elseif($null -ne $Pair.exclusiveFile){$Pair.exclusiveFile.contentKind}
+        elseif($null -ne $Pair.conflictFile){$Pair.conflictFile.contentKind}
+        elseif($category -ceq 'Directory' -or ($category -cin @('OnlyA','OnlyB') -and (($a.Count -eq 1 -and $a[0].Kind -ceq 'Directory') -or ($b.Count -eq 1 -and $b[0].Kind -ceq 'Directory')))){'Directory'}
+        else{'Unclassified'}
+    $sizeA=$null;$sizeB=$null
+    if($null -ne $Pair.file){$sizeA=$Pair.file.SizeA;$sizeB=$Pair.file.SizeB}
+    foreach($single in @($Pair.exclusiveFile,$Pair.conflictFile)){
+        if($null -ne $single -and $single.status -ceq 'Observed'){
+            if($single.side -ceq 'A'){$sizeA=$single.size}else{$sizeB=$single.size}
+        }
+    }
+    $folder=@(($a+$b)|Where-Object {$_.Kind -ceq 'Directory'}).Count -gt 0
+    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder}
+}
+# Internal only: prepare one JSON payload in its producing runspace. The
+# coordinator receives a compact envelope, never retains both object graph
+# and JSON in the queue, and writes in exact plan order.
+function ConvertTo-BcSerializedPair {
+    param($Pair,[Threading.CancellationToken]$CancellationToken)
+    $CancellationToken.ThrowIfCancellationRequested()
+    $index=Get-BcEvidenceIndexRow $Pair
+    $issue=$null
+    if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.file.Diff.InlineDiagnostic,$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    try{$json=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop}
+    catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
+    $clock.Stop()
+    $CancellationToken.ThrowIfCancellationRequested()
+    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue}
+}
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{})
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false)
     $ErrorActionPreference='Stop'
     if($CancellationToken.IsCancellationRequested){return}
     if($PackageLimits.Count -eq 0){$PackageLimits=Get-BcPackageLimitDefaults}
@@ -75,6 +124,10 @@ function Get-BcPlanItemObservation {
     }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
     if($CancellationToken.IsCancellationRequested){return}
     $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict}
+    if($SerializePair){
+        if($CancellationToken.IsCancellationRequested){return}
+        try{$event=ConvertTo-BcSerializedPair $event $CancellationToken}catch{if($CancellationToken.IsCancellationRequested){return};throw}
+    }
     [pscustomobject]@{pair=$event;observed=$observed.ToArray();inconclusive=$inconclusive;
         pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings}
 }

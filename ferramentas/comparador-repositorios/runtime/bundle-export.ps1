@@ -271,6 +271,7 @@ function Export-BcComparisonBundle {
     $ErrorActionPreference='Stop'
     Assert-BcSealedPresentationSession $Session
     $CancellationToken.ThrowIfCancellationRequested()
+    if($Session.store.LogicalPayloadBytes -gt $MaxUncompressedBytes){throw ('MaxExportBytes: evidencias JSON sozinhas excedem o limite expandido. Observado={0}; Limite={1}. HTML e CSV exigem capacidade adicional.' -f $Session.store.LogicalPayloadBytes,$MaxUncompressedBytes)}
     if([string]::IsNullOrWhiteSpace($Session.initial.rootIdentityA) -or [string]::IsNullOrWhiteSpace($Session.initial.rootIdentityB)){throw 'Source identities required for protected export.'}
     $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
     try{

@@ -169,8 +169,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Targeted dense ZIP benchmark after history optimization
+      - name: Targeted dense ZIP benchmark after worker serialization
+        if: matrix.shell == 'powershell'
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers 4 -DifferencePercent 100 -DiskEvidenceBytes 8589934592 | ConvertTo-Json -Depth 12
+      - name: Targeted dense ZIP benchmark and verified export
+        if: matrix.shell == 'pwsh'
+        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers 4 -DifferencePercent 100 -DiskEvidenceBytes 1073741824 -IncludeExport -ExportBudgetBytes 4294967296 | ConvertTo-Json -Depth 12
   portal:
     runs-on: windows-latest
     steps:

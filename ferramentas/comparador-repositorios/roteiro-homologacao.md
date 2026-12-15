@@ -126,3 +126,11 @@ Medir no checkout candidato após gate verde, mantendo os parâmetros e o perfil
 .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 4 -DifferencePercent 100 -DiskEvidenceBytes 8589934592 -Repetitions 1
 ```
 A opção DifferencePercent aceita 0, 25 ou 100; sem argumento mantém os três cenários. Comparar zipHistoryMs (acumulado de workers), comparisonAndConsumerMs (parede), serializationMs e elapsedMs, além de hashes/contagens e memória. Resultados prévios de 100% divergente: 622,41 s (5.1) e 370,35 s (7) com 4 workers solicitados, 3 ativos. Não afirmar ganho antes do novo resultado. Validar com os ZIPs reais e seus formatos de histórico/comentários, incluindo limites de análise e usabilidade.
+
+## Onda 6 — exportação de evidência densa
+
+Se a sessão possui volume lógico elevado, configurar MaxExportBytes e MaxExportEntries no config.psd1; manter MaxEvidenceBytes separado. A exportação expande JSON e acrescenta HTML e CSV, ainda que o armazenamento temporário tenha dezenas de MiB. Exemplo sintético, com disco suficiente:
+```powershell
+.\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 4 -DifferencePercent 100 -IncludeExport -ExportBudgetBytes 4294967296
+```
+O verificador offline usa as mesmas quotas do PSD1 salvo argumentos explícitos MaxUncompressedBytes e MaxEntries. Registrar tempo, SHA-256, contagem, tamanho expandido e memória; validar navegação offline e cancelamento. Resultado histórico da onda 5: 46,18/42,82 s (5.1/7) sem exportação em runner, uma amostra por combinação. A comparação prática com os originais permanece imprescindível.

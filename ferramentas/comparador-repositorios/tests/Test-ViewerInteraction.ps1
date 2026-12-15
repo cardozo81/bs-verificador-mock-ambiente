@@ -148,9 +148,10 @@ try{
             $controls.Files.SelectedItem=$row
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
             Assert-True ($controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
-            $controls.UuidSide.SelectedItem='B';$controls.UuidResolution.SelectedItem='Missing';$controls.UuidQuery.Text='external'
+            $controls.UuidSide.SelectedValue='B';$controls.UuidResolution.SelectedValue='Missing';$controls.UuidQuery.Text='external'
             $controls.UuidApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.UuidRows.Items.Count -eq 1 -and $controls.UuidRows.Items[0].side -ceq 'B' -and $controls.UuidRows.Items[0].value -ceq 'external') 'UUID filter event uses captured literal evidence'
+            Assert-True ($controls.UuidRows.Items[0].resolutionLabel -ceq 'Não localizada' -and -not $controls.UuidRows.AutoGenerateColumns) 'UUID labels localized without changing literal keys or duplicating columns'
         }
     }finally{if($zipSession.store){$zipSession.store.Dispose()}}
     Write-Host 'PASS WPF localized labels, filter keys, selection, mode, search, navigation and context; no visual homologation'

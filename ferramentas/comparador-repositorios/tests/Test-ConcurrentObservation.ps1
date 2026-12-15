@@ -30,13 +30,17 @@ try{
     [IO.File]::WriteAllText((Join-Path $a 'same.txt'),'same');[IO.File]::WriteAllText((Join-Path $b 'same.txt'),'same')
     [IO.File]::WriteAllText((Join-Path $a 'only.skye'),'exclusive')
     [IO.File]::WriteAllText((Join-Path $a 'diff.skye'),'A');[IO.File]::WriteAllText((Join-Path $b 'diff.skye'),'B')
+    # Independent pre-serialization observation contract, no internal transport fields.
+    $raw=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair'}|ForEach-Object {ConvertTo-Json -InputObject $_ -Depth 100 -Compress -WarningAction Stop})
     $serial=New-BcComparisonSession -A $a -B $b -MaxWorkers 1
     $parallel=New-BcComparisonSession -A $a -B $b -MaxWorkers 4 -WorkspaceDirectory $workspace
     Assert-True ($serial.status -ceq 'ObservedStable' -and $parallel.status -ceq 'ObservedStable') "Stable sessions: $($serial.diagnostic) / $($parallel.diagnostic)"
     Assert-True ($serial.observedCount -eq $parallel.observedCount -and $serial.final.revalidatedFiles -eq $parallel.final.revalidatedFiles) 'Identical cardinality/revalidation'
     for($id=1;$id -le $serial.observedCount;$id++){
+        Assert-True ($serial.store.Read($id) -ceq $raw[$id-1]) "Serialized transport changed raw evidence at record $id"
         Assert-True ($serial.store.Read($id) -ceq $parallel.store.Read($id)) "Exact ordinal evidence differs at record $id"
     }
+    Assert-True ($serial.initial.serializationInWorker -and $parallel.initial.serializationInWorker -and $parallel.final.timings.serializationPolicy -like 'CumulativeWorkerElapsed*') 'Serialization in bounded producer, not persisted in Pair JSON'
     Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.initialWorkerLimit) 'Bounded queue'
     Assert-True ($parallel.final.timings.peakActiveWorkers -ge 1 -and $parallel.final.timings.peakActiveWorkers -le $parallel.final.timings.peakInFlight -and $serial.final.timings.peakActiveWorkers -eq 1) 'Actual executing worker bound'
     Assert-True ($parallel.final.timings.observedSourceBytes -eq $serial.final.timings.observedSourceBytes -and $parallel.final.timings.revalidatedSourceBytes -eq $parallel.final.timings.observedSourceBytes) 'Observed source bytes and rehash scope'
@@ -52,14 +56,19 @@ try{
     [CentralBC.Comparator.RehashRequest[]]$batch=@($req,$wrong,$req)
     $check=[CentralBC.Comparator.RehashBatch]::Check($batch,2,[Threading.CancellationToken]::None)
     Assert-True ($check.Length -eq 3 -and $null -eq $check[0] -and $check[1].observedSha256 -ceq $hash -and $null -eq $check[2]) 'Native rehash verifies each expected hash and preserves order'
+    $beforeExport=@(Get-ChildItem -LiteralPath $workspace -Force).Count
+    $rejected=$false
+    try{Export-BcComparisonBundle $parallel $workspace -MaxUncompressedBytes 1|Out-Null}catch{$rejected=$_.Exception.Message -like '*MaxExportBytes*'}
+    Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $workspace -Force).Count -eq $beforeExport) 'Impossible export budget rejected before creating staging file'
     $export=Export-BcComparisonBundle $parallel $workspace
     Assert-True ([IO.File]::Exists($export.path)) 'Parallel evidence exported and verified'
     [IO.File]::Delete($export.path)
     $serial.store.Dispose();$serial=$null;$parallel.store.Dispose();$parallel=$null
     $configPath=Join-Path $root 'limits.psd1'
-    [IO.File]::WriteAllText($configPath,'@{ MaxZipEntries = 9; MaxXmlNodes = 150000; MaxWorkers = 2 }')
+    [IO.File]::WriteAllText($configPath,'@{ MaxZipEntries = 9; MaxXmlNodes = 150000; MaxWorkers = 2; MaxExportBytes = 2147483648; MaxExportEntries = 200000 }')
     $resolved=Get-BcComparatorLimits -Path $configPath -Overrides @{MaxWorkers=1}
     Assert-True ($resolved.MaxWorkers -eq 1 -and $resolved.PackageLimits.MaxZipEntries -eq 9 -and $resolved.PackageLimits.MaxXmlNodes -eq 150000) 'PSD1 numeric bounds and precedence'
+    Assert-True ($resolved.ExportLimits.MaxUncompressedBytes -eq 2147483648 -and $resolved.ExportLimits.MaxEntries -eq 200000 -and -not $resolved.ContainsKey('MaxExportBytes')) 'Export budget resolved separately from observation'
     $configured=New-BcComparisonSession -A $a -B $b -MaxWorkers 2 -PackageLimits $resolved.PackageLimits
     try{Assert-True ($configured.status -ceq 'ObservedStable' -and $configured.initial.parameters.packageLimits.MaxZipEntries -eq 9 -and $configured.initial.parameters.workerMemoryBasisBytes -gt 33554432) 'Effective configured limits propagated and admission scaled'}
     finally{if($configured.store){$configured.store.Dispose()}}

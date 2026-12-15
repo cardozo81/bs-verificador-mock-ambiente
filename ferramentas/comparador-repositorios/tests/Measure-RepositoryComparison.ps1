@@ -7,6 +7,7 @@ param([ValidateSet('Smoke','Reference','Cardinality60k','DenseDefinitions','Zip5
       [ValidateRange(1,8)][int]$MaxWorkers=1,
       [ValidateRange(1,8589934592)][long]$DiskEvidenceBytes=1073741824,
       [ValidateSet(0,25,100)][int[]]$DifferencePercent=@(0,25,100),
+      [ValidateRange(1,8589934592)][long]$ExportBudgetBytes=1073741824,
       [switch]$IncludeExport)
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
@@ -32,7 +33,7 @@ $temp=[IO.Path]::GetTempPath()
 $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp))
 $required=$estimated+$(if($Profile -cin @('Reference','Cardinality60k','DenseDefinitions','Zip563')){[long]2147483648}else{[long]67108864})
 if($Storage -cne 'RAM'){$required=[Math]::Max($required,$estimated+$DiskEvidenceBytes)}
-if($IncludeExport){$required+=[long]2147483648}
+if($IncludeExport){$required+=[long]2*$ExportBudgetBytes}
 if($drive.AvailableFreeSpace -lt $required){throw "Synthetic benchmark needs $required free bytes on its temporary drive."}
 $root=Join-Path $temp ('bc-benchmark-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($root)
@@ -222,7 +223,7 @@ try{
                     $timer.Restart();$overview=Get-BcDirectoryPresentationPage $session -Limit 100;$timer.Stop();$summaryMs=$timer.Elapsed.TotalMilliseconds
                     $exportMs=$null;$exportBytes=$null
                     if($IncludeExport){
-                        $timer.Restart();$export=Export-BcComparisonBundle $session $workspace;$timer.Stop()
+                        $timer.Restart();$export=Export-BcComparisonBundle $session $workspace -MaxUncompressedBytes $ExportBudgetBytes;$timer.Stop()
                         $exportMs=$timer.Elapsed.TotalMilliseconds;$exportBytes=$export.size
                         # Only the exact generated benchmark export is removed.
                         [IO.File]::Delete($export.path)
