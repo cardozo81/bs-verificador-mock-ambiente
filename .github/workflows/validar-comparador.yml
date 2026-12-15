@@ -58,6 +58,8 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Workspace.ps1
       - name: Web image evidence and experimental CLI
         run: .\ferramentas\comparador-repositorios\tests\Test-ImagesAndCli.ps1
+      - name: Read-only presentation and offline bundle candidate
+        run: .\ferramentas\comparador-repositorios\tests\Test-Presentation.ps1
       - name: Synthetic persistence equivalence and timing
         run: .\ferramentas\comparador-repositorios\tests\Measure-Persistence.ps1 -Records 6150 -PayloadChars 2048 -Repetitions 3 | ConvertTo-Json -Depth 4
       - name: Existing definition reader

@@ -60,6 +60,10 @@ namespace CentralBC.Comparator {
             return captured;
         }
         public static PairEvidence CompareCaptured(CapturedPair captured,int maxBytes,int maxLines,long maxCells) {
+            return CompareCaptured(captured,maxBytes,maxLines,maxCells,CancellationToken.None);
+        }
+        public static PairEvidence CompareCaptured(CapturedPair captured,int maxBytes,int maxLines,long maxCells,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
             if(captured==null) throw new ArgumentNullException("captured");
             PairEvidence result=captured.Evidence;
             if(result.BinaryStatus=="Inconclusive") return result;
@@ -83,7 +87,7 @@ namespace CentralBC.Comparator {
                 return result;
             }
             result.TextPolicy=ContentPolicy.IsExtensionlessCandidate(relative)?"ExtensionlessStrictDecodeCandidate":"DeclaredTextExtension";
-            var compared=TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells);
+            var compared=TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,token);
             result.TextStatus=compared.Status; result.Diagnostic=compared.Diagnostic; result.Diff=compared.Diff;
             if(compared.A!=null){result.EncodingA=compared.A.EncodingName;result.BomA=compared.A.HasBom;}
             if(compared.B!=null){result.EncodingB=compared.B.EncodingName;result.BomB=compared.B.HasBom;}

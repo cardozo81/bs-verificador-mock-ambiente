@@ -85,6 +85,18 @@ namespace CentralBC.Comparator {
             }
             return result;
         }
+        public int MatchCount(string category,string query,string contentKind,bool incompleteOnly) {
+            Check(true);int count=0;
+            foreach(var row in rows) if(Matches(row,category,query,contentKind,incompleteOnly)) count++;
+            return count;
+        }
+        private static bool Matches(EvidenceIndexRow row,string category,string query,string contentKind,bool incompleteOnly) {
+            if(!String.IsNullOrEmpty(category)&&!String.Equals(category,row.Category,StringComparison.Ordinal)) return false;
+            if(!String.IsNullOrEmpty(contentKind)&&!String.Equals(contentKind,row.ContentKind,StringComparison.Ordinal)) return false;
+            if(incompleteOnly&&!row.Incomplete) return false;
+            return String.IsNullOrEmpty(query)||row.Path.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0||
+                (row.AlternatePath!=null&&row.AlternatePath.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);
+        }
         // Search is display-only case-insensitive substring; comparison identity stays ordinal.
         // Offset is applied after filtering, no materialization of all matching payloads.
         public EvidenceIndexRow[] Page(string category,string query,bool incompleteOnly,int offset,int limit) {
@@ -95,11 +107,7 @@ namespace CentralBC.Comparator {
             if(offset<0||limit<1||limit>500) throw new ArgumentOutOfRangeException("page");
             var found=new List<EvidenceIndexRow>();
             foreach(var row in rows) {
-                if(!String.IsNullOrEmpty(category)&&!String.Equals(category,row.Category,StringComparison.Ordinal)) continue;
-                if(!String.IsNullOrEmpty(contentKind)&&!String.Equals(contentKind,row.ContentKind,StringComparison.Ordinal)) continue;
-                if(incompleteOnly&&!row.Incomplete) continue;
-                if(!String.IsNullOrEmpty(query)&&row.Path.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0&&
-                   (row.AlternatePath==null||row.AlternatePath.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)) continue;
+                if(!Matches(row,category,query,contentKind,incompleteOnly))continue;
                 if(offset>0) { offset--;continue; }
                 found.Add(row);if(found.Count==limit) break;
             }

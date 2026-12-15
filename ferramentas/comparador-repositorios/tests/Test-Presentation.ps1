@@ -1,0 +1,74 @@
+$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../runtime'
+$prepared=& (Join-Path $runtime 'initialize-comparator.ps1')
+if($prepared.status -cne 'PreparedExperimental'){throw 'Runtime preparation'}
+. (Join-Path $runtime 'comparison-session.ps1')
+. (Join-Path $runtime 'bundle-export.ps1')
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bc-present-'+[guid]::NewGuid().ToString('N'))
+$session=$null;$memory=$null;$archive=$null
+try{
+    $a=Join-Path $root 'A';$b=Join-Path $root 'B'
+    foreach($dir in @($a,$b)){[void][IO.Directory]::CreateDirectory($dir)}
+    $left='<script>alert(1)</script>'+[char]13+[char]10
+    $right='<script>alert(2)</script>'+[char]10
+    [IO.File]::WriteAllText((Join-Path $a '=danger.skye'),$left)
+    [IO.File]::WriteAllText((Join-Path $b '=danger.skye'),$right)
+    [IO.File]::WriteAllBytes((Join-Path $a 'asset.webp'),[byte[]]@(1,2))
+    [IO.File]::WriteAllBytes((Join-Path $b 'asset.webp'),[byte[]]@(1,3))
+    $session=New-BcComparisonSession -A $a -B $b
+    Assert-True ($session.status -ceq 'ObservedStable') "Session: $($session.diagnostic)"
+    $page=Get-BcPresentationPage $session -Category Different -Limit 1
+    Assert-True ($page.total -eq 2 -and $page.rows.Count -eq 1 -and $page.sessionId -ceq $session.id) 'Filtered total and page'
+    $view=Get-BcPresentationDetail $session $page.rows[0].Id
+    Assert-True ($view.diffSections.Count -eq 1) 'One official diff section'
+    $diff=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Limit 1
+    $next=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Offset 1 -Limit 1
+    Assert-True ($diff.total -eq 2 -and $diff.rows[0].original -ceq $left -and $diff.rows[0].ending -ceq 'CRLF' -and $next.rows[0].original -ceq $right -and $next.rows[0].ending -ceq 'LF') 'Exact original and terminator'
+    [IO.File]::WriteAllText((Join-Path $b '=danger.skye'),'new source')
+    $memory=[IO.MemoryStream]::new()
+    $built=Export-BcComparisonBundleToStream $session $memory -PageSize 1
+    Assert-True ($built.status -ceq 'BuiltExperimental' -and -not $built.publishable -and $built.entries -gt 4) 'Bundle creation'
+    $memory.Position=0
+    $archive=[IO.Compression.ZipArchive]::new($memory,[IO.Compression.ZipArchiveMode]::Read,$true)
+    function Read-Entry([string]$name){
+        $entry=$archive.GetEntry($name);if($null -eq $entry){throw "Missing $name"}
+        $stream=$entry.Open();$m=[IO.MemoryStream]::new()
+        try{$stream.CopyTo($m);return ,$m.ToArray()}finally{$m.Dispose();$stream.Dispose()}
+    }
+    $encoding=[Text.UTF8Encoding]::new($false,$true)
+    $manifest=ConvertFrom-Json ($encoding.GetString((Read-Entry 'manifest.json')))
+    Assert-True ($manifest.sessionId -ceq $session.id -and $manifest.components.Count -eq ($archive.Entries.Count-1)) 'Manifest coverage'
+    foreach($component in $manifest.components){
+        $bytes=Read-Entry $component.path
+        Assert-True ($bytes.LongLength -eq $component.size -and [CentralBC.Comparator.ZipIntegrity]::Sha256($bytes) -ceq $component.sha256) "Hash $($component.path)"
+    }
+    $html=$encoding.GetString((Read-Entry 'diff-1-0-1.html'))
+    Assert-True ($html.Contains('&lt;script&gt;') -and -not $html.Contains('<script>') -and $html.Contains('split') -and $html.Contains('unified') -and $html.Contains('CRLF')) 'Inert offline diff'
+    $json=$encoding.GetString((Read-Entry 'pair-1.json'))
+    Assert-True ($json -ceq $view.json -and -not $json.Contains('new source')) 'Original official evidence'
+    $csv=$encoding.GetString((Read-Entry 'inventory.csv'))
+    Assert-True ($csv.Contains(([string][char]34+" '=danger.skye".TrimStart()+[char]34))) 'CSV formula guard'
+    $archive.Dispose();$archive=$null
+    $small=[IO.MemoryStream]::new()
+    try{
+        $rejected=$false
+        try{Export-BcComparisonBundleToStream $session $small -MaxEntries 1|Out-Null}catch{$rejected=$true}
+        Assert-True ($rejected -and $small.Length -eq 0) 'Failed bundle erased'
+    }finally{$small.Dispose()}
+    $cts=[Threading.CancellationTokenSource]::new()
+    try{
+        $cts.Cancel();$rejected=$false
+        try{[CentralBC.Comparator.ExactText]::Compare('a','b',10,100,$cts.Token)|Out-Null}catch{$rejected=$true}
+        Assert-True $rejected 'Cancelled text diff does not return a complete script'
+    }finally{$cts.Dispose()}
+    $tokens=$null;$errors=$null
+    [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $runtime 'viewer.ps1'),[ref]$tokens,[ref]$errors)
+    Assert-True ($errors.Count -eq 0) 'Native viewer parses'
+    Write-Host 'PASS presentation, cancellation, offline bundle integrity and viewer syntax'
+}finally{
+    if($archive){$archive.Dispose()}
+    if($memory){$memory.Dispose()}
+    if($session -and $session.store){$session.store.Dispose()}
+    if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
+}

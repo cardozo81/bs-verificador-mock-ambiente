@@ -38,13 +38,19 @@ function Invoke-BcRepositoryObservation {
         if($item.Condition -ceq 'PairedFile'){
             $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
             if($CancellationToken.IsCancellationRequested){break}
-            $evidence=[CentralBC.Comparator.PairCoordinator]::CompareCaptured($captured,$MaxCaptureBytes,$MaxLines,$MaxCells)
+            try{
+                $evidence=[CentralBC.Comparator.PairCoordinator]::CompareCaptured($captured,$MaxCaptureBytes,$MaxLines,$MaxCells,$CancellationToken)
+            }catch{
+                if($CancellationToken.IsCancellationRequested){break}
+                throw
+            }
             if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
-                $internal=Compare-BcCapturedPackage -Captured $captured -MaxLines $MaxLines -MaxCells $MaxCells
+                $internal=Compare-BcCapturedPackage -Captured $captured -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken
             }
             if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath)){
                 $xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes
             }
+            if($CancellationToken.IsCancellationRequested){break}
             if($evidence.BinaryStatus -cne 'Inconclusive'){
                 $observed.Add([pscustomobject]@{path=$evidence.RelativePath;side='A';sha256=$evidence.Sha256A;metadata=$item.A[0]})
                 $observed.Add([pscustomobject]@{path=$evidence.RelativePath;side='B';sha256=$evidence.Sha256B;metadata=$item.B[0]})

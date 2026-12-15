@@ -72,12 +72,14 @@ function Compare-BcCapturedPackage {
         [ValidateRange(1,536870912)][long]$MaxTotalBytes=134217728,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
         [ValidateRange(1,16000000)][long]$MaxCells=4000000,
-        [ValidateRange(1,1000000)][int]$MaxResultRows=200000
+        [ValidateRange(1,1000000)][int]$MaxResultRows=200000,
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None
     )
     $ErrorActionPreference='Stop'
     $left=$null;$right=$null
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null}
     try{
+        $CancellationToken.ThrowIfCancellationRequested()
         if($Captured.Evidence.BinaryStatus -ne 'Different' -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
             throw 'A divergent, observed ZIP pair is required.'
         }
@@ -94,6 +96,7 @@ function Compare-BcCapturedPackage {
         $remaining=$MaxResultRows
         $different=$false;$analysisIncomplete=$false
         foreach($key in $ordered){
+            $CancellationToken.ThrowIfCancellationRequested()
             $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null
             if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes}
             if($right.index.ContainsKey($key)){$y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes}
@@ -103,7 +106,7 @@ function Compare-BcCapturedPackage {
             $textStatus=if($contentKind -ceq 'BinaryImage'){'NotApplicableBinaryImage'}elseif($contentKind -ceq 'BinaryDocument'){'NotApplicableBinaryDocument'}else{'NotApplicable'}
             if($condition -eq 'Different' -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))){
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
-                $comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells)
+                $comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)
                 $textStatus=$comparison.Status
                 if($textStatus -eq 'Inconclusive' -or ($null -ne $comparison.Diff -and $comparison.Diff.InlineStatus -ne 'Complete')){$analysisIncomplete=$true}
                 if($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $remaining){
@@ -137,6 +140,7 @@ function Compare-BcCapturedPackage {
             }
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
         }
+        $CancellationToken.ThrowIfCancellationRequested()
         $result.entries=$rows.ToArray()
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}
         $da=Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes
@@ -152,7 +156,7 @@ function Compare-BcCapturedPackage {
         }
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
     }catch{
-        $result.status='Inconclusive';$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
+        $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
         $result.entries=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null
     }finally{
         if($null -ne $left){$left.archive.Dispose()}

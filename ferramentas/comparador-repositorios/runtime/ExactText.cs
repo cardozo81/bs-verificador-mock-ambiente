@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Threading;
 namespace CentralBC.Comparator {
     public sealed class TextEvidence {
         public string EncodingName { get; internal set; }
@@ -32,6 +33,10 @@ namespace CentralBC.Comparator {
     public static class ExactText {
         // BOM-free input uses the explicit strict UTF-8 policy, not encoding inference.
         public static TextEvidence Decode(byte[] bytes, int maxBytes) {
+            return Decode(bytes,maxBytes,CancellationToken.None);
+        }
+        public static TextEvidence Decode(byte[] bytes, int maxBytes,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
             if (bytes == null) throw new ArgumentNullException("bytes");
             if (maxBytes < 1 || bytes.Length > maxBytes)
                 throw new InvalidOperationException("Text byte limit exceeded.");
@@ -56,9 +61,11 @@ namespace CentralBC.Comparator {
             byte[] roundtrip = enc.GetBytes(value);
             if (roundtrip.Length != bytes.Length - offset)
                 throw new InvalidOperationException("Encoding round-trip mismatch.");
-            for (int i = 0; i < roundtrip.Length; i++)
+            for (int i = 0; i < roundtrip.Length; i++) {
+                if((i&4095)==0)token.ThrowIfCancellationRequested();
                 if (roundtrip[i] != bytes[i + offset])
                     throw new InvalidOperationException("Encoding round-trip mismatch.");
+            }
             return new TextEvidence { EncodingName = name, HasBom = offset != 0, Text = value };
         }
         private static bool Starts(byte[] bytes, params byte[] prefix) {
@@ -67,11 +74,16 @@ namespace CentralBC.Comparator {
             return true;
         }
         public static string[] Lines(string text, int maxLines) {
+            return Lines(text,maxLines,CancellationToken.None);
+        }
+        public static string[] Lines(string text, int maxLines,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
             if (text == null) throw new ArgumentNullException("text");
             if (maxLines < 1) throw new ArgumentOutOfRangeException("maxLines");
             List<string> lines = new List<string>();
             int start = 0;
             for (int i = 0; i < text.Length; i++) {
+                if((i&4095)==0)token.ThrowIfCancellationRequested();
                 if (text[i] != '\r' && text[i] != '\n') continue;
                 if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
                 if (lines.Count == maxLines) throw new InvalidOperationException("Line limit exceeded.");
@@ -104,16 +116,18 @@ namespace CentralBC.Comparator {
             if(k < -d || k > d || ((k+d)&1)!=0) return -1;
             return layer[(k+d)/2];
         }
-        private static bool Myers(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows) {
+        private static bool Myers(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token) {
             var trace=new List<int[]>();
             long used=0;
             int end=-1;
             for(int d=0;d<=(long)n+m;d++) {
+                token.ThrowIfCancellationRequested();
                 if((long)d+1>budget-used) return false;
                 used+=(long)d+1;
                 int[] layer=new int[d+1];
                 int[] prev=d==0?null:trace[d-1];
                 for(int k=-d;k<=d;k+=2) {
+                    if(((k+d)&255)==0)token.ThrowIfCancellationRequested();
                     int x;
                     if(d==0) x=0;
                     else if(k==-d || (k!=d && At(prev,d-1,k-1)<At(prev,d-1,k+1)))
@@ -122,6 +136,7 @@ namespace CentralBC.Comparator {
                     int y=x-k;
                     while(x>=0 && y>=0 && x<n && y<m) {
                         if(++used>budget) return false;
+                        if((used&4095)==0)token.ThrowIfCancellationRequested();
                         if(!Eq(a[start+x],b[start+y])) break;
                         x++; y++;
                     }
@@ -135,6 +150,7 @@ namespace CentralBC.Comparator {
             var reverse=new List<DiffRow>();
             int ix=n,iy=m;
             for(int d=end;d>0;d--) {
+                token.ThrowIfCancellationRequested();
                 int k=ix-iy;
                 int[] prev=trace[d-1];
                 int pk=(k==-d || (k!=d && At(prev,d-1,k-1)<At(prev,d-1,k+1)))?k+1:k-1;
@@ -152,20 +168,25 @@ namespace CentralBC.Comparator {
         // Exact LCS with common prefix/suffix reduction. Bounded matrix; baseline candidate,
         // with bounded Myers for large divergent regions. No partial scripts are returned.
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells) {
+            return Compare(textA,textB,maxLines,maxCells,CancellationToken.None);
+        }
+        public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
             if (maxCells < 1 || maxCells > 16000000) throw new ArgumentOutOfRangeException("maxCells");
             try {
-                string[] a=Lines(textA,maxLines), b=Lines(textB,maxLines);
-                DiffResult result=CompareUnits(a,b,maxCells);
-                if(result.Status=="Complete") AddInline(result,maxCells);
+                string[] a=Lines(textA,maxLines,token), b=Lines(textB,maxLines,token);
+                DiffResult result=CompareUnits(a,b,maxCells,token);
+                if(result.Status=="Complete") AddInline(result,maxCells,token);
+                token.ThrowIfCancellationRequested();
                 return result;
             } catch(InvalidOperationException ex) { return Partial(ex.Message); }
         }
-        private static DiffResult CompareUnits(string[] a,string[] b,long maxCells) {
+        private static DiffResult CompareUnits(string[] a,string[] b,long maxCells,CancellationToken token) {
             {
                 int prefix=0,suffix=0;
-                while(prefix<a.Length && prefix<b.Length && Eq(a[prefix],b[prefix])) prefix++;
+                while(prefix<a.Length && prefix<b.Length && Eq(a[prefix],b[prefix])) { if((prefix&1023)==0)token.ThrowIfCancellationRequested(); prefix++; }
                 while(suffix<a.Length-prefix && suffix<b.Length-prefix &&
-                      Eq(a[a.Length-1-suffix],b[b.Length-1-suffix])) suffix++;
+                      Eq(a[a.Length-1-suffix],b[b.Length-1-suffix])) { if((suffix&1023)==0)token.ThrowIfCancellationRequested(); suffix++; }
                 int n=a.Length-prefix-suffix,m=b.Length-prefix-suffix;
                 List<DiffRow> rows=new List<DiffRow>();
                 for(int i=0;i<prefix;i++) rows.Add(Same(a,i,i));
@@ -173,15 +194,20 @@ namespace CentralBC.Comparator {
                     for(int i=0;i<n;i++) rows.Add(Del(a,prefix+i));
                     for(int j=0;j<m;j++) rows.Add(Add(b,prefix+j));
                 } else if(((long)n+1)*((long)m+1)>maxCells) {
-                    if(!Myers(a,b,prefix,n,m,maxCells,rows)) return Partial("Diff work/trace limit exceeded.");
+                    if(!Myers(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded.");
                 } else {
                     int[,] lcs=new int[n+1,m+1];
-                    for(int i=n-1;i>=0;i--)
-                        for(int j=m-1;j>=0;j--)
+                    for(int i=n-1;i>=0;i--) {
+                        token.ThrowIfCancellationRequested();
+                        for(int j=m-1;j>=0;j--) {
+                            if((j&4095)==0)token.ThrowIfCancellationRequested();
                             lcs[i,j]=Eq(a[prefix+i],b[prefix+j]) ? 1+lcs[i+1,j+1] :
                                 Math.Max(lcs[i+1,j],lcs[i,j+1]);
+                        }
+                    }
                     int x=0,y=0;
                     while(x<n || y<m) {
+                        if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
                         if(x<n && y<m && Eq(a[prefix+x],b[prefix+y])) {
                             rows.Add(Same(a,prefix+x,prefix+y)); x++; y++;
                         } else if(x<n && (y==m || lcs[x+1,y]>=lcs[x,y+1])) {
@@ -192,6 +218,7 @@ namespace CentralBC.Comparator {
                 for(int i=0;i<suffix;i++) rows.Add(Same(a,a.Length-suffix+i,b.Length-suffix+i));
                 int ia=0,ib=0;
                 foreach(DiffRow row in rows) {
+                    if(((ia+ib)&1023)==0)token.ThrowIfCancellationRequested();
                     if(row.Kind!="Add") {
                         if(ia>=a.Length || row.LineA!=ia+1 || !Eq(row.Text,a[ia++]))
                             return Partial("A reconstruction invariant failed.");
@@ -223,16 +250,18 @@ namespace CentralBC.Comparator {
         // Only a single removed/added line within an edit block is aligned.
         // Multi-line blocks are intentionally not guessed: entire rows remain
         // changed, with explicit unaligned status. No semantic line matching.
-        private static void AddInline(DiffResult result,long maxCells) {
+        private static void AddInline(DiffResult result,long maxCells,CancellationToken token) {
             long remaining=Math.Min(maxCells,4000000);
             bool limited=false,unaligned=false;
             DiffRow[] rows=result.Rows;
             int i=0;
             while(i<rows.Length) {
+                if((i&255)==0)token.ThrowIfCancellationRequested();
                 if(rows[i].Kind=="Equal") { i++; continue; }
                 int start=i, removals=0, additions=0;
                 DiffRow a=null,b=null;
                 while(i<rows.Length && rows[i].Kind!="Equal") {
+                    if((i&255)==0)token.ThrowIfCancellationRequested();
                     if(rows[i].Kind=="Remove") { a=rows[i]; removals++; }
                     else { b=rows[i]; additions++; }
                     i++;
@@ -248,7 +277,7 @@ namespace CentralBC.Comparator {
                     a.InlineStatus=b.InlineStatus="Inconclusive"; limited=true; continue;
                 }
                 remaining-=cost;
-                DiffResult script=CompareUnits(Scalars(a.Text),Scalars(b.Text),cost);
+                DiffResult script=CompareUnits(Scalars(a.Text),Scalars(b.Text),cost,token);
                 if(script.Status!="Complete") { a.InlineStatus=b.InlineStatus="Inconclusive"; limited=true; continue; }
                 var left=new List<TextSpan>(); var right=new List<TextSpan>();
                 int offsetA=0,offsetB=0;
