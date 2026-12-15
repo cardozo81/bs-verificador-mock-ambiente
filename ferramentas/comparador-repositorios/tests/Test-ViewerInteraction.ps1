@@ -4,6 +4,9 @@ $runtime=Join-Path $PSScriptRoot '../runtime'
 & (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
 . (Join-Path $runtime 'comparison-session.ps1')
 . (Join-Path $runtime 'viewer.ps1')
+. (Join-Path $runtime 'current-comparison.ps1')
+. (Join-Path $runtime 'comparison-worker.ps1')
+. (Join-Path $runtime 'worker-progress.ps1')
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-wpf-'+[guid]::NewGuid().ToString('N'))
 $session=$null
@@ -74,6 +77,37 @@ try{
     $suffix=-join @(13..24|ForEach-Object {"common-$_"+[char]10})
     [IO.File]::WriteAllText((Join-Path $a 'sample.skye'),($prefix+'before'+[char]10+$suffix))
     [IO.File]::WriteAllText((Join-Path $b 'sample.skye'),($prefix+'after'+[char]10+$suffix))
+    # Exercise the actual modal progress path (not just the worker or XAML).
+    # Synthetic files only; no interaction, clipboard, or real repositories.
+    $controller=New-BcCurrentComparisonController
+    $worker=$null
+    try{
+        $hashA=(Get-FileHash -LiteralPath (Join-Path $a 'sample.skye')).Hash
+        $hashB=(Get-FileHash -LiteralPath (Join-Path $b 'sample.skye')).Hash
+        $worker=Start-BcComparisonWorker -Controller $controller -A $a -B $b -WorkspaceDirectory $workspace
+        $attempt=Show-BcWorkerProgress $worker
+        Assert-True ($worker.completed -and $attempt.replaced -and -not $controller.busy -and $controller.current.status -ceq 'ObservedStable') 'Actual modal comparison completes and releases worker'
+        $worker=Start-BcExportWorker -Session $controller.current -Directory $output
+        $export=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...'
+        Assert-True ($worker.completed -and $export.status -ceq 'ExportedExperimental' -and [IO.File]::Exists($export.path) -and $export.sha256 -ceq (Get-FileHash -LiteralPath $export.path).Hash.ToLowerInvariant()) 'Actual modal export completes and releases worker'
+        # A deliberately invalid owner fails before the timer is created. A
+        # pre-cancelled export must still be joined and disposed by the modal.
+        $source=[Threading.CancellationTokenSource]::new();$source.Cancel()
+        $worker=Start-BcExportWorker -Session $controller.current -Directory $output -CancellationSource $source
+        $rejected=$false
+        try{Show-BcWorkerProgress -Worker $worker -Owner 'invalid owner'|Out-Null}catch{$rejected=$true}
+        Assert-True ($rejected -and $worker.completed -and @(Get-ChildItem -LiteralPath $output -Force).Count -eq 1) 'Modal setup failure joins worker and publishes no additional ZIP'
+        Assert-True ((Get-FileHash -LiteralPath (Join-Path $a 'sample.skye')).Hash -ceq $hashA -and (Get-FileHash -LiteralPath (Join-Path $b 'sample.skye')).Hash -ceq $hashB) 'Modal operations preserve sources'
+    }finally{
+        if($worker -and -not $worker.completed){
+            Stop-BcComparisonWorker $worker
+            [void]$worker.async.AsyncWaitHandle.WaitOne()
+            try{[void](Complete-BcComparisonWorker $worker)}catch{}
+        }
+        Close-BcCurrentComparisonController $controller
+    }
+    Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Modal comparison backing disposed'
+    Write-Host 'PASS actual WPF modal comparison, export, initialization failure and cleanup'
     $session=New-BcComparisonSession -A $a -B $b
     Assert-True ($session.status -ceq 'ObservedStable') 'WPF fixture stable'
     Show-BcComparisonViewer $session -EngineeringInteractionTest {

@@ -106,7 +106,8 @@ jobs:
           $hostExe = (Get-Process -Id $PID).Path
           & $hostExe -NoProfile -STA -File .\ferramentas\comparador-repositorios\tests\Test-ViewerXaml.ps1
           if ($LASTEXITCODE -ne 0) { throw 'WPF construction failed' }
-      - name: WPF synthetic interaction events
+      - name: WPF synthetic interaction events and modal progress
+        timeout-minutes: 5
         run: |
           $hostExe = (Get-Process -Id $PID).Path
           & $hostExe -NoProfile -STA -File .\ferramentas\comparador-repositorios\tests\Test-ViewerInteraction.ps1
