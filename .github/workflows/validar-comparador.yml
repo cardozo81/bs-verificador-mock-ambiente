@@ -73,6 +73,8 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-OperationalCandidate.ps1
       - name: Deterministic in-flight cancellation and concurrent publication
         run: .\ferramentas\comparador-repositorios\tests\Test-AdversarialOperations.ps1
+      - name: Abrupt synthetic process interruption and fresh publication
+        run: .\ferramentas\comparador-repositorios\tests\Test-AbruptInterruption.ps1
       - name: Reproducible practical homologation fixture
         run: .\ferramentas\comparador-repositorios\tests\Test-HomologationFixture.ps1
       - name: Static native WPF construction

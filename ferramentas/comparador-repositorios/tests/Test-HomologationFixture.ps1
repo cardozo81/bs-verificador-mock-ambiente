@@ -11,7 +11,7 @@ try{
     foreach($key in $fixture.expected.Keys){
         if($session.counts[$key] -ne $fixture.expected[$key]){throw ('Unexpected fixture count: '+$key)}
     }
-    if($session.store.Count -ne 14){throw 'Unexpected fixture total.'}
+    if($session.store.Count -ne 20){throw 'Unexpected fixture total.'}
     $page=Get-BcPresentationPage $session -Query data.xml
     $detail=Get-BcPresentationDetail $session $page.rows[0].Id
     $xml=Format-BcXmlEvidence $detail.detail
@@ -27,7 +27,23 @@ try{
     $page=Get-BcPresentationPage $session -Query icon.svg
     $detail=Get-BcPresentationDetail $session $page.rows[0].Id
     if($detail.detail.xmlStructure.status -cne 'Different'){throw 'SVG structural fixture mismatch.'}
-    Write-Host 'PASS practical fixture counts, XML, SVG, Definitions, history and internal skye'
+    foreach($extension in @('png','jpg','gif','webp','ico','avif')){
+        $name='valid.'+$extension
+        $page=Get-BcPresentationPage $session -Query $name
+        if($page.rows.Count -ne 1){throw ('Missing representative image: '+$name)}
+        $detail=Get-BcPresentationDetail $session $page.rows[0].Id
+        $file=$detail.detail.file
+        $fa=Join-Path $fixture.A $name;$fb=Join-Path $fixture.B $name
+        $hashA=(Get-FileHash -LiteralPath $fa).Hash.ToLowerInvariant()
+        $hashB=(Get-FileHash -LiteralPath $fb).Hash.ToLowerInvariant()
+        if($file.ContentKind -cne 'BinaryImage' -or $file.BinaryStatus -cne 'Different' -or
+           $file.TextStatus -cne 'NotApplicableBinaryImage' -or $null -ne $file.Diff -or
+           $file.Sha256A -cne $hashA -or $file.Sha256B -cne $hashB -or
+           $file.SizeA -ne ([IO.FileInfo]::new($fa)).Length -or $file.SizeB -ne ([IO.FileInfo]::new($fb)).Length){
+            throw ('Invalid binary evidence for representative image: '+$name)
+        }
+    }
+    Write-Host 'PASS practical fixture counts, XML, SVG, Definitions, history, internal skye and representative encoded images'
 }finally{
     if($session -and $session.store){$session.store.Dispose()}
     if(Test-Path -LiteralPath $fixture.root){Remove-Item -LiteralPath $fixture.root -Recurse -Force}

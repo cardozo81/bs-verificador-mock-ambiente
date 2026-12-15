@@ -16,17 +16,24 @@ Não descartar alterações locais para forçar a troca de branch. Anotar os cam
 
     powershell.exe -NoProfile -STA -File .\iniciar.ps1 -Comparador
 
-Selecionar A e B da fixture. Escolher armazenamento temporário, usando Output, ou RAM. Resultado esperado: 14 registros, 1 igual, 10 diferentes, 1 somente A, 1 somente B e 1 diretório comum vazio. PDF, XLS, XLSX e WebP são bytes sintéticos, não documentos ou imagens válidos.
+Selecionar A e B da fixture. Escolher armazenamento temporário, usando Output, ou RAM. Resultado esperado: 20 registros, 1 igual, 16 diferentes, 1 somente A, 1 somente B e 1 diretório comum vazio. PDF, XLS, XLSX e sample.webp contêm bytes de teste de classificação, não formatos válidos. Os seis pares valid.png, valid.jpg, valid.gif, valid.webp, valid.ico e valid.avif são imagens codificadas sintéticas de 16 × 16; comparar tamanho e SHA-256, sem decodificação ou avaliação de pixels.
 
 Verificar root.skye em Split/Unified, CRLF/LF e cópia da coluna escolhida; data.csv sem normalização; data.xml na aba Estrutura XML com comentários old/new; generic.zip com nested/inside.skye; definition.zip com nome lógico Synthetic, XML, comentário e histórico NewStr one/two; icon.svg com diferença textual e estrutural; filtros, árvore e hashes. No Split, somente pares reciprocamente alinhados pelo motor ocupam a mesma linha; blocos não alinhados permanecem separados. Exportar para Output, abrir HTML offline extraído fora de A/B e conferir SHA-256 do ZIP e manifesto. Registrar o caminho, o ID de sessão e o SHA-256 externo apresentados na janela. Conferir o pacote em outro processo, sem acesso às fontes, substituindo os três valores pelo registro confiável da exportação:
 
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\runtime\verificar-pacote-comparacao.ps1 -Path 'C:\destino\comparacao-EXEMPLO.zip' -SessionId '<id de 32 caracteres>' -ExpectedSha256 '<hash de 64 caracteres>'
 
-Esperado: JSON com code=0, status=VerifiedExperimental, records=14 e SHA-256 coincidente. Hash/ID incorreto deve resultar em code=1. O HTML exportado agrupa os mesmos pares alinhados do Split WPF, inclusive com paginação mínima; Unified mantém todas as linhas originais. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
+Esperado: JSON com code=0, status=VerifiedExperimental, records=20 e SHA-256 coincidente. Hash/ID incorreto deve resultar em code=1. O HTML exportado agrupa os mesmos pares alinhados do Split WPF, inclusive com paginação mínima; Unified mantém todas as linhas originais. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
+
+## CLI interativa (mesma massa, nova leitura)
+
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\runtime\iniciar-comparador-cli.ps1
+
+Fornecer A/B da fixture e escolher armazenamento; confirmar as mesmas contagens e ausência de exportação automática. A CLI direta requer manifesto pinado e hash independente conforme manual. Conferir o HEAD com `git rev-parse HEAD`; não descartar alterações locais.
 
 ## Testes negativos e evidência
 
 - Cancelar nova comparação e conferir preservação da sessão anterior.
+- Test-AbruptInterruption encerra somente seu subprocesso sintético durante publicação; verifica ausência de ZIP publicado, descarte do backing, preservação de .part e arquivos alheios e nova sessão independente. Não simular queda de energia ou matar processos em fontes reais. Não apagar .part por nome em operação normal.
 - Em cópia exclusivamente sintética, alterar um arquivo para codificação inválida e verificar diagnóstico parcial, aviso e exportação bloqueada.
 - Selecionar A como destino de exportação: rejeição, sem gravação.
 - Validar teclado, contraste, legibilidade, dimensões da janela e navegação em resolução real.
