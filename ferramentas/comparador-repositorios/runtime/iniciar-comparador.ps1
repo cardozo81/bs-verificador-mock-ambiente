@@ -8,6 +8,8 @@ param([string]$RuntimeManifest,[string]$ExpectedManifestSha256,
     [ValidateRange(1,1000000)][int]$MaxLines=100000,
     [ValidateRange(1,16000000)][long]$MaxCells=4000000)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'comparator-config.ps1')
+$limits=Get-BcComparatorLimits -Overrides $PSBoundParameters
 if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
    [Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'Use Windows PowerShell 5.1 ou PowerShell 7 em STA.'}
 $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
@@ -37,10 +39,10 @@ try{
         if(-not $a){break}
         $b=Select-BcFolder 'Selecione o repositório B (depois). Somente leitura.'
         if(-not $b){break}
-        $choice=[Windows.MessageBox]::Show('Usar arquivo temporário em diretório separado? Sim: selecionar workspace (padrão 1 GiB). Não: RAM (padrão 64 MiB). Limites explícitos do comando prevalecem.','Armazenamento experimental','YesNoCancel','Question')
+        $choice=[Windows.MessageBox]::Show('Usar arquivo temporário em diretório separado? Sim: selecionar workspace (padrão 1 GiB). Não: RAM (padrão 64 MiB). Limites configurados ou explícitos do comando prevalecem.','Armazenamento experimental','YesNoCancel','Question')
         if($choice -eq [Windows.MessageBoxResult]::Cancel){break}
-        $params=@{Controller=$controller;A=$a;B=$b;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;RetainDiagnosticPartial=$true}
-        if($PSBoundParameters.ContainsKey('MaxEvidenceBytes')){$params.MaxEvidenceBytes=$MaxEvidenceBytes}
+        $params=@{Controller=$controller;A=$a;B=$b;RetainDiagnosticPartial=$true}
+        foreach($key in $limits.Keys){$params[$key]=$limits[$key]}
         if($choice -eq [Windows.MessageBoxResult]::Yes){
             $dest=Select-BcFolder 'Selecione um diretório existente fora de A e B para o workspace.'
             if(-not $dest){break};$params.WorkspaceDirectory=$dest

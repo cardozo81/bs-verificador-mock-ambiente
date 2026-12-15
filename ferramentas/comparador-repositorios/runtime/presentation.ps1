@@ -257,3 +257,91 @@ function Get-BcCapturedLineForCopy {
     # Includes the original terminator; clipboard may normalize on paste.
     [string]$Row.original
 }
+
+# Split projection: collapse only adjacent, reciprocal, officially aligned rows.
+# The unified edit script is unchanged and each original row remains addressable.
+function Get-BcSplitIndex {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+          [AllowEmptyCollection()][object[]]$ContextIndex)
+    if($PSBoundParameters.ContainsKey('ContextIndex')){$items=@($ContextIndex)}else{$items=@(for($i=0;$i -lt $Rows.Count;$i++){[pscustomobject]@{kind='Row';start=$i;count=1}})}
+    for($i=0;$i -lt $items.Count;$i++){
+        $entry=$items[$i]
+        if($entry.kind -ceq 'Row' -and $i+1 -lt $items.Count){
+            $next=$items[$i+1]
+            if($next.kind -ceq 'Row' -and $next.start -eq $entry.start+1){
+                $x=$Rows[$entry.start];$y=$Rows[$next.start]
+                $a=if($x.Kind -ceq 'Remove'){$x}elseif($y.Kind -ceq 'Remove'){$y}
+                $b=if($x.Kind -ceq 'Add'){$x}elseif($y.Kind -ceq 'Add'){$y}
+                if($null -ne $a -and $null -ne $b -and $a.InlineStatus -ceq 'Complete' -and $b.InlineStatus -ceq 'Complete' -and
+                   $null -ne $a.AlignedLine -and $null -ne $b.AlignedLine -and
+                   $a.AlignedLine -eq $b.LineB -and $b.AlignedLine -eq $a.LineA){
+                    [pscustomobject]@{kind='Aligned';start=$entry.start;count=2}
+                    $i++;continue
+                }
+            }
+        }
+        $entry
+    }
+}
+function Get-BcSplitPresentationPage {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+          [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
+          [ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    $end=[Math]::Min($Index.Count,$Offset+$Limit)
+    $page=@(for($i=$Offset;$i -lt $end;$i++){
+        $item=$Index[$i]
+        if($item.kind -ceq 'Aligned'){
+            $pair=(Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 2).rows
+            $a=@($pair|Where-Object {$_.kind -ceq 'Remove'})[0]
+            $b=@($pair|Where-Object {$_.kind -ceq 'Add'})[0]
+            [pscustomobject]@{kind='Aligned';index=$item.start;lineA=$a.lineA;lineB=$b.lineB;
+                textA=$a.textA;textB=$b.textB;endingA=$a.endingA;endingB=$b.endingB;
+                segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
+                toneA='Remove';toneB='Add'}
+        }else{
+            $row=(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]
+            $row|Add-Member -NotePropertyName toneA -NotePropertyValue $(if($row.kind -ceq 'Remove'){'Remove'}else{'Equal'})
+            $row|Add-Member -NotePropertyName toneB -NotePropertyValue $(if($row.kind -ceq 'Add'){'Add'}else{'Equal'})
+            $row
+        }
+    })
+    [pscustomobject]@{total=$Index.Count;offset=$Offset;limit=$Limit;rows=$page;originalTotal=$Rows.Count}
+}
+function Get-BcSplitCapturedLineForCopy {
+    param([Parameter(Mandatory)]$Row,[ValidateSet('A','B')][string]$Side)
+    if($Row.kind -ceq 'Aligned'){
+        if(-not $Side){throw 'Selecione a coluna A ou B para copiar a linha alinhada.'}
+        return [string]$Row.('original'+$Side)
+    }
+    Get-BcCapturedLineForCopy $Row
+}
+function Format-BcXmlEvidence {
+    param($Detail)
+    $structure=$Detail.xmlStructure
+    if($null -eq $structure -and $null -ne $Detail.package){$structure=$Detail.package.xmlStructure}
+    if($null -eq $structure){return 'Nenhuma estrutura XML comparada nesta evidencia.'}
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $diff=@($structure.differences|Where-Object {$null -ne $_})
+    $lines.Add('XML: '+$structure.status+' | Alinhamento: '+$structure.alignment+' | Diferencas: '+$diff.Count)
+    $lines.Add('Posicao ordinal de filhos; nao equivale a identidade por UUID.')
+    if($structure.diagnostic){$lines.Add([string]$structure.diagnostic)}
+    foreach($d in @($diff|Select-Object -First 100)){
+        $lines.Add($d.position+' | '+$d.condition)
+        foreach($side in @('A','B')){
+            $node=$d.$side
+            if($null -eq $node){$lines.Add($side+': [ausente]')}
+            else{$lines.Add($side+': '+$node.nodeType+' | '+$node.name+' | namespace: '+$node.namespaceUri+' | valor: '+$node.value)}
+        }
+    }
+    if($diff.Count -gt 100){$lines.Add('Resumo: primeiros 100 itens. Evidencia JSON contem todos os itens capturados.')}
+    if($structure.xmlComments){
+        foreach($side in @('A','B')){
+            $comments=@($structure.xmlComments.$side|Where-Object {$null -ne $_})
+            $lines.Add('Comentarios XML '+$side+': '+$comments.Count)
+            foreach($item in @($comments|Select-Object -First 100)){$lines.Add($item.position+' | '+$item.value)}
+            if($comments.Count -gt 100){$lines.Add('Resumo: primeiros 100 comentarios; demais na evidencia JSON.')}
+        }
+        $lines.Add([string]$structure.xmlComments.limitation)
+    }
+    $lines.ToArray() -join [Environment]::NewLine
+}

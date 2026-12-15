@@ -32,13 +32,23 @@ function Read-BcPinnedRuntimeBytes {
         if($sha){$sha.Dispose()};if($memory){$memory.Dispose()};if($file){$file.Dispose()}
     }
 }
+function Get-BcRuntimeScriptInventory {
+    $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+    $prefix=$project.TrimEnd([char[]]@([char]92,[char]47))+[IO.Path]::DirectorySeparatorChar
+    foreach($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File|Sort-Object Name)){
+        [pscustomobject]@{path=$file.FullName.Substring($prefix.Length).Replace([char]92,[char]47);fullName=$file.FullName}
+    }
+    foreach($path in @('compartilhado/definitions/leitor-definition.ps1','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1')){
+        [pscustomobject]@{path=$path;fullName=(Join-Path $project $path)}
+    }
+}
 function Import-BcVerifiedComparatorRuntime {
     param([Parameter(Mandatory)][string]$ManifestPath,[Parameter(Mandatory)][string]$ExpectedManifestSha256)
     if('CentralBC.Comparator.IndexedEvidenceStore' -as [type]){throw 'Use a fresh host for verified runtime loading.'}
     $manifestBytes=Read-BcPinnedRuntimeBytes $ManifestPath $ExpectedManifestSha256 1048576
     $encoding=[Text.UTF8Encoding]::new($false,$true)
     $manifest=ConvertFrom-Json -InputObject ($encoding.GetString($manifestBytes)) -ErrorAction Stop
-    if($manifest.schemaVersion -ne 1 -or $manifest.toolId -cne 'comparador-repositorios' -or
+    if($manifest.schemaVersion -ne 2 -or $manifest.toolId -cne 'comparador-repositorios' -or
        $manifest.assembly -cne 'comparator.dll' -or $manifest.hostVersion -cne $PSVersionTable.PSVersion.ToString() -or
        $manifest.edition -cne $PSVersionTable.PSEdition -or $manifest.architecture -cne $env:PROCESSOR_ARCHITECTURE -or
        $manifest.size -lt 1 -or $manifest.size -gt 67108864 -or $manifest.sha256 -cnotmatch '^[0-9a-f]{64}$'){
@@ -53,6 +63,13 @@ function Import-BcVerifiedComparatorRuntime {
         $match=@($declared|Where-Object {$_.name -ceq $source.Name})
         if($match.Count -ne 1 -or $match[0].sha256 -cnotmatch '^[0-9a-f]{64}$'){throw 'Pinned runtime source entry mismatch.'}
         [void](Read-BcPinnedRuntimeBytes $source.FullName $match[0].sha256 67108864)
+    }
+    $scripts=@(Get-BcRuntimeScriptInventory)
+    if($scripts.Count -ne @($manifest.scripts).Count){throw 'Pinned runtime script set mismatch.'}
+    foreach($script in $scripts){
+        $match=@($manifest.scripts|Where-Object {$_.path -ceq $script.path})
+        if($match.Count -ne 1 -or $match[0].sha256 -cnotmatch '^[0-9a-f]{64}$'){throw 'Pinned runtime script entry mismatch.'}
+        [void](Read-BcPinnedRuntimeBytes $script.fullName $match[0].sha256 67108864)
     }
     $directory=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ManifestPath))
     $bytes=Read-BcPinnedRuntimeBytes (Join-Path $directory 'comparator.dll') $manifest.sha256 67108864

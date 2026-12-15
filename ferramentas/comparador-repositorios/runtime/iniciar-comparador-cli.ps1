@@ -16,6 +16,8 @@ param(
 )
 $ErrorActionPreference='Stop'
 try{
+    . (Join-Path $PSScriptRoot 'comparator-config.ps1')
+    $limits=Get-BcComparatorLimits -Overrides $PSBoundParameters
     $prepare=@{}
     if($PSCmdlet.ParameterSetName -ceq 'Direct'){$prepare.RuntimeManifest=$RuntimeManifest;$prepare.ExpectedManifestSha256=$ExpectedManifestSha256}
     if($NoProgress){$ProgressPreference='SilentlyContinue'}
@@ -29,9 +31,10 @@ try{
         }
     }
     if([string]::IsNullOrWhiteSpace($A) -or [string]::IsNullOrWhiteSpace($B)){throw 'A e B devem ser informados.'}
-    $arguments=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;Offset=$Offset;Limit=$Limit;NoProgress=[bool]$NoProgress}
+    $arguments=@{A=$A;B=$B;Offset=$Offset;Limit=$Limit;NoProgress=[bool]$NoProgress}
+    foreach($key in $limits.Keys){$arguments[$key]=$limits[$key]}
     if($PSBoundParameters.ContainsKey('WorkspaceDirectory') -or -not [string]::IsNullOrWhiteSpace($WorkspaceDirectory)){$arguments.WorkspaceDirectory=$WorkspaceDirectory}
-    foreach($key in @('MaxEvidenceBytes','Category','ContentKind','Query','DetailId')){if($PSBoundParameters.ContainsKey($key)){$arguments[$key]=$PSBoundParameters[$key]}}
+    foreach($key in @('Category','ContentKind','Query','DetailId')){if($PSBoundParameters.ContainsKey($key)){$arguments[$key]=$PSBoundParameters[$key]}}
     $result=& (Join-Path $PSScriptRoot 'comparar-repositorios.ps1') @arguments
     $json=ConvertTo-Json -InputObject $result -Depth 100 -Compress -WarningAction Stop
     Write-Output $json

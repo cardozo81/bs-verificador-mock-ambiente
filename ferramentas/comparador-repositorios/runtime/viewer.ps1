@@ -41,7 +41,7 @@ function Show-BcComparisonViewer {
      <TabItem Header="Diff"><Grid>
        <DataGrid Name="Split">
         <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding kind}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger><DataTrigger Binding="{Binding kind}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
-        <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTemplateColumn Header="Antes" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsA}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingA}" Width="50"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTemplateColumn Header="Depois" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsB}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingB}" Width="50"/></DataGrid.Columns>
+        <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTemplateColumn Header="Antes" Width="*"><DataGridTemplateColumn.CellStyle><Style TargetType="DataGridCell"><Style.Triggers><DataTrigger Binding="{Binding toneA}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger></Style.Triggers></Style></DataGridTemplateColumn.CellStyle><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsA}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingA}" Width="50"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTemplateColumn Header="Depois" Width="*"><DataGridTemplateColumn.CellStyle><Style TargetType="DataGridCell"><Style.Triggers><DataTrigger Binding="{Binding toneB}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGridTemplateColumn.CellStyle><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsB}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingB}" Width="50"/></DataGrid.Columns>
        </DataGrid>
        <DataGrid Name="Unified" Visibility="Collapsed">
         <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding kind}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger><DataTrigger Binding="{Binding kind}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
@@ -51,7 +51,7 @@ function Show-BcComparisonViewer {
      <TabItem Name="MembersTab" Header="ZIP" Visibility="Collapsed"><Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <DataGrid Name="Members"><DataGrid.Columns><DataGridTextColumn Header="Entrada" Binding="{Binding path}" Width="*"/><DataGridTextColumn Header="Papel" Binding="{Binding role}" Width="110"/><DataGridTextColumn Header="Condição" Binding="{Binding condition}" Width="100"/><DataGridTextColumn Header="Bytes A" Binding="{Binding sizeA}" Width="75"/><DataGridTextColumn Header="Bytes B" Binding="{Binding sizeB}" Width="75"/></DataGrid.Columns></DataGrid>
        <TextBox Name="MemberEvidence" Grid.Row="1" IsReadOnly="True" FontFamily="Consolas" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></Grid></TabItem>
-     <TabItem Header="Evidência JSON"><TextBox Name="Raw" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
+     <TabItem Name="StructureTab" Header="Estrutura XML" Visibility="Collapsed"><TextBox Name="Structure" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem><TabItem Header="Evidência JSON"><TextBox Name="Raw" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
     </TabControl>
    </DockPanel>
   </Grid>
@@ -61,11 +61,11 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
-    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null}
+    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$_ : $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -79,6 +79,17 @@ function Show-BcComparisonViewer {
     $controls.ContentKind.ItemsSource=@('Todos','BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified')
     $controls.Mode.ItemsSource=@('Split','Unified')
     $controls.Category.SelectedIndex=0;$controls.ContentKind.SelectedIndex=0;$controls.Mode.SelectedIndex=0
+    function Get-BcActiveDiffIndex($section){
+        if($controls.FoldContext.IsChecked){
+            if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows @($section.rows))}
+            if($controls.Mode.SelectedIndex -eq 1){return ,$state.contextIndex}
+            if($null -eq $state.splitFolded){$state.splitFolded=@(Get-BcSplitIndex -Rows @($section.rows) -ContextIndex $state.contextIndex)}
+            return ,$state.splitFolded
+        }
+        if($controls.Mode.SelectedIndex -eq 1){return $null}
+        if($null -eq $state.splitFull){$state.splitFull=@(Get-BcSplitIndex -Rows @($section.rows))}
+        return ,$state.splitFull
+    }
     function Update-BcViewerDiff {
         $section=$controls.Sections.SelectedItem
         if($null -eq $section){
@@ -86,12 +97,16 @@ function Show-BcComparisonViewer {
             $controls.DiffInfo.Text='Sem diff textual';$state.diffTotal=0
             $controls.DiffPrev.IsEnabled=$false;$controls.DiffNext.IsEnabled=$false;return
         }
-        if($controls.FoldContext.IsChecked){
-            if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows @($section.rows))}
-            $page=Get-BcDiffContextPage -Rows @($section.rows) -Index $state.contextIndex -Offset $state.diffOffset -Limit $state.limit
-        }else{$page=Get-BcDiffPresentationPage -Rows @($section.rows) -Offset $state.diffOffset -Limit $state.limit}
+        $index=Get-BcActiveDiffIndex $section
+        if($controls.Mode.SelectedIndex -eq 1){
+            if($controls.FoldContext.IsChecked){$page=Get-BcDiffContextPage -Rows @($section.rows) -Index $index -Offset $state.diffOffset -Limit $state.limit}
+            else{$page=Get-BcDiffPresentationPage -Rows @($section.rows) -Offset $state.diffOffset -Limit $state.limit}
+            $controls.Unified.ItemsSource=@($page.rows);$controls.Split.ItemsSource=$null
+        }else{
+            $page=Get-BcSplitPresentationPage -Rows @($section.rows) -Index $index -Offset $state.diffOffset -Limit $state.limit
+            $controls.Split.ItemsSource=@($page.rows);$controls.Unified.ItemsSource=$null
+        }
         $state.diffTotal=$page.total
-        $controls.Split.ItemsSource=@($page.rows);$controls.Unified.ItemsSource=@($page.rows)
         $controls.DiffInfo.Text="$($page.offset) / $($page.total) itens | $(@($section.rows).Count) linhas de evidência | $($section.inlineStatus)"
         $controls.DiffPrev.IsEnabled=$state.diffOffset -gt 0
         $controls.DiffNext.IsEnabled=($state.diffOffset+$state.limit) -lt $state.diffTotal
@@ -100,14 +115,19 @@ function Show-BcComparisonViewer {
         $section=$controls.Sections.SelectedItem
         if($null -eq $section -or $Index -lt 0 -or $Index -ge @($section.rows).Count){return}
         $state.changeIndex=$Index;$displayIndex=$Index
-        if($controls.FoldContext.IsChecked){
-            if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows @($section.rows))}
-            for($j=0;$j -lt $state.contextIndex.Count;$j++){
-                $item=$state.contextIndex[$j]
+        $projection=Get-BcActiveDiffIndex $section
+        if($null -ne $projection){
+            for($j=0;$j -lt $projection.Count;$j++){
+                $item=$projection[$j]
                 if($Index -ge $item.start -and $Index -lt ($item.start+$item.count)){
                     if($item.kind -ceq 'Context'){
-                        # A search hit in a folded block is shown, never silently skipped.
                         $controls.FoldContext.IsChecked=$false
+                        $projection=Get-BcActiveDiffIndex $section
+                        if($null -ne $projection){
+                            for($k=0;$k -lt $projection.Count;$k++){
+                                if($Index -ge $projection[$k].start -and $Index -lt ($projection[$k].start+$projection[$k].count)){$displayIndex=$k;break}
+                            }
+                        }
                     }else{$displayIndex=$j}
                     break
                 }
@@ -115,8 +135,8 @@ function Show-BcComparisonViewer {
         }
         $state.diffOffset=[int]([Math]::Floor($displayIndex/$state.limit)*$state.limit)
         Update-BcViewerDiff
-        $controls.Split.SelectedIndex=$displayIndex-$state.diffOffset;$controls.Unified.SelectedIndex=$displayIndex-$state.diffOffset
         $active=if($controls.Mode.SelectedIndex -eq 1){$controls.Unified}else{$controls.Split}
+        $active.SelectedIndex=$displayIndex-$state.diffOffset
         if($null -ne $active.SelectedItem){$active.ScrollIntoView($active.SelectedItem)}
     }
     function Update-BcViewerList {
@@ -232,7 +252,10 @@ function Show-BcComparisonViewer {
         try{
             $active=if($controls.Mode.SelectedIndex -eq 1){$controls.Unified}else{$controls.Split}
             if($null -eq $active.SelectedItem){throw 'Selecione uma linha de evidência.'}
-            $literal=Get-BcCapturedLineForCopy $active.SelectedItem
+            $literal=if($controls.Mode.SelectedIndex -eq 1){Get-BcCapturedLineForCopy $active.SelectedItem}else{
+                $side=if($null -ne $active.CurrentColumn){if($active.CurrentColumn.DisplayIndex -lt 3){'A'}else{'B'}}
+                if($side){Get-BcSplitCapturedLineForCopy $active.SelectedItem -Side $side}else{Get-BcSplitCapturedLineForCopy $active.SelectedItem}
+            }
             if($literal.Length -eq 0){throw 'Linha sem conteúdo copiável.'}
             [Windows.Clipboard]::SetText($literal,[Windows.TextDataFormat]::UnicodeText)
             $controls.Status.Text='Linha capturada copiada. O aplicativo de destino pode normalizar terminadores.'
@@ -257,11 +280,12 @@ function Show-BcComparisonViewer {
     $controls.Files.Add_SelectionChanged({
         try{
             $row=$controls.Files.SelectedItem
-            $state.diffOffset=0;$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$controls.Members.ItemsSource=$null;$controls.MemberEvidence.Text='';$controls.MembersTab.Visibility='Collapsed'
+            $state.diffOffset=0;$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$controls.Members.ItemsSource=$null;$controls.MemberEvidence.Text='';$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
                 $view=Get-BcPresentationDetail $Session $row.Id
                 $controls.Selected.Text=$row.Path;$controls.Raw.Text=$view.json
                 $controls.Overview.Text=$view.overview.summary
+                if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure){$controls.Structure.Text=Format-BcXmlEvidence $view.detail;$controls.StructureTab.Visibility='Visible'}
                 $controls.Members.ItemsSource=@($view.overview.entries)
                 if($null -ne $view.detail.package){$controls.MembersTab.Visibility='Visible'}
                 $controls.Sections.ItemsSource=@($view.diffSections)
@@ -276,12 +300,13 @@ function Show-BcComparisonViewer {
             if($null -ne $entry){$controls.MemberEvidence.Text=Format-BcEntryEvidence $entry}
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
-    $controls.Sections.Add_SelectionChanged({try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Sections.Add_SelectionChanged({try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffPrev.Add_Click({try{$state.diffOffset=[Math]::Max(0,$state.diffOffset-$state.limit);Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffNext.Add_Click({try{if(($state.diffOffset+$state.limit) -lt $state.diffTotal){$state.diffOffset+=$state.limit;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Mode.Add_SelectionChanged({
         if($controls.Mode.SelectedIndex -eq 1){$controls.Split.Visibility='Collapsed';$controls.Unified.Visibility='Visible'}
         else{$controls.Split.Visibility='Visible';$controls.Unified.Visibility='Collapsed'}
+        try{if($state.changeIndex -ge 0){Move-BcViewerToOriginal $state.changeIndex}else{$state.diffOffset=0;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}
     })
     $rootNode=New-BcTreeFolder '' 'Raiz'
     [void]$controls.Folders.Items.Add($rootNode)

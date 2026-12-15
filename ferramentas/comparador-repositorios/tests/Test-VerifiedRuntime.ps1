@@ -45,6 +45,15 @@ try{
     $raw=& $hostExe -NoProfile -NonInteractive -File $launcher -A $a -B $b -RuntimeManifest $built.manifestPath -ExpectedManifestSha256 $built.manifestSha256 -NoProgress
     $code=$LASTEXITCODE;$parsed=($raw -join [Environment]::NewLine)|ConvertFrom-Json
     Assert-True ($code -eq 2 -and $parsed.status -ceq 'Partial' -and $parsed.rows.Count -eq 0) 'Standalone CLI exit 2 and no partial publication'
+    # Trusted manifest with deliberately wrong script digest must reject before load.
+    $manifest=Get-Content -LiteralPath $built.manifestPath -Raw|ConvertFrom-Json
+    Assert-True ($manifest.schemaVersion -eq 2 -and @($manifest.scripts).Count -gt 3) 'Pinned script inventory'
+    $manifest.scripts[0].sha256='0'*64
+    $wrongManifest=Join-Path $root 'wrong-scripts.json'
+    [IO.File]::WriteAllText($wrongManifest,(ConvertTo-Json $manifest -Depth 8 -Compress),[Text.UTF8Encoding]::new($false))
+    $wrongHash=(Get-FileHash -LiteralPath $wrongManifest).Hash.ToLowerInvariant()
+    & $hostExe -NoProfile -File $PSCommandPath -Probe -ManifestPath $wrongManifest -ExpectedSha256 $wrongHash -ExpectRejected
+    Assert-True ($LASTEXITCODE -eq 0) 'Wrong script digest rejected before assembly load'
     $wrong='0'*64
     & $hostExe -NoProfile -File $PSCommandPath -Probe -ManifestPath $built.manifestPath -ExpectedSha256 $wrong -ExpectRejected
     Assert-True ($LASTEXITCODE -eq 0) 'Untrusted manifest rejected'

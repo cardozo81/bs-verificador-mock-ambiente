@@ -81,6 +81,25 @@ try{
     $contextPage=Get-BcDiffContextPage -Rows $contextRows -Index $context
     $changed=@($contextPage.rows|Where-Object {$_.kind -ceq 'Remove'})[0]
     Assert-True ($changed.index -eq 10 -and (Get-BcCapturedLineForCopy $changed) -ceq ('line10'+[char]10)) 'Original index and copy'
+    $alignedRows=@($view.diffSections[0].rows)
+    $splitIndex=@(Get-BcSplitIndex -Rows $alignedRows)
+    Assert-True ($splitIndex.Count -eq 1 -and $splitIndex[0].kind -ceq 'Aligned' -and $splitIndex[0].count -eq 2) 'Reciprocal official alignment only'
+    $split=Get-BcSplitPresentationPage -Rows $alignedRows -Index $splitIndex -Limit 1
+    Assert-True ($split.rows[0].lineA -eq 1 -and $split.rows[0].lineB -eq 1 -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side A) -ceq $left -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side B) -ceq $right) 'Split preserves both literal sides'
+    $multi=[CentralBC.Comparator.ExactText]::Compare("a`nb","x`ny",100,1000)
+    $unaligned=@(Get-BcSplitIndex -Rows @($multi.Rows))
+    Assert-True ($unaligned.Count -eq $multi.Rows.Length -and @($unaligned|Where-Object {$_.kind -ceq 'Aligned'}).Count -eq 0) 'Never align unproven multiline blocks'
+    . (Join-Path $runtime 'comparator-config.ps1')
+    $configPath=Join-Path $root 'config.psd1'
+    [IO.File]::WriteAllText($configPath,'@{MaxEntries=21;MaxLines=13}')
+    $limits=Get-BcComparatorLimits -Path $configPath -Overrides @{MaxLines=17}
+    Assert-True ($limits.MaxEntries -eq 21 -and $limits.MaxLines -eq 17 -and -not $limits.ContainsKey('MaxEvidenceBytes')) 'PSD1 defaults and explicit precedence'
+    [IO.File]::WriteAllText($configPath,'@{MaxLines=0}')
+    $rejected=$false;try{Get-BcComparatorLimits -Path $configPath|Out-Null}catch{$rejected=$true}
+    Assert-True $rejected 'Invalid config rejected'
+    [IO.File]::WriteAllText($configPath,'@{A="C:\\private"}')
+    $rejected=$false;try{Get-BcComparatorLimits -Path $configPath|Out-Null}catch{$rejected=$true}
+    Assert-True $rejected 'No stored source path'
     $tokens=$null;$errors=$null
     [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $runtime 'viewer.ps1'),[ref]$tokens,[ref]$errors)
     Assert-True ($errors.Count -eq 0) 'Native viewer parses'
