@@ -9,3 +9,9 @@
 /ferramentas/*/runtime/relatorios/
 
 /node_modules/
+
+# Portable resources and current comparator workspace (never tracked).
+/dependencias/locais/
+/dependencias/pacotes/
+/dependencias/staging/
+/ferramentas/comparador-repositorios/runtime/workspace/
