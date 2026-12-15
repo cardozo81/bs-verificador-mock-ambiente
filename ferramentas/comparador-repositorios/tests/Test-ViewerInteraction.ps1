@@ -1,4 +1,4 @@
-# Synthetic WPF event integration, no source or clipboard interaction by automation.
+﻿# Synthetic WPF event integration, no source or clipboard interaction by automation.
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
 & (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
@@ -18,6 +18,15 @@ try{
     Assert-True ($session.status -ceq 'ObservedStable') 'WPF fixture stable'
     Show-BcComparisonViewer $session -EngineeringInteractionTest {
         param($window,$controls)
+        Assert-True ($controls.Category.Items[1].Key -ceq 'Different' -and $controls.Category.Items[1].Label -ceq 'Diferente') 'Translated filter label retains contract key'
+        Assert-True ($controls.ContentKind.Items[5].Key -ceq 'DeclaredText' -and $controls.ContentKind.Items[5].Label -ceq 'Texto') 'Content filter label retains key'
+        $controls.Category.SelectedIndex=2
+        $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Files.Items.Count -eq 0) 'Equal filter uses key, not translated value'
+        $controls.Category.SelectedIndex=1
+        $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Category -ceq 'Different' -and $controls.Files.Items[0].CategoryLabel -ceq 'Diferente') 'Localized row retains official category'
+        Assert-True ($controls.Files.Items[0].ContentKindLabel -ceq 'Texto' -and $controls.Summary.Text.Contains('Diferente: 1') -and $controls.PageInfo.Text -ceq '1-1 de 1') 'Localized summary and page range'
         $controls.Files.SelectedIndex=0
         Assert-True ($controls.Selected.Text -ceq 'sample.skye' -and $controls.Sections.Items.Count -eq 1) "Selection event: $($controls.Status.Text)"
         Assert-True (@($controls.Split.ItemsSource|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Default folded equal context'
@@ -51,7 +60,7 @@ try{
             Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Incomplete) 'Diagnostic filter event'
         }
     }finally{if($diagnostic.store){$diagnostic.store.Dispose()}}
-    Write-Host 'PASS WPF selection, mode, search, change navigation and context events; no visual homologation'
+    Write-Host 'PASS WPF localized labels, filter keys, selection, mode, search, navigation and context; no visual homologation'
 }finally{
     if($session -and $session.store){$session.store.Dispose()}
     if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}

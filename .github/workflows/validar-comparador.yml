@@ -134,3 +134,6 @@ jobs:
           $env:BC_TEST_ENDPOINT_REPORT = Join-Path $env:RUNNER_TEMP 'bc-endpoint-report.html'
           node .\ferramentas\verificador-mock\tests\Test-Portal.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Portal regression failed' }
+      - name: Extracted comparison bundle navigation and inert content (Edge)
+        shell: pwsh
+        run: .\ferramentas\comparador-repositorios\tests\Test-OfflineBundleBrowser.ps1

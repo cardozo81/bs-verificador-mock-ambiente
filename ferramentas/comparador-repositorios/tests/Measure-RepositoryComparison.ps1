@@ -114,6 +114,7 @@ try{
         $physical=@(Get-PhysicalDisk -ErrorAction Stop|Where-Object {$_.DeviceId -eq [string]$disk.Number})
         if($physical.Count -eq 1){$hardware.diskMediaType=[string]$physical[0].MediaType}
     }catch{}
+    Write-Host ('BC_BENCHMARK_FIXTURE '+(ConvertTo-Json -InputObject ([ordered]@{profile=$Profile;files=2*$expected;sourceBytes=$physicalBytes;hardware=$hardware}) -Depth 5 -Compress))
     $samples=New-Object 'System.Collections.Generic.List[object]'
     foreach($percent in @(0,25,100)){
         $changed=[int][Math]::Floor($spec.zip*$percent/100)
@@ -125,6 +126,7 @@ try{
         for($repeat=1;$repeat -le $Repetitions;$repeat++){
             $modes=if($Storage -ceq 'Both'){if($repeat%2 -eq 1){@('RAM','TemporaryFile')}else{@('TemporaryFile','RAM')}}else{@($Storage)}
             foreach($mode in $modes){
+                Write-Host ('BC_BENCHMARK_START profile='+$Profile+' scenario='+$percent+' mode='+$mode+' repeat='+$repeat)
                 $params=@{A=$a;B=$b}
                 if($mode -ceq 'TemporaryFile'){$params.WorkspaceDirectory=$workspace;$params.MaxEvidenceBytes=1073741824}
                 else{$params.MaxEvidenceBytes=268435456}
@@ -155,11 +157,15 @@ try{
                         # Only the exact generated benchmark export is removed.
                         [IO.File]::Delete($export.path)
                     }
-                    $samples.Add([pscustomobject]@{profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
+                    $sample=[pscustomobject]@{profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
+                        expectedEqual=$expected-$changed;observedEqual=[int]$session.counts['Equal'];observedDifferent=[int]$session.counts['Different'];revalidatedFiles=$session.final.revalidatedFiles;
                         files=$expected*2;sourceBytes=$actualBytes;elapsedMs=$elapsed;stageTimings=$session.final.timings;cpuMs=$cpu;
                         processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;
-                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;exportMs=$exportMs;exportBytes=$exportBytes})
+                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;exportMs=$exportMs;exportBytes=$exportBytes}
+                    $samples.Add($sample)
                 }finally{if($session -and $session.store){$session.store.Dispose()};$session=$null}
+                if(@(Get-ChildItem -LiteralPath $workspace -Force).Count -ne 0){throw 'Benchmark workspace was not fully discarded.'}
+                Write-Host ('BC_BENCHMARK_SAMPLE '+(ConvertTo-Json -InputObject $sample -Depth 8 -Compress))
             }
         }
     }
@@ -173,9 +179,53 @@ try{
             detailP50Ms=Get-NearRank @($rows.detailMs) 0.50;detailP95Ms=Get-NearRank @($rows.detailMs) 0.95;
             exportP50Ms=$(if($IncludeExport){Get-NearRank @($rows.exportMs) 0.50});exportP95Ms=$(if($IncludeExport){Get-NearRank @($rows.exportMs) 0.95})}
     })
-    [pscustomobject]@{profile=$Profile;synthetic=$true;startupMs=$startup.Elapsed.TotalMilliseconds;hardware=$hardware;
+    # Separate moderate text probe; does not change the Reference/Smoke file counts.
+    $navA=Join-Path $root 'navigationA';$navB=Join-Path $root 'navigationB'
+    foreach($dir in @($navA,$navB)){[void][IO.Directory]::CreateDirectory($dir)}
+    $left=New-Object 'System.Collections.Generic.List[string]'
+    $right=New-Object 'System.Collections.Generic.List[string]'
+    for($i=1;$i -le 2000;$i++){
+        $line='line-{0:D4} synthetic context' -f $i
+        $left.Add($line)
+        $right.Add($(if($i%100 -eq 0){$line+' changed'}else{$line}))
+    }
+    [IO.File]::WriteAllText((Join-Path $navA 'moderate.skye'),(($left.ToArray() -join [char]10)+[char]10),[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $navB 'moderate.skye'),(($right.ToArray() -join [char]10)+[char]10),[Text.UTF8Encoding]::new($false))
+    $navigationSession=$null
+    try{
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        $navigationSession=New-BcComparisonSession -A $navA -B $navB
+        $timer.Stop();$moderateComparisonMs=$timer.Elapsed.TotalMilliseconds
+        if($navigationSession.status -cne 'ObservedStable' -or $navigationSession.counts['Different'] -ne 1){throw 'Moderate text probe failed.'}
+        $navigationPage=Get-BcPresentationPage $navigationSession -Category Different -Limit 1
+        $timer.Restart()
+        $navigationDetail=Get-BcPresentationDetail $navigationSession $navigationPage.rows[0].Id
+        $section=$navigationDetail.diffSections[0]
+        $rows=@($section.rows)
+        $context=@(Get-BcDiffContextIndex -Rows $rows)
+        $projection=@(Get-BcSplitIndex -Rows $rows -ContextIndex $context)
+        $firstPage=Get-BcSplitPresentationPage -Rows $rows -Index $projection -Limit 100
+        $timer.Stop();$moderateMs=$timer.Elapsed.TotalMilliseconds
+        if(@($rows|Where-Object {$_.Kind -ceq 'Add'}).Count -ne 20 -or @($rows|Where-Object {$_.Kind -ceq 'Remove'}).Count -ne 20){throw 'Moderate text expected changes mismatch.'}
+        $navigationTimes=New-Object 'System.Collections.Generic.List[double]'
+        $original=-1
+        for($step=0;$step -lt 20;$step++){
+            $timer.Restart()
+            $original=Get-BcProjectedDifference -Rows $rows -Index $projection -OriginalIndex $original
+            if($original -lt 0){throw 'Moderate navigation missed a change.'}
+            $index=Find-BcProjectedIndex -Index $projection -OriginalIndex $original
+            if($index -lt 0){throw 'Moderate navigation projection mismatch.'}
+            $display=Get-BcSplitPresentationPage -Rows $rows -Index $projection -Offset ([int]([Math]::Floor($index/100)*100)) -Limit 100
+            $timer.Stop()
+            $navigationTimes.Add($timer.Elapsed.TotalMilliseconds)
+        }
+        $navigation=[pscustomobject]@{syntheticLinesPerSide=2000;changedLines=20;comparisonMs=$moderateComparisonMs;detailAndInitialProjectionMs=$moderateMs;
+            navigationSamples=$navigationTimes.Count;navigationP50Ms=Get-NearRank $navigationTimes.ToArray() 0.50;
+            navigationP95Ms=Get-NearRank $navigationTimes.ToArray() 0.95;navigationMaxMs=($navigationTimes|Measure-Object -Maximum).Maximum}
+    }finally{if($navigationSession -and $navigationSession.store){$navigationSession.store.Dispose()}}
+    [pscustomobject]@{profile=$Profile;synthetic=$true;startupMs=$startup.Elapsed.TotalMilliseconds;hardware=$hardware;moderateTextProjection=$navigation;
         specification=$spec;samples=$samples.ToArray();aggregates=$aggregates;
-        limitations='Synthetic byte fixtures are not codec/Office validation. Process peak is cumulative, not isolated per run; OS cache uncontrolled. Storage/presentation timings do not measure interactive WPF. No SQLite candidate measured. Smoke is not reference homologation.'}
+        limitations='Synthetic byte fixtures are not codec/Office validation. Process peak is cumulative, not isolated per run; OS cache uncontrolled. Storage/presentation and moderate-text navigation timings do not measure interactive WPF; process startup measurement includes runtime preparation, not rendering. No SQLite candidate measured. Smoke is not reference homologation.'}
 }finally{
     if($session -and $session.store){$session.store.Dispose()}
     if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}

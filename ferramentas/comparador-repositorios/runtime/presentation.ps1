@@ -1,4 +1,47 @@
 ﻿# Read-only projections of the official evidence store. No source access.
+# Human-facing labels only. Unknown values remain literal; no contract rewriting.
+function Get-BcPresentationLabel {
+    param([AllowNull()][AllowEmptyString()][string]$Value)
+    switch -CaseSensitive ($Value){
+        '' {''}
+        'Equal' {'Igual'}
+        'Different' {'Diferente'}
+        'OnlyA' {'Somente A'}
+        'OnlyB' {'Somente B'}
+        'Directory' {'Diretório'}
+        'PairedFile' {'Arquivo em A e B'}
+        'PairedDirectory' {'Diretório em A e B'}
+        'TypeConflict' {'Conflito arquivo/diretório'}
+        'Inconclusive' {'Inconclusivo'}
+        'Partial' {'Parcial'}
+        'Complete' {'Completo'}
+        'Observed' {'Observado'}
+        'ObservedStable' {'Observação estável'}
+        'Failed' {'Falha'}
+        'Cancelled' {'Cancelado'}
+        'BinaryImage' {'Imagem binária'}
+        'SvgXml' {'SVG (XML)'}
+        'BinaryDocument' {'Documento binário'}
+        'Zip' {'ZIP'}
+        'DeclaredText' {'Texto'}
+        'ExtensionlessCandidate' {'Sem extensão (candidato a texto)'}
+        'UnclassifiedBinary' {'Binário não classificado'}
+        'Unclassified' {'Não classificado'}
+        'NotEvaluated' {'Não avaliado'}
+        'NotEvaluatedIdenticalBytes' {'Não avaliado: bytes iguais'}
+        'NotApplicable' {'Não aplicável'}
+        'NotApplicableBinaryImage' {'Não aplicável: imagem binária'}
+        'NotApplicableBinaryDocument' {'Não aplicável: documento binário'}
+        'Add' {'Adição'}
+        'Remove' {'Remoção'}
+        'Context' {'Contexto'}
+        'Aligned' {'Alinhado'}
+        'HistoryRaw' {'Histórico original'}
+        'MainXml' {'XML principal'}
+        'Complementary' {'Complementar'}
+        default {$Value}
+    }
+}
 function Assert-BcSealedPresentationSession {
     param($Session)
     if($null -eq $Session -or $Session.status -cne 'ObservedStable' -or
@@ -117,18 +160,18 @@ function Get-BcFolderPresentationPage {
 function Get-BcEvidenceOverview {
     param([Parameter(Mandatory)]$Detail)
     $lines=New-Object 'System.Collections.Generic.List[string]'
-    $lines.Add('Condição: '+$Detail.identity.Condition)
+    $lines.Add('Condição: '+(Get-BcPresentationLabel $Detail.identity.Condition))
     if($null -ne $Detail.file){
         $file=$Detail.file
         $lines.Add('Caminho físico: '+$file.RelativePath)
-        $lines.Add('Binário: '+$file.BinaryStatus+' | Conteúdo: '+$file.ContentKind+' | Texto: '+$file.TextStatus)
+        $lines.Add('Binário: '+(Get-BcPresentationLabel $file.BinaryStatus)+' | Conteúdo: '+(Get-BcPresentationLabel $file.ContentKind)+' | Texto: '+(Get-BcPresentationLabel $file.TextStatus))
         $lines.Add('A bytes: '+$file.SizeA+' | SHA-256: '+$file.Sha256A)
         $lines.Add('B bytes: '+$file.SizeB+' | SHA-256: '+$file.Sha256B)
         if($file.EncodingA -or $file.EncodingB){
             $lines.Add('Codificação A: '+$file.EncodingA+' | BOM: '+$file.BomA)
             $lines.Add('Codificação B: '+$file.EncodingB+' | BOM: '+$file.BomB)
         }
-        if($file.Diff){$lines.Add('Diff: '+$file.Diff.Status+' | Intralinha: '+$file.Diff.InlineStatus);if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
+        if($file.Diff){$lines.Add('Diff: '+(Get-BcPresentationLabel $file.Diff.Status)+' | Intralinha: '+(Get-BcPresentationLabel $file.Diff.InlineStatus));if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
         if($file.Diagnostic){$lines.Add('Diagnóstico: '+$file.Diagnostic)}
     }
     if($null -ne $Detail.exclusiveFile){
@@ -138,7 +181,7 @@ function Get-BcEvidenceOverview {
     }
     if($null -ne $Detail.conflictFile){
         $f=$Detail.conflictFile
-        $lines.Add('TypeConflict: arquivo no lado '+$f.side+'; outro lado é diretório.')
+        $lines.Add('Conflito arquivo/diretório: arquivo no lado '+$f.side+'; outro lado é diretório.')
         $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256+' | '+$f.status)
     }
     if($null -ne $Detail.xmlStructure){
@@ -171,23 +214,23 @@ function Get-BcEvidenceOverview {
 function Format-BcEntryEvidence {
     param([Parameter(Mandatory)]$Entry)
     $lines=New-Object 'System.Collections.Generic.List[string]'
-    $lines.Add('Entrada: '+$Entry.path+' | '+$Entry.condition+' | '+$Entry.role)
+    $lines.Add('Entrada: '+$Entry.path+' | '+(Get-BcPresentationLabel $Entry.condition)+' | '+(Get-BcPresentationLabel $Entry.role))
     $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
     $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
-    $lines.Add('Texto: '+$Entry.textStatus)
+    $lines.Add('Texto: '+(Get-BcPresentationLabel $Entry.textStatus))
     foreach($side in @('A','B')){
         $history=$Entry.('history'+$side)
         if($null -eq $history){continue}
         $records=@($history.records|Where-Object {$null -ne $_})
-        $lines.Add('Historico '+$side+': '+$history.status+' | Registros: '+$records.Count)
+        $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$records.Count)
         if($history.diagnostic){$lines.Add([string]$history.diagnostic)}
         foreach($record in @($records|Select-Object -First 100)){
             $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$record.newValue))
         }
-        if($records.Count -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidencia JSON para todos os campos capturados.')}
+        if($records.Count -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
     }
-    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferencas: '+@($Entry.xmlStructure.differences).Count)}
-    $lines.Add('--- Evidencia estruturada da entrada ---')
+    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+@($Entry.xmlStructure.differences).Count)}
+    $lines.Add('--- Evidência estruturada da entrada ---')
     $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
     $lines.ToArray() -join [Environment]::NewLine
 }
@@ -349,11 +392,11 @@ function Format-BcXmlEvidence {
     param($Detail)
     $structure=$Detail.xmlStructure
     if($null -eq $structure -and $null -ne $Detail.package){$structure=$Detail.package.xmlStructure}
-    if($null -eq $structure){return 'Nenhuma estrutura XML comparada nesta evidencia.'}
+    if($null -eq $structure){return 'Nenhuma estrutura XML comparada nesta evidência.'}
     $lines=New-Object 'System.Collections.Generic.List[string]'
     $diff=@($structure.differences|Where-Object {$null -ne $_})
-    $lines.Add('XML: '+$structure.status+' | Alinhamento: '+$structure.alignment+' | Diferencas: '+$diff.Count)
-    $lines.Add('Posicao ordinal de filhos; nao equivale a identidade por UUID.')
+    $lines.Add('XML: '+(Get-BcPresentationLabel $structure.status)+' | Alinhamento: '+$structure.alignment+' | Diferenças: '+$diff.Count)
+    $lines.Add('Posição ordinal de filhos; não equivale a identidade por UUID.')
     if($structure.diagnostic){$lines.Add([string]$structure.diagnostic)}
     foreach($d in @($diff|Select-Object -First 100)){
         $lines.Add($d.position+' | '+$d.condition)
@@ -363,13 +406,13 @@ function Format-BcXmlEvidence {
             else{$lines.Add($side+': '+$node.nodeType+' | '+$node.name+' | namespace: '+$node.namespaceUri+' | valor: '+$node.value)}
         }
     }
-    if($diff.Count -gt 100){$lines.Add('Resumo: primeiros 100 itens. Evidencia JSON contem todos os itens capturados.')}
+    if($diff.Count -gt 100){$lines.Add('Resumo: primeiros 100 itens. Evidência JSON contem todos os itens capturados.')}
     if($structure.xmlComments){
         foreach($side in @('A','B')){
             $comments=@($structure.xmlComments.$side|Where-Object {$null -ne $_})
-            $lines.Add('Comentarios XML '+$side+': '+$comments.Count)
+            $lines.Add('Comentários XML '+$side+': '+$comments.Count)
             foreach($item in @($comments|Select-Object -First 100)){$lines.Add($item.position+' | '+$item.value)}
-            if($comments.Count -gt 100){$lines.Add('Resumo: primeiros 100 comentarios; demais na evidencia JSON.')}
+            if($comments.Count -gt 100){$lines.Add('Resumo: primeiros 100 comentários; demais na evidência JSON.')}
         }
         $lines.Add([string]$structure.xmlComments.limitation)
     }

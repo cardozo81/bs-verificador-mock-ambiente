@@ -46,7 +46,7 @@ function Format-BcBundleDiffText($Row){
 }
 function New-BcBundleDiffHtml($Page,$SplitPage){
     $split=[Text.StringBuilder]::new();$unified=[Text.StringBuilder]::new()
-    [void]$split.Append('<table><thead><tr><th class="num">A</th><th>Antes</th><th class="num">B</th><th>Depois</th></tr></thead><tbody>')
+    [void]$split.Append('<table><thead><tr><th class="num">A</th><th>Conteúdo A</th><th class="num">B</th><th>Conteúdo B</th></tr></thead><tbody>')
     [void]$unified.Append('<table><thead><tr><th class="num">A</th><th class="num">B</th><th>Alteração</th></tr></thead><tbody>')
     foreach($row in $SplitPage.rows){
         $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
@@ -113,13 +113,13 @@ function Export-BcComparisonBundleToStream {
                 $csvLine=(@(foreach($field in $fields){ConvertTo-BcCsvField $field}) -join ',')
                 if($csv.Length+$csvLine.Length+2 -gt $MaxUncompressedBytes){throw 'CSV budget exceeded.'}
                 [void]$csv.AppendLine($csvLine)
-                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText $row.Category)+'</td><td>'+(ConvertTo-BcHtmlText $row.ContentKind)+'</td></tr>')
+                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td></tr>')
                 Add-BcBundleEntry $archive $state ('pair-'+$id+'.json') $view.json
                 $body=[Text.StringBuilder]::new()
-                [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText $row.Category)+' · '+(ConvertTo-BcHtmlText $row.ContentKind)+'</p>')
+                [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.Category))+' · '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</p>')
                 [void]$body.Append('<table><tr><th></th><th>A</th><th>B</th></tr><tr><th>Bytes</th><td>'+(ConvertTo-BcHtmlText $sizeA)+'</td><td>'+(ConvertTo-BcHtmlText $sizeB)+'</td></tr><tr><th>SHA-256</th><td><code>'+(ConvertTo-BcHtmlText $hashA)+'</code></td><td><code>'+(ConvertTo-BcHtmlText $hashB)+'</code></td></tr></table>')
                 foreach($section in $view.diffSections){
-                    [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText $section.status)+' · Intralinha: '+(ConvertTo-BcHtmlText $section.inlineStatus)+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
+                    [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.status))+' · Intralinha: '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.inlineStatus))+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
                     # Page on the shared split index so aligned pairs cannot straddle pages.
                     # Unified uses exactly the corresponding original range, in original order.
                     $splitIndex=@(Get-BcSplitIndex -Rows $section.rows)
@@ -149,7 +149,7 @@ function Export-BcComparisonBundleToStream {
                     [void]$body.Append('<details><summary>Entradas ZIP e históricos</summary><table><thead><tr><th>Entrada / papel</th><th>Condição</th><th>Histórico A / B</th></tr></thead><tbody>')
                     foreach($entry in @($view.overview.entries|Select-Object -First 100)){
                         $CancellationToken.ThrowIfCancellationRequested()
-                        [void]$body.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+$entry.role))+'</td><td>'+(ConvertTo-BcHtmlText $entry.condition)+'</td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td></tr>')
+                        [void]$body.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+(Get-BcPresentationLabel $entry.role)))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $entry.condition))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td></tr>')
                     }
                     [void]$body.Append('</tbody></table><p>Resumo de até 100 entradas. Todos os membros e campos de histórico capturados estão no JSON integral.</p></details>')
                 }
