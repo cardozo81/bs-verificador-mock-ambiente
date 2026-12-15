@@ -1,5 +1,6 @@
 # Structural positional evidence from secure DOMs supplied by the shared reader.
 # Native traversal preserves positions, attributes and original DOM values.
+if(-not (Test-Path Function:\Read-BcDefinitionXmlBytes)){. (Join-Path $PSScriptRoot '../../../compartilhado/definitions/leitor-definition.ps1')}
 function Get-BcXmlStructure {
     param([Parameter(Mandatory)][Xml.XmlDocument]$Document,[int]$MaxNodes=100000,[int]$MaxDepth=128)
     return ,([CentralBC.Comparator.XmlStructuralObservation]::Observe($Document,$MaxNodes,$MaxDepth,$false,[Threading.CancellationToken]::None).Nodes)
@@ -32,23 +33,7 @@ function Read-BcCapturedXml {
     param([byte[]]$Bytes,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432)
     if($null -eq $Bytes){throw 'Original XML capture unavailable.'}
     if($Bytes.LongLength -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $Bytes.LongLength,$MaxBytes)}
-    $stream=[IO.MemoryStream]::new($Bytes,$false)
-    $reader=$null
-    try{
-        $settings=New-Object Xml.XmlReaderSettings
-        $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
-        $settings.XmlResolver=$null
-        $settings.MaxCharactersInDocument=$MaxCharacters
-        $reader=[Xml.XmlReader]::Create($stream,$settings)
-        $xml=New-Object Xml.XmlDocument
-        $xml.XmlResolver=$null
-        $xml.PreserveWhitespace=$true
-        $xml.Load($reader)
-        return ,$xml
-    }finally{
-        if($null -ne $reader){$reader.Dispose()}
-        $stream.Dispose()
-    }
+    return ,(Read-BcDefinitionXmlBytes -Bytes $Bytes -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes)
 }
 function Compare-BcCapturedXml {
     param([byte[]]$A,[byte[]]$B,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)

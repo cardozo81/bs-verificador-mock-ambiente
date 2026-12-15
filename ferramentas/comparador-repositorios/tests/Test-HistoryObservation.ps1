@@ -1,0 +1,79 @@
+# Regression oracle: previous PowerShell projection, frozen solely for test equivalence.
+$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../runtime'
+. (Join-Path $runtime 'compiler-options.ps1')
+$compilerOptions=Get-BcRuntimeCompilerOptions
+Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File|Sort-Object Name).FullName)
+. (Join-Path $runtime 'xml-structure.ps1')
+. (Join-Path $runtime 'history-evidence.ps1')
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+# Code-confirmed XML history fields from the existing usage consumer.
+# No DefaultValue filter, latest-record selection or assumed proprietary schema.
+# Read only the bytes already verified by the package engine.
+function Get-LegacyHistoryLiteralAttributes {
+    param([Xml.XmlElement]$Element)
+    foreach($attr in $Element.PSBase.Attributes){
+        [pscustomobject]@{name=$attr.PSBase.Name;namespaceUri=$attr.PSBase.NamespaceURI;value=$attr.PSBase.Value}
+    }
+}
+function Get-LegacyCapturedHistory {
+    param([byte[]]$Bytes,[ValidateRange(1,100000)][int]$MaxRecords=20000,[int]$MaxBytes=33554432,[int]$MaxCharacters=33554432)
+    if($null -eq $Bytes){return [pscustomobject]@{status='Absent';records=@();diagnostic=$null}}
+    try{
+        $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters
+        $nodes=$doc.SelectNodes("//*[local-name()='Entry']")
+        if($nodes.Count -eq 0){throw 'No Entry records recognized by the existing history vocabulary.'}
+        if($nodes.Count -gt $MaxRecords){throw ('MaxHistoryRecords: History record limit exceeded. Observed={0}; Limit={1}.' -f $nodes.Count,$MaxRecords)}
+        $index=0;$unrecognized=0
+        $records=@(foreach($entry in $nodes){
+            $index++
+            $node=@($entry.SelectNodes("./*[local-name()='Node']"))
+            $parent=if($node.Count -eq 1){@($node[0].SelectNodes("./*[local-name()='Parent']"))}else{@()}
+            $parent=@($parent)
+            $recordStatus=if($entry.HasAttribute('Prop') -and $node.Count -eq 1){'RecognizedFields'}else{'UnrecognizedShape'}
+            if($recordStatus -eq 'UnrecognizedShape'){$unrecognized++}
+            [pscustomobject]@{
+                index=$index;status=$recordStatus
+                property=$(if($entry.HasAttribute('Prop')){$entry.GetAttribute('Prop')})
+                user=$(if($entry.HasAttribute('User')){$entry.GetAttribute('User')})
+                timestampLiteral=$(if($entry.HasAttribute('Timestamp')){$entry.GetAttribute('Timestamp')})
+                newValue=$(if($entry.HasAttribute('NewStr')){$entry.GetAttribute('NewStr')})
+                nodeName=$(if($node.Count -eq 1 -and $node[0].HasAttribute('Name')){$node[0].GetAttribute('Name')})
+                nodeType=$(if($node.Count -eq 1 -and $node[0].HasAttribute('Type')){$node[0].GetAttribute('Type')})
+                parentName=$(if($parent.Count -eq 1 -and $parent[0].HasAttribute('Name')){$parent[0].GetAttribute('Name')})
+                attributes=@(Get-LegacyHistoryLiteralAttributes $entry)
+                nodeAttributes=@(if($node.Count -eq 1){Get-LegacyHistoryLiteralAttributes $node[0]})
+                parentAttributes=@(if($parent.Count -eq 1){Get-LegacyHistoryLiteralAttributes $parent[0]})
+            }
+        })
+        [pscustomobject]@{status=$(if($unrecognized){'PartialKnownFields'}else{'ObservedKnownFields'});records=$records;diagnostic='Literal attributes only; complete proprietary semantics and variants not certified.'}
+    }catch{
+        [pscustomobject]@{status='Inconclusive';records=@();diagnostic=$_.Exception.Message}
+    }
+}
+
+$fixtures=@(
+    '<History><Entry Prop="DefaultValue" User="literal" Timestamp="" NewStr=""><Node Name="n" Type="t"><Parent Name="p"/></Node></Entry></History>',
+    '<h:History xmlns:h="urn:h" xmlns:x="urn:x"><h:Entry Prop="X" x:other="literal" NewStr="A"><h:Node Name="N"><h:Parent Name="P" x:extra="v"/></h:Node></h:Entry><Entry Prop="Y"><Node Name="N1"/><Node Name="N2"/></Entry></h:History>',
+    '<History><Entry/><Entry Prop="P"><Node Name="N"><Parent Name="A"/><Parent Name="B"/></Node></Entry><Entry Prop="Z"><Node><Entry Prop="nested"><Node Name="Inner"/></Entry></Node></Entry></History>',
+    '<History><Entry Prop="p" User="  U  " NewStr="&#xA; &amp; "><Node Name="" Type=""><Parent Name=""/></Node><!--raw--></Entry></History>'
+)
+foreach($xml in $fixtures){
+    $bytes=[Text.Encoding]::UTF8.GetBytes($xml)
+    $old=Get-LegacyCapturedHistory -Bytes $bytes
+    $new=Get-BcCapturedHistory -Bytes $bytes
+    Assert-True ($old.status -cin @('ObservedKnownFields','PartialKnownFields')) 'Oracle fixture coverage'
+    Assert-True ((ConvertTo-Json $old -Depth 20 -Compress) -ceq (ConvertTo-Json $new -Depth 20 -Compress)) ('Exact history evidence equivalence: '+$xml)
+}
+$bytes=[Text.Encoding]::UTF8.GetBytes('<History><Entry Prop="p"><Node/></Entry><Entry Prop="q"><Node/></Entry></History>')
+$limited=Get-BcCapturedHistory $bytes -MaxRecords 1
+Assert-True ($limited.status -ceq 'Inconclusive' -and $limited.diagnostic -like '*MaxHistoryRecords*' -and $limited.records.Count -eq 0) 'Fail closed at record limit'
+$bad=Get-BcCapturedHistory ([Text.Encoding]::UTF8.GetBytes('<!DOCTYPE History [<!ENTITY x "x">]><History>&x;</History>'))
+Assert-True ($bad.status -ceq 'Inconclusive') 'Secure XML parser still rejects DTD'
+$cts=[Threading.CancellationTokenSource]::new()
+try{
+    $cts.Cancel();$cancelled=$false
+    try{Get-BcCapturedHistory $bytes -CancellationToken $cts.Token}catch{$cancelled=$true}
+    Assert-True $cancelled 'Cancellation not converted into history data'
+}finally{$cts.Dispose()}
+Write-Host 'PASS native history observation equivalent to former PowerShell evidence; bounds and cancellation'

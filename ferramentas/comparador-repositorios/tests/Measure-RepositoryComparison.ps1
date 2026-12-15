@@ -6,6 +6,7 @@ param([ValidateSet('Smoke','Reference','Cardinality60k','DenseDefinitions','Zip5
       [ValidateRange(1,10)][int]$Repetitions=1,
       [ValidateRange(1,8)][int]$MaxWorkers=1,
       [ValidateRange(1,8589934592)][long]$DiskEvidenceBytes=1073741824,
+      [ValidateSet(0,25,100)][int[]]$DifferencePercent=@(0,25,100),
       [switch]$IncludeExport)
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
@@ -166,7 +167,7 @@ try{
     }catch{}
     Write-Host ('BC_BENCHMARK_FIXTURE '+(ConvertTo-Json -InputObject ([ordered]@{profile=$Profile;files=(2*$expected+$exclusive);commonPairs=$expected;exclusiveFiles=$exclusive;sourceBytes=$physicalBytes;hardware=$hardware}) -Depth 5 -Compress))
     $samples=New-Object 'System.Collections.Generic.List[object]'
-    foreach($percent in @(0,25,100)){
+    foreach($percent in $DifferencePercent){
         $changed=[int][Math]::Floor($spec.zip*$percent/100)
         $actualBytes=$physicalBytes
         $packagingCount=0

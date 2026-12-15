@@ -118,3 +118,11 @@ Repetir com 3 ou mais amostras quando viável, registrar host, hardware, quota r
 1. Consultar Resumo do ZIP: SHA-256 distinto comprova diferença binária, mesmo com tamanho igual. Verificar condição interna, cobertura de membros e diagnóstico, inclusive quando não há linhas de diff.
 2. Identificar o nome do limite excedido e os valores observados. Copiar config.example.psd1 para config.psd1 apenas se ainda não existir; editar o arquivo local no diretório runtime, preservando outros ajustes. Não substituir configuração já existente.
 3. Aumentar apenas o limite identificado e dentro do máximo documentado, preferir arquivo temporário fora das fontes; se houver pressão de RAM, diminuir MaxWorkers (1 força sequência). MaxEvidenceBytes não aumenta memória de análise; quota de disco requer espaço livre. Exemplo: MaxCaptureBytes = 67108864 para captura de 64 MiB, MaxEvidenceBytes = 2147483648 para quota em disco de 2 GiB, somente se esses limites forem de fato o problema. Não elevar todos simultaneamente. Reexecutar após nova inicialização e comparar evidências. Registrar limites efetivos, tamanho A/B, diagnóstico e memória observada. Não compartilhar dados proprietários sem autorização.
+
+## Onda 5 — foco em histórico e comparação densa
+
+Medir no checkout candidato após gate verde, mantendo os parâmetros e o perfil Zip563 anteriores. Exemplo de execução direcionada ao gargalo identificado:
+```powershell
+.\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 4 -DifferencePercent 100 -DiskEvidenceBytes 8589934592 -Repetitions 1
+```
+A opção DifferencePercent aceita 0, 25 ou 100; sem argumento mantém os três cenários. Comparar zipHistoryMs (acumulado de workers), comparisonAndConsumerMs (parede), serializationMs e elapsedMs, além de hashes/contagens e memória. Resultados prévios de 100% divergente: 622,41 s (5.1) e 370,35 s (7) com 4 workers solicitados, 3 ativos. Não afirmar ganho antes do novo resultado. Validar com os ZIPs reais e seus formatos de histórico/comentários, incluindo limites de análise e usabilidade.

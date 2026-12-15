@@ -135,7 +135,7 @@ function Get-BcDefinitionNodesFromEvidence {
 function Get-BcUuidEvidencePage {
     param($Package,[string]$Query='',[ValidateSet('Both','A','B')][string]$Side='Both',
           [ValidateSet('All','Unique','Missing','Ambiguous','Empty')][string]$Resolution='All',
-          [ValidateRange(0,200000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
     $rows=New-Object 'System.Collections.Generic.List[object]'
     $total=0
     foreach($current in @('A','B')){

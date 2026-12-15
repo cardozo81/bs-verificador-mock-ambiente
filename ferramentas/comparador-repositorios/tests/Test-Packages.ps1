@@ -154,5 +154,24 @@ try{
     New-FixtureZip (Join-Path $b 'dtd.zip') @((Entry 'Definition_X.xml' '<!DOCTYPE Product [<!ENTITY x "x">]><Product name="A" modelType="api">&x;</Product>'))
     $r=Compare-Fixture 'dtd.zip'
     Assert-True ($r.status -ceq 'Partial' -and $r.definitionB.status -ceq 'Inconclusive' -and $r.packageCondition -ceq 'InternalContentDifferent') 'DTD blocked, verified binary evidence retained'
+    $smallBudget=Compare-Fixture 'definition.zip' 1000000 1000000 @{MaxResultRows=1}
+    Assert-True ($smallBudget.status -ceq 'Partial' -and $smallBudget.memberCoverage -ceq 'VerifiedAllMembers' -and $smallBudget.xmlStructure.status -ceq 'Inconclusive' -and $smallBudget.nodeInventoryPolicy -ceq 'IndependentObservedSides') 'Main structural budget fail-closed'
+    Assert-True ($smallBudget.definitionB.independentNodes.Count -eq $smallBudget.definitionB.inventory.nodeCount) 'Full B inventory retained without incomplete delta'
+    # Shared verified-byte entry point and legacy archive path produce equivalent DOM/metadata.
+    $file=Join-Path $a 'definition.zip'
+    $archive=[IO.Compression.ZipFile]::OpenRead($file)
+    try{
+        $legacy=Read-BcDefinitionPackage -Path $file -Archive $archive -AllowQualifiedProduct
+        $raw=Read-BcComplementaryBytes -Path $file -InternalPath $legacy.package.definitionEntry
+        $verified=Read-BcDefinitionPackage -Path $file -Archive $archive -AllowQualifiedProduct -VerifiedMainBytes $raw -VerifiedMainPath $legacy.package.definitionEntry
+        Assert-True ($verified.diagnostics.status -ceq 'Read' -and $legacy.document.OuterXml -ceq $verified.document.OuterXml) 'Verified capture and legacy reader equivalent DOM'
+        Assert-True ((ConvertTo-Json $legacy.definition -Depth 10 -Compress) -ceq (ConvertTo-Json $verified.definition -Depth 10 -Compress)) 'Verified capture metadata identical'
+        $mismatch=Read-BcDefinitionPackage -Path $file -Archive $archive -VerifiedMainBytes $raw -VerifiedMainPath 'definition_synthetic.xml'
+        Assert-True ($mismatch.diagnostics.status -ceq 'Failed') 'Verified capture rejects case mismatch'
+        $mismatch=Read-BcDefinitionPackage -Path $file -Archive $archive -VerifiedMainBytes ([byte[]]@(1)) -VerifiedMainPath $legacy.package.definitionEntry
+        Assert-True ($mismatch.diagnostics.status -ceq 'Failed') 'Verified capture rejects length mismatch'
+        $bounded=Read-BcDefinitionPackage -Path $file -Archive $archive -VerifiedMainBytes $raw -VerifiedMainPath $legacy.package.definitionEntry -MaxBytes 1
+        Assert-True ($bounded.diagnostics.status -ceq 'Failed') 'Verified capture respects byte limit'
+    }finally{$archive.Dispose()}
     Write-Host 'PASS package evidence, shared Definition reader, original text and hostile fixtures'
 }finally{if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}}

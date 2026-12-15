@@ -29,13 +29,18 @@ function Read-BcDefinitionXmlEntry {
     param([IO.Compression.ZipArchiveEntry]$Entry,[long]$MaxCharacters=33554432,[long]$MaxBytes=33554432)
     if ($MaxBytes -gt 0 -and $Entry.Length -gt $MaxBytes) { throw 'Entry exceeds byte limit.' }
     $stream=if($MaxBytes -gt 0){Copy-BcEntryToMemory -Entry $Entry -MaxBytes $MaxBytes}else{$Entry.Open()}
+    try{return ,(Read-BcDefinitionXmlStream -Stream $stream -MaxCharacters $MaxCharacters)}finally{$stream.Dispose()}
+}
+# Shared secure XML parser; stream ownership remains with caller.
+function Read-BcDefinitionXmlStream {
+    param([Parameter(Mandatory)][IO.Stream]$Stream,[long]$MaxCharacters=33554432)
     $reader=$null
     try {
         $settings=New-Object Xml.XmlReaderSettings
         $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
         $settings.XmlResolver=$null
         $settings.MaxCharactersInDocument=$MaxCharacters
-        $reader=[Xml.XmlReader]::Create($stream,$settings)
+        $reader=[Xml.XmlReader]::Create($Stream,$settings)
         $xml=New-Object Xml.XmlDocument
         $xml.XmlResolver=$null
         $xml.PreserveWhitespace=$true
@@ -43,8 +48,14 @@ function Read-BcDefinitionXmlEntry {
         return ,$xml
     } finally {
         if ($null -ne $reader) { $reader.Dispose() }
-        $stream.Dispose()
     }
+}
+# Only callers with already captured bytes may use this entry point. No I/O.
+function Read-BcDefinitionXmlBytes {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes,[long]$MaxCharacters=33554432,[long]$MaxBytes=33554432)
+    if($MaxBytes -lt 1 -or $Bytes.LongLength -gt $MaxBytes){throw 'Entry exceeds byte limit.'}
+    $stream=[IO.MemoryStream]::new($Bytes,$false)
+    try{return ,(Read-BcDefinitionXmlStream -Stream $stream -MaxCharacters $MaxCharacters)}finally{$stream.Dispose()}
 }
 function Get-BcPackageEntry {
     param([IO.Compression.ZipArchive]$Archive,[string]$InternalPath)
@@ -54,7 +65,7 @@ function Get-BcPackageEntry {
     if ($matches.Count -eq 1 -and $matches[0].FullName -ceq $InternalPath) { return $matches[0] }
 }
 function Read-BcDefinitionPackage {
-    param([Parameter(Mandatory)][string]$Path,[long]$MaxCharacters=33554432,[long]$MaxBytes=33554432,[IO.Compression.ZipArchive]$Archive,[switch]$AllowQualifiedProduct,[switch]$LegacyDiagnostics)
+    param([Parameter(Mandatory)][string]$Path,[long]$MaxCharacters=33554432,[long]$MaxBytes=33554432,[IO.Compression.ZipArchive]$Archive,[switch]$AllowQualifiedProduct,[switch]$LegacyDiagnostics,[byte[]]$VerifiedMainBytes,[string]$VerifiedMainPath)
     $result=[ordered]@{
         contractVersion=1
         source=[ordered]@{fileName=[IO.Path]::GetFileName($Path);filePath=$Path}
@@ -78,7 +89,14 @@ function Read-BcDefinitionPackage {
         if($matches.Count -ne 1){if($LegacyDiagnostics){throw ('Esperada exatamente uma Definition_*.xml na raiz do ZIP; encontradas: {0}.' -f $matches.Count)};throw 'Expected exactly one root Definition_*.xml.'}
         if(-not (Test-BcInternalPath $matches[0].FullName)){throw 'Invalid main XML internal path.'}
         $result.package.definitionEntry=$matches[0].FullName
-        $xml=Read-BcDefinitionXmlEntry -Entry $matches[0] -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
+        if($PSBoundParameters.ContainsKey('VerifiedMainBytes') -or $PSBoundParameters.ContainsKey('VerifiedMainPath')){
+            # Caller supplies bytes already verified against this immutable archive.
+            # Legacy callers never enter this branch; exact path and length are required.
+            if($ownsArchive -or $null -eq $VerifiedMainBytes -or
+                -not [string]::Equals($VerifiedMainPath,$matches[0].FullName,[StringComparison]::Ordinal) -or
+                $VerifiedMainBytes.LongLength -ne $matches[0].Length){throw 'Verified main XML identity or length mismatch.'}
+            $xml=Read-BcDefinitionXmlBytes -Bytes $VerifiedMainBytes -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
+        }else{$xml=Read-BcDefinitionXmlEntry -Entry $matches[0] -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes}
         $root=$xml.DocumentElement
         if($null -eq $root -or (-not $AllowQualifiedProduct -and $root.PSBase.Name -cne 'Product') -or ($AllowQualifiedProduct -and $root.LocalName -ne 'Product')){if($LegacyDiagnostics){throw 'A raiz da definicao XML nao e Product.'};throw 'Unrecognized root element.'}
         $result.document=$xml

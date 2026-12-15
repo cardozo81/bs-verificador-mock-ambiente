@@ -39,7 +39,7 @@ jobs:
           $changed = @(git diff --name-only $base HEAD)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect baseline' }
           foreach ($path in $changed) {
-            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','iniciar.ps1','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1','portal/catalogo.js','README.md','instalacao/index.html','glossario/termos.js','manuais/comparador-repositorios/index.html','ferramentas/verificador-mock/tests/Test-Portal.cjs')) {
+            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','iniciar.ps1','compartilhado/recursos-tecnicos/gerenciador.ps1','compartilhado/definitions/leitor-definition.ps1','dependencias/manifestos/comparador-repositorios.psd1','portal/catalogo.js','README.md','instalacao/index.html','glossario/termos.js','manuais/comparador-repositorios/index.html','ferramentas/verificador-mock/tests/Test-Portal.cjs')) {
               throw "Change outside initial isolated scope: $path"
             }
           }
@@ -75,6 +75,8 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Formats.ps1
       - name: Classic ZIP and shared Definition evidence
         run: .\ferramentas\comparador-repositorios\tests\Test-Packages.ps1
+      - name: Native history literal evidence equivalence
+        run: .\ferramentas\comparador-repositorios\tests\Test-HistoryObservation.ps1
       - name: Final inventory revalidation
         run: .\ferramentas\comparador-repositorios\tests\Test-Consistency.ps1
       - name: Streaming repository observation
@@ -151,6 +153,24 @@ jobs:
           persist-credentials: false
       - name: Synthetic Zip563 controlled load
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers ${{ matrix.workers }} -DiskEvidenceBytes 8589934592 | ConvertTo-Json -Depth 12
+  zip563_dense:
+    if: github.ref_name == 'feat/comparador-repositorios' && github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-dense]')
+    needs: [precision, portal]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Targeted dense ZIP benchmark after history optimization
+        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers 4 -DifferencePercent 100 -DiskEvidenceBytes 8589934592 | ConvertTo-Json -Depth 12
   portal:
     runs-on: windows-latest
     steps:
