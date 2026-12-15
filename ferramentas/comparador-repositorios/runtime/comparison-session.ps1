@@ -53,7 +53,8 @@ function New-BcComparisonSession {
     $id=[guid]::NewGuid().ToString('N')
     $store=$null;$backing=$null
     $storageMode='RAM';$workspacePath=$null
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;issues=(New-Object 'System.Collections.Generic.List[object]')}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;lastProgressMs=-1000;issues=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -69,7 +70,7 @@ function New-BcComparisonSession {
             if($MaxEvidenceBytes -gt 268435456){throw 'RAM evidence limit cannot exceed 256 MiB.'}
             $backing=[IO.MemoryStream]::new()
         }
-        $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000)
+        $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000,($storageMode -ceq 'TemporaryFile'))
         $backing=$null
         Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -ShowProgress:$ShowProgress | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
@@ -88,8 +89,15 @@ function New-BcComparisonSession {
                     if($index.incomplete){
                         $state.incomplete++
                         if($state.issues.Count -lt 100){
-                            $state.issues.Add([pscustomobject]@{path=$index.path;condition=$observationEvent.identity.Condition;binary=$observationEvent.file.BinaryStatus;text=$observationEvent.file.TextStatus;inline=$observationEvent.file.Diff.InlineStatus;package=$observationEvent.package.status;xml=$observationEvent.xmlStructure.status;exclusive=$observationEvent.exclusiveFile.status;conflict=$observationEvent.conflictFile.status;diagnostic=@($observationEvent.file.Diagnostic,$observationEvent.file.Diff.InlineDiagnostic,$observationEvent.package.diagnostic,$observationEvent.xmlStructure.diagnostic,$observationEvent.exclusiveFile.diagnostic,$observationEvent.conflictFile.diagnostic | Where-Object {$_}) -join '; '})
+                            $state.issues.Add([pscustomobject]@{path=$index.path;condition=$observationEvent.identity.Condition;binary=$observationEvent.file.BinaryStatus;text=$observationEvent.file.TextStatus;inline=$observationEvent.file.Diff.InlineStatus;package=$observationEvent.package.status;xml=$observationEvent.xmlStructure.status;exclusive=$observationEvent.exclusiveFile.status;conflict=$observationEvent.conflictFile.status;diagnostic=@($(if($null -eq $observationEvent.package){$observationEvent.file.Diagnostic}),$observationEvent.file.Diff.InlineDiagnostic,$observationEvent.package.diagnostic,$observationEvent.xmlStructure.diagnostic,$observationEvent.exclusiveFile.diagnostic,$observationEvent.conflictFile.diagnostic | Where-Object {$_}) -join '; '})
                         }
+                    }
+                    if($ShowProgress -and ($clock.ElapsedMilliseconds-$state.lastProgressMs -ge 500 -or $state.count -eq $state.initial.pairCount)){
+                        $percent=[int](100*$state.count/[Math]::Max(1,$state.initial.pairCount))
+                        $used=[Math]::Round($store.PayloadBytes/1MB,1)
+                        $limit=[Math]::Round($MaxEvidenceBytes/1MB,1)
+                        Write-Progress -Id 5 -Activity 'Evidencias armazenadas' -Status ("{0}/{1} itens | {2}/{3} MiB | {4} incompletos" -f $state.count,$state.initial.pairCount,$used,$limit,$state.incomplete) -PercentComplete $percent
+                        $state.lastProgressMs=$clock.ElapsedMilliseconds
                     }
                 }
                 'Final' {
@@ -111,7 +119,7 @@ function New-BcComparisonSession {
             $keep=$true
             return [pscustomobject]@{contractVersion=1;id=$id;status='Partial';diagnosticOnly=$true;publishable=$false;
                 initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;
-                storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;
+                storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;
                 incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);
                 diagnostic='Diagnostic observation only. Incomplete evidence; not a valid comparison or export.'}
         }
@@ -121,9 +129,12 @@ function New-BcComparisonSession {
         if($null -eq $state.initial -or $state.incomplete -ne 0 -or $CancellationToken.IsCancellationRequested){throw 'Session cannot be sealed.'}
         $store.Seal($state.initial.pairCount)
         $keep=$true
-        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
+        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
-        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$_.Exception.Message}
+        $failureMessage=$_.Exception.Message
+        $used=$null;$logical=$null
+        if($null -ne $store){try{$used=$store.PayloadBytes;$logical=$store.LogicalPayloadBytes}catch{}}
+        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$failureMessage;payloadBytes=$used;logicalPayloadBytes=$logical;maxEvidenceBytes=$MaxEvidenceBytes;storageMode=$storageMode}
     }finally{
         if(-not $keep -and $null -ne $store){$store.Dispose()}
         if($null -ne $backing){$backing.Dispose()}

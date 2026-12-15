@@ -49,5 +49,12 @@ try{
         })
         Assert-True ($events[-1].status -ceq 'Cancelled' -and -not $events[-1].publishable -and @($events|Where-Object {$_.event -ceq 'Pair'}).Count -eq 1) 'Cancel between pair observations'
     }finally{$cancel.Dispose()}
+    [IO.Directory]::CreateDirectory((Join-Path $a 'left'))|Out-Null
+    [IO.Directory]::CreateDirectory((Join-Path $b 'right'))|Out-Null
+    [IO.File]::WriteAllText((Join-Path $a 'left/same.zip'),'not a zip')
+    [IO.File]::WriteAllText((Join-Path $b 'right/same.zip'),'not a zip')
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $homonyms=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.exclusiveFile.path -like '*same.zip'})
+    Assert-True ($homonyms.Count -eq 2 -and @($homonyms|Where-Object {$null -ne $_.package -or $null -ne $_.file -or $_.exclusiveFile.status -cne 'Observed'}).Count -eq 0) 'Exclusive homonymous ZIPs are hashed only, never opened as a paired package'
     Write-Host 'PASS provisional streaming observation and final revalidation'
 }finally{if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}}

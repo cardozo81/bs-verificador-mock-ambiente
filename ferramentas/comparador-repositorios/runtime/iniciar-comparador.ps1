@@ -54,6 +54,11 @@ try{
             $diagnostic=[Text.StringBuilder]::new()
             [void]$diagnostic.AppendLine('Tentativa: '+$failure.status)
             [void]$diagnostic.AppendLine([string]$failure.diagnostic)
+            if($null -ne $failure.plannedCount){[void]$diagnostic.AppendLine(('Itens armazenados: {0}/{1}' -f $failure.observedCount,$failure.plannedCount))}
+            if($null -ne $failure.maxEvidenceBytes){
+                $used=if($null -ne $failure.payloadBytes){'{0:N1}' -f ($failure.payloadBytes/1MB)}else{'indisponível'}
+                [void]$diagnostic.AppendLine(('Evidências: {0}/{1:N1} MiB ({2})' -f $used,($failure.maxEvidenceBytes/1MB),$failure.storageMode))
+            }
             [void]$diagnostic.AppendLine('Pares com análise incompleta: '+$failure.incompleteCount)
             foreach($item in @($failure.incompleteDiagnostics|Select-Object -First 10)){
                 [void]$diagnostic.AppendLine($item.path+' | '+$item.condition+' | '+$item.diagnostic)

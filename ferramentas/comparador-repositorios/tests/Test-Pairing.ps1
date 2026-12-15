@@ -17,6 +17,8 @@ try{
     [IO.File]::WriteAllBytes((Join-Path $b 'bom.skye'),[byte[]]@(239,187,191,97,10))
     [IO.File]::WriteAllBytes((Join-Path $a 'invalid.skye'),[byte[]]@(192,175))
     [IO.File]::WriteAllBytes((Join-Path $b 'invalid.skye'),[byte[]]@(97,10))
+    [IO.File]::WriteAllText((Join-Path $a 'extension.csv'),'same')
+    [IO.File]::WriteAllText((Join-Path $b 'extension.txt'),'same')
     $ia=[CentralBC.Comparator.Discovery]::Inventory($a,100)
     $ib=[CentralBC.Comparator.Discovery]::Inventory($b,100)
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
@@ -25,6 +27,12 @@ try{
     Assert-True (@($plan|Where-Object {$_.Condition -ceq 'PairedFile'}).Count -eq 3) 'No basename-based pairing'
     Assert-True (@($plan|Where-Object {$_.Condition -ceq 'OnlyA' -and $_.A[0].RelativePath -ceq 'left\same.skye'}).Count -eq 1) 'Homonym in A'
     Assert-True (@($plan|Where-Object {$_.Condition -ceq 'OnlyB' -and $_.B[0].RelativePath -ceq 'right\same.skye'}).Count -eq 1) 'Homonym in B'
+    Assert-True (@($plan|Where-Object {$_.Condition -ceq 'OnlyA' -and $_.A[0].RelativePath -ceq 'extension.csv'}).Count -eq 1) 'Different extension is not a pair'
+    Assert-True (@($plan|Where-Object {$_.Condition -ceq 'OnlyB' -and $_.B[0].RelativePath -ceq 'extension.txt'}).Count -eq 1) 'Different extension is not a pair'
+    $exclusive=$plan|Where-Object {$_.Condition -ceq 'OnlyA' -and $_.A[0].RelativePath -ceq 'left\same.skye'}
+    $rejected=$false
+    try{[void][CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$exclusive,100)}catch{$rejected=$true}
+    Assert-True $rejected 'Direct capture refuses exclusive file'
     $pair=$plan|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'paired.skye'}
     $result=[CentralBC.Comparator.PairCoordinator]::CompareFile($ia,$ib,$pair,100,100,10000)
     Assert-True ($result.BinaryStatus -ceq 'Different' -and $result.TextStatus -ceq 'Different') 'Root .skye diff'

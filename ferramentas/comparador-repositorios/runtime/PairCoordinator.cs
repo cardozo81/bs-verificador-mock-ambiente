@@ -35,7 +35,7 @@ namespace CentralBC.Comparator {
             return CaptureFile(a,b,item,maxBytes,CancellationToken.None);
         }
         public static CapturedPair CaptureFile(InventoryResult a,InventoryResult b,PairItem item,int maxBytes,CancellationToken token) {
-            if(item==null || item.Condition!="PairedFile" || item.A.Length!=1 || item.B.Length!=1 ||
+            if(item==null || item.Condition!="PairedFile" || item.A.Length!=1 || item.B.Length!=1 || item.A[0].Kind!="File" || item.B[0].Kind!="File" ||
                 !String.Equals(item.A[0].RelativePath,item.B[0].RelativePath,StringComparison.Ordinal))
                 throw new ArgumentException("Exact file pair required.");
             string relative=item.A[0].RelativePath;
@@ -74,7 +74,7 @@ namespace CentralBC.Comparator {
                 result.TextStatus="NotEvaluatedIdenticalBytes"; return result;
             }
             if(zip) {
-                result.Diagnostic="ZIP internal comparison not implemented by this primitive.";
+                result.Diagnostic="ZIP internal evidence delegated to the specialized package engine.";
                 return result;
             }
             if(!text) {

@@ -1,7 +1,7 @@
 # Synthetic fixtures only, generated in a new owned temporary directory.
 # Reference profile is opt-in and requires substantial local disk and time.
 [CmdletBinding()]
-param([ValidateSet('Smoke','Reference')][string]$Profile='Smoke',
+param([ValidateSet('Smoke','Reference','Cardinality60k','DenseDefinitions')][string]$Profile='Smoke',
       [ValidateSet('RAM','TemporaryFile','Both')][string]$Storage='Both',
       [ValidateRange(1,10)][int]$Repetitions=1,
       [switch]$IncludeExport)
@@ -14,6 +14,10 @@ $startup=[Diagnostics.Stopwatch]::StartNew()
 $startup.Stop()
 $spec=if($Profile -ceq 'Reference'){
     @{zip=650;excel=500;text=2000;image=3000;zipBytes=5000000;excelBytes=1500000;textBytes=100000;imageBytes=500000}
+}elseif($Profile -ceq 'Cardinality60k'){
+    @{zip=3000;excel=2500;text=10000;image=14500;zipBytes=20000;excelBytes=8000;textBytes=2000;imageBytes=4000}
+}elseif($Profile -ceq 'DenseDefinitions'){
+    @{zip=100;excel=10;text=20;image=20;zipBytes=100000;excelBytes=8000;textBytes=2000;imageBytes=4000}
 }else{
     @{zip=4;excel=3;text=5;image=6;zipBytes=20000;excelBytes=8000;textBytes=2000;imageBytes=4000}
 }
@@ -21,7 +25,7 @@ $expected=$spec.zip+$spec.excel+$spec.text+$spec.image
 $estimated=[long]2*($spec.zip*$spec.zipBytes+[long]$spec.excel*$spec.excelBytes+[long]$spec.text*$spec.textBytes+[long]$spec.image*$spec.imageBytes)
 $temp=[IO.Path]::GetTempPath()
 $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp))
-$required=$estimated+$(if($Profile -ceq 'Reference'){[long]2147483648}else{[long]67108864})
+$required=$estimated+$(if($Profile -cin @('Reference','Cardinality60k','DenseDefinitions')){[long]2147483648}else{[long]67108864})
 if($IncludeExport){$required+=[long]2147483648}
 if($drive.AvailableFreeSpace -lt $required){throw "Synthetic benchmark needs $required free bytes on its temporary drive."}
 $root=Join-Path $temp ('bc-benchmark-'+[guid]::NewGuid().ToString('N'))
@@ -31,7 +35,7 @@ function New-BenchmarkBytes([int]$Length,[int]$Seed){
     [Random]::new($Seed).NextBytes($bytes)
     return ,$bytes
 }
-function New-BenchmarkZip([string]$Path,[byte[]]$Payload){
+function New-BenchmarkZip([string]$Path,[byte[]]$Payload,[bool]$Changed=$false){
     $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     $archive=$null
     try{
@@ -40,6 +44,19 @@ function New-BenchmarkZip([string]$Path,[byte[]]$Payload){
             'Definition_Benchmark.xml'=[Text.Encoding]::UTF8.GetBytes('<Product name="Benchmark" modelType="api"><Item id="fixture"/></Product>')
             'Editor/History.log'=[Text.Encoding]::UTF8.GetBytes('<History><Entry Prop="DefaultValue" User="fixture" NewStr="1"><Node Name="Item" Type="Attribute"/></Entry></History>')
             'resources/data.bin'=$Payload
+        }
+        if($Profile -ceq 'DenseDefinitions'){
+            $xml=New-Object 'System.Collections.Generic.List[string]'
+            $hist=New-Object 'System.Collections.Generic.List[string]'
+            $xml.Add('<Product name="Benchmark" modelType="api">');$hist.Add('<History>')
+            for($i=1;$i -le 1000;$i++){
+                $value=if($Changed -and $i%50 -eq 0){'changed'}else{'original'}
+                $xml.Add(('<Item id="item-{0:D4}" value="{1}"/>' -f $i,$value))
+                $hist.Add(('<Entry Prop="Value" User="fixture" NewStr="{1}"><Node Name="item-{0:D4}" Type="Attribute"/></Entry>' -f $i,$value))
+            }
+            $xml.Add('</Product>');$hist.Add('</History>')
+            $entries['Definition_Benchmark.xml']=[Text.Encoding]::UTF8.GetBytes(($xml.ToArray() -join [char]10))
+            $entries['Editor/History.log']=[Text.Encoding]::UTF8.GetBytes(($hist.ToArray() -join [char]10))
         }
         foreach($name in $entries.Keys){
             $entry=$archive.CreateEntry($name,[IO.Compression.CompressionLevel]::NoCompression)
@@ -78,7 +95,7 @@ try{
     $zipA=Join-Path $templates 'original.zip';$zipB=Join-Path $templates 'changed.zip'
     New-BenchmarkZip $zipA $payload
     $payload[0]=$payload[0] -bxor 1
-    New-BenchmarkZip $zipB $payload
+    New-BenchmarkZip $zipB $payload $true
     $payload=$null
     $excel=Join-Path $templates 'excel.bin';$image=Join-Path $templates 'image.bin';$text=Join-Path $templates 'text.txt'
     [IO.File]::WriteAllBytes($excel,(New-BenchmarkBytes $spec.excelBytes 491))
@@ -160,7 +177,7 @@ try{
                     $sample=[pscustomobject]@{profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
                         expectedEqual=$expected-$changed;observedEqual=[int]$session.counts['Equal'];observedDifferent=[int]$session.counts['Different'];revalidatedFiles=$session.final.revalidatedFiles;
                         files=$expected*2;sourceBytes=$actualBytes;elapsedMs=$elapsed;stageTimings=$session.final.timings;cpuMs=$cpu;
-                        processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;
+                        processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;logicalPayloadBytes=$session.logicalPayloadBytes;storageRatio=$($session.payloadBytes/[Math]::Max(1,$session.logicalPayloadBytes));
                         filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;exportMs=$exportMs;exportBytes=$exportBytes}
                     $samples.Add($sample)
                 }finally{if($session -and $session.store){$session.store.Dispose()};$session=$null}
@@ -225,7 +242,7 @@ try{
     }finally{if($navigationSession -and $navigationSession.store){$navigationSession.store.Dispose()}}
     [pscustomobject]@{profile=$Profile;synthetic=$true;startupMs=$startup.Elapsed.TotalMilliseconds;hardware=$hardware;moderateTextProjection=$navigation;
         specification=$spec;samples=$samples.ToArray();aggregates=$aggregates;
-        limitations='Synthetic byte fixtures are not codec/Office validation. Process peak is cumulative, not isolated per run; OS cache uncontrolled. Storage/presentation and moderate-text navigation timings do not measure interactive WPF; process startup measurement includes runtime preparation, not rendering. No SQLite candidate measured. Smoke is not reference homologation.'}
+        limitations='Synthetic byte fixtures are not codec/Office validation. Process peak is cumulative, not isolated per run; OS cache uncontrolled. Storage/presentation and moderate-text navigation timings do not measure interactive WPF; process startup measurement includes runtime preparation, not rendering. No SQLite candidate measured. Smoke and Cardinality60k are not reference homologation. Cardinality60k has small files and 30000 common pairs; DenseDefinitions has 100 ZIP pairs with 1000 XML items and history records per side. Physical and logical evidence bytes are reported separately.'}
 }finally{
     if($session -and $session.store){$session.store.Dispose()}
     if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}

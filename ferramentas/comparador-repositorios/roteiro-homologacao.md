@@ -70,3 +70,14 @@ Executar Reference separadamente em hardware identificado (16 GB e NVMe como ref
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 3
 
 O ensaio moderado da CI 49564959720 mediu projeção inicial de 545,52/264,90 ms (5.1/7) e navegação p95 de 205,24/103,23 ms, sem renderização WPF. O pequeno desvio de 5,24 ms em 5.1 frente a 200 ms deve ser reavaliado no equipamento-alvo. Reference hospedado já foi concluído na CI 49557791533 (12.300 arquivos por execução, seis combinações); consulte a arquitetura para números por etapa e ressalvas. O script atualizado mostra cenário/amostra no console, confirma descarte do backing e mede projeção/navegação de texto moderado em ensaio separado. Reference também pode ser disparado no GitHub Actions por workflow_dispatch ou commit explicitamente marcado [reference-benchmark], em job separado após precision. Hardware hospedado não equivale ao alvo, uma repetição por combinação não certifica p95. Não confundir Smoke com Reference; incluir exportação somente com -IncludeExport e capacidade suficiente. Registrar latências, memória, disco e limitações. Aprovação visual, formatos proprietários representativos e segurança adversarial continuam critérios de aceite. Não integrar em main nem encerrar Issue #4 sem aprovação explícita.
+
+## Ensaio de escala após estabilização
+
+A observação de aproximadamente 390 MB foi feita antes da falha, não é pico nem tamanho final. Aproximadamente 60 mil arquivos no teste real é estimativa, não contagem confirmada de pares. Não repetir a massa real antes da estabilização e novo gate.
+
+Executar perfis sintéticos separadamente, com hardware e espaço identificados:
+
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Cardinality60k -Storage TemporaryFile -Repetitions 1
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile DenseDefinitions -Storage Both -Repetitions 1
+
+Cardinality60k gera 60.000 arquivos físicos (30.000 pares comuns), com tamanhos pequenos. DenseDefinitions usa 100 pares ZIP com 1.000 itens XML e 1.000 registros de histórico por lado, 20 alterações nos ZIPs divergentes, além dos outros formatos. Ambos ensaiam 0/25/100% de ZIPs divergentes. Não equivalem a uma massa de 60.000 pares densos. Conferir contagens, revalidação, tempo por etapa, pico de memória, bytes físicos e lógicos de evidências e descarte. O objetivo de poucos minutos exige comparação em equipamento e carga representativos, com repetições; 5 minutos é referência inicial de engenharia, não SLA. Registrar causas sanitizadas de eventual falha, não publicar conteúdo das fontes.

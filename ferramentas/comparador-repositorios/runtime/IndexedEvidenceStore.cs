@@ -2,6 +2,7 @@
 // Caller supplies a fresh readable/writable/seekable stream. No reopen/cache.
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Security.Cryptography;
 using System.Collections.Generic;
@@ -19,26 +20,33 @@ namespace CentralBC.Comparator {
         internal long Offset;
         internal int Length;
         internal byte[] PayloadHash;
+        internal int LogicalLength;
+        internal byte[] LogicalHash;
+        internal bool Compressed;
     }
     public sealed class IndexedEvidenceStore : IDisposable {
         private readonly Stream stream;
         private readonly object gate=new object();
         private readonly long maxBytes;
         private readonly int maxRecords;
+        private readonly bool compressRecords;
         private readonly List<EvidenceIndexRow> rows=new List<EvidenceIndexRow>();
         private readonly Dictionary<string,int> counts=new Dictionary<string,int>(StringComparer.Ordinal);
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
         private bool sealedStore,disposed,faulted;
         private long expectedLength;
+        private long logicalLength;
         // Length is derived from successful appends, not from an untrusted backing stream.
         private void VerifyLength() {
             if(stream.Length!=expectedLength) throw new IOException("Evidence stream length mismatch.");
         }
-        public IndexedEvidenceStore(Stream backing,long maxBytes,int maxRecords) {
+        public IndexedEvidenceStore(Stream backing,long maxBytes,int maxRecords) : this(backing,maxBytes,maxRecords,false) {}
+        // Compression is local to the current stream. Never a cache or an external format.
+        public IndexedEvidenceStore(Stream backing,long maxBytes,int maxRecords,bool compressRecords) {
             if(backing==null||!backing.CanRead||!backing.CanWrite||!backing.CanSeek||backing.Length!=0)
                 throw new ArgumentException("Fresh empty seekable stream required.");
             if(maxBytes<1||maxRecords<1||maxRecords>1000000) throw new ArgumentOutOfRangeException("limits");
-            stream=backing;this.maxBytes=maxBytes;this.maxRecords=maxRecords;
+            stream=backing;this.maxBytes=maxBytes;this.maxRecords=maxRecords;this.compressRecords=compressRecords;
         }
         private void Check(bool read) {
             if(disposed) throw new ObjectDisposedException("IndexedEvidenceStore");
@@ -47,6 +55,7 @@ namespace CentralBC.Comparator {
         }
         public int Count { get { lock(gate) { return rows.Count; } } }
         public long PayloadBytes { get { lock(gate) { return stream.Length; } } }
+        public long LogicalPayloadBytes { get { lock(gate) { return logicalLength; } } }
         public bool IsSealed { get { lock(gate) { return sealedStore&&!disposed&&!faulted; } } }
         public void Append(string path,string alternatePath,string category,bool incomplete,string json) {
             Append(path,alternatePath,category,null,incomplete,json);
@@ -61,16 +70,33 @@ namespace CentralBC.Comparator {
                     if(String.IsNullOrEmpty(path)||String.IsNullOrEmpty(category)||String.IsNullOrEmpty(json))
                         throw new ArgumentException("Index identity, category and payload required.");
                     if(rows.Count>=maxRecords) throw new IOException("Evidence record limit exceeded.");
-                    int length=Utf8.GetByteCount(json);
                     VerifyLength();
                     long offset=expectedLength;
-                    if(length>maxBytes-offset) throw new IOException("Evidence byte limit exceeded.");
-                    byte[] bytes=Utf8.GetBytes(json);
-                    byte[] hash;using(var sha=SHA256.Create())hash=sha.ComputeHash(bytes);
+                    int originalLength=Utf8.GetByteCount(json);
+                    byte[] raw=Utf8.GetBytes(json);
+                    byte[] bytes=raw;
+                    bool compressed=false;
+                    // Small records stay plain. Only keep compression when it actually shrinks the record.
+                    if(compressRecords&&originalLength>=4096) {
+                        using(var packed=new MemoryStream()) {
+                            using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
+                                deflate.Write(raw,0,raw.Length);
+                            if(packed.Length<raw.Length) { bytes=packed.ToArray();compressed=true; }
+                        }
+                    }
+                    int length=bytes.Length;
+                    if(length>maxBytes-offset) throw new IOException(String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",
+                        offset,length,maxBytes,maxBytes-offset,originalLength));
+                    byte[] hash,rawHash=null;
+                    using(var sha=SHA256.Create()) {
+                        hash=sha.ComputeHash(bytes);
+                        if(compressed)rawHash=sha.ComputeHash(raw);
+                    }
                     stream.Position=offset;stream.Write(bytes,0,bytes.Length);
-                    expectedLength=offset+length;
+                    expectedLength=offset+length;logicalLength+=originalLength;
                     rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
-                        Category=category,ContentKind=contentKind,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash});
+                        Category=category,ContentKind=contentKind,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});
                     int count;counts.TryGetValue(category,out count);counts[category]=count+1;
                 } catch { faulted=true;throw; }
             }
@@ -219,7 +245,25 @@ namespace CentralBC.Comparator {
                     int difference=0;
                     for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.PayloadHash[i];
                     if(difference!=0)throw new IOException("Evidence payload hash mismatch.");
-                    return Utf8.GetString(bytes);
+                    if(!row.Compressed)return Utf8.GetString(bytes);
+                    // The stored bytes were authenticated against their per-record hash first.
+                    // Bound decompression by the original length recorded during append.
+                    byte[] raw=new byte[row.LogicalLength];
+                    using(var packed=new MemoryStream(bytes,false))
+                    using(var deflate=new DeflateStream(packed,CompressionMode.Decompress)) {
+                        int offset=0;
+                        while(offset<raw.Length) {
+                            int n=deflate.Read(raw,offset,raw.Length-offset);
+                            if(n<=0)throw new IOException("Incomplete compressed evidence.");
+                            offset+=n;
+                        }
+                        if(deflate.ReadByte()!=-1)throw new IOException("Compressed evidence exceeds recorded length.");
+                    }
+                    using(var sha=SHA256.Create())actual=sha.ComputeHash(raw);
+                    difference=0;
+                    for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.LogicalHash[i];
+                    if(difference!=0)throw new IOException("Logical evidence payload hash mismatch.");
+                    return Utf8.GetString(raw);
                 } catch { faulted=true;throw; }
             }
         }

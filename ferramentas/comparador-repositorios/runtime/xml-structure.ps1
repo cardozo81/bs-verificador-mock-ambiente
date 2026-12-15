@@ -30,12 +30,13 @@ function Compare-BcXmlStructure {
     param([Parameter(Mandatory)][Xml.XmlDocument]$A,[Parameter(Mandatory)][Xml.XmlDocument]$B,[int]$MaxNodes=100000)
     try{
         $left=Get-BcXmlStructure $A -MaxNodes $MaxNodes
-        $right=Get-BcXmlStructure $B -MaxNodes $MaxNodes
+        $same=[object]::ReferenceEquals($A,$B)
+        if($same){$right=$left}else{$right=Get-BcXmlStructure $B -MaxNodes $MaxNodes}
         $paths=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $paths.UnionWith($left.Keys);$paths.UnionWith($right.Keys)
         [string[]]$keys=@($paths)
         [Array]::Sort($keys,[StringComparer]::Ordinal)
-        $differences=@(foreach($key in $keys){
+        $differences=@(if(-not $same){foreach($key in $keys){
             $x=$null;$y=$null
             if($left.ContainsKey($key)){$x=$left[$key]}
             if($right.ContainsKey($key)){$y=$right[$key]}
@@ -48,10 +49,10 @@ function Compare-BcXmlStructure {
                 }
             }
             if($condition -ne 'Equal'){[pscustomobject]@{position=$key;condition=$condition;A=$x;B=$y}}
-        })
+        }})
         # XML comment nodes, not inferred proprietary comment file semantics.
         $commentsA=@(foreach($key in $keys){if($left.ContainsKey($key) -and $left[$key].nodeType -ceq 'Comment'){[pscustomobject]@{position=$key;value=$left[$key].value}}})
-        $commentsB=@(foreach($key in $keys){if($right.ContainsKey($key) -and $right[$key].nodeType -ceq 'Comment'){[pscustomobject]@{position=$key;value=$right[$key].value}}})
+        if($same){$commentsB=$commentsA}else{$commentsB=@(foreach($key in $keys){if($right.ContainsKey($key) -and $right[$key].nodeType -ceq 'Comment'){[pscustomobject]@{position=$key;value=$right[$key].value}}})}
         [pscustomobject]@{status=$(if($differences.Count){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$differences;xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$commentsA;B=$commentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
     }catch{
         [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}

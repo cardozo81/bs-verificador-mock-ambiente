@@ -69,3 +69,30 @@ foreach($mode in @('RAM','SegmentFile')){
     }
 }
 Write-Host 'PASS RAM/SegmentFile Unicode and backing stream fault isolation'
+
+# Compressed run-scoped store: exact literal bytes, physical capacity, independent
+# logical hash, corruption rejection, and plain small records.
+$backing=[IO.MemoryStream]::new()
+$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,8192,3,$true)
+try{
+    $literal='{"text":"'+(('synthetic-'+[char]0x00E9+[char]::ConvertFromUtf32(0x1F600)+' ')*10000)+'"}'
+    $logical=[Text.Encoding]::UTF8.GetByteCount($literal)
+    $store.Append('dense.skye',$null,'Different',$false,$literal)
+    $store.Append('small.txt',$null,'Equal',$false,'{}')
+    Assert-True ($store.PayloadBytes -lt 8192 -and $store.LogicalPayloadBytes -eq ($logical+2) -and $logical -gt 8192) 'Lossless record compression fits physical quota'
+    $store.Seal(2)
+    Assert-True ($store.Read(1) -ceq $literal -and $store.Read(2) -ceq '{}') 'Compressed and plain records round trip exactly'
+    $backing.Position=0
+    $old=$backing.ReadByte();$backing.Position=0;$backing.WriteByte([byte]($old -bxor 1))
+    $rejected=$false
+    try{[void]$store.Read(1)}catch{$rejected=$true}
+    Assert-True ($rejected -and -not $store.IsSealed) 'Tampered compressed bytes fault the store'
+}finally{$store.Dispose()}
+$backing=[IO.MemoryStream]::new()
+$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,1,2,$true)
+try{
+    $message=''
+    try{$store.Append('x.txt',$null,'Equal',$false,'{}')}catch{$message=$_.Exception.Message}
+    Assert-True ($message -like '*Used=0; Next=2; Limit=1; Remaining=1 bytes*' -and $store.PayloadBytes -eq 0) 'Precise physical quota failure'
+}finally{$store.Dispose()}
+Write-Host 'PASS lossless bounded compressed evidence and capacity diagnostics'

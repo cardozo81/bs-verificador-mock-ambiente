@@ -2,15 +2,17 @@
 function Show-BcWorkerProgress {
     param([Parameter(Mandatory)]$Worker,[string]$Title='Comparação em execução',
           [string]$InitialMessage='Preparando inventário...',$Owner)
-    $window=[Windows.Window]::new();$window.Title=$Title;$window.Width=560;$window.Height=200
+    $window=[Windows.Window]::new();$window.Title=$Title;$window.Width=560;$window.Height=250
     $window.WindowStartupLocation='CenterScreen';if($null -ne $Owner){$window.Owner=$Owner;$window.WindowStartupLocation='CenterOwner'};$window.ResizeMode='NoResize'
     $panel=[Windows.Controls.StackPanel]::new();$panel.Margin=[Windows.Thickness]::new(18)
     $label=[Windows.Controls.TextBlock]::new();$label.Text=$InitialMessage;$label.TextWrapping='Wrap'
     $bar=[Windows.Controls.ProgressBar]::new();$bar.Height=18;$bar.Margin=[Windows.Thickness]::new(0,12,0,12);$bar.IsIndeterminate=$true
+    $elapsedLabel=[Windows.Controls.TextBlock]::new();$elapsedLabel.TextWrapping=$true
+    $clock=[Diagnostics.Stopwatch]::StartNew()
     $cancel=[Windows.Controls.Button]::new();$cancel.Content='Cancelar';$cancel.Width=110
-    [void]$panel.Children.Add($label);[void]$panel.Children.Add($bar);[void]$panel.Children.Add($cancel);$window.Content=$panel
+    [void]$panel.Children.Add($label);[void]$panel.Children.Add($elapsedLabel);[void]$panel.Children.Add($bar);[void]$panel.Children.Add($cancel);$window.Content=$panel
     $timer=[Windows.Threading.DispatcherTimer]::new();$timer.Interval=[TimeSpan]::FromMilliseconds(200)
-    $state=[pscustomobject]@{done=$false;cancelled=$false;result=$null;error=$null}
+    $state=[pscustomobject]@{done=$false;cancelled=$false;result=$null;error=$null;progressIndex=0;stage=$null;capacity=$null}
     $cancel.Add_Click({
         $state.cancelled=$true;Stop-BcComparisonWorker $Worker
         $cancel.IsEnabled=$false;$label.Text='Cancelamento solicitado. Encerrando operação em andamento.'
@@ -31,8 +33,17 @@ function Show-BcWorkerProgress {
         if(-not $state.cancelled){
             $records=$Worker.powerShell.Streams.Progress
             try{
-                if($records.Count -gt 0){
-                    $record=$records[$records.Count-1]
+                $count=$records.Count
+                if($state.progressIndex -gt $count){$state.progressIndex=0}
+                for($i=$state.progressIndex;$i -lt $count;$i++){
+                    $record=$records[$i]
+                    if($Worker.operation -ceq 'Compare' -and $record.ActivityId -eq 5){$state.capacity=$record}
+                    else{$state.stage=$record}
+                    $state.progressIndex=$i+1
+                }
+                $elapsedLabel.Text=('Tempo decorrido: '+$clock.Elapsed.ToString('hh\:mm\:ss')+$(if($state.capacity){"`n"+$state.capacity.StatusDescription}))
+                if($state.stage){
+                    $record=$state.stage
                     $label.Text=$record.Activity+' — '+$record.StatusDescription
                     $bar.IsIndeterminate=$record.PercentComplete -lt 0
                     if(-not $bar.IsIndeterminate){$bar.Value=$record.PercentComplete}

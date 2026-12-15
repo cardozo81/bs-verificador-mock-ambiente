@@ -172,7 +172,7 @@ function Get-BcEvidenceOverview {
             $lines.Add('Codificação B: '+$file.EncodingB+' | BOM: '+$file.BomB)
         }
         if($file.Diff){$lines.Add('Diff: '+(Get-BcPresentationLabel $file.Diff.Status)+' | Intralinha: '+(Get-BcPresentationLabel $file.Diff.InlineStatus));if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
-        if($file.Diagnostic){$lines.Add('Diagnóstico: '+$file.Diagnostic)}
+        if($file.Diagnostic -and $null -eq $Detail.package){$lines.Add('Diagnóstico: '+$file.Diagnostic)}
     }
     if($null -ne $Detail.exclusiveFile){
         $f=$Detail.exclusiveFile

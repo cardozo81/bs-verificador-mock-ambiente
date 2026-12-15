@@ -97,7 +97,8 @@ namespace CentralBC.Comparator {
                     using(FileStream file=new FileStream(lease.Leaf,FileAccess.Read,65536,false)) {
                     if(file.Length!=before.Size.Value) throw new IOException("Size changed before reading.");
                     bool keep=capture && file.Length<=maxCaptureBytes;
-                    using(MemoryStream memory=keep?new MemoryStream():null) {
+                    {
+                        byte[] captured=keep?new byte[(int)before.Size.Value]:null;
                         byte[] buffer=new byte[65536];
                         long total=0; int count;
                         while((count=file.Read(buffer,0,buffer.Length))>0) {
@@ -105,7 +106,7 @@ namespace CentralBC.Comparator {
                             total+=count;
                             if(total>before.Size.Value) throw new IOException("File grew during reading.");
                             sha.TransformBlock(buffer,0,count,buffer,0);
-                            if(keep) memory.Write(buffer,0,count);
+                            if(keep) Buffer.BlockCopy(buffer,0,captured,(int)(total-count),count);
                         }
                         token.ThrowIfCancellationRequested();
                         sha.TransformFinalBlock(new byte[0],0,0);
@@ -114,7 +115,7 @@ namespace CentralBC.Comparator {
                             throw new IOException("File changed during reading.");
                         return new FileEvidence{Status="Observed",Size=total,
                             Sha256=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant(),
-                            Bytes=keep?memory.ToArray():null,
+                            Bytes=captured,
                             CaptureStatus=keep?"Captured":capture?"LimitExceeded":"NotRequested", ObservedMetadata=after};
                     }
                     }

@@ -54,12 +54,14 @@ try{
     Assert-True (@($r.entries|Where-Object {$_.condition -ceq 'OnlyA'}).Count -eq 1 -and @($r.entries|Where-Object {$_.condition -ceq 'OnlyB'}).Count -eq 1) 'Complete internal coverage'
     $raw=@($r.entries|Where-Object {$_.role -ceq 'HistoryRaw'})[0]
     Assert-True ($raw.historyA.status -ceq 'Inconclusive' -and $raw.historyB.status -ceq 'Inconclusive') 'Unknown history remains raw, not invented'
+    Assert-True ($r.diagnostic -like '*Editor/History.log*' -and $r.diagnostic.Contains([string]$raw.historyA.diagnostic)) 'Actual internal partial reason surfaced'
     $histA='<History><Entry Prop="DefaultValue" User="u" Timestamp="2024-01-01T10:00:00Z" NewStr=""><Node Name="Control" Type="Attribute"><Parent Name="Synthetic"/></Node></Entry><Entry Prop="Other" User="v" NewStr="A" Unknown="literal"><Node Name="Other" Type="Attribute"/></Entry></History>'
     $histB=$histA.Replace('NewStr="A"','NewStr="B"')
     New-FixtureZip (Join-Path $a 'history.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histA))
     New-FixtureZip (Join-Path $b 'history.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histB))
     $h=Compare-Fixture 'history.zip'
     $hist=@($h.entries|Where-Object {$_.role -ceq 'HistoryRaw'})[0]
+    Assert-True ($h.xmlStructure.status -ceq 'Equal' -and $h.xmlStructure.differences.Count -eq 0 -and $h.xmlStructure.xmlComments.A.Count -eq 1 -and $h.xmlStructure.xmlComments.B.Count -eq 1 -and $h.xmlStructure.xmlComments.B[0].value -ceq 'old') 'Identical verified main XML retains structural and comment evidence'
     Assert-True ($hist.historyA.status -ceq 'ObservedKnownFields' -and $hist.historyA.records.Count -eq 2) 'All known Entry records, no mock filter'
     Assert-True ($hist.historyA.records[0].newValue -ceq '' -and $hist.historyA.records[1].property -ceq 'Other' -and $hist.historyB.records[1].newValue -ceq 'B') 'Empty literal and independent properties'
     Assert-True (@($hist.historyA.records[1].attributes|Where-Object {$_.name -ceq 'Unknown' -and $_.value -ceq 'literal'}).Count -eq 1) 'Unknown attributes retained without invented semantics'

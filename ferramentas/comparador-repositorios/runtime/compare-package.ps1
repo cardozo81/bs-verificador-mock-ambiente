@@ -142,7 +142,7 @@ function Compare-BcCapturedPackage {
             }
             if($role -ceq 'HistoryRaw'){
                 $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes})
-                $historyB=Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes})
+                $historyB=if($condition -ceq 'Equal'){$historyA}else{Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes})}
                 if($historyA.status -cin @('PartialKnownFields','Inconclusive') -or $historyB.status -cin @('PartialKnownFields','Inconclusive')){$analysisIncomplete=$true}
             }
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
@@ -158,10 +158,37 @@ function Compare-BcCapturedPackage {
             if($d.status -eq 'Inconclusive'){$analysisIncomplete=$true}
         }
         if($da.status -eq 'Recognized' -and $db.status -eq 'Recognized' -and $da.entry -ceq $db.entry){
-            $result.xmlStructure=Compare-BcXmlStructure $da.document $db.document
+            # Both archives have independently verified identical bytes for this exact entry.
+            # Reuse only the structural walk within this pair, never across source files or executions.
+            $mainRow=$null
+            foreach($entry in $result.entries){if($entry.path -ceq $da.entry){$mainRow=$entry;break}}
+            if($null -ne $mainRow -and $mainRow.condition -ceq 'Equal'){
+                $result.xmlStructure=Compare-BcXmlStructure $da.document $da.document
+            }else{$result.xmlStructure=Compare-BcXmlStructure $da.document $db.document}
             if($result.xmlStructure.status -eq 'Inconclusive'){$analysisIncomplete=$true}
         }
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
+        if($analysisIncomplete){
+            $reasons=New-Object 'System.Collections.Generic.List[string]'
+            foreach($entry in $result.entries){
+                if($reasons.Count -ge 8){break}
+                if($entry.textStatus -ceq 'Inconclusive' -or $entry.diff.inlineStatus -ceq 'Inconclusive'){
+                    $reason=@($entry.diff.diagnostic,$entry.diff.inlineDiagnostic | Where-Object {$_}) -join '; '
+                    $reasons.Add($entry.path+': '+$(if($reason){$reason}else{'Text analysis incomplete.'}))
+                }
+                if($entry.xmlStructure.status -ceq 'Inconclusive'){$reasons.Add($entry.path+': '+$entry.xmlStructure.diagnostic)}
+                foreach($side in @('A','B')){
+                    $history=$entry.('history'+$side)
+                    if($history.status -cin @('PartialKnownFields','Inconclusive')){$reasons.Add($entry.path+' ['+$side+']: '+$history.status+' — '+$history.diagnostic)}
+                }
+            }
+            foreach($side in @('A','B')){
+                $definition=$result['definition'+$side]
+                if($definition.status -ceq 'Inconclusive'){$reasons.Add('Definition '+$side+': '+$definition.diagnostic)}
+            }
+            if($result.xmlStructure.status -ceq 'Inconclusive'){$reasons.Add('XML principal: '+$result.xmlStructure.diagnostic)}
+            $result.diagnostic=if($reasons.Count){(@($reasons | Select-Object -First 8) -join '; ')}else{'Package analysis incomplete; inspect internal evidence.'}
+        }
     }catch{
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
         $result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null

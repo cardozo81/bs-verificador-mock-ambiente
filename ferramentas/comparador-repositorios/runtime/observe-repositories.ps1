@@ -42,9 +42,13 @@ function Invoke-BcRepositoryObservation {
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $processed=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
+    $lastProgressMs=-1000
     foreach($item in $plan){
         if($CancellationToken.IsCancellationRequested){break}
-        if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Status "$processed / $($plan.Length)" -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))}
+        if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250)){
+            Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status "$processed / $($plan.Length)" -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
+            $lastProgressMs=$clock.ElapsedMilliseconds
+        }
         $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null
         if($item.Condition -ceq 'PairedFile'){
             $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
@@ -91,17 +95,20 @@ function Invoke-BcRepositoryObservation {
         [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict}
         $processed++
     }
-    if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Completed}
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status "$processed / $($plan.Length)" -Completed}
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
     }
     $comparisonEnd=$clock.Elapsed.TotalMilliseconds
     # Rehash every successfully observed paired or exclusive file.
     $contentChanges=New-Object 'System.Collections.Generic.List[object]'
-    $checked=0
+    $checked=0;$lastProgressMs=-1000
     foreach($entry in $observed){
         if($CancellationToken.IsCancellationRequested){break}
-        if($ShowProgress){Write-Progress -Id 4 -Activity 'Revalidando conteudo' -Status "$checked / $($observed.Count)" -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))}
+        if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250)){
+            Write-Progress -Id 4 -Activity 'Revalidando conteudo' -Status "$checked / $($observed.Count)" -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
+            $lastProgressMs=$clock.ElapsedMilliseconds
+        }
         $inventory=if($entry.side -ceq 'A'){$ia}else{$ib}
         $fresh=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.path),0,$false,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
         if($fresh.Status -cne 'Observed' -or $fresh.Sha256 -cne $entry.sha256 -or
@@ -110,16 +117,18 @@ function Invoke-BcRepositoryObservation {
         }
         $checked++
     }
-    if($ShowProgress){Write-Progress -Id 4 -Activity 'Revalidando conteudo' -Completed}
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Revalidando conteudo' -Status "$checked / $($observed.Count)" -Completed}
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
     }
     $rehashEnd=$clock.Elapsed.TotalMilliseconds
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Revalidando inventario' -Status 'Inventario final de A e B' -PercentComplete -1}
     $fa=[CentralBC.Comparator.Discovery]::Inventory($ia.Root,$MaxEntries,$CancellationToken)
     $fb=[CentralBC.Comparator.Discovery]::Inventory($ib.Root,$MaxEntries,$CancellationToken)
     $ra=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ia,$fa)
     $rb=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ib,$fb)
     $finalEnd=$clock.Elapsed.TotalMilliseconds
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Revalidando inventario' -Completed}
     $status=if($CancellationToken.IsCancellationRequested){'Cancelled'}elseif($ra.Status -ne 'ObservedStable' -or $rb.Status -ne 'ObservedStable' -or $contentChanges.Count -gt 0){'Inconclusive'}elseif($inconclusive -gt 0){'Partial'}else{'ObservedStable'}
     [pscustomobject]@{
         contractVersion=1;event='Final';status=$status;publishable=$false
