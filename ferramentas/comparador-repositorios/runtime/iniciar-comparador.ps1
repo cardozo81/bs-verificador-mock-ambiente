@@ -19,29 +19,15 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System
 . (Join-Path $PSScriptRoot 'current-comparison.ps1')
 . (Join-Path $PSScriptRoot 'comparison-worker.ps1')
 . (Join-Path $PSScriptRoot 'viewer.ps1')
-function Select-BcFolder([string]$Description){
-    $dialog=[Windows.Forms.FolderBrowserDialog]::new()
-    try{
-        $dialog.Description=$Description;$dialog.ShowNewFolderButton=$false
-        if($dialog.ShowDialog() -eq [Windows.Forms.DialogResult]::OK){return $dialog.SelectedPath}
-    }finally{$dialog.Dispose()}
-}
 . (Join-Path $PSScriptRoot 'worker-progress.ps1')
 $controller=New-BcCurrentComparisonController
 try{
     do{
-        $a=Select-BcFolder 'Selecione o repositório A. Somente leitura.'
-        if(-not $a){break}
-        $b=Select-BcFolder 'Selecione o repositório B. Somente leitura.'
-        if(-not $b){break}
-        $choice=[Windows.MessageBox]::Show('Usar arquivo temporário em diretório separado? Sim: selecionar workspace (padrão 1 GiB). Não: RAM (padrão 64 MiB). Limites configurados ou explícitos do comando prevalecem.','Armazenamento experimental','YesNoCancel','Question')
-        if($choice -eq [Windows.MessageBoxResult]::Cancel){break}
-        $params=@{Controller=$controller;A=$a;B=$b;RetainDiagnosticPartial=$true}
+        $selection=Show-BcDirectorySelection -Mode Compare -Limits $limits
+        if($null -eq $selection){break}
+        $params=@{Controller=$controller;RetainDiagnosticPartial=$true}
         foreach($key in $limits.Keys){$params[$key]=$limits[$key]}
-        if($choice -eq [Windows.MessageBoxResult]::Yes){
-            $dest=Select-BcFolder 'Selecione um diretório existente fora de A e B para o workspace.'
-            if(-not $dest){break};$params.WorkspaceDirectory=$dest
-        }
+        foreach($key in $selection.Keys){$params[$key]=$selection[$key]}
         $attempt=Show-BcWorkerProgress (Start-BcComparisonWorker @params)
         if($attempt.replaced){
             Show-BcComparisonViewer $controller.current

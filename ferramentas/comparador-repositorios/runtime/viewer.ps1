@@ -3,6 +3,7 @@
 . (Join-Path $PSScriptRoot 'bundle-export.ps1')
 . (Join-Path $PSScriptRoot 'comparison-worker.ps1')
 . (Join-Path $PSScriptRoot 'worker-progress.ps1')
+. (Join-Path $PSScriptRoot 'directory-selection.ps1')
 function Show-BcComparisonViewer {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Session,[scriptblock]$EngineeringInteractionTest)
@@ -232,14 +233,9 @@ function Show-BcComparisonViewer {
         if($diagnosticOnly){return}
         # Explicit destination and warning; never automatic or inside a source.
         try{
-            if([Windows.MessageBox]::Show('O ZIP pode conter dados internos. Exportar a sessão atual para um diretório local separado?','Exportação experimental','YesNo','Warning') -ne [Windows.MessageBoxResult]::Yes){return}
-            Add-Type -AssemblyName System.Windows.Forms
-            $dialog=[Windows.Forms.FolderBrowserDialog]::new()
-            try{
-                $dialog.Description='Selecione destino existente fora de A e B.';$dialog.ShowNewFolderButton=$false
-                if($dialog.ShowDialog() -ne [Windows.Forms.DialogResult]::OK){return}
-                $dest=$dialog.SelectedPath
-            }finally{$dialog.Dispose()}
+            $selection=Show-BcDirectorySelection -Mode Export -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window
+            if($null -eq $selection){return}
+            $dest=$selection.Directory
             $controls.Export.IsEnabled=$false
             $worker=Start-BcExportWorker -Session $Session -Directory $dest
             $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...' -Owner $window

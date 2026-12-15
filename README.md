@@ -137,3 +137,5 @@ A documentação operacional detalhada está no portal. Para desenvolvimento e m
 
 A certificação automatizada usa dados sintéticos; a homologação funcional em ambientes corporativos é independente.
 
+
+A seleção gráfica do comparador aceita digitar ou colar caminhos de A/B, pasta temporária e destino do resultado, com Procurar opcional e validação antes da execução. Consulte o manual.

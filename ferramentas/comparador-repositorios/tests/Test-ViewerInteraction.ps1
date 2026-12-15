@@ -10,6 +10,50 @@ $session=$null
 try{
     $a=Join-Path $root 'A';$b=Join-Path $root 'B'
     foreach($dir in @($a,$b)){[void][IO.Directory]::CreateDirectory($dir)}
+    # Same path input and submit handlers as the modal UI; no real clipboard access.
+    $workspace=Join-Path $root 'Pasta temporaria com espacos'
+    $output=Join-Path $root 'Resultado com espacos'
+    foreach($dir in @($workspace,$output)){[void][IO.Directory]::CreateDirectory($dir)}
+    $selection=Show-BcDirectorySelection -Mode Compare -EngineeringInteractionTest {
+        param($window,$controls,$state)
+        Assert-True ($controls.PathA -is [Windows.Controls.TextBox] -and -not $controls.PathA.IsReadOnly -and -not $controls.PathB.IsReadOnly -and -not $controls.PathDestination.IsReadOnly) 'All paths editable'
+        Assert-True ($controls.Disk.IsChecked -and $controls.Destination.IsEnabled) 'Temporary file suggested; explicit workspace required'
+        $controls.PathA.Text='"'+$a+'"'
+        $controls.PathB.Text=$b
+        $controls.PathDestination.Text=$a
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($null -eq $state.selection -and $controls.Validation.Text.Contains('recusada')) 'Workspace overlap rejected without closing'
+        $controls.PathDestination.Text='"'+$workspace+'"'
+        $controls.PathB.Text='relative'
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($null -eq $state.selection -and $controls.Validation.Text.Contains('Repositório B') -and $controls.PathA.Text -ceq ('"'+$a+'"')) 'Invalid literal B rejected; preserve other fields'
+        $controls.PathB.Text=$b
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($state.selection.WorkspaceDirectory -ceq $workspace -and $state.selection.A -ceq $a -and $state.selection.B -ceq $b -and -not $controls.Validation.Text) 'Quoted path accepted literally'
+        $controls.Ram.IsChecked=$true
+        Assert-True (-not $controls.Destination.IsEnabled) 'RAM disables workspace'
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($state.selection -and -not $state.selection.ContainsKey('WorkspaceDirectory')) 'RAM ignores disabled workspace'
+        $controls.Disk.IsChecked=$true
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }
+    Assert-True ($selection.WorkspaceDirectory -ceq $workspace -and $selection.A -ceq $a -and $selection.B -ceq $b) 'Compare input result'
+    $selection=Show-BcDirectorySelection -Mode Export -RootA $a -RootB $b -EngineeringInteractionTest {
+        param($window,$controls,$state)
+        Assert-True ($controls.Sources.Visibility -eq [Windows.Visibility]::Collapsed -and $controls.Accept.Content -ceq 'Exportar ZIP') 'Export reuses input without A/B controls'
+        $controls.PathDestination.Text=$root
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($null -eq $state.selection -and $controls.Validation.Text.Contains('recusada')) 'Export ancestor of sources blocked'
+        $controls.PathDestination.Text=$output
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }
+    Assert-True ($selection.Directory -ceq $output) 'Export destination accepted'
+    $selection=Show-BcDirectorySelection -Mode Compare -EngineeringInteractionTest {
+        param($window,$controls,$state)
+        $controls.Cancel.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }
+    Assert-True ($null -eq $selection -and @(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0 -and @(Get-ChildItem -LiteralPath $output -Force).Count -eq 0) 'Cancel and selection never create files'
+    Write-Host 'PASS WPF editable comparison and export paths, quotes, validation, storage and cancel'
     $prefix=-join @(1..12|ForEach-Object {"common-$_"+[char]10})
     $suffix=-join @(13..24|ForEach-Object {"common-$_"+[char]10})
     [IO.File]::WriteAllText((Join-Path $a 'sample.skye'),($prefix+'before'+[char]10+$suffix))
