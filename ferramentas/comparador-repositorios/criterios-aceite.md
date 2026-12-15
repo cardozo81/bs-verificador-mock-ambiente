@@ -58,3 +58,7 @@ Apenas arquivos nos dois lados com caminho relativo integral ordinalmente igual 
 ## Seleção gráfica de diretórios
 
 Gate de entrada 49607895345 verde no SHA 688f5630. O seletor WPF compartilhado agrega A/B e armazenamento; destino de exportação usa o mesmo componente. Campos editáveis, caminhos absolutos locais existentes, aspas externas de Copiar como caminho, seleção nativa opcional, erro inline sem apagar campos, RAM desabilita workspace, cancelamento sem escrita. Test-ViewerInteraction cobre os handlers com fixtures, incluindo sobreposição, caminho relativo, aspas, alternância e cancelamento. Gate do novo HEAD e homologação visual/clipboard pendentes. Nenhuma mudança de motor ou de persistência; investigação de performance segue separada.
+
+## Incremento de desempenho — gate do novo HEAD obrigatório
+
+Gate de entrada 49609980210 verde. XML nativo, leitura ZIP limitada, inventário UUID literal independente, tipos heterogêneos e fila adaptativa com ordem determinística implementados como candidato. Test-Packages e Test-ConcurrentObservation verificam JSON por registro, revalidação, exportação, cancelamento, quota e mutação. Se hardware não admitir mais de um trabalho em voo, equivalência concorrente permanece sem evidência. Conferir conclusão dos três checks do SHA exato. Relações semânticas de UUID, inventário integral de nós para caminho comum além do diff, granularidade separada de SHA/CRC/compressores e revalidação concorrente permanecem residuais. Não afirmar ganhos sem benchmark representativo.

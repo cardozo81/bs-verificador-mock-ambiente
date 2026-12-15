@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Security.Cryptography;
+using System.Threading;
 namespace CentralBC.Comparator {
     public sealed class ZipRecord {
         public string Name { get; internal set; }
@@ -122,6 +123,34 @@ namespace CentralBC.Comparator {
             uint c=0xffffffffU;
             foreach(byte b in bytes) c=Table[(int)((c^b)&255)]^(c>>8);
             return c^0xffffffffU;
+        }
+        // Caller owns the entry stream. Declared length is verified, never used as equality evidence.
+        public sealed class VerifiedEntry {
+            public byte[] bytes {get;internal set;}
+            public long size {get;internal set;}
+            public string sha256 {get;internal set;}
+        }
+        public static VerifiedEntry ReadEntry(Stream source,ZipRecord record,int maxEntryBytes,CancellationToken token) {
+            if(source==null||record==null||record.Length<0||record.Length>maxEntryBytes||record.Length>Int32.MaxValue)
+                throw new InvalidDataException("ZIP entry exceeds byte limit.");
+            byte[] data=new byte[(int)record.Length];
+            uint crc=0xffffffffU;
+            using(var sha=SHA256.Create()) {
+                int offset=0;
+                while(offset<data.Length) {
+                    token.ThrowIfCancellationRequested();
+                    int n=source.Read(data,offset,Math.Min(65536,data.Length-offset));
+                    if(n<=0)throw new InvalidDataException("ZIP entry length or CRC-32 mismatch.");
+                    for(int i=offset;i<offset+n;i++)crc=Table[(int)((crc^data[i])&255)]^(crc>>8);
+                    sha.TransformBlock(data,offset,n,data,offset);
+                    offset+=n;
+                }
+                token.ThrowIfCancellationRequested();
+                if(source.ReadByte()!=-1||(crc^0xffffffffU)!=record.Crc32)
+                    throw new InvalidDataException("ZIP entry length or CRC-32 mismatch.");
+                sha.TransformFinalBlock(new byte[0],0,0);
+                return new VerifiedEntry{bytes=data,size=data.LongLength,sha256=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant()};
+            }
         }
         public static string Sha256(byte[] bytes) {
             using(SHA256 sha=SHA256.Create())

@@ -297,7 +297,7 @@ function Show-BcComparisonViewer {
                 $view=Get-BcPresentationDetail $Session $row.Id
                 $controls.Selected.Text=$row.Path;$controls.Raw.Text=$view.json
                 $controls.Overview.Text=$view.overview.summary
-                if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure){$controls.Structure.Text=Format-BcXmlEvidence $view.detail;$controls.StructureTab.Visibility='Visible'}
+                if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure -or $null -ne $view.detail.package.definitionA.inventory -or $null -ne $view.detail.package.definitionB.inventory){$controls.Structure.Text=Format-BcXmlEvidence $view.detail;$controls.StructureTab.Visibility='Visible'}
                 $controls.Members.ItemsSource=@($view.overview.entries|Select-Object *,@{Name='roleLabel';Expression={Get-BcPresentationLabel $_.role}},@{Name='conditionLabel';Expression={Get-BcPresentationLabel $_.condition}})
                 if($null -ne $view.detail.package){$controls.MembersTab.Visibility='Visible'}
                 $controls.Sections.ItemsSource=@($view.diffSections)

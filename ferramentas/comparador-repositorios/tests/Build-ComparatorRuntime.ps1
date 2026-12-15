@@ -18,7 +18,9 @@ $scripts=@(foreach($script in @(Get-BcRuntimeScriptInventory)){
     [pscustomobject]@{path=$script.path;sha256=(Get-FileHash -LiteralPath $script.fullName -Algorithm SHA256).Hash.ToLowerInvariant()}
 })
 $dll=Join-Path $target.item.FullName 'comparator.dll'
-Add-Type -Path @($files.FullName) -OutputAssembly $dll -ErrorAction Stop
+. (Join-Path $runtime 'compiler-options.ps1')
+$compilerOptions=Get-BcRuntimeCompilerOptions
+Add-Type @compilerOptions -Path @($files.FullName) -OutputAssembly $dll -ErrorAction Stop
 foreach($source in $sources){
     if((Get-FileHash -LiteralPath (Join-Path $runtime $source.name) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $source.sha256){throw 'Source changed during build.'}
 }

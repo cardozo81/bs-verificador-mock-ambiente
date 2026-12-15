@@ -1,7 +1,8 @@
 # Experimental streaming observation contract. Not the public CLI or a workspace.
 # Caller MUST treat each pair as provisional until Final, and discard on cancellation,
 # interruption, partial coverage or changed roots. No writes and no cache.
-. (Join-Path $PSScriptRoot 'compare-package.ps1')
+. (Join-Path $PSScriptRoot 'pair-observation.ps1')
+. (Join-Path $PSScriptRoot 'pair-scheduler.ps1')
 function Invoke-BcRepositoryObservation {
     [CmdletBinding()]
     param(
@@ -11,6 +12,7 @@ function Invoke-BcRepositoryObservation {
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
         [ValidateRange(1,16000000)][long]$MaxCells=4000000,
+        [ValidateRange(1,8)][int]$MaxWorkers=1,
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress
     )
@@ -30,6 +32,7 @@ function Invoke-BcRepositoryObservation {
     $inventoryMs=$clock.Elapsed.TotalMilliseconds
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
+    $workerLimit=[Math]::Min([Math]::Max(1,$plan.Length),[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,$MaxCaptureBytes))
     $loadedAssembly=[CentralBC.Comparator.ExactText].Assembly
     $runtimeIdentity=[pscustomobject]@{assembly=$loadedAssembly.FullName;moduleVersionId=$loadedAssembly.ManifestModule.ModuleVersionId.ToString();clrVersion=[Environment]::Version.ToString();processArchitecture=$env:PROCESSOR_ARCHITECTURE;identityPolicy='ObservedLoadedAssemblyNotSignature'}
     $pinned=[AppDomain]::CurrentDomain.GetData('BC.Comparator.PinnedRuntime.'+$runtimeIdentity.moduleVersionId)
@@ -38,62 +41,65 @@ function Invoke-BcRepositoryObservation {
         $runtimeIdentity|Add-Member -NotePropertyName assemblySha256 -NotePropertyValue $pinned[1]
         $runtimeIdentity.identityPolicy='PinnedAssemblyBytesObservedNotSignature'
     }
-    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells};coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalAdaptiveMemoryAdmission';coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $processed=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     $lastProgressMs=-1000
-    foreach($item in $plan){
-        if($CancellationToken.IsCancellationRequested){break}
-        if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250)){
-            Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status "$processed / $($plan.Length)" -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
-            $lastProgressMs=$clock.ElapsedMilliseconds
+    # Inclusive groups are labelled explicitly; no clocks enter Pair evidence.
+    # Only bounded in-flight results can exist. Persistence remains in the caller,
+    # in the exact ordinal plan order, with no timing information in Pair evidence.
+    $stageTimings=New-BcPairStageTimings
+    $pool=$null;$linked=$null;$peakInFlight=0;$next=0
+    $pending=New-Object 'System.Collections.Generic.Queue[object]'
+    try{
+        if($workerLimit -gt 1){
+            $linked=[Threading.CancellationTokenSource]::CreateLinkedTokenSource($CancellationToken,[Threading.CancellationToken]::None)
+            $pool=[RunspaceFactory]::CreateRunspacePool(1,$workerLimit)
+            $pool.Open()
         }
-        $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null
-        if($item.Condition -ceq 'PairedFile'){
-            $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
+        for($index=0;$index -lt $plan.Length;$index++){
             if($CancellationToken.IsCancellationRequested){break}
-            try{
-                $evidence=[CentralBC.Comparator.PairCoordinator]::CompareCaptured($captured,$MaxCaptureBytes,$MaxLines,$MaxCells,$CancellationToken)
-            }catch{
+            if($null -ne $pool){
+                # Recheck current free RAM before refilling. Existing work drains
+                # in order if memory pressure reduces the permitted queue.
+                $limit=[Math]::Min($workerLimit,[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,$MaxCaptureBytes))
+                while($next -lt $plan.Length -and $pending.Count -lt $limit -and -not $CancellationToken.IsCancellationRequested){
+                    $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token
+                    $pending.Enqueue($task);$next++
+                    $peakInFlight=[Math]::Max($peakInFlight,$pending.Count)
+                }
                 if($CancellationToken.IsCancellationRequested){break}
-                throw
-            }
-            if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
-                $internal=Compare-BcCapturedPackage -Captured $captured -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken
-            }
-            if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath)){
-                $xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes
-            }
-            if($CancellationToken.IsCancellationRequested){break}
-            if($evidence.BinaryStatus -cne 'Inconclusive'){
-                $observed.Add([pscustomobject]@{path=$evidence.RelativePath;side='A';sha256=$evidence.Sha256A;metadata=$item.A[0]})
-                $observed.Add([pscustomobject]@{path=$evidence.RelativePath;side='B';sha256=$evidence.Sha256B;metadata=$item.B[0]})
-                $pairedObserved++
-            }
-            $captured=$null
-            if($evidence.BinaryStatus -ceq 'Inconclusive' -or $evidence.TextStatus -ceq 'Inconclusive' -or
-               ($null -ne $internal -and $internal.status -cne 'ObservedInternalBytes') -or
-               ($null -ne $xml -and $xml.status -ceq 'Inconclusive') -or
-               ($null -ne $evidence.Diff -and $evidence.Diff.InlineStatus -ceq 'Inconclusive')){$inconclusive++}
-        }elseif($item.Condition -cin @('OnlyA','OnlyB','TypeConflict')){
-            $side=if($item.Condition -ceq 'OnlyA' -or ($item.Condition -ceq 'TypeConflict' -and $item.A[0].Kind -ceq 'File')){'A'}else{'B'}
-            $inventory=if($side -ceq 'A'){$ia}else{$ib}
-            $entry=if($side -ceq 'A'){$item.A[0]}else{$item.B[0]}
-            if($entry.Kind -ceq 'File'){
-                $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),0,$false,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
+                $task=$pending.Dequeue()
+                $result=Receive-BcPlanItemTask $task $linked.Token
                 if($CancellationToken.IsCancellationRequested){break}
-                $ok=$read.Status -ceq 'Observed' -and [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($entry,$read.ObservedMetadata)
-                $exclusive=[pscustomobject]@{side=$side;path=$entry.RelativePath;contentKind=[CentralBC.Comparator.ContentPolicy]::Kind($entry.RelativePath);status=$(if($ok){'Observed'}else{'Inconclusive'});sha256=$(if($ok){$read.Sha256});size=$(if($ok){$read.Size});diagnostic=$(if(-not $ok){'Exclusive file not stable: '+$read.Diagnostic})}
-                if($ok){
-                    $observed.Add([pscustomobject]@{path=$entry.RelativePath;side=$side;sha256=$read.Sha256;metadata=$entry})
-                    if($item.Condition -ceq 'TypeConflict'){$conflictObserved++}else{$exclusiveObserved++}
-                }else{$inconclusive++}
-                if($item.Condition -ceq 'TypeConflict'){$conflict=$exclusive;$exclusive=$null}
+                foreach($key in $result.stageTimings.Keys){$stageTimings[$key]+=$result.stageTimings[$key]}
+            }else{
+                $peakInFlight=1
+                $result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings
+                if($CancellationToken.IsCancellationRequested){break}
             }
-        }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
-        [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict}
-        $processed++
+            if($null -eq $result -or $null -eq $result.pair){throw 'Missing observation for planned item.'}
+            foreach($entry in $result.observed){$observed.Add($entry)}
+            $pairedObserved+=$result.pairedObserved;$exclusiveObserved+=$result.exclusiveObserved
+            $conflictObserved+=$result.conflictObserved;$inconclusive+=$result.inconclusive
+            $result.pair
+            $processed++
+            $result=$null
+            if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250)){
+                Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status "$processed / $($plan.Length) | limite inicial de workers: $workerLimit" -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
+                $lastProgressMs=$clock.ElapsedMilliseconds
+            }
+        }
+    }finally{
+        if($null -ne $linked){$linked.Cancel()}
+        # A failed consumer (including quota) also drains outstanding workers.
+        while($pending.Count -gt 0){
+            $task=$pending.Dequeue()
+            try{[void]$task.powerShell.EndInvoke($task.async)}catch{}finally{$task.powerShell.Dispose()}
+        }
+        if($null -ne $pool){$pool.Dispose()}
+        if($null -ne $linked){$linked.Dispose()}
     }
     if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status "$processed / $($plan.Length)" -Completed}
     if($CancellationToken.IsCancellationRequested){
@@ -134,7 +140,7 @@ function Invoke-BcRepositoryObservation {
         contractVersion=1;event='Final';status=$status;publishable=$false
         revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedConflictFiles=$conflictObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
-        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd}
+        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
         limitation='Experimental observation only. Final observed-file hashes and inventory metadata are sequential observations, not an atomic snapshot.'
     }
 }

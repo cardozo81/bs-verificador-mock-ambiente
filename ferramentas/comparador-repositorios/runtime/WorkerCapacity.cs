@@ -1,0 +1,34 @@
+// Windows physical-memory observation for conservative bounded admission.
+// A failed observation permits only one worker; this is not a RAM guarantee.
+using System;
+using System.Runtime.InteropServices;
+namespace CentralBC.Comparator {
+    public static class WorkerCapacity {
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MemoryStatus {
+            public uint Length, MemoryLoad;
+            public ulong TotalPhys, AvailPhys, TotalPageFile, AvailPageFile,
+                         TotalVirtual, AvailVirtual, AvailExtendedVirtual;
+        }
+        [DllImport("kernel32.dll", SetLastError=true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
+        public static long AvailablePhysicalBytes() {
+            try {
+                var m=new MemoryStatus();m.Length=(uint)Marshal.SizeOf(typeof(MemoryStatus));
+                if(!GlobalMemoryStatusEx(ref m))return -1;
+                return m.AvailPhys>long.MaxValue?long.MaxValue:(long)m.AvailPhys;
+            }catch(DllNotFoundException){return -1;}catch(EntryPointNotFoundException){return -1;}
+        }
+        public static int Recommend(int requested,int maxCaptureBytes) {
+            if(requested<1||requested>8||maxCaptureBytes<1)throw new ArgumentOutOfRangeException();
+            if(requested==1)return 1;
+            long available=AvailablePhysicalBytes();
+            // Reserve 1 GiB for process/OS/store, estimate at least 768 MiB per
+            // concurrent task including decompression/DOM/diff object expansion.
+            long perWorker=Math.Max(768L*1024*1024,8L*maxCaptureBytes+512L*1024*1024);
+            long byRam=Math.Max(1,(available-1024L*1024*1024)/perWorker);
+            return (int)Math.Min(Math.Min(requested,Math.Max(1,Environment.ProcessorCount-1)),byRam);
+        }
+    }
+}

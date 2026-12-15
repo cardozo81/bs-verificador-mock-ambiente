@@ -1,0 +1,29 @@
+# Only the observation coordinator owns the pool and the ordered bounded queue.
+# Workers receive trusted functions, immutable inventory/plan inputs and the token.
+function Start-BcPlanItemTask {
+    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token)
+    $ps=[PowerShell]::Create()
+    try{
+        $ps.RunspacePool=$Pool
+        $command=@'
+param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token)
+$ErrorActionPreference='Stop'
+if(-not (Test-Path Function:\Get-BcPlanItemObservation)){. $engine}
+Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token
+'@
+        [void]$ps.AddScript($command,$false)
+        foreach($arg in @($Engine,$A,$B,$Item,$MaxCaptureBytes,$MaxLines,$MaxCells,$Token)){[void]$ps.AddArgument($arg)}
+        $async=$ps.BeginInvoke()
+        [pscustomobject]@{powerShell=$ps;async=$async}
+    }catch{$ps.Dispose();throw}
+}
+function Receive-BcPlanItemTask {
+    param($Task,[Threading.CancellationToken]$Token)
+    try{
+        $result=$Task.powerShell.EndInvoke($Task.async)
+        if($Task.powerShell.Streams.Error.Count -gt 0){throw $Task.powerShell.Streams.Error[0]}
+        if($Token.IsCancellationRequested){return}
+        if($result.Count -ne 1 -or $null -eq $result[0].pair){throw 'Invalid plan item worker result.'}
+        return $result[0]
+    }finally{$Task.powerShell.Dispose()}
+}

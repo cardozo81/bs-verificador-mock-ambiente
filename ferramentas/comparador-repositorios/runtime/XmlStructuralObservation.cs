@@ -1,0 +1,160 @@
+// Native structural observation of the DOM already obtained by the secure reader.
+// No XML parsing, I/O, business-type filters or inferred semantic alignment.
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Xml;
+namespace CentralBC.Comparator {
+    public sealed class XmlObservedNode {
+        public string nodeType {get;internal set;}
+        public string name {get;internal set;}
+        public string namespaceUri {get;internal set;}
+        public string value {get;internal set;}
+    }
+    public sealed class XmlObservedDifference {
+        public string position {get;internal set;}
+        public string condition {get;internal set;}
+        public XmlObservedNode A {get;internal set;}
+        public XmlObservedNode B {get;internal set;}
+    }
+    public sealed class XmlInventoryRecord {
+        public string position {get;internal set;}
+        public XmlObservedNode node {get;internal set;}
+    }
+    public sealed class XmlObservedComment {
+        public string position {get;internal set;}
+        public string value {get;internal set;}
+    }
+    public sealed class UuidOccurrence {
+        public string position {get;internal set;}
+        public string ownerPosition {get;internal set;}
+        public string name {get;internal set;}
+        public string namespaceUri {get;internal set;}
+        public string value {get;internal set;}
+        public string kind {get;internal set;}
+        public int declarationCount {get;internal set;}
+        public string uniqueDeclarationPosition {get;internal set;}
+        public string resolution {get;internal set;}
+    }
+    public sealed class DefinitionInventory {
+        public string status {get;internal set;}
+        public string rootName {get;internal set;}
+        public int nodeCount {get;internal set;}
+        public int elementCount {get;internal set;}
+        public int attributeCount {get;internal set;}
+        public int commentCount {get;internal set;}
+        public UuidOccurrence[] uuidDeclarations {get;internal set;}
+        public UuidOccurrence[] uuidReferences {get;internal set;}
+        public string limitation {get;internal set;}
+    }
+    public sealed class XmlObservedTree {
+        public Dictionary<string,XmlObservedNode> Nodes {get;internal set;}
+        public XmlObservedComment[] Comments {get;internal set;}
+        public DefinitionInventory Inventory {get;internal set;}
+    }
+    public static class XmlStructuralObservation {
+        private static XmlObservedNode Record(XmlNode n) {
+            return new XmlObservedNode{nodeType=n.NodeType.ToString(),name=n.Name,namespaceUri=n.NamespaceURI,value=n.Value};
+        }
+        private static string Number(int n) {return n.ToString(CultureInfo.InvariantCulture);}
+        private static bool NamedUuid(string name) {
+            return name.EndsWith("UUID",StringComparison.OrdinalIgnoreCase);
+        }
+        private static void AddUuid(List<UuidOccurrence> list,XmlNode n,string path,string owner,string value) {
+            if(!NamedUuid(n.LocalName))return;
+            list.Add(new UuidOccurrence{position=path,ownerPosition=owner,name=n.Name,namespaceUri=n.NamespaceURI,
+                value=value,kind=String.Equals(n.LocalName,"UUID",StringComparison.OrdinalIgnoreCase)?"DeclarationCandidate":"ReferenceCandidate"});
+        }
+        private static bool ScalarElement(XmlNode node) {
+            // Do not flatten nested markup into an invented reference.
+            foreach(XmlNode child in node.ChildNodes)
+                if(child.NodeType!=XmlNodeType.Text && child.NodeType!=XmlNodeType.CDATA &&
+                   child.NodeType!=XmlNodeType.Whitespace && child.NodeType!=XmlNodeType.SignificantWhitespace)return false;
+            return true;
+        }
+        private static void Visit(XmlNode node,string path,string owner,int depth,int maxNodes,int maxDepth,
+            bool inventory,Dictionary<string,XmlObservedNode> nodes,List<XmlObservedComment> comments,
+            List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            if(depth>maxDepth||nodes.Count>=maxNodes)throw new InvalidOperationException("XML structure limit exceeded.");
+            nodes.Add(path,Record(node));
+            if(node.NodeType==XmlNodeType.Comment)comments.Add(new XmlObservedComment{position=path,value=node.Value});
+            if(node.NodeType==XmlNodeType.Element) {
+                summary.elementCount++;
+                if(inventory&&NamedUuid(node.LocalName)&&ScalarElement(node))
+                    AddUuid(occurrences,node,path,owner,node.InnerText);
+                foreach(XmlAttribute attr in node.Attributes) {
+                    if(nodes.Count>=maxNodes)throw new InvalidOperationException("XML structure limit exceeded.");
+                    string key=path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
+                    nodes.Add(key,Record(attr));summary.attributeCount++;
+                    if(inventory&&attr.NamespaceURI!="http://www.w3.org/2000/xmlns/")AddUuid(occurrences,attr,key,path,attr.Value);
+                }
+            }
+            int i=0;
+            // Linked-list traversal avoids indexed ChildNodes enumeration cost.
+            for(XmlNode child=node.FirstChild;child!=null;child=child.NextSibling)
+                Visit(child,path+Number(++i)+"/",path,depth+1,maxNodes,maxDepth,inventory,nodes,comments,occurrences,summary,token);
+        }
+        public static XmlObservedTree Observe(XmlDocument document,int maxNodes,int maxDepth,bool inventory,CancellationToken token) {
+            if(document==null||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
+            var nodes=new Dictionary<string,XmlObservedNode>(StringComparer.Ordinal);
+            var comments=new List<XmlObservedComment>();
+            var occurrences=new List<UuidOccurrence>();
+            var summary=new DefinitionInventory{status="ObservedLiteralInventory",rootName=document.DocumentElement==null?null:document.DocumentElement.Name,
+                limitation="UUID-named scalar fields only; declaration/reference candidates by field name and ordinal literal value, not semantic validation or file pairing."};
+            Visit(document,"/",null,0,maxNodes,maxDepth,inventory,nodes,comments,occurrences,summary,token);
+            comments.Sort(delegate(XmlObservedComment x,XmlObservedComment y){return StringComparer.Ordinal.Compare(x.position,y.position);});
+            summary.nodeCount=nodes.Count;summary.commentCount=comments.Count;
+            if(inventory) {
+                var declarations=new List<UuidOccurrence>();var references=new List<UuidOccurrence>();
+                var counts=new Dictionary<string,int>(StringComparer.Ordinal);
+                var first=new Dictionary<string,string>(StringComparer.Ordinal);
+                foreach(var item in occurrences) {
+                    token.ThrowIfCancellationRequested();
+                    if(item.kind=="DeclarationCandidate") {
+                        declarations.Add(item);
+                        if(!String.IsNullOrWhiteSpace(item.value)){int n;counts.TryGetValue(item.value,out n);counts[item.value]=n+1;if(n==0)first.Add(item.value,item.position);}
+                    }else references.Add(item);
+                }
+                foreach(var item in occurrences) {
+                    token.ThrowIfCancellationRequested();
+                    int n=0;
+                    if(!String.IsNullOrWhiteSpace(item.value))counts.TryGetValue(item.value,out n);
+                    item.declarationCount=n;
+                    if(n==1)item.uniqueDeclarationPosition=first[item.value];
+                    item.resolution=String.IsNullOrWhiteSpace(item.value)?"Empty":n==0?"Missing":n==1?"Unique":"Ambiguous";
+                }
+                Comparison<UuidOccurrence> order=delegate(UuidOccurrence a,UuidOccurrence b){return StringComparer.Ordinal.Compare(a.position,b.position);};
+                declarations.Sort(order);references.Sort(order);
+                summary.uuidDeclarations=declarations.ToArray();summary.uuidReferences=references.ToArray();
+            }
+            return new XmlObservedTree{Nodes=nodes,Comments=comments.ToArray(),Inventory=inventory?summary:null};
+        }
+        private static bool Equal(XmlObservedNode a,XmlObservedNode b) {
+            return a.nodeType==b.nodeType && a.name==b.name && a.namespaceUri==b.namespaceUri &&
+                String.Equals(a.value,b.value,StringComparison.Ordinal);
+        }
+        public static XmlInventoryRecord[] InventoryNodes(XmlObservedTree tree,CancellationToken token) {
+            if(tree==null)throw new ArgumentNullException("tree");
+            var keys=new List<string>(tree.Nodes.Keys);keys.Sort(StringComparer.Ordinal);
+            var records=new List<XmlInventoryRecord>(keys.Count);
+            foreach(string key in keys){token.ThrowIfCancellationRequested();records.Add(new XmlInventoryRecord{position=key,node=tree.Nodes[key]});}
+            return records.ToArray();
+        }
+        public static XmlObservedDifference[] Compare(XmlObservedTree a,XmlObservedTree b,CancellationToken token) {
+            if(a==null||b==null)throw new ArgumentNullException("tree");
+            if(Object.ReferenceEquals(a,b))return new XmlObservedDifference[0];
+            var all=new HashSet<string>(a.Nodes.Keys,StringComparer.Ordinal);all.UnionWith(b.Nodes.Keys);
+            var keys=new List<string>(all);keys.Sort(StringComparer.Ordinal);
+            var result=new List<XmlObservedDifference>();
+            foreach(string key in keys) {
+                token.ThrowIfCancellationRequested();
+                XmlObservedNode x,y;a.Nodes.TryGetValue(key,out x);b.Nodes.TryGetValue(key,out y);
+                if(x!=null&&y!=null&&Equal(x,y))continue;
+                result.Add(new XmlObservedDifference{position=key,condition=x==null?"OnlyB":y==null?"OnlyA":"Different",A=x,B=y});
+            }
+            return result.ToArray();
+        }
+    }
+}

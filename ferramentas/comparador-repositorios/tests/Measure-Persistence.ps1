@@ -7,7 +7,9 @@ param([ValidateRange(1,100000)][int]$Records=6150,
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
 if(-not ('CentralBC.Comparator.IndexedEvidenceStore' -as [type])){
-    Add-Type -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
+    . (Join-Path $runtime 'compiler-options.ps1')
+    $compilerOptions=Get-BcRuntimeCompilerOptions
+    Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 }
 $sqliteVersion=$null
 if($IncludeSqlite){

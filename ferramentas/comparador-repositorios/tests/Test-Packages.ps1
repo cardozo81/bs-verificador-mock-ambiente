@@ -1,6 +1,8 @@
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
-Add-Type -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
+. (Join-Path $runtime 'compiler-options.ps1')
+$compilerOptions=Get-BcRuntimeCompilerOptions
+Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 . (Join-Path $runtime 'compare-package.ps1')
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 function New-FixtureZip([string]$Path,[object[]]$Entries,[int]$Day=1){
@@ -65,6 +67,24 @@ try{
     Assert-True ($hist.historyA.status -ceq 'ObservedKnownFields' -and $hist.historyA.records.Count -eq 2) 'All known Entry records, no mock filter'
     Assert-True ($hist.historyA.records[0].newValue -ceq '' -and $hist.historyA.records[1].property -ceq 'Other' -and $hist.historyB.records[1].newValue -ceq 'B') 'Empty literal and independent properties'
     Assert-True (@($hist.historyA.records[1].attributes|Where-Object {$_.name -ceq 'Unknown' -and $_.value -ceq 'literal'}).Count -eq 1) 'Unknown attributes retained without invented semantics'
+    # Same physical ZIP may contain distinct Definition types and subtypes.
+    $uuid='11111111-2222-3333-4444-555555555555'
+    $mixedA='<Product name="SyntheticA" modelType="api"><Item><UUID>'+$uuid+'</UUID></Item><Reference TargetUUID="'+$uuid+'"/><TargetUUID>external-id</TargetUUID><!--A--></Product>'
+    $mixedB='<Product name="SyntheticB" modelType="process" subModelType="other"><Item><UUID>'+$uuid+'</UUID></Item><Other><UUID>'+$uuid+'</UUID></Other><Reference TargetUUID="'+$uuid+'"/><!--B--></Product>'
+    New-FixtureZip (Join-Path $a 'mixed-type.zip') @((Entry 'Definition_Synthetic.xml' $mixedA))
+    New-FixtureZip (Join-Path $b 'mixed-type.zip') @((Entry 'Definition_Synthetic.xml' $mixedB))
+    $mixed=Compare-Fixture 'mixed-type.zip'
+    Assert-True ($mixed.status -ceq 'ObservedInternalBytes' -and $mixed.xmlStructure.status -ceq 'Different' -and $mixed.definitionA.metadata.modelType -ceq 'api' -and $mixed.definitionB.metadata.modelType -ceq 'process') 'Different model types are valid, not errors'
+    $invA=$mixed.definitionA.inventory;$invB=$mixed.definitionB.inventory
+    Assert-True ($invA.uuidDeclarations.Count -eq 1 -and $invA.uuidReferences.Count -eq 2 -and $invB.uuidDeclarations.Count -eq 2 -and $invB.uuidReferences.Count -eq 1) 'Independent literal UUID inventories'
+    Assert-True (@($invA.uuidReferences|Where-Object {$_.resolution -ceq 'Unique' -and $_.value -ceq $uuid}).Count -eq 1 -and @($invA.uuidReferences|Where-Object {$_.resolution -ceq 'Missing'}).Count -eq 1 -and $invB.uuidReferences[0].resolution -ceq 'Ambiguous') 'Reference resolution does not guess or invalidate mixed types'
+    New-FixtureZip (Join-Path $a 'different-entry.zip') @((Entry 'Definition_A.xml' $mixedA))
+    New-FixtureZip (Join-Path $b 'different-entry.zip') @((Entry 'Definition_B.xml' $mixedB))
+    $mixed=Compare-Fixture 'different-entry.zip'
+    Assert-True ($mixed.status -ceq 'ObservedInternalBytes' -and $null -eq $mixed.xmlStructure -and $mixed.definitionA.inventory.uuidDeclarations.Count -eq 1 -and $mixed.definitionB.inventory.uuidDeclarations.Count -eq 2) 'Different internal paths inventoried independently, never cross-paired'
+    Assert-True ($mixed.definitionA.independentNodes.Count -eq $mixed.definitionA.inventory.nodeCount -and $mixed.definitionB.independentNodes.Count -eq $mixed.definitionB.inventory.nodeCount) 'All observed nodes for independent Definition XML paths'
+    Assert-True (@($mixed.definitionA.independentNodes|Where-Object {$_.node.nodeType -ceq 'Comment' -and $_.node.value -ceq 'A'}).Count -eq 1) 'Independent literal comments'
+    Assert-True (@($mixed.definitionA.inventory.uuidReferences|Where-Object {$_.resolution -ceq 'Unique' -and $_.uniqueDeclarationPosition -ceq $mixed.definitionA.inventory.uuidDeclarations[0].position}).Count -eq 1) 'Unique literal declaration position'
     $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'
     $svgB=$svgA.Replace('width="1"','width="2"')
     New-FixtureZip (Join-Path $a 'images.zip') @((Entry 'asset.webp' 'A'),(Entry 'icon.svg' $svgA),(Entry 'only.png' 'raw'))

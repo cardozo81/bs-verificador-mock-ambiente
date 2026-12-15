@@ -142,7 +142,7 @@ function Export-BcComparisonBundleToStream {
                     [void]$body.Append('</ul>')
                 }
                 [void]$body.Append('<h2>Resumo da evidência</h2><pre>'+(ConvertTo-BcHtmlText $view.overview.summary)+'</pre>')
-                if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure){
+                if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure -or $null -ne $record.package.definitionA.inventory -or $null -ne $record.package.definitionB.inventory){
                     [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')
                 }
                 if($view.overview.entries.Count -gt 0){

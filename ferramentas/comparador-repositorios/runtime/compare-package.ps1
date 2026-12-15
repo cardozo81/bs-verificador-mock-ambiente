@@ -42,22 +42,16 @@ function Open-BcComparisonPackage {
     }
 }
 function Read-BcVerifiedPackageEntry {
-    param($Entry,[int]$MaxEntryBytes)
-    # Limit by the declared length as well as the configured per-entry cap.
-    $memory=Copy-BcEntryToMemory -Entry $Entry.entry -MaxBytes ([Math]::Max(1,[Math]::Min([long]$MaxEntryBytes,$Entry.record.Length)))
-    try{
-        [byte[]]$bytes=$memory.ToArray()
-        if($bytes.LongLength -ne $Entry.record.Length -or [CentralBC.Comparator.ZipIntegrity]::Crc($bytes) -ne $Entry.record.Crc32){
-            throw 'ZIP entry length or CRC-32 mismatch.'
-        }
-        [pscustomobject]@{bytes=$bytes;size=$bytes.LongLength;sha256=[CentralBC.Comparator.ZipIntegrity]::Sha256($bytes)}
-    }finally{$memory.Dispose()}
+    param($Entry,[int]$MaxEntryBytes,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    $stream=$Entry.entry.Open()
+    try{[CentralBC.Comparator.ZipIntegrity]::ReadEntry($stream,$Entry.record,$MaxEntryBytes,$CancellationToken)}
+    finally{$stream.Dispose()}
 }
 function Get-BcComparisonDefinition {
     param($Package,[string]$PhysicalName,[int]$MaxEntryBytes)
     $matches=@($Package.index.Keys | Where-Object {$_ -match '^Definition_[^/\\]+\.xml$'})
     if($matches.Count -eq 0){return [pscustomobject]@{status='NotRecognized';metadata=$null;document=$null;entry=$null;diagnostic=$null}}
-    $read=Read-BcDefinitionPackage -Path $PhysicalName -Archive $Package.archive -MaxBytes ([Math]::Min($MaxEntryBytes,33554432)) -MaxCharacters 33554432
+    $read=Read-BcDefinitionPackage -Path $PhysicalName -Archive $Package.archive -MaxBytes ([Math]::Min($MaxEntryBytes,33554432)) -MaxCharacters 33554432 -AllowQualifiedProduct
     if($read.diagnostics.status -ne 'Read'){
         return [pscustomobject]@{status='Inconclusive';metadata=$null;document=$null;entry=$read.package.definitionEntry;diagnostic=($read.diagnostics.errors -join '; ')}
     }
@@ -73,9 +67,12 @@ function Compare-BcCapturedPackage {
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
         [ValidateRange(1,16000000)][long]$MaxCells=4000000,
         [ValidateRange(1,1000000)][int]$MaxResultRows=200000,
-        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
+        [System.Collections.IDictionary]$StageTimings
     )
     $ErrorActionPreference='Stop'
+    if($null -eq $StageTimings){$StageTimings=@{}}
+    $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;pathConflicts=@()}
     try{
@@ -83,8 +80,11 @@ function Compare-BcCapturedPackage {
         if($Captured.Evidence.BinaryStatus -ne 'Different' -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
             throw 'A divergent, observed ZIP pair is required.'
         }
-        $left=Open-BcComparisonPackage $Captured.Left.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes
-        $right=Open-BcComparisonPackage $Captured.Right.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes
+        $mark=$stageClock.Elapsed.TotalMilliseconds
+        try{
+            $left=Open-BcComparisonPackage $Captured.Left.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes
+            $right=Open-BcComparisonPackage $Captured.Right.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes
+        }finally{$StageTimings['zipOpenAndValidateMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
         $conflicts=New-Object 'System.Collections.Generic.List[object]'
         [string[]]$pathKeys=@($left.paths.Keys);[Array]::Sort($pathKeys,[StringComparer]::Ordinal)
         foreach($key in $pathKeys){
@@ -105,15 +105,20 @@ function Compare-BcCapturedPackage {
         foreach($key in $ordered){
             $CancellationToken.ThrowIfCancellationRequested()
             $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null
-            if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes}
-            if($right.index.ContainsKey($key)){$y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes}
+            $mark=$stageClock.Elapsed.TotalMilliseconds
+            try{
+                if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken}
+                if($right.index.ContainsKey($key)){$y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken}
+            }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
             $condition=if($null -eq $x){'OnlyB'}elseif($null -eq $y){'OnlyA'}elseif($x.size -eq $y.size -and $x.sha256 -ceq $y.sha256){'Equal'}else{'Different'}
             if($condition -ne 'Equal'){$different=$true}
             $contentKind=if($key.EndsWith('/')){'Directory'}else{[CentralBC.Comparator.ContentPolicy]::Kind($key)}
             $textStatus=if($contentKind -ceq 'BinaryImage'){'NotApplicableBinaryImage'}elseif($contentKind -ceq 'BinaryDocument'){'NotApplicableBinaryDocument'}else{'NotApplicable'}
             if($condition -eq 'Different' -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))){
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
-                $comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)
+                $mark=$stageClock.Elapsed.TotalMilliseconds
+                try{$comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)}
+                finally{$StageTimings['zipTextDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 $textStatus=$comparison.Status
                 if($textStatus -eq 'Inconclusive' -or ($null -ne $comparison.Diff -and $comparison.Diff.InlineStatus -ceq 'Inconclusive')){$analysisIncomplete=$true}
                 if($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $remaining){
@@ -133,7 +138,9 @@ function Compare-BcCapturedPackage {
             $role=if($key -ceq 'Editor/History.log'){'HistoryRaw'}elseif($key -match '^Definition_[^/\\]+\.xml$'){'MainXmlCandidate'}else{'Entry'}
             # Main Definition structure remains the shared reader's responsibility.
             if($condition -ceq 'Different' -and $role -cne 'MainXmlCandidate' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($key)){
-                $entryXml=Compare-BcCapturedXml -A $x.bytes -B $y.bytes
+                $mark=$stageClock.Elapsed.TotalMilliseconds
+                try{$entryXml=Compare-BcCapturedXml -A $x.bytes -B $y.bytes -CancellationToken $CancellationToken}
+                finally{$StageTimings['zipOtherXmlParseAndDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 if($entryXml.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
                 elseif($entryXml.differences.Count -gt $remaining){
                     $entryXml=[pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic='Package result row budget exceeded.'}
@@ -141,8 +148,11 @@ function Compare-BcCapturedPackage {
                 }else{$remaining-=$entryXml.differences.Count}
             }
             if($role -ceq 'HistoryRaw'){
-                $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes})
-                $historyB=if($condition -ceq 'Equal'){$historyA}else{Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes})}
+                $mark=$stageClock.Elapsed.TotalMilliseconds
+                try{
+                    $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes})
+                    $historyB=if($condition -ceq 'Equal'){$historyA}else{Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes})}
+                }finally{$StageTimings['zipHistoryMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 if($historyA.status -cin @('PartialKnownFields','Inconclusive') -or $historyB.status -cin @('PartialKnownFields','Inconclusive')){$analysisIncomplete=$true}
             }
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
@@ -150,22 +160,42 @@ function Compare-BcCapturedPackage {
         $CancellationToken.ThrowIfCancellationRequested()
         $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray()
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}
-        $da=Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes
-        $db=Get-BcComparisonDefinition $right $Captured.Evidence.RelativePath $MaxEntryBytes
+        $mark=$stageClock.Elapsed.TotalMilliseconds
+        try{
+            $da=Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes
+            $db=Get-BcComparisonDefinition $right $Captured.Evidence.RelativePath $MaxEntryBytes
+        }finally{$StageTimings['definitionReadAndParseMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
+        # Inventory each recognized Definition independently, regardless of modelType/subModelType.
+        # Cross-XML structural comparison still requires exactly the same internal path.
+        $treeA=$null;$treeB=$null;$mainRow=$null
+        if($da.status -ceq 'Recognized' -and $db.status -ceq 'Recognized' -and [string]::Equals($da.entry,$db.entry,[StringComparison]::Ordinal)){
+            foreach($entry in $result.entries){if([string]::Equals($entry.path,$da.entry,[StringComparison]::Ordinal)){$mainRow=$entry;break}}
+        }
+        $mark=$stageClock.Elapsed.TotalMilliseconds
         foreach($side in @('A','B')){
             $d=if($side -eq 'A'){$da}else{$db}
-            $result['definition'+$side]=[pscustomobject]@{status=$d.status;entry=$d.entry;metadata=$d.metadata;diagnostic=$d.diagnostic}
+            $inventory=$null;$nodes=$null
+            if($d.status -ceq 'Recognized'){
+                try{
+                    $tree=if($side -ceq 'B' -and $null -ne $treeA -and $null -ne $mainRow -and $mainRow.condition -ceq 'Equal'){$treeA}else{Get-BcDefinitionInventory $d.document -CancellationToken $CancellationToken}
+                    $inventory=$tree.Inventory
+                    # Independently inspect unpaired XML paths without fabricating a cross-file diff.
+                    if($null -eq $mainRow){$nodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($tree,$CancellationToken)}
+                    if($side -ceq 'A'){$treeA=$tree}else{$treeB=$tree}
+                }catch{
+                    $CancellationToken.ThrowIfCancellationRequested()
+                    $inventory=[pscustomobject]@{status='Inconclusive';diagnostic=$_.Exception.Message}
+                    $analysisIncomplete=$true
+                }
+            }
+            $result['definition'+$side]=[pscustomobject]@{status=$d.status;entry=$d.entry;metadata=$d.metadata;inventory=$inventory;independentNodes=$nodes;diagnostic=$d.diagnostic}
             if($d.status -eq 'Inconclusive'){$analysisIncomplete=$true}
         }
-        if($da.status -eq 'Recognized' -and $db.status -eq 'Recognized' -and $da.entry -ceq $db.entry){
-            # Both archives have independently verified identical bytes for this exact entry.
-            # Reuse only the structural walk within this pair, never across source files or executions.
-            $mainRow=$null
-            foreach($entry in $result.entries){if($entry.path -ceq $da.entry){$mainRow=$entry;break}}
-            if($null -ne $mainRow -and $mainRow.condition -ceq 'Equal'){
-                $result.xmlStructure=Compare-BcXmlStructure $da.document $da.document
-            }else{$result.xmlStructure=Compare-BcXmlStructure $da.document $db.document}
-            if($result.xmlStructure.status -eq 'Inconclusive'){$analysisIncomplete=$true}
+        $StageTimings['definitionInventoryAndUuidMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark
+        if($null -ne $mainRow -and $null -ne $treeA -and $null -ne $treeB){
+            $mark=$stageClock.Elapsed.TotalMilliseconds
+            try{$result.xmlStructure=Compare-BcObservedXmlTrees $treeA $treeB -CancellationToken $CancellationToken}
+            finally{$StageTimings['definitionStructuralDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
         }
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
         if($analysisIncomplete){
@@ -185,6 +215,7 @@ function Compare-BcCapturedPackage {
             foreach($side in @('A','B')){
                 $definition=$result['definition'+$side]
                 if($definition.status -ceq 'Inconclusive'){$reasons.Add('Definition '+$side+': '+$definition.diagnostic)}
+                if($definition.inventory.status -ceq 'Inconclusive'){$reasons.Add('Inventario XML '+$side+': '+$definition.inventory.diagnostic)}
             }
             if($result.xmlStructure.status -ceq 'Inconclusive'){$reasons.Add('XML principal: '+$result.xmlStructure.diagnostic)}
             $result.diagnostic=if($reasons.Count){(@($reasons | Select-Object -First 8) -join '; ')}else{'Package analysis incomplete; inspect internal evidence.'}

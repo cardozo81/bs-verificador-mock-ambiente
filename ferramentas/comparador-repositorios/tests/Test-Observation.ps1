@@ -1,6 +1,8 @@
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
-Add-Type -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
+. (Join-Path $runtime 'compiler-options.ps1')
+$compilerOptions=Get-BcRuntimeCompilerOptions
+Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 . (Join-Path $runtime 'observe-repositories.ps1')
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-observe-'+[guid]::NewGuid().ToString('N'))

@@ -139,3 +139,7 @@ A certificação automatizada usa dados sintéticos; a homologação funcional e
 
 
 A seleção gráfica do comparador aceita digitar ou colar caminhos de A/B, pasta temporária e destino do resultado, com Procurar opcional e validação antes da execução. Consulte o manual.
+
+## Comparador — incremento de desempenho em certificação
+
+O candidato da Issue #4 usa travessia DOM nativa, leitura de entradas ZIP com buffer limitado, CRC-32 e SHA-256, e fila concorrente limitada no mesmo processo. Na inicialização GUI/CLI, `MaxWorkers` (1–8; padrão 4) é o teto solicitado, adaptado a CPU e memória física livre; 1 força execução sequencial. Argumento explícito prevalece sobre PSD1 e padrão. Definitions de tipos/subtipos distintos não são erro; UUIDs são evidências literais, não chave de pareamento. Consulte o roteiro Zip563. Gate e benchmark pertinentes são obrigatórios; nenhuma aceleração está comprovada neste incremento.

@@ -52,9 +52,9 @@ function Start-BcComparisonWorker {
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[switch]$RetainDiagnosticPartial)
+        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[switch]$RetainDiagnosticPartial)
     if($Controller.disposed -or $Controller.busy){throw 'Controller unavailable.'}
-    $params=@{Controller=$Controller;A=$A;B=$B;ShowProgress=$true;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
+    $params=@{Controller=$Controller;A=$A;B=$B;ShowProgress=$true;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
     foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
         if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
     }

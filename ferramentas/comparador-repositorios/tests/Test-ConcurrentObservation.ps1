@@ -1,0 +1,68 @@
+# Synthetic fixtures; compare complete Pair JSON, not only counts.
+$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../runtime'
+& (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
+. (Join-Path $runtime 'comparison-session.ps1')
+. (Join-Path $runtime 'bundle-export.ps1')
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+function Write-FixtureZip($path,$xml){
+    $stream=[IO.File]::Open($path,[IO.FileMode]::CreateNew)
+    $archive=$null
+    try{
+        $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+        $entry=$archive.CreateEntry('Definition_Synthetic.xml')
+        $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,1,0,0,0,[TimeSpan]::Zero)
+        $data=$entry.Open()
+        try{$bytes=[Text.Encoding]::UTF8.GetBytes($xml);$data.Write($bytes,0,$bytes.Length)}finally{$data.Dispose()}
+    }finally{if($archive){$archive.Dispose()}else{$stream.Dispose()}}
+}
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bc-concurrent-'+[guid]::NewGuid().ToString('N'))
+$serial=$null;$parallel=$null
+try{
+    $a=Join-Path $root 'A';$b=Join-Path $root 'B';$workspace=Join-Path $root 'workspace'
+    foreach($dir in @($a,$b,$workspace)){[void][IO.Directory]::CreateDirectory($dir)}
+    $xmlA='<Product name="SyntheticA" modelType="api"><UUID>u</UUID><TargetUUID>u</TargetUUID></Product>'
+    $xmlB='<Product name="SyntheticB" modelType="process"><UUID>v</UUID><TargetUUID>v</TargetUUID></Product>'
+    for($i=0;$i -lt 6;$i++){
+        Write-FixtureZip (Join-Path $a ('fixture-{0}.zip' -f $i)) $xmlA
+        Write-FixtureZip (Join-Path $b ('fixture-{0}.zip' -f $i)) $xmlB
+    }
+    [IO.File]::WriteAllText((Join-Path $a 'same.txt'),'same');[IO.File]::WriteAllText((Join-Path $b 'same.txt'),'same')
+    [IO.File]::WriteAllText((Join-Path $a 'only.skye'),'exclusive')
+    [IO.File]::WriteAllText((Join-Path $a 'diff.skye'),'A');[IO.File]::WriteAllText((Join-Path $b 'diff.skye'),'B')
+    $serial=New-BcComparisonSession -A $a -B $b -MaxWorkers 1
+    $parallel=New-BcComparisonSession -A $a -B $b -MaxWorkers 4 -WorkspaceDirectory $workspace
+    Assert-True ($serial.status -ceq 'ObservedStable' -and $parallel.status -ceq 'ObservedStable') "Stable sessions: $($serial.diagnostic) / $($parallel.diagnostic)"
+    Assert-True ($serial.observedCount -eq $parallel.observedCount -and $serial.final.revalidatedFiles -eq $parallel.final.revalidatedFiles) 'Identical cardinality/revalidation'
+    for($id=1;$id -le $serial.observedCount;$id++){
+        Assert-True ($serial.store.Read($id) -ceq $parallel.store.Read($id)) "Exact ordinal evidence differs at record $id"
+    }
+    Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.initialWorkerLimit) 'Bounded queue'
+    if($parallel.final.timings.peakInFlight -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}
+    else{Write-Host "ACTUAL IN-FLIGHT WORK: $($parallel.final.timings.peakInFlight)"}
+    $export=Export-BcComparisonBundle $parallel $workspace
+    Assert-True ([IO.File]::Exists($export.path)) 'Parallel evidence exported and verified'
+    [IO.File]::Delete($export.path)
+    $serial.store.Dispose();$serial=$null;$parallel.store.Dispose();$parallel=$null
+    $limited=New-BcComparisonSession -A $a -B $b -MaxWorkers 4 -WorkspaceDirectory $workspace -MaxEvidenceBytes 1
+    Assert-True ($limited.status -ceq 'Inconclusive' -and $null -eq $limited.store) 'Quota failure drains tasks and discards store'
+    $cts=[Threading.CancellationTokenSource]::new()
+    try{
+        $events=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 4 -CancellationToken $cts.Token|ForEach-Object{
+            if($_.event -ceq 'Pair'){$cts.Cancel()}
+            $_
+        })
+        Assert-True ($events[-1].status -ceq 'Cancelled' -and @($events|Where-Object {$_.event -ceq 'Pair'}).Count -eq 1) 'Cancellation drains tasks and emits no additional Pair'
+    }finally{$cts.Dispose()}
+    $events=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 4|ForEach-Object{
+        if($_.event -ceq 'Pair'){[IO.File]::WriteAllText((Join-Path $b 'added.txt'),'mutation')}
+        $_
+    })
+    Assert-True ($events[-1].status -ceq 'Inconclusive') 'Mutation still fails final revalidation'
+    Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'No retained workspace from failed attempts'
+    Write-Host 'PASS bounded observation equivalence, export, cancellation, quota and mutation'
+}finally{
+    if($serial -and $serial.store){$serial.store.Dispose()}
+    if($parallel -and $parallel.store){$parallel.store.Dispose()}
+    if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
+}

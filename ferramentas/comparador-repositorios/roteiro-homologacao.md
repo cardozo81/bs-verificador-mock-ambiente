@@ -88,3 +88,12 @@ Cardinality60k gera 60.000 arquivos físicos (30.000 pares comuns), com tamanhos
 - Selecione Arquivo temporário, informe pasta inexistente ou dentro de A/B, clique Comparar: mensagem na própria janela e campos preservados. Corrija para Output. Em RAM, a pasta temporária desabilitada não é utilizada. Cancelar ou Esc não inicia worker nem cria arquivos.
 - Em sessão estável, Exportar ZIP abre o mesmo seletor de destino, com aviso de conteúdo interno; colar caminho da pasta de resultado. Destino sobreposto deve ser recusado; destino disjunto permite confirmar explicitamente. O motor mantém as verificações nativas no momento de abrir workspace/exportar; a validação gráfica não é autorização de escrita.
 - Validar navegação nativa, colagem Ctrl+V, seleção Ctrl+A, Tab/Enter/Esc, contraste, resolução e comportamento no Windows PowerShell 5.1 e PowerShell 7. O seletor moderno WPF é usado quando disponível no host, com fallback ao FolderBrowserDialog. Testes sintéticos de eventos não substituem a inspeção visual nem a colagem real.
+
+## Perfil Zip563 e comparação de performance
+
+Somente após gate do HEAD exato e autorização de homologação sintética, execute em PowerShell 5.1 e 7, disco local com espaço suficiente. Compare 3 repetições por configuração, inicialmente em arquivo temporário:
+
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 1 -Repetitions 3
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 4 -Repetitions 3
+
+Repita com pwsh e RAM ou Both dentro da quota permitida. Falha de capacidade é resultado negativo, não conclusão. 1.126 arquivos ZIP físicos, 563 pares comuns, 1.000 itens e campos UUID por lado, histórico e template divergente de outro tipo; dois templates, não distribuição real de tamanhos. Cenários 0/25/100%. Registrar tempo, throughput, CPU, memória, bytes físicos/lógicos, workerStageTotalsMs (acumulado e sobreposto), initialWorkerLimit/peakInFlight (não threads ativas), serialização e persistência incluindo compressão. Referência exploratória: 76/563 em seis minutos, projeção 44,5 minutos sem revalidação. Cinco minutos é meta, não SLA. Homologação real ainda bloqueada.

@@ -5,7 +5,9 @@ function Assert-True($condition,[string]$message){if(-not $condition){throw $mes
 # Verify the adapter fails closed without compiling/loading a runtime.
 $unloaded=& $cli -A 'C:\unused-a' -B 'C:\unused-b' -NoProgress
 Assert-True ($unloaded.code -eq 1 -and $unloaded.status -ceq 'RuntimeUnavailable') 'No implicit compilation or source access'
-Add-Type -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
+. (Join-Path $runtime 'compiler-options.ps1')
+$compilerOptions=Get-BcRuntimeCompilerOptions
+Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 . (Join-Path $runtime 'comparison-session.ps1')
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-image-'+[guid]::NewGuid().ToString('N'))
 try{

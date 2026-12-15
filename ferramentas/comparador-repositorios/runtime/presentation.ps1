@@ -195,6 +195,13 @@ function Get-BcEvidenceOverview {
             $definition=$package.('definition'+$side)
             if($null -ne $definition){
                 $lines.Add('Definition '+$side+': '+$definition.status+' | Nome lógico: '+$definition.metadata.name+' | XML: '+$definition.entry)
+                if($definition.metadata){$lines.Add('Tipo '+$side+': '+$definition.metadata.modelType+' | Subtipo: '+$definition.metadata.subModelType)}
+                if($definition.inventory){
+                    $inv=$definition.inventory
+                    $lines.Add('Inventário XML '+$side+': '+$inv.status+' | Nós: '+$inv.nodeCount+' | Elementos: '+$inv.elementCount+' | Atributos: '+$inv.attributeCount)
+                    $lines.Add('UUID '+$side+': '+@($inv.uuidDeclarations|Where-Object {$null -ne $_}).Count+' declarações candidatas | '+@($inv.uuidReferences|Where-Object {$null -ne $_}).Count+' referências candidatas')
+                    if($inv.diagnostic){$lines.Add([string]$inv.diagnostic)}
+                }
                 if($definition.diagnostic){$lines.Add('Diagnóstico '+$side+': '+$definition.diagnostic)}
             }
         }
@@ -392,10 +399,11 @@ function Format-BcXmlEvidence {
     param($Detail)
     $structure=$Detail.xmlStructure
     if($null -eq $structure -and $null -ne $Detail.package){$structure=$Detail.package.xmlStructure}
-    if($null -eq $structure){return 'Nenhuma estrutura XML comparada nesta evidência.'}
+    if($null -eq $structure -and $null -eq $Detail.package){return 'Nenhuma estrutura XML comparada nesta evidência.'}
     $lines=New-Object 'System.Collections.Generic.List[string]'
+    if($null -eq $structure){$lines.Add('Sem comparação estrutural: XML principal ausente ou caminho interno distinto. Inventários independentes abaixo, quando disponíveis.')}
     $diff=@($structure.differences|Where-Object {$null -ne $_})
-    $lines.Add('XML: '+(Get-BcPresentationLabel $structure.status)+' | Alinhamento: '+$structure.alignment+' | Diferenças: '+$diff.Count)
+    if($null -ne $structure){$lines.Add('XML: '+(Get-BcPresentationLabel $structure.status)+' | Alinhamento: '+$structure.alignment+' | Diferenças: '+$diff.Count)}
     $lines.Add('Posição ordinal de filhos; não equivale a identidade por UUID.')
     if($structure.diagnostic){$lines.Add([string]$structure.diagnostic)}
     foreach($d in @($diff|Select-Object -First 100)){
@@ -415,6 +423,32 @@ function Format-BcXmlEvidence {
             if($comments.Count -gt 100){$lines.Add('Resumo: primeiros 100 comentários; demais na evidência JSON.')}
         }
         $lines.Add([string]$structure.xmlComments.limitation)
+    }
+    if($Detail.package){
+        foreach($side in @('A','B')){
+            $definition=$Detail.package.('definition'+$side);$inv=$definition.inventory
+            if($null -eq $inv){continue}
+            $lines.Add('Inventário Definition '+$side+' | '+$definition.entry+' | Tipo: '+$definition.metadata.modelType+' | '+$inv.status)
+            if($inv.diagnostic){$lines.Add([string]$inv.diagnostic);continue}
+            foreach($kind in @('uuidDeclarations','uuidReferences')){
+                $items=@($inv.$kind|Where-Object {$null -ne $_})
+                $lines.Add($(if($kind -ceq 'uuidDeclarations'){'Declarações candidatas'}else{'Referências candidatas'})+': '+$items.Count)
+                foreach($item in @($items|Select-Object -First 100)){
+                    $lines.Add($item.position+' | '+$item.name+' | '+$item.value+' | '+$item.resolution+' ('+$item.declarationCount+')')
+                }
+                if($items.Count -gt 100){$lines.Add('Resumo dos primeiros 100; JSON contém todas as ocorrências capturadas.')}
+            }
+            if($null -ne $definition.independentNodes){
+                $nodes=@($definition.independentNodes)
+                $lines.Add('Nós XML independentes '+$side+': '+$nodes.Count)
+                foreach($record in @($nodes|Select-Object -First 100)){
+                    $node=$record.node
+                    $lines.Add($record.position+' | '+$node.nodeType+' | '+$node.name+' | namespace: '+$node.namespaceUri+' | valor: '+$node.value)
+                }
+                if($nodes.Count -gt 100){$lines.Add('Resumo dos primeiros 100 nós; JSON contém todos os nós capturados.')}
+            }
+            $lines.Add([string]$inv.limitation)
+        }
     }
     $lines.ToArray() -join [Environment]::NewLine
 }

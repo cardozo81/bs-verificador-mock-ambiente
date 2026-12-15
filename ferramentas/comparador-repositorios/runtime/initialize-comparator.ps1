@@ -19,6 +19,8 @@ if($PSBoundParameters.ContainsKey('RuntimeManifest') -or $PSBoundParameters.Cont
 $files=@((Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File|Sort-Object Name).FullName)
 if($files.Count -eq 0){throw 'Trusted runtime source not found.'}
 Write-Progress -Id 8 -Activity 'Preparing comparator runtime' -Status 'Compiling local trusted source before repository selection' -PercentComplete -1
-try{Add-Type -Path $files -ErrorAction Stop}
+. (Join-Path $PSScriptRoot 'compiler-options.ps1')
+$compilerOptions=Get-BcRuntimeCompilerOptions
+try{Add-Type @compilerOptions -Path $files -ErrorAction Stop}
 finally{Write-Progress -Id 8 -Activity 'Preparing comparator runtime' -Completed}
 [pscustomobject]@{status='PreparedExperimental';runtimeFiles=$files.Count;hostVersion=$PSVersionTable.PSVersion.ToString();publishable=$false}

@@ -3,7 +3,9 @@ $runtime=Join-Path $PSScriptRoot '../runtime'
 # One compilation before selecting any synthetic roots; fixture classes not shipped.
 $files=@((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 $files+=Join-Path $PSScriptRoot 'AdversarialStreams.cs'
-Add-Type -Path $files
+. (Join-Path $runtime 'compiler-options.ps1')
+$compilerOptions=Get-BcRuntimeCompilerOptions
+Add-Type @compilerOptions -Path $files
 . (Join-Path $runtime 'comparison-session.ps1')
 . (Join-Path $runtime 'comparison-worker.ps1')
 . (Join-Path $runtime 'bundle-export.ps1')
