@@ -29,17 +29,9 @@ if(-not ('CentralBC.Comparator.IndexedEvidenceStore' -as [type]) -or
 }
 $controller=$null
 try{
-    $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-    . (Join-Path $project 'compartilhado/recursos-tecnicos/gerenciador.ps1')
-    $architecture=switch -CaseSensitive ($env:PROCESSOR_ARCHITECTURE){
-        'AMD64' {'x64'}
-        'ARM64' {'arm64'}
-        'x86' {'x86'}
-        default {throw 'Unsupported process architecture.'}
-    }
-    if(-not $NoProgress){Write-Progress -Id 3 -Activity 'Verificando recursos tecnicos' -Status 'Manifesto local' -PercentComplete -1}
-    try{$plan=Get-BcResourcePlan -ProjectDirectory $project -ToolId 'comparador-repositorios' -Architecture $architecture}
-    finally{if(-not $NoProgress){Write-Progress -Id 3 -Activity 'Verificando recursos tecnicos' -Completed}}
+    . (Join-Path $PSScriptRoot 'resource-preflight.ps1')
+    if($NoProgress){$ProgressPreference='SilentlyContinue'}
+    $plan=Get-BcComparatorResourcePreflight
     if($plan.status -cne 'NoDependencies'){
         return [pscustomobject]@{contractVersion=1;code=1;status='ResourceUnavailable';publishable=$false;diagnostic='External dependency activation not implemented in this adapter.';resources=$plan.resources;rows=@()}
     }

@@ -4,6 +4,11 @@ $repo=Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $production=Get-BcResourcePlan -ProjectDirectory $repo -ToolId 'comparador-repositorios' -Architecture x64
 Assert-True ($production.status -ceq 'NoDependencies') 'No fictitious production dependencies'
+. (Join-Path $PSScriptRoot '../runtime/resource-preflight.ps1')
+$native=Get-BcComparatorResourcePreflight -ProjectDirectory $repo -ProcessArchitecture AMD64
+Assert-True ($native.status -ceq 'NoDependencies') 'Shared preflight uses the real GRT manifest'
+$blocked=$false;try{Get-BcComparatorResourcePreflight -ProjectDirectory $repo -ProcessArchitecture unsupported|Out-Null}catch{$blocked=$true}
+Assert-True $blocked 'Unsupported host architecture rejected'
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-grt-'+[guid]::NewGuid().ToString('N'))
 try{
     $manifestDir=Join-Path $root 'dependencias/manifestos'

@@ -38,6 +38,14 @@ try{
     $verified=Test-BcComparisonBundleStream $file $session.id
     Assert-True ($verified.status -ceq 'VerifiedExperimental' -and $verified.entries -eq $export.entries) 'Independent verification of physical ZIP'
     $file.Dispose();$file=$null
+    $hostExe=(Get-Process -Id $PID).Path
+    $verifier=Join-Path $runtime 'verificar-pacote-comparacao.ps1'
+    $raw=& $hostExe -NoProfile -NonInteractive -File $verifier -Path $export.path -ExpectedSha256 $export.sha256 -SessionId $session.id
+    $code=$LASTEXITCODE;$checked=($raw -join [Environment]::NewLine)|ConvertFrom-Json
+    Assert-True ($code -eq 0 -and $checked.code -eq 0 -and $checked.records -eq $session.store.Count -and $checked.sha256 -ceq $export.sha256) "Independent verifier: $($checked.diagnostic)"
+    $raw=& $hostExe -NoProfile -NonInteractive -File $verifier -Path $export.path -ExpectedSha256 ('0'*64) -SessionId $session.id
+    $code=$LASTEXITCODE;$checked=($raw -join [Environment]::NewLine)|ConvertFrom-Json
+    Assert-True ($code -eq 1 -and $checked.diagnostic -like '*SHA-256 mismatch*') 'Independent verifier rejects wrong external hash'
     Assert-True (([IO.File]::ReadAllText($sentinel)) -ceq 'do not overwrite' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'No overwritten or residual staging files'
     $rejected=$false
     try{Export-BcComparisonBundle $session $a|Out-Null}catch{$rejected=$true}

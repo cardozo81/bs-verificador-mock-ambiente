@@ -23,6 +23,9 @@ try{
         Assert-True (@($controls.Split.ItemsSource|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Default folded equal context'
         $aligned=@($controls.Split.ItemsSource|Where-Object {$_.kind -ceq 'Aligned'})
         Assert-True ($aligned.Count -eq 1 -and $aligned[0].textA -ceq 'before' -and $aligned[0].textB -ceq 'after') 'Native split official aligned pair'
+        Assert-True (-not $controls.Split.CanUserReorderColumns) 'Split columns fixed to preserve side identity'
+        $controls.ChangeNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Split.CurrentCell.IsValid -and $controls.Split.CurrentCell.Item.kind -ceq 'Aligned') "Split change navigation: $($controls.Status.Text)"
         $controls.Mode.SelectedIndex=1
         Assert-True ($controls.Unified.Visibility -eq [Windows.Visibility]::Visible -and $controls.Split.Visibility -eq [Windows.Visibility]::Collapsed) 'Mode event'
         $controls.DiffQuery.Text='common-1'

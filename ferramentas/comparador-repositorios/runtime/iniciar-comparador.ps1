@@ -12,11 +12,6 @@ $ErrorActionPreference='Stop'
 $limits=Get-BcComparatorLimits -Overrides $PSBoundParameters
 if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
    [Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'Use Windows PowerShell 5.1 ou PowerShell 7 em STA.'}
-$project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
-. (Join-Path $project 'compartilhado/recursos-tecnicos/gerenciador.ps1')
-$arch=switch -CaseSensitive ($env:PROCESSOR_ARCHITECTURE){'AMD64'{'x64'} 'ARM64'{'arm64'} 'x86'{'x86'} default{throw 'Arquitetura não suportada.'}}
-$plan=Get-BcResourcePlan -ProjectDirectory $project -ToolId comparador-repositorios -Architecture $arch
-if($plan.status -cne 'NoDependencies'){throw 'Dependência externa não homologada; inicialização interrompida.'}
 $prepare=@{}
 foreach($key in @('RuntimeManifest','ExpectedManifestSha256')){if($PSBoundParameters.ContainsKey($key)){$prepare[$key]=$PSBoundParameters[$key]}}
 & (Join-Path $PSScriptRoot 'initialize-comparator.ps1') @prepare|Out-Null

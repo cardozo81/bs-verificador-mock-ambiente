@@ -38,7 +38,7 @@ function Get-BcRuntimeScriptInventory {
     foreach($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File|Sort-Object Name)){
         [pscustomobject]@{path=$file.FullName.Substring($prefix.Length).Replace([char]92,[char]47);fullName=$file.FullName}
     }
-    foreach($path in @('compartilhado/definitions/leitor-definition.ps1','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1')){
+    foreach($path in @('compartilhado/definitions/leitor-definition.ps1','compartilhado/configuracao/caminhos.ps1','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1')){
         [pscustomobject]@{path=$path;fullName=(Join-Path $project $path)}
     }
 }

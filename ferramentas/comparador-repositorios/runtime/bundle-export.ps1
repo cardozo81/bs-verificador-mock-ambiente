@@ -23,7 +23,12 @@ function Add-BcBundleEntry {
     }
     $entry=$Archive.CreateEntry($Name,[IO.Compression.CompressionLevel]::Optimal)
     $stream=$entry.Open()
-    try{$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+    try{
+        for($position=0;$position -lt $bytes.Length;$position+=65536){
+            $State.token.ThrowIfCancellationRequested()
+            $stream.Write($bytes,$position,[Math]::Min(65536,$bytes.Length-$position))
+        }
+    }finally{$stream.Dispose()}
     $State.bytes+=$bytes.LongLength;$State.count++
     if(-not $Manifest){
         $State.files.Add([pscustomobject]@{path=$Name;size=$bytes.LongLength;sha256=[CentralBC.Comparator.ZipIntegrity]::Sha256($bytes)})
@@ -39,19 +44,23 @@ function Format-BcBundleDiffText($Row){
     [void]$sb.Append(' <small>['+(ConvertTo-BcHtmlText $Row.ending)+']</small>')
     $sb.ToString()
 }
-function New-BcBundleDiffHtml($Page){
+function New-BcBundleDiffHtml($Page,$SplitPage){
     $split=[Text.StringBuilder]::new();$unified=[Text.StringBuilder]::new()
     [void]$split.Append('<table><thead><tr><th class="num">A</th><th>Antes</th><th class="num">B</th><th>Depois</th></tr></thead><tbody>')
     [void]$unified.Append('<table><thead><tr><th class="num">A</th><th class="num">B</th><th>Alteração</th></tr></thead><tbody>')
+    foreach($row in $SplitPage.rows){
+        $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
+        $left=if($row.kind -cne 'Add'){'<pre>'+(Format-BcBundleDiffText ([pscustomobject]@{segments=$row.segmentsA;ending=$row.endingA}))+'</pre>'}else{''}
+        $right=if($row.kind -cne 'Remove'){'<pre>'+(Format-BcBundleDiffText ([pscustomobject]@{segments=$row.segmentsB;ending=$row.endingB}))+'</pre>'}else{''}
+        $lc=if($row.toneA -ceq 'Remove'){'remove'}else{''};$rc=if($row.toneB -ceq 'Add'){'add'}else{''}
+        $attr=if($row.kind -ceq 'Aligned'){' data-alignment="official"'}else{''}
+        [void]$split.Append('<tr'+$attr+'><td>'+$a+'</td><td class="'+$lc+'">'+$left+'</td><td>'+$b+'</td><td class="'+$rc+'">'+$right+'</td></tr>')
+    }
     foreach($row in $Page.rows){
         $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
         $text=Format-BcBundleDiffText $row
         $class=switch -CaseSensitive ($row.kind){'Remove'{'remove'} 'Add'{'add'} 'Equal'{''} default{throw 'Unknown official diff row.'}}
-        $left=if($row.kind -cne 'Add'){'<pre>'+$text+'</pre>'}else{''}
-        $right=if($row.kind -cne 'Remove'){'<pre>'+$text+'</pre>'}else{''}
-        $lc=if($row.kind -ceq 'Remove'){'remove'}else{''};$rc=if($row.kind -ceq 'Add'){'add'}else{''}
         $symbol=switch -CaseSensitive ($row.kind){'Remove'{'-'} 'Add'{'+'} default{' '}}
-        [void]$split.Append('<tr><td>'+$a+'</td><td class="'+$lc+'">'+$left+'</td><td>'+$b+'</td><td class="'+$rc+'">'+$right+'</td></tr>')
         [void]$unified.Append('<tr class="'+$class+'"><td>'+$a+'</td><td>'+$b+'</td><td><pre>'+$symbol+' '+$text+'</pre></td></tr>')
     }
     '<details open><summary>Lado a lado (split)</summary>'+$split.ToString()+'</tbody></table></details><details><summary>Unificado (unified)</summary>'+$unified.ToString()+'</tbody></table></details>'
@@ -111,17 +120,40 @@ function Export-BcComparisonBundleToStream {
                 [void]$body.Append('<table><tr><th></th><th>A</th><th>B</th></tr><tr><th>Bytes</th><td>'+(ConvertTo-BcHtmlText $sizeA)+'</td><td>'+(ConvertTo-BcHtmlText $sizeB)+'</td></tr><tr><th>SHA-256</th><td><code>'+(ConvertTo-BcHtmlText $hashA)+'</code></td><td><code>'+(ConvertTo-BcHtmlText $hashB)+'</code></td></tr></table>')
                 foreach($section in $view.diffSections){
                     [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText $section.status)+' · Intralinha: '+(ConvertTo-BcHtmlText $section.inlineStatus)+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
-                    for($diffOffset=0;$diffOffset -lt $section.rows.Count;$diffOffset+=$PageSize){
-                        $diffPage=Get-BcDiffPresentationPage -Rows $section.rows -Offset $diffOffset -Limit $PageSize
+                    # Page on the shared split index so aligned pairs cannot straddle pages.
+                    # Unified uses exactly the corresponding original range, in original order.
+                    $splitIndex=@(Get-BcSplitIndex -Rows $section.rows)
+                    for($diffOffset=0;$diffOffset -lt $splitIndex.Count;$diffOffset+=$PageSize){
+                        $CancellationToken.ThrowIfCancellationRequested()
+                        $splitPage=Get-BcSplitPresentationPage -Rows $section.rows -Index $splitIndex -Offset $diffOffset -Limit $PageSize
+                        $first=$splitIndex[$diffOffset].start
+                        $last=$splitIndex[[Math]::Min($splitIndex.Count,$diffOffset+$PageSize)-1]
+                        $end=$last.start+$last.count
+                        $originalRows=@(for($j=$first;$j -lt $end;$j+=500){
+                            (Get-BcDiffPresentationPage -Rows $section.rows -Offset $j -Limit ([Math]::Min(500,$end-$j))).rows
+                        })
+                        $diffPage=[pscustomobject]@{rows=$originalRows}
                         $number=[int]($diffOffset/$PageSize)+1
                         $name='diff-'+$id+'-'+$section.id+'-'+$number+'.html'
-                        [void]$body.Append('<li><a href="'+$name+'">Linhas '+($diffOffset+1)+'–'+($diffOffset+$diffPage.rows.Count)+'</a></li>')
-                        $diffBody='<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav>'+(New-BcBundleDiffHtml $diffPage)
+                        [void]$body.Append('<li><a href="'+$name+'">Linhas de evidência '+($first+1)+'–'+$end+'</a></li>')
+                        $diffBody='<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav>'+(New-BcBundleDiffHtml $diffPage $splitPage)
                         Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($section.label+' · '+$number) $diffBody)
                     }
                     [void]$body.Append('</ul>')
                 }
-                [void]$body.Append('<p>Estrutura XML, entradas ZIP, histórico e diagnósticos estão no JSON integral quando disponíveis. A ausência de diff textual não implica igualdade.</p>')
+                [void]$body.Append('<h2>Resumo da evidência</h2><pre>'+(ConvertTo-BcHtmlText $view.overview.summary)+'</pre>')
+                if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure){
+                    [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')
+                }
+                if($view.overview.entries.Count -gt 0){
+                    [void]$body.Append('<details><summary>Entradas ZIP e históricos</summary><table><thead><tr><th>Entrada / papel</th><th>Condição</th><th>Histórico A / B</th></tr></thead><tbody>')
+                    foreach($entry in @($view.overview.entries|Select-Object -First 100)){
+                        $CancellationToken.ThrowIfCancellationRequested()
+                        [void]$body.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+$entry.role))+'</td><td>'+(ConvertTo-BcHtmlText $entry.condition)+'</td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td></tr>')
+                    }
+                    [void]$body.Append('</tbody></table><p>Resumo de até 100 entradas. Todos os membros e campos de histórico capturados estão no JSON integral.</p></details>')
+                }
+                [void]$body.Append('<p>A ausência de diff textual não implica igualdade. Consulte o JSON integral para todos os campos capturados.</p>')
                 Add-BcBundleEntry $archive $state ('pair-'+$id+'.html') (New-BcBundleHtml $row.Path ($body.ToString()))
             }
             [void]$list.Append('</tbody></table>')
@@ -189,6 +221,16 @@ function Test-BcComparisonBundleStream {
         }finally{$manifestMemory.Dispose();$data.Dispose()}
         if($manifest.contractVersion -ne 1 -or $manifest.sessionId -cne $SessionId -or $manifest.status -cne 'ObservedStable' -or
            $manifest.publishable -ne $false -or @($manifest.components).Count -ne $index.Count-1){throw 'Bundle manifest contract mismatch.'}
+        if(($manifest.records -isnot [int] -and $manifest.records -isnot [long]) -or
+           $manifest.records -lt 0 -or $manifest.records -gt 1000000 -or
+           $manifest.records -ne $manifest.initial.pairCount -or 2*[long]$manifest.records -gt $index.Count-3){throw 'Bundle record count mismatch.'}
+        for($id=1;$id -le $manifest.records;$id++){
+            $CancellationToken.ThrowIfCancellationRequested()
+            if(-not $index.ContainsKey('pair-'+$id+'.json') -or -not $index.ContainsKey('pair-'+$id+'.html')){throw 'Missing required record evidence.'}
+        }
+        foreach($name in $index.Keys){
+            if($name -cmatch '^(pair|diff)-([1-9][0-9]*)[.-]' -and [long]$Matches[2] -gt $manifest.records){throw 'Unexpected record evidence.'}
+        }
         $seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $buffer=New-Object byte[] 65536
         $verifiedCount=0
@@ -213,7 +255,8 @@ function Test-BcComparisonBundleStream {
             }finally{$sha.Dispose();$data.Dispose()}
             $verifiedCount++
         }
-        [pscustomobject]@{status='VerifiedExperimental';sessionId=$SessionId;entries=$index.Count;uncompressedBytes=$total}
+        $CancellationToken.ThrowIfCancellationRequested()
+        [pscustomobject]@{status='VerifiedExperimental';sessionId=$SessionId;entries=$index.Count;uncompressedBytes=$total;records=$manifest.records}
     }finally{if($ShowProgress){Write-Progress -Id 9 -Activity 'Verificando componentes' -Completed};if($null -ne $archive){$archive.Dispose()};$Stream.Position=0}
 }
 function Export-BcComparisonBundle {

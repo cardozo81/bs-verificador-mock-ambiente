@@ -48,11 +48,25 @@ try{
     }
     $html=$encoding.GetString((Read-Entry 'diff-1-0-1.html'))
     Assert-True ($html.Contains('&lt;script&gt;') -and -not $html.Contains('<script>') -and $html.Contains('split') -and $html.Contains('unified') -and $html.Contains('CRLF')) 'Inert offline diff'
+    Assert-True ($html.Contains('data-alignment="official"') -and $html.Contains('CRLF') -and $html.Contains('[LF]') -and $null -eq $archive.GetEntry('diff-1-0-2.html')) 'Aligned pair kept together even at PageSize 1; Unified has both originals'
     $json=$encoding.GetString((Read-Entry 'pair-1.json'))
     Assert-True ($json -ceq $view.json -and -not $json.Contains('new source')) 'Original official evidence'
     $csv=$encoding.GetString((Read-Entry 'inventory.csv'))
     Assert-True ($csv.Contains(([string][char]34+" '=danger.skye".TrimStart()+[char]34))) 'CSV formula guard'
     $archive.Dispose();$archive=$null
+    # Mutate a copy: same-sized inventory bytes, unchanged manifest.
+    $tampered=[IO.MemoryStream]::new()
+    try{
+        $bytes=$memory.ToArray();$tampered.Write($bytes,0,$bytes.Length);$tampered.Position=0
+        $edit=[IO.Compression.ZipArchive]::new($tampered,[IO.Compression.ZipArchiveMode]::Update,$true)
+        try{
+            $entry=$edit.GetEntry('inventory.csv');$stream=$entry.Open()
+            try{$first=$stream.ReadByte();$stream.Position=0;$stream.WriteByte([byte]($first -bxor 1))}finally{$stream.Dispose()}
+        }finally{$edit.Dispose()}
+        $rejected=$false
+        try{Test-BcComparisonBundleStream $tampered $session.id|Out-Null}catch{$rejected=$_.Exception.Message -like '*integrity mismatch*'}
+        Assert-True $rejected 'Equal-size component tampering rejected'
+    }finally{$tampered.Dispose()}
     $small=[IO.MemoryStream]::new()
     try{
         $rejected=$false
@@ -86,6 +100,10 @@ try{
     Assert-True ($splitIndex.Count -eq 1 -and $splitIndex[0].kind -ceq 'Aligned' -and $splitIndex[0].count -eq 2) 'Reciprocal official alignment only'
     $split=Get-BcSplitPresentationPage -Rows $alignedRows -Index $splitIndex -Limit 1
     Assert-True ($split.rows[0].lineA -eq 1 -and $split.rows[0].lineB -eq 1 -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side A) -ceq $left -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side B) -ceq $right) 'Split preserves both literal sides'
+    Assert-True ((Get-BcProjectedDifference -Rows $alignedRows -Index $splitIndex) -eq 0 -and (Get-BcProjectedDifference -Rows $alignedRows -Index $splitIndex -OriginalIndex 0) -eq -1) 'Split navigation does not revisit same aligned pair'
+    $single=(Get-BcSplitPresentationPage -Rows @($alignedRows[0]) -Index @([pscustomobject]@{kind='Row';start=0;count=1})).rows[0]
+    $rejected=$false;try{Get-BcSplitCapturedLineForCopy $single -Side B|Out-Null}catch{$rejected=$true}
+    Assert-True $rejected 'Cannot copy nonexistent side'
     $multi=[CentralBC.Comparator.ExactText]::Compare("a`nb","x`ny",100,1000)
     $unaligned=@(Get-BcSplitIndex -Rows @($multi.Rows))
     Assert-True ($unaligned.Count -eq $multi.Rows.Length -and @($unaligned|Where-Object {$_.kind -ceq 'Aligned'}).Count -eq 0) 'Never align unproven multiline blocks'

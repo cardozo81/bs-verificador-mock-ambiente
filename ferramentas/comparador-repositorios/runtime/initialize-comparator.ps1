@@ -5,6 +5,9 @@ param([string]$RuntimeManifest,[string]$ExpectedManifestSha256)
 $ErrorActionPreference='Stop'
 if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT){throw 'Windows required.'}
 if('CentralBC.Comparator.IndexedEvidenceStore' -as [type]){throw 'Types already loaded. Use a fresh PowerShell process for a different version.'}
+. (Join-Path $PSScriptRoot 'resource-preflight.ps1')
+$resources=Get-BcComparatorResourcePreflight
+if($resources.status -cne 'NoDependencies'){throw ('Comparator resource preflight blocked: '+$resources.status)}
 if($PSBoundParameters.ContainsKey('RuntimeManifest') -or $PSBoundParameters.ContainsKey('ExpectedManifestSha256')){
     if([string]::IsNullOrWhiteSpace($RuntimeManifest) -or [string]::IsNullOrWhiteSpace($ExpectedManifestSha256)){throw 'Both trusted manifest path and expected hash are required.'}
     . (Join-Path $PSScriptRoot 'verified-runtime.ps1')

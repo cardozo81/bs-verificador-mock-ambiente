@@ -24,26 +24,26 @@ function Show-BcComparisonViewer {
    <TextBlock Name="Roots" TextWrapping="Wrap" Margin="0,6"/>
    <TextBlock Name="Summary" TextWrapping="Wrap"/>
    <TextBlock Name="SessionNotice" Text="Experimental - sessão atual, sem nova leitura das fontes." Foreground="#57606a" Margin="0,4"/>
-   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" Width="140" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" Width="145" Margin="6,0"/><TextBlock Text="Pesquisar caminho" VerticalAlignment="Center"/><TextBox Name="Query" Width="220" Margin="6,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="Export" Content="Exportar ZIP"/></WrapPanel>
+   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" AutomationProperties.Name="Condição dos arquivos" Width="140" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" AutomationProperties.Name="Tipo de conteúdo" Width="145" Margin="6,0"/><TextBlock Text="Pesquisar caminho" VerticalAlignment="Center"/><TextBox Name="Query" AutomationProperties.Name="Pesquisar caminho" Width="220" Margin="6,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="Export" Content="Exportar ZIP"/></WrapPanel>
   </StackPanel>
   <TextBlock Name="Status" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,6" Foreground="#57606a"/>
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
    <DockPanel Grid.Column="0">
-    <StackPanel DockPanel.Dock="Top"><WrapPanel><Button Name="BrowseRoot" Content="Raiz"/><Button Name="BrowseUp" Content="Subir"/><TextBlock Name="Directory" VerticalAlignment="Center" TextWrapping="Wrap"/></WrapPanel><CheckBox Name="FolderMode" Content="Navegar por diretório" Margin="4"/><TreeView Name="Folders" Height="165" Margin="0,4" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling"/></StackPanel><WrapPanel DockPanel.Dock="Bottom"><Button Name="Previous" Content="Anterior"/><Button Name="Next" Content="Próxima"/><TextBlock Name="PageInfo" VerticalAlignment="Center"/></WrapPanel>
+    <StackPanel DockPanel.Dock="Top"><WrapPanel><Button Name="BrowseRoot" Content="Raiz"/><Button Name="BrowseUp" Content="Subir"/><TextBlock Name="Directory" VerticalAlignment="Center" TextWrapping="Wrap"/></WrapPanel><CheckBox Name="FolderMode" Content="Navegar por diretório" Margin="4"/><TreeView Name="Folders" AutomationProperties.Name="Árvore de diretórios" Height="165" Margin="0,4" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling"/></StackPanel><WrapPanel DockPanel.Dock="Bottom"><Button Name="Previous" Content="Anterior"/><Button Name="Next" Content="Próxima"/><TextBlock Name="PageInfo" VerticalAlignment="Center"/></WrapPanel>
     <DataGrid Name="Files" SelectionMode="Single"><DataGrid.Columns><DataGridTextColumn Header="Caminho" Binding="{Binding Path}" Width="*"/><DataGridTextColumn Header="Condição" Binding="{Binding Category}" Width="105"/><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="110"/><DataGridCheckBoxColumn Header="Incompleto" Binding="{Binding Incomplete,Mode=OneWay}" Width="85"/><DataGridTextColumn Header="Bytes A" Binding="{Binding SizeA}" Width="80"/><DataGridTextColumn Header="Bytes B" Binding="{Binding SizeB}" Width="80"/></DataGrid.Columns></DataGrid>
    </DockPanel>
    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#d0d7de"/>
    <DockPanel Grid.Column="2" Margin="8,0,0,0">
     <TextBlock Name="Selected" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap"/>
-    <WrapPanel DockPanel.Dock="Top" Margin="0,5"><TextBlock Text="Diferenças" VerticalAlignment="Center"/><ComboBox Name="Sections" DisplayMemberPath="label" Width="180" Margin="4"/><ComboBox Name="Mode" Width="115" Margin="4"/><Button Name="DiffPrev" Content="Anterior"/><Button Name="DiffNext" Content="Próxima"/><TextBlock Name="DiffInfo" VerticalAlignment="Center"/><Button Name="ChangePrev" Content="Alteração anterior"/><Button Name="ChangeNext" Content="Próxima alteração"/><TextBox Name="DiffQuery" Width="120" Margin="4" ToolTip="Pesquisar texto literal na seção atual"/><Button Name="DiffFind" Content="Localizar próxima"/><CheckBox Name="FoldContext" Content="Recolher contexto" IsChecked="True" VerticalAlignment="Center" Margin="6"/><Button Name="CopyLine" Content="Copiar linha" ToolTip="Copia a linha capturada selecionada, incluindo terminador"/></WrapPanel>
+    <WrapPanel DockPanel.Dock="Top" Margin="0,5"><TextBlock Text="Diferenças" VerticalAlignment="Center"/><ComboBox Name="Sections" AutomationProperties.Name="Seção de evidência" DisplayMemberPath="label" Width="180" Margin="4"/><ComboBox Name="Mode" AutomationProperties.Name="Modo de comparação" Width="115" Margin="4"/><Button Name="DiffPrev" Content="Anterior"/><Button Name="DiffNext" Content="Próxima"/><TextBlock Name="DiffInfo" VerticalAlignment="Center"/><Button Name="ChangePrev" Content="Alteração anterior"/><Button Name="ChangeNext" Content="Próxima alteração"/><TextBox Name="DiffQuery" AutomationProperties.Name="Pesquisar texto na seção" Width="120" Margin="4" ToolTip="Pesquisar texto literal na seção atual"/><Button Name="DiffFind" Content="Localizar próxima"/><CheckBox Name="FoldContext" Content="Recolher contexto" IsChecked="True" VerticalAlignment="Center" Margin="6"/><Button Name="CopyLine" Content="Copiar linha" ToolTip="Copia a linha capturada selecionada, incluindo terminador"/></WrapPanel>
     <TabControl>
      <TabItem Header="Diff"><Grid>
-       <DataGrid Name="Split">
+       <DataGrid Name="Split" SelectionMode="Single" SelectionUnit="CellOrRowHeader" CanUserReorderColumns="False" AutomationProperties.Name="Comparação lado a lado A e B">
         <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding kind}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger><DataTrigger Binding="{Binding kind}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
         <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTemplateColumn Header="Antes" Width="*"><DataGridTemplateColumn.CellStyle><Style TargetType="DataGridCell"><Style.Triggers><DataTrigger Binding="{Binding toneA}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger></Style.Triggers></Style></DataGridTemplateColumn.CellStyle><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsA}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingA}" Width="50"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTemplateColumn Header="Depois" Width="*"><DataGridTemplateColumn.CellStyle><Style TargetType="DataGridCell"><Style.Triggers><DataTrigger Binding="{Binding toneB}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGridTemplateColumn.CellStyle><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsB}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingB}" Width="50"/></DataGrid.Columns>
        </DataGrid>
-       <DataGrid Name="Unified" Visibility="Collapsed">
+       <DataGrid Name="Unified" Visibility="Collapsed" SelectionMode="Single" AutomationProperties.Name="Comparação unificada">
         <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding kind}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger><DataTrigger Binding="{Binding kind}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
         <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTextColumn Header="Tipo" Binding="{Binding kind}" Width="75"/><DataGridTemplateColumn Header="Texto" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segments}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding ending}" Width="50"/></DataGrid.Columns>
        </DataGrid></Grid></TabItem>
@@ -66,7 +66,7 @@ function Show-BcComparisonViewer {
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
     $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null}
-    $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"
+    $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$_ : $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
         $window.Title='Central BC - DIAGNOSTICO PARCIAL - nao homologado'
@@ -136,8 +136,16 @@ function Show-BcComparisonViewer {
         $state.diffOffset=[int]([Math]::Floor($displayIndex/$state.limit)*$state.limit)
         Update-BcViewerDiff
         $active=if($controls.Mode.SelectedIndex -eq 1){$controls.Unified}else{$controls.Split}
-        $active.SelectedIndex=$displayIndex-$state.diffOffset
-        if($null -ne $active.SelectedItem){$active.ScrollIntoView($active.SelectedItem)}
+        $position=$displayIndex-$state.diffOffset
+        if($position -ge 0 -and $position -lt $active.Items.Count){
+            $item=$active.Items[$position]
+            if($controls.Mode.SelectedIndex -eq 0){
+                $column=if($section.rows[$Index].Kind -ceq 'Add'){$active.Columns[4]}else{$active.Columns[1]}
+                $active.CurrentCell=[Windows.Controls.DataGridCellInfo]::new($item,$column)
+                $active.SelectedCells.Clear();$active.SelectedCells.Add($active.CurrentCell)
+                $active.ScrollIntoView($item,$column)
+            }else{$active.SelectedIndex=$position;$active.ScrollIntoView($item)}
+        }
     }
     function Update-BcViewerList {
         $category=if($controls.Category.SelectedIndex -gt 0){[string]$controls.Category.SelectedItem}else{''}
@@ -231,7 +239,7 @@ function Show-BcComparisonViewer {
             $controls.Export.IsEnabled=$false
             $worker=Start-BcExportWorker -Session $Session -Directory $dest
             $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...' -Owner $window
-            if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | SHA-256: '+$result.sha256}
+            if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | Sessão: '+$Session.id+' | SHA-256: '+$result.sha256}
             else{$controls.Status.Text='Exportação não concluída: '+$result.status+' | '+$result.diagnostic}
         }catch{$controls.Status.Text=$_.Exception.Message}
         finally{$controls.Export.IsEnabled=$true}
@@ -251,10 +259,13 @@ function Show-BcComparisonViewer {
         if($diagnosticOnly){return}
         try{
             $active=if($controls.Mode.SelectedIndex -eq 1){$controls.Unified}else{$controls.Split}
-            if($null -eq $active.SelectedItem){throw 'Selecione uma linha de evidência.'}
-            $literal=if($controls.Mode.SelectedIndex -eq 1){Get-BcCapturedLineForCopy $active.SelectedItem}else{
-                $side=if($null -ne $active.CurrentColumn){if($active.CurrentColumn.DisplayIndex -lt 3){'A'}else{'B'}}
-                if($side){Get-BcSplitCapturedLineForCopy $active.SelectedItem -Side $side}else{Get-BcSplitCapturedLineForCopy $active.SelectedItem}
+            $literal=if($controls.Mode.SelectedIndex -eq 1){
+                if($null -eq $active.SelectedItem){throw 'Selecione uma linha de evidência.'}
+                Get-BcCapturedLineForCopy $active.SelectedItem
+            }else{
+                if(-not $active.CurrentCell.IsValid -or $active.SelectedCells.Count -ne 1){throw 'Selecione uma célula A ou B.'}
+                $side=if($active.CurrentColumn.DisplayIndex -lt 3){'A'}else{'B'}
+                Get-BcSplitCapturedLineForCopy $active.CurrentCell.Item -Side $side
             }
             if($literal.Length -eq 0){throw 'Linha sem conteúdo copiável.'}
             [Windows.Clipboard]::SetText($literal,[Windows.TextDataFormat]::UnicodeText)
@@ -263,16 +274,17 @@ function Show-BcComparisonViewer {
     })
     $controls.ChangePrev.Add_Click({
         try{$section=$controls.Sections.SelectedItem;if($section){
-            $index=Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex -Previous
+            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows @($section.rows) -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex -Previous}else{Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex -Previous}
             if($index -ge 0){Move-BcViewerToOriginal $index}
         }}catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.ChangeNext.Add_Click({
         try{$section=$controls.Sections.SelectedItem;if($section){
-            $index=Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex
+            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows @($section.rows) -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex}else{Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex}
             if($index -ge 0){Move-BcViewerToOriginal $index}
         }}catch{$controls.Status.Text=$_.Exception.Message}
     })
+    $controls.Query.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{$state.offset=0;Update-BcViewerList;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
     $controls.IncompleteOnly.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Apply.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Previous.Add_Click({try{$state.offset=[Math]::Max(0,$state.offset-$state.limit);Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})

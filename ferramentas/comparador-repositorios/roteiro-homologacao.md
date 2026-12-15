@@ -16,9 +16,13 @@ Não descartar alterações locais para forçar a troca de branch. Anotar os cam
 
     powershell.exe -NoProfile -STA -File .\iniciar.ps1 -Comparador
 
-Selecionar A e B da fixture. Escolher armazenamento temporário, usando Output, ou RAM. Resultado esperado: 11 registros, 1 igual, 7 diferentes, 1 somente A, 1 somente B e 1 diretório comum vazio. PDF, XLSX e WebP são bytes sintéticos, não documentos ou imagens válidos.
+Selecionar A e B da fixture. Escolher armazenamento temporário, usando Output, ou RAM. Resultado esperado: 14 registros, 1 igual, 10 diferentes, 1 somente A, 1 somente B e 1 diretório comum vazio. PDF, XLS, XLSX e WebP são bytes sintéticos, não documentos ou imagens válidos.
 
-Verificar root.skye em Split/Unified, CRLF/LF e cópia da coluna escolhida; data.csv sem normalização; data.xml na aba Estrutura XML com comentários old/new; generic.zip com nested/inside.skye; filtros, árvore e hashes. No Split, somente pares reciprocamente alinhados pelo motor ocupam a mesma linha; blocos não alinhados permanecem separados. Exportar para Output, abrir HTML offline extraído fora de A/B e conferir SHA-256 do ZIP e manifesto. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
+Verificar root.skye em Split/Unified, CRLF/LF e cópia da coluna escolhida; data.csv sem normalização; data.xml na aba Estrutura XML com comentários old/new; generic.zip com nested/inside.skye; definition.zip com nome lógico Synthetic, XML, comentário e histórico NewStr one/two; icon.svg com diferença textual e estrutural; filtros, árvore e hashes. No Split, somente pares reciprocamente alinhados pelo motor ocupam a mesma linha; blocos não alinhados permanecem separados. Exportar para Output, abrir HTML offline extraído fora de A/B e conferir SHA-256 do ZIP e manifesto. Registrar o caminho, o ID de sessão e o SHA-256 externo apresentados na janela. Conferir o pacote em outro processo, sem acesso às fontes, substituindo os três valores pelo registro confiável da exportação:
+
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\runtime\verificar-pacote-comparacao.ps1 -Path 'C:\destino\comparacao-EXEMPLO.zip' -SessionId '<id de 32 caracteres>' -ExpectedSha256 '<hash de 64 caracteres>'
+
+Esperado: JSON com code=0, status=VerifiedExperimental, records=14 e SHA-256 coincidente. Hash/ID incorreto deve resultar em code=1. O HTML exportado agrupa os mesmos pares alinhados do Split WPF, inclusive com paginação mínima; Unified mantém todas as linhas originais. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
 
 ## Testes negativos e evidência
 

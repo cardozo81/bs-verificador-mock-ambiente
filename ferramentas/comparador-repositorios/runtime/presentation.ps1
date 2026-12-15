@@ -313,7 +313,27 @@ function Get-BcSplitCapturedLineForCopy {
         if(-not $Side){throw 'Selecione a coluna A ou B para copiar a linha alinhada.'}
         return [string]$Row.('original'+$Side)
     }
+    if(($Row.kind -ceq 'Remove' -and $Side -ceq 'B') -or ($Row.kind -ceq 'Add' -and $Side -ceq 'A')){
+        throw 'A coluna selecionada não contém linha capturada.'
+    }
     Get-BcCapturedLineForCopy $Row
+}
+# Navigate visible changed items without visiting the same aligned row twice.
+function Get-BcProjectedDifference {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+          [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
+          [int]$OriginalIndex=-1,[switch]$Previous)
+    if($Index.Count -eq 0){return -1}
+    $current=-1
+    for($i=0;$i -lt $Index.Count;$i++){
+        if($OriginalIndex -ge $Index[$i].start -and $OriginalIndex -lt $Index[$i].start+$Index[$i].count){$current=$i;break}
+    }
+    if($Previous){
+        for($i=$current-1;$i -ge 0;$i--){if($Index[$i].kind -cne 'Context' -and $Rows[$Index[$i].start].Kind -cne 'Equal'){return $Index[$i].start}}
+    }else{
+        for($i=$current+1;$i -lt $Index.Count;$i++){if($Index[$i].kind -cne 'Context' -and $Rows[$Index[$i].start].Kind -cne 'Equal'){return $Index[$i].start}}
+    }
+    return -1
 }
 function Format-BcXmlEvidence {
     param($Detail)
