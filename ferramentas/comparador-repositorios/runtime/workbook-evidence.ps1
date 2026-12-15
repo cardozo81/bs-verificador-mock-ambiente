@@ -87,6 +87,28 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                 $strings.Add((Get-BcWorkbookText $si $ns))
             }
         }
+        $styleRels=@($rels.Values|Where-Object {$_.type -ceq ($relNs+'/styles')})
+        if($styleRels.Count -gt 1){throw 'Ambiguous style table.'}
+        if($styleRels.Count){
+            $styles=Read-BcWorkbookXml $package (Get-BcWorkbookRelatedPart $styleRels[0] 'styles') $Limits $Token
+            if($styles.DocumentElement.LocalName -cne 'styleSheet' -or $styles.DocumentElement.NamespaceURI -cne $ns){throw 'Invalid style table.'}
+            foreach($group in $styles.DocumentElement.ChildNodes){
+                if($group -isnot [Xml.XmlElement]){continue}
+                $i=0
+                foreach($style in $group.ChildNodes){
+                    $Token.ThrowIfCancellationRequested()
+                    if($style -isnot [Xml.XmlElement]){continue}
+                    Add-BcWorkbookField $map '' ($group.LocalName+'['+$i+']') 'StyleXml' $style.OuterXml $Limits.MaxPackageRows
+                    $i++
+                }
+            }
+        }
+        foreach($metaPart in @('docProps/core.xml','docProps/app.xml','docProps/custom.xml')){
+            if($package.index.ContainsKey($metaPart)){
+                $meta=Read-BcWorkbookXml $package $metaPart $Limits $Token
+                Add-BcWorkbookField $map '' $metaPart 'MetadataXml' $meta.OuterXml $Limits.MaxPackageRows
+            }
+        }
         $sheets=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
         $sheetList=@($book.DocumentElement.SelectNodes("./*[local-name()='sheets']/*[local-name()='sheet']"))
         if($sheetList.Count -eq 0){throw 'Workbook has no recognized sheets.'}
@@ -95,7 +117,8 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
             $Token.ThrowIfCancellationRequested();$ordinal++
             $name=$sheet.GetAttribute('name');$rid=$sheet.GetAttribute('id',$relNs)
             if($sheet.NamespaceURI -cne $ns -or -not $name -or -not $sheets.Add($name) -or -not $rels.ContainsKey($rid)){throw 'Invalid or ambiguous sheet identity.'}
-            $doc=Read-BcWorkbookXml $package (Get-BcWorkbookRelatedPart $rels[$rid] 'worksheet') $Limits $Token
+            $sheetPart=Get-BcWorkbookRelatedPart $rels[$rid] 'worksheet'
+            $doc=Read-BcWorkbookXml $package $sheetPart $Limits $Token
             if($doc.DocumentElement.LocalName -cne 'worksheet' -or $doc.DocumentElement.NamespaceURI -cne $ns){throw 'Unsupported worksheet root.'}
             Add-BcWorkbookField $map $name '' 'Sheet' $name $Limits.MaxPackageRows
             Add-BcWorkbookField $map $name '' 'Order' ([string]$ordinal) $Limits.MaxPackageRows
@@ -130,7 +153,21 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                 }
                 if($cell.HasAttribute('s')){Add-BcWorkbookField $map $name $address 'StyleIndex' $cell.GetAttribute('s') $Limits.MaxPackageRows}
             }
-            foreach($merge in $doc.DocumentElement.SelectNodes("./*[local-name()='mergeCells']/*[local-name()='mergeCell']")){
+            # Comments are related from this worksheet, not guessed by part filename.
+            $slash=$sheetPart.LastIndexOf('/')
+            $sheetRels=if($slash -ge 0){$sheetPart.Substring(0,$slash+1)+'_rels/'+$sheetPart.Substring($slash+1)+'.rels'}else{'_rels/'+$sheetPart+'.rels'}
+            if($package.index.ContainsKey($sheetRels)){
+                $related=Get-BcWorkbookRels (Read-BcWorkbookXml $package $sheetRels $Limits $Token) $sheetPart
+                $commentRels=@($related.Values|Where-Object {$_.type -ceq ($relNs+'/comments')})
+                if($commentRels.Count -gt 1){throw 'Ambiguous worksheet comments.'}
+                if($commentRels.Count){
+                    $comments=Read-BcWorkbookXml $package (Get-BcWorkbookRelatedPart $commentRels[0] 'comments') $Limits $Token
+                    if($comments.DocumentElement.LocalName -cne 'comments' -or $comments.DocumentElement.NamespaceURI -cne $ns){throw 'Invalid comments XML.'}
+                    $authors=@($comments.DocumentElement.SelectNodes("./*[local-name()='authors']/*[local-name()='author']"))
+                    foreach($comment in $comments.DocumentElement.SelectNodes("./*[local-name()='commentList']/*[local-name()='comment']")){
+                        $Token.ThrowIfCancellationRequested()
+                        $addr=$comment.GetAttribute('ref');$author=0
+                        if($addr -cnotmatch '^[A-Z]{1,3}[1-9][0-9]{0,6}("./*[local-name()='mergeCells']/*[local-name()='mergeCell']")){
                 $Token.ThrowIfCancellationRequested();$range=$merge.GetAttribute('ref')
                 if(-not $range){throw 'Invalid merged-cell range.'}
                 Add-BcWorkbookField $map $name $range 'Merge' $range $Limits.MaxPackageRows
@@ -144,14 +181,21 @@ function Compare-BcCapturedWorkbook {
     $ErrorActionPreference='Stop'
     $format=[IO.Path]::GetExtension($Path)
     $result=[ordered]@{status='NotEstablished';format=$format;rows=@();diagnostic=$null;coverage='Literal sheet/cell fields and SHA-256 of all OPC parts; no recalculation or semantic style equivalence.'}
-    if($format -ieq '.xls'){$result.diagnostic='XLS (BIFF/OLE): leitura especializada indisponível; apenas evidência binária.';return [pscustomobject]$result}
+    $legacy=$format -ieq '.xls'
     if($null -eq $A -or $null -eq $B){$result.status='Inconclusive';$result.diagnostic='MaxCaptureBytes: workbook capture unavailable.';return [pscustomobject]$result}
     $zipA=$A.Length -ge 4 -and $A[0] -eq 80 -and $A[1] -eq 75
     $zipB=$B.Length -ge 4 -and $B[0] -eq 80 -and $B[1] -eq 75
-    if(-not $zipA -and -not $zipB){$result.diagnostic='Assinatura XLSX não reconhecida em ambos os lados; apenas evidência binária.';return [pscustomobject]$result}
+    if($legacy){$zipA=[CentralBC.Comparator.LegacyWorkbook]::HasSignature($A);$zipB=[CentralBC.Comparator.LegacyWorkbook]::HasSignature($B)}
+    if(-not $zipA -and -not $zipB){$result.diagnostic='Assinatura Excel não reconhecida em ambos os lados; apenas evidência binária.';return [pscustomobject]$result}
     try{
-        $left=Read-BcWorkbookInventory $A $Limits $CancellationToken
-        $right=Read-BcWorkbookInventory $B $Limits $CancellationToken
+        if($legacy){
+            $left=Read-BcLegacyWorkbookInventory $A $Limits $CancellationToken
+            $right=Read-BcLegacyWorkbookInventory $B $Limits $CancellationToken
+            $result.coverage='BIFF8: campos reconhecidos e hash do stream Workbook; tokens de fórmula literais, sem reconstrução de fórmula.'
+        }else{
+            $left=Read-BcWorkbookInventory $A $Limits $CancellationToken
+            $right=Read-BcWorkbookInventory $B $Limits $CancellationToken
+        }
         $keys=[Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
         $keys.UnionWith($left.fields.Keys);$keys.UnionWith($right.fields.Keys)
         $rows=New-Object 'System.Collections.Generic.List[object]'
@@ -173,10 +217,93 @@ function Compare-BcCapturedWorkbook {
             $rows.Add([pscustomobject]@{sheet='';cell=$key;property='Part SHA-256';condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$ha;B=$hb})
         }
         $result.rows=$rows.ToArray();$result.status='ObservedWorkbookFields'
-        $result.diagnostic='Campos literais selecionados; estilos resolvidos, comentários, formatação rica e layout não interpretados. Hashes de partes separados.'
+        $result.diagnostic=if($legacy){'BIFF8: valores e registros suportados, tokens de fórmulas em hexadecimal; outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; estilos, comentários e metadados observados como XML literal, sem interpretação completa de formatação ou layout. Hashes de partes separados.'}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $result.status='Inconclusive';$result.diagnostic=$_.Exception.Message
     }
     [pscustomobject]$result
+}
+
+function Read-BcLegacyWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.CancellationToken]$Token){
+    $observed=[CentralBC.Comparator.LegacyWorkbook]::Observe($Bytes,$Limits.MaxZipEntryBytes,$Limits.MaxPackageRows,$Token)
+    $map=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($field in $observed.Fields){$Token.ThrowIfCancellationRequested();Add-BcWorkbookField $map $field.Sheet $field.Cell $field.Property $field.Value $Limits.MaxPackageRows}
+    $parts.Add('Workbook (BIFF8)',$observed.StreamHash)
+    [pscustomobject]@{fields=$map;parts=$parts}
+}
+ -or -not [int]::TryParse($comment.GetAttribute('authorId'),[ref]$author) -or $author -lt 0 -or $author -ge $authors.Count){throw 'Invalid comment reference.'}
+                        $textNodes=@($comment.SelectNodes("./*[local-name()='text']"))
+                        if($textNodes.Count -ne 1){throw 'Ambiguous comment text.'}
+                        Add-BcWorkbookField $map $name $addr 'Comment' (Get-BcWorkbookText $textNodes[0] $ns) $Limits.MaxPackageRows
+                        Add-BcWorkbookField $map $name $addr 'CommentAuthor' $authors[$author].InnerText $Limits.MaxPackageRows
+                    }
+                }
+            }
+            foreach($merge in $doc.DocumentElement.SelectNodes("./*[local-name()='mergeCells']/*[local-name()='mergeCell']")){
+                $Token.ThrowIfCancellationRequested();$range=$merge.GetAttribute('ref')
+                if(-not $range){throw 'Invalid merged-cell range.'}
+                Add-BcWorkbookField $map $name $range 'Merge' $range $Limits.MaxPackageRows
+            }
+        }
+        [pscustomobject]@{fields=$map;parts=$parts}
+    }finally{$package.archive.Dispose()}
+}
+function Compare-BcCapturedWorkbook {
+    param([string]$Path,[byte[]]$A,[byte[]]$B,$Limits,[Threading.CancellationToken]$CancellationToken)
+    $ErrorActionPreference='Stop'
+    $format=[IO.Path]::GetExtension($Path)
+    $result=[ordered]@{status='NotEstablished';format=$format;rows=@();diagnostic=$null;coverage='Literal sheet/cell fields and SHA-256 of all OPC parts; no recalculation or semantic style equivalence.'}
+    $legacy=$format -ieq '.xls'
+    if($null -eq $A -or $null -eq $B){$result.status='Inconclusive';$result.diagnostic='MaxCaptureBytes: workbook capture unavailable.';return [pscustomobject]$result}
+    $zipA=$A.Length -ge 4 -and $A[0] -eq 80 -and $A[1] -eq 75
+    $zipB=$B.Length -ge 4 -and $B[0] -eq 80 -and $B[1] -eq 75
+    if($legacy){$zipA=[CentralBC.Comparator.LegacyWorkbook]::HasSignature($A);$zipB=[CentralBC.Comparator.LegacyWorkbook]::HasSignature($B)}
+    if(-not $zipA -and -not $zipB){$result.diagnostic='Assinatura Excel não reconhecida em ambos os lados; apenas evidência binária.';return [pscustomobject]$result}
+    try{
+        if($legacy){
+            $left=Read-BcLegacyWorkbookInventory $A $Limits $CancellationToken
+            $right=Read-BcLegacyWorkbookInventory $B $Limits $CancellationToken
+            $result.coverage='BIFF8: campos reconhecidos e hash do stream Workbook; tokens de fórmula literais, sem reconstrução de fórmula.'
+        }else{
+            $left=Read-BcWorkbookInventory $A $Limits $CancellationToken
+            $right=Read-BcWorkbookInventory $B $Limits $CancellationToken
+        }
+        $keys=[Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+        $keys.UnionWith($left.fields.Keys);$keys.UnionWith($right.fields.Keys)
+        $rows=New-Object 'System.Collections.Generic.List[object]'
+        foreach($key in $keys){
+            $CancellationToken.ThrowIfCancellationRequested()
+            $aField=$null;$bField=$null
+            $hasA=$left.fields.TryGetValue($key,[ref]$aField);$hasB=$right.fields.TryGetValue($key,[ref]$bField)
+            if($hasA -and $hasB -and [string]::Equals($aField.value,$bField.value,[StringComparison]::Ordinal)){continue}
+            if($rows.Count -ge $Limits.MaxPackageRows){throw 'MaxPackageRows: workbook difference budget exceeded.'}
+            $field=if($hasA){$aField}else{$bField}
+            $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$field.property;condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$(if($hasA){$aField.value});B=$(if($hasB){$bField.value})})
+        }
+        $keys.Clear();$keys.UnionWith($left.parts.Keys);$keys.UnionWith($right.parts.Keys)
+        foreach($key in $keys){
+            $CancellationToken.ThrowIfCancellationRequested()
+            $ha=$null;$hb=$null;$hasA=$left.parts.TryGetValue($key,[ref]$ha);$hasB=$right.parts.TryGetValue($key,[ref]$hb)
+            if($hasA -and $hasB -and $ha -ceq $hb){continue}
+            if($rows.Count -ge $Limits.MaxPackageRows){throw 'MaxPackageRows: workbook difference budget exceeded.'}
+            $rows.Add([pscustomobject]@{sheet='';cell=$key;property='Part SHA-256';condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$ha;B=$hb})
+        }
+        $result.rows=$rows.ToArray();$result.status='ObservedWorkbookFields'
+        $result.diagnostic=if($legacy){'BIFF8: valores e registros suportados, tokens de fórmulas em hexadecimal; outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; estilos, comentários e metadados observados como XML literal, sem interpretação completa de formatação ou layout. Hashes de partes separados.'}
+    }catch{
+        $CancellationToken.ThrowIfCancellationRequested()
+        $result.status='Inconclusive';$result.diagnostic=$_.Exception.Message
+    }
+    [pscustomobject]$result
+}
+
+function Read-BcLegacyWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.CancellationToken]$Token){
+    $observed=[CentralBC.Comparator.LegacyWorkbook]::Observe($Bytes,$Limits.MaxZipEntryBytes,$Limits.MaxPackageRows,$Token)
+    $map=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    foreach($field in $observed.Fields){$Token.ThrowIfCancellationRequested();Add-BcWorkbookField $map $field.Sheet $field.Cell $field.Property $field.Value $Limits.MaxPackageRows}
+    $parts.Add('Workbook (BIFF8)',$observed.StreamHash)
+    [pscustomobject]@{fields=$map;parts=$parts}
 }

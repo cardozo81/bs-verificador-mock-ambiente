@@ -72,6 +72,10 @@ for($case=0;$case -lt 500;$case++){
 $disjointA=-join @(for($i=0;$i -lt 4000;$i++){"left-$i"+[char]10})
 $disjointB=-join @(for($i=0;$i -lt 4000;$i++){"right-$i"+[char]10})
 Assert-Diff $disjointA $disjointB 8000 10000
+# Sparse exact matching: distant, heavily divergent regions with known common unique anchors.
+$sa=-join @(for($i=0;$i -lt 3000;$i++){if($i%100 -eq 50){"anchor-$i"+[char]10}else{"left-$i"+[char]10}})
+$sb=-join @(for($i=0;$i -lt 3000;$i++){if($i%100 -eq 50){"anchor-$i"+[char]10}else{"right-$i"+[char]10}})
+Assert-Diff $sa $sb 5940 20000
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
 Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit matrix limit'
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb","a`nb",1,100)

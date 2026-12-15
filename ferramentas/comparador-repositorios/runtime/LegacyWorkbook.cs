@@ -1,0 +1,238 @@
+// Bounded read-only CFB v3/v4 + BIFF8 projection. MS-CFB / MS-XLS public format specifications.
+// No COM, execution, external links or inferred formula text. Unsupported structures fail closed.
+using System;
+using System.IO;
+using System.Text;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+namespace CentralBC.Comparator {
+    public sealed class LegacyWorkbookField {
+        public string Sheet {get; internal set;}
+        public string Cell {get; internal set;}
+        public string Property {get; internal set;}
+        public string Value {get; internal set;}
+    }
+    public sealed class LegacyWorkbookObservation {
+        public LegacyWorkbookField[] Fields {get; internal set;}
+        public string StreamHash {get; internal set;}
+    }
+    public static class LegacyWorkbook {
+        const uint End=0xfffffffe, Free=0xffffffff, Fat=0xfffffffd, Dif=0xfffffffc;
+        static readonly byte[] Signature={0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1};
+        static void Need(bool ok,string message) {if(!ok)throw new InvalidDataException(message);}
+        static void Range(byte[] b,int p,int n){Need(p>=0&&n>=0&&p<=b.Length-n,"Truncated CFB/BIFF field.");}
+        static ushort U16(byte[] b,int p){Range(b,p,2);return (ushort)(b[p]|b[p+1]<<8);}
+        static uint U32(byte[] b,int p){Range(b,p,4);return (uint)(b[p]|b[p+1]<<8|b[p+2]<<16|b[p+3]<<24);}
+        static ulong U64(byte[] b,int p){return U32(b,p)|((ulong)U32(b,p+4)<<32);}
+        public static bool HasSignature(byte[] b){if(b==null||b.Length<8)return false;for(int i=0;i<8;i++)if(b[i]!=Signature[i])return false;return true;}
+        static string Hex(byte[] b,int p,int n){Range(b,p,n);return BitConverter.ToString(b,p,n).Replace("-","");}
+        static string Num(double d){return d.ToString("R",CultureInfo.InvariantCulture);}
+        static string RK(uint v){
+            double x=(v&2)!=0?(double)(((int)v)>>2):BitConverter.Int64BitsToDouble(unchecked((long)((ulong)(v&0xfffffffc)<<32)));
+            return Num((v&1)!=0?x/100:x);
+        }
+        sealed class Compound {
+            readonly byte[] b;readonly int sector,count,limit;readonly CancellationToken token;
+            readonly uint[] fat;readonly HashSet<uint> reserved=new HashSet<uint>();
+            int Pos(uint id){Need(id<(uint)count,"CFB sector outside file.");return checked(((int)id+1)*sector);}
+            public Compound(byte[] bytes,int max,CancellationToken ct){
+                b=bytes;limit=max;token=ct;
+                Need(HasSignature(b)&&b.Length>=512,"CFB signature/header missing.");
+                int major=U16(b,26),shift=U16(b,30);
+                Need((major==3&&shift==9)||(major==4&&shift==12),"Unsupported CFB sector version.");
+                Need(U16(b,28)==0xfffe&&U16(b,32)==6&&U32(b,56)==4096,"Unsupported CFB byte order or mini sector policy.");
+                sector=1<<shift;Need(b.Length>=sector*3&&b.Length%sector==0,"Invalid CFB file length.");
+                count=b.Length/sector-1;
+                uint nf=U32(b,44),nd=U32(b,72);Need(nf>0&&nf<=count&&nd<=count,"Invalid CFB FAT counts.");
+                var ids=new List<uint>();
+                for(int i=0;i<109;i++){uint s=U32(b,76+i*4);if(s!=Free)ids.Add(s);}
+                uint next=U32(b,68);
+                for(uint j=0;j<nd;j++){
+                    token.ThrowIfCancellationRequested();Need(reserved.Add(next),"Cyclic CFB DIFAT.");
+                    int q=Pos(next);for(int k=0;k<sector/4-1;k++){uint s=U32(b,q+k*4);if(s!=Free)ids.Add(s);}
+                    next=U32(b,q+sector-4);
+                }
+                Need(next==End||next==Free,"Invalid DIFAT termination.");
+                Need(ids.Count==nf,"CFB FAT count mismatch.");
+                fat=new uint[count];int at=0;
+                foreach(uint s in ids){
+                    token.ThrowIfCancellationRequested();Need(reserved.Add(s),"Duplicate FAT/DIFAT sector.");
+                    int q=Pos(s);for(int k=0;k<sector/4&&at<count;k++)fat[at++]=U32(b,q+k*4);
+                }
+                Need(at==count,"Incomplete CFB FAT.");
+                foreach(uint s in ids)Need(fat[(int)s]==Fat,"Invalid FAT marker.");
+                foreach(uint s in reserved)Need(fat[(int)s]==Fat||fat[(int)s]==Dif,"Invalid reserved sector marker.");
+            }
+            byte[] Chain(uint start,int length,bool exact){
+                Need(length>=0&&length<=limit,"CFB stream exceeds byte budget.");
+                if(exact&&length==0){Need(start==End||start==Free,"Invalid empty chain.");return new byte[0];}
+                var seen=new HashSet<uint>();using(var output=new MemoryStream()){
+                    uint s=start;
+                    while(s!=End){
+                        token.ThrowIfCancellationRequested();int pos=Pos(s);
+                        Need(!reserved.Contains(s)&&seen.Add(s),"CFB chain intersects reserved sector or cycles.");
+                        int remaining=length-(int)output.Length;
+                        Need(remaining>0,"CFB chain exceeds expected length.");
+                        int take=Math.Min(sector,remaining);output.Write(b,pos,take);s=fat[(int)s];
+                    }
+                    Need(!exact||output.Length==length,"CFB chain shorter than declared stream.");
+                    foreach(uint used in seen)reserved.Add(used);
+                    return output.ToArray();
+                }
+            }
+            static string Name(byte[] dir,int p){
+                int n=U16(dir,p+64);Need(n>=2&&n<=64&&(n&1)==0&&U16(dir,p+n-2)==0,"Invalid CFB directory name.");
+                return new UnicodeEncoding(false,false,true).GetString(dir,p,n-2);
+            }
+            public byte[] Workbook(){
+                byte[] dir=Chain(U32(b,48),limit,false);
+                Need(dir.Length>=128&&dir.Length%128==0&&dir[66]==5,"Invalid CFB root directory.");
+                var pending=new Stack<uint>();var seen=new HashSet<uint>();pending.Push(U32(dir,76));
+                int workbook=-1;
+                while(pending.Count>0){
+                    token.ThrowIfCancellationRequested();uint id=pending.Pop();if(id==Free)continue;
+                    Need(id>0&&id<(uint)(dir.Length/128)&&seen.Add(id),"Invalid root directory tree.");
+                    int p=(int)id*128;int type=dir[p+66];Need(type==1||type==2,"Invalid directory child type.");
+                    pending.Push(U32(dir,p+68));pending.Push(U32(dir,p+72));
+                    string name=Name(dir,p);
+                    if(type==2&&(String.Equals(name,"Workbook",StringComparison.OrdinalIgnoreCase)||String.Equals(name,"Book",StringComparison.OrdinalIgnoreCase))){
+                        Need(workbook<0,"Ambiguous workbook stream.");workbook=p;
+                    }
+                }
+                Need(workbook>=0,"CFB workbook stream missing (possibly encrypted or unsupported).");
+                ulong size=U64(dir,workbook+120);Need(size>0&&size<=(ulong)limit,"Workbook stream exceeds byte budget.");
+                int n=(int)size;uint start=U32(dir,workbook+116);
+                if(n>=4096)return Chain(start,n,true);
+                ulong rootSize=U64(dir,120);Need(rootSize>0&&rootSize<=(ulong)limit,"Invalid mini stream size.");
+                byte[] mini=Chain(U32(dir,116),(int)rootSize,true);
+                uint miniCount=U32(b,64);Need(miniCount>0&&miniCount<=(uint)(limit/sector),"Invalid mini FAT size.");
+                byte[] mf=Chain(U32(b,60),checked((int)miniCount*sector),true);
+                byte[] result=new byte[n];int at=0;var visited=new HashSet<uint>();
+                while(start!=End){
+                    token.ThrowIfCancellationRequested();Need(start<(uint)(mf.Length/4)&&start<(uint)(mini.Length/64)&&visited.Add(start)&&at<n,"Invalid mini FAT chain.");
+                    int take=Math.Min(64,n-at);Buffer.BlockCopy(mini,(int)start*64,result,at,take);at+=take;start=U32(mf,(int)start*4);
+                }
+                Need(at==n,"Truncated mini stream.");return result;
+            }
+        }
+        sealed class Reader {
+            readonly byte[] b;readonly int limit;readonly CancellationToken token;
+            readonly List<LegacyWorkbookField> fields=new List<LegacyWorkbookField>();
+            readonly HashSet<string> keys=new HashSet<string>(StringComparer.Ordinal);
+            readonly List<string> sst=new List<string>();
+            sealed class Sheet {public string name;public int start;public byte state;}
+            readonly List<Sheet> sheets=new List<Sheet>();
+            public Reader(byte[] stream,int max,CancellationToken ct){b=stream;limit=max;token=ct;}
+            void Add(string sheet,string cell,string prop,string value){
+                Need(fields.Count<limit,"MaxPackageRows: XLS field budget exceeded.");
+                Need(keys.Add(sheet+"\0"+cell+"\0"+prop),"Duplicate BIFF worksheet field.");
+                fields.Add(new LegacyWorkbookField{Sheet=sheet,Cell=cell,Property=prop,Value=value});
+            }
+            int Record(ref int p,out int type,out int end){
+                token.ThrowIfCancellationRequested();Range(b,p,4);type=U16(b,p);int n=U16(b,p+2);
+                Need(n<=8224,"Invalid BIFF8 record size.");int start=p+4;Range(b,start,n);end=start+n;p=end;return start;
+            }
+            static string Address(int row,int col){
+                Need(col>=0&&col<256&&row>=0&&row<=65535,"Invalid BIFF8 cell address.");
+                string s="";for(int x=col+1;x>0;x=(x-1)/26)s=(char)('A'+(x-1)%26)+s;
+                return s+(row+1).ToString(CultureInfo.InvariantCulture);
+            }
+            string Unicode(ref int p,int end,int chars,bool rich){
+                Need(p<end,"Truncated BIFF string flags.");int f=b[p++];
+                Need((f&~(rich?13:1))==0,"Unsupported BIFF string flags.");
+                int runs=0;uint ext=0;
+                if((f&8)!=0){Need(p<=end-2,"Truncated rich string.");runs=U16(b,p);p+=2;}
+                if((f&4)!=0){Need(p<=end-4,"Truncated extended string.");ext=U32(b,p);p+=4;}
+                int width=(f&1)!=0?2:1;int len=checked(chars*width);
+                Need(p<=end-len,"SST continuation or truncated BIFF string not supported.");
+                string value;
+                if(width==2)value=new UnicodeEncoding(false,false,true).GetString(b,p,len);
+                else{char[] c=new char[chars];for(int i=0;i<chars;i++)c[i]=(char)b[p+i];value=new string(c);}
+                p+=len;long skip=4L*runs+ext;Need(skip<=end-p,"Truncated BIFF rich data.");p+=(int)skip;return value;
+            }
+            void Cell(string sheet,int row,int col,int xf,string type,string value,string formula){
+                string address=Address(row,col);Add(sheet,address,"Cell","present");Add(sheet,address,"Type",type);
+                Add(sheet,address,"StyleIndex",xf.ToString(CultureInfo.InvariantCulture));
+                if(value!=null)Add(sheet,address,"Value",value);
+                if(formula!=null)Add(sheet,address,"FormulaTokensHex",formula);
+            }
+            void Bof(int pos,int end,int sub){Need(end-pos>=4&&U16(b,pos)==0x0600&&U16(b,pos+2)==sub,"Unsupported BIFF8 BOF/substream.");}
+            public LegacyWorkbookField[] Read(){
+                int p=0,type,end;int q=Record(ref p,out type,out end);Need(type==0x0809,"Workbook BOF missing.");Bof(q,end,5);
+                bool eof=false,hasSst=false;
+                while(p<b.Length){
+                    q=Record(ref p,out type,out end);int n=end-q;
+                    if(type==0x000a){Need(n==0,"Invalid global EOF.");eof=true;break;}
+                    if(type==0x002f)throw new InvalidDataException("Encrypted BIFF workbook not supported.");
+                    if(type==0x0085){
+                        Need(n>=8&&b[q+5]==0&&sheets.Count<limit,"Unsupported BIFF sheet kind or limit.");
+                        uint pos=U32(b,q);Need(pos<(uint)b.Length,"Invalid BIFF sheet pointer.");
+                        int t=q+7;string name=Unicode(ref t,end,b[q+6],false);
+                        Need(name.Length>0&&t==end&&b[q+4]<=2,"Invalid BIFF sheet name/state.");
+                        sheets.Add(new Sheet{name=name,start=(int)pos,state=b[q+4]});
+                    }
+                    if(type==0x00fc){
+                        Need(!hasSst&&n>=8,"Invalid SST.");hasSst=true;
+                        uint count=U32(b,q+4);Need(count<=limit,"MaxPackageRows: SST budget exceeded.");
+                        int t=q+8;
+                        for(uint i=0;i<count;i++){token.ThrowIfCancellationRequested();Need(t<=end-2,"SST continuation not supported.");int chars=U16(b,t);t+=2;sst.Add(Unicode(ref t,end,chars,true));}
+                        Need(t==end,"Unsupported SST trailing or continuation data.");
+                        if(p<=b.Length-4)Need(U16(b,p)!=0x003c,"SST continuation not supported.");
+                    }
+                    if(type==0x00e0||type==0x041e||type==0x0031)Add("","",("GlobalRecord-"+type.ToString("X4",CultureInfo.InvariantCulture)+"-"+fields.Count.ToString(CultureInfo.InvariantCulture)),Hex(b,q,n));
+                }
+                Need(eof&&sheets.Count>0,"Incomplete BIFF globals.");
+                var starts=new HashSet<int>();var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach(Sheet s in sheets)Need(s.start>=p&&starts.Add(s.start)&&names.Add(s.name),"Ambiguous BIFF sheet.");
+                int ordinal=0;
+                foreach(Sheet s in sheets){
+                    token.ThrowIfCancellationRequested();ordinal++;
+                    Add(s.name,"","Sheet",s.name);Add(s.name,"","Order",ordinal.ToString(CultureInfo.InvariantCulture));
+                    Add(s.name,"","Visibility",s.state==0?"visible":s.state==1?"hidden":"veryHidden");
+                    int t=s.start;int stop=b.Length;foreach(int other in starts)if(other>t&&other<stop)stop=other;
+                    q=Record(ref t,out type,out end);Need(type==0x0809&&t<=stop,"Sheet BOF missing.");Bof(q,end,0x0010);
+                    eof=false;
+                    while(t<stop){
+                        q=Record(ref t,out type,out end);Need(t<=stop,"BIFF sheet overlaps next substream.");int n=end-q;
+                        if(type==0x000a){Need(n==0,"Invalid sheet EOF.");eof=true;break;}
+                        if(type==0x0809||type==0x002f)throw new InvalidDataException("Nested or encrypted worksheet unsupported.");
+                        if(type==0x0203||type==0x027e||type==0x00fd||type==0x0205||type==0x0201||type==0x0006){
+                            Need(n>=6,"Truncated BIFF cell.");int row=U16(b,q),col=U16(b,q+2),xf=U16(b,q+4);
+                            if(type==0x0203){Need(n==14,"Invalid NUMBER.");Cell(s.name,row,col,xf,"n",Num(BitConverter.Int64BitsToDouble(unchecked((long)U64(b,q+6)))),null);}
+                            else if(type==0x027e){Need(n==10,"Invalid RK.");Cell(s.name,row,col,xf,"n",RK(U32(b,q+6)),null);}
+                            else if(type==0x00fd){Need(n==10,"Invalid LabelSst.");uint idx=U32(b,q+6);Need(idx<sst.Count,"Invalid SST reference.");Cell(s.name,row,col,xf,"s",sst[(int)idx],null);}
+                            else if(type==0x0205){Need(n==8&&b[q+7]<=1,"Invalid BoolErr.");Cell(s.name,row,col,xf,b[q+7]==0?"b":"e",b[q+6].ToString(CultureInfo.InvariantCulture),null);}
+                            else if(type==0x0201){Need(n==6,"Invalid Blank.");Cell(s.name,row,col,xf,"blank",null,null);}
+                            else{
+                                Need(n>=22,"Invalid Formula.");int len=U16(b,q+20);Need(len<=n-22,"Invalid formula token size.");
+                                string value=U16(b,q+12)==0xffff?"cached-special:"+Hex(b,q+6,8):Num(BitConverter.Int64BitsToDouble(unchecked((long)U64(b,q+6))));
+                                Cell(s.name,row,col,xf,"formula",value,Hex(b,q+22,n-22));
+                            }
+                        }else if(type==0x00bd||type==0x00be){
+                            int stride=type==0x00bd?6:2;
+                            Need(n>=6&&(n-6)%stride==0,"Invalid multiple-cell record.");
+                            int row=U16(b,q),first=U16(b,q+2),last=U16(b,end-2),cells=(n-6)/stride;
+                            Need(cells>0&&last-first+1==cells&&last<256,"Invalid multiple-cell range.");
+                            for(int i=0;i<cells;i++){int z=q+4+i*stride;Cell(s.name,row,first+i,U16(b,z),stride==6?"n":"blank",stride==6?RK(U32(b,z+2)):null,null);}
+                        }else if(type==0x00e5){
+                            Need(n>=2&&n==2+8*U16(b,q),"Invalid merged-cell record.");
+                            for(int z=q+2;z<end;z+=8){string range=Address(U16(b,z),U16(b,z+4))+":"+Address(U16(b,z+2),U16(b,z+6));Add(s.name,range,"Merge",range);}
+                        }else if(type==0x0204||type==0x0207||type==0x00d6||type==0x0221||type==0x04bc){
+                            // Do not claim a complete cell interpretation of unsupported string/array/shared formulas.
+                            throw new InvalidDataException("Unsupported BIFF cell/string/formula record: "+type.ToString("X4",CultureInfo.InvariantCulture));
+                        }
+                    }
+                    Need(eof,"Worksheet EOF missing.");
+                }
+                return fields.ToArray();
+            }
+        }
+        public static LegacyWorkbookObservation Observe(byte[] bytes,int maxBytes,int maxFields,CancellationToken token){
+            Need(bytes!=null&&bytes.Length<=maxBytes&&maxFields>0,"XLS capture or budget unavailable.");
+            token.ThrowIfCancellationRequested();
+            byte[] stream=new Compound(bytes,maxBytes,token).Workbook();
+            return new LegacyWorkbookObservation{Fields=new Reader(stream,maxFields,token).Read(),StreamHash=ZipIntegrity.Sha256(stream)};
+        }
+    }
+}

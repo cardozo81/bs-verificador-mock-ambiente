@@ -173,6 +173,46 @@ namespace CentralBC.Comparator {
             for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();if(values.Contains(b[start+j]))return false;}
             return true;
         }
+        // Exact sparse-match LCS: descending positions for each A item reduce
+        // all ordinal matches to an increasing subsequence in B. Abort before
+        // publishing any rows if the work/trace budget is exhausted.
+        sealed class MatchNode {public int X,Y,Previous;}
+        private static bool SparseLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token){
+            if((long)n+m>budget)return false;
+            long used=(long)n+m;
+            var positions=new Dictionary<string,List<int>>(StringComparer.Ordinal);
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                List<int> list;if(!positions.TryGetValue(b[start+j],out list)){list=new List<int>();positions.Add(b[start+j],list);}list.Add(j);
+            }
+            var tails=new List<int>();var tailNodes=new List<int>();var trace=new List<MatchNode>();
+            for(int i=0;i<n;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                List<int> list;if(!positions.TryGetValue(a[start+i],out list))continue;
+                for(int k=list.Count-1;k>=0;k--){
+                    if(++used>budget)return false;if((used&1023)==0)token.ThrowIfCancellationRequested();
+                    int y=list[k],lo=0,hi=tails.Count;
+                    while(lo<hi){if(++used>budget)return false;int mid=lo+(hi-lo)/2;if(tails[mid]<y)lo=mid+1;else hi=mid;}
+                    if(lo<tails.Count&&tails[lo]==y)continue;
+                    int prev=lo==0?-1:tailNodes[lo-1];
+                    if(trace.Count>=Math.Min(budget,1000000L))return false;
+                    int node=trace.Count;trace.Add(new MatchNode{X=i,Y=y,Previous=prev});
+                    if(lo==tails.Count){tails.Add(y);tailNodes.Add(node);}else{tails[lo]=y;tailNodes[lo]=node;}
+                }
+            }
+            var matches=new List<MatchNode>();
+            for(int k=tailNodes.Count==0?-1:tailNodes[tailNodes.Count-1];k>=0;k=trace[k].Previous){token.ThrowIfCancellationRequested();matches.Add(trace[k]);}
+            matches.Reverse();int x=0,z=0;
+            foreach(var match in matches){
+                token.ThrowIfCancellationRequested();
+                while(x<match.X){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,start+x++));}
+                while(z<match.Y){if((z&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+z++));}
+                rows.Add(Same(a,start+x++,start+z++));
+            }
+            while(x<n){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,start+x++));}
+            while(z<m){if((z&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+z++));}
+            return true;
+        }
         // Exact LCS with common prefix/suffix reduction. Bounded matrix; baseline candidate,
         // with bounded Myers for large divergent regions. No partial scripts are returned.
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells) {
@@ -205,7 +245,7 @@ namespace CentralBC.Comparator {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!Myers(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded.");
+                    } else if(!Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS).");
                 } else {
                     int[,] lcs=new int[n+1,m+1];
                     for(int i=n-1;i>=0;i--) {

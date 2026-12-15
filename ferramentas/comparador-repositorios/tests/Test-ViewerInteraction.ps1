@@ -202,6 +202,28 @@ try{
             Assert-True ($controls.UuidRows.Items[0].resolutionLabel -ceq 'Não localizada' -and -not $controls.UuidRows.AutoGenerateColumns) 'UUID labels localized without changing literal keys or duplicating columns'
         }
     }finally{if($zipSession.store){$zipSession.store.Dispose()}}
+    $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
+    $excelSession=$null
+    try{
+        $excelSession=New-BcComparisonSession -A $excelFixture.A -B $excelFixture.B -WorkspaceDirectory $excelFixture.workspace
+        Assert-True ($excelSession.status -ceq 'ObservedStable') 'Excel preview fixture stable'
+        Show-BcComparisonViewer $excelSession -EngineeringInteractionTest {
+            param($window,$controls)
+            $controls.Query.Text='valid.xlsx'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.WorkbookTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.EvidenceTabs.SelectedItem -eq $controls.WorkbookTab) "Excel preview automatically visible: $($controls.Status.Text)"
+            $controls.WorkbookSheet.SelectedIndex=1;$controls.WorkbookQuery.Text='A1'
+            $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.WorkbookRows.Items.Count -eq 1 -and $controls.WorkbookRows.Items[0].A -ceq '1' -and $controls.WorkbookRows.Items[0].B -ceq '2') 'Excel WPF cell filter and values'
+            $controls.WorkbookQuery.Text='not-found'
+            $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.WorkbookRows.Items.Count -eq 0) 'Excel WPF no stale rows'
+        }
+    }finally{
+        if($excelSession -and $excelSession.store){$excelSession.store.Dispose()}
+        if($excelFixture.root -and (Test-Path -LiteralPath $excelFixture.root)){Remove-Item -LiteralPath $excelFixture.root -Recurse -Force}
+    }
     Write-Host 'PASS WPF localized labels, filter keys, selection, mode, search, navigation and context; no visual homologation'
 }finally{
     if($session -and $session.store){$session.store.Dispose()}
