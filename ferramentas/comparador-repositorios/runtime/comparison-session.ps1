@@ -1,5 +1,5 @@
 # Internal experimental read-only session. Requires comparator types preloaded.
-# Real repositories use bounded RAM only. No file-backed writer or public CLI.
+# Bounded RAM or explicitly selected leased temporary stream; no public CLI.
 . (Join-Path $PSScriptRoot 'observe-repositories.ps1')
 function Get-BcEvidenceIndexRow {
     param($Pair)
@@ -26,7 +26,8 @@ function New-BcComparisonSession {
         [Parameter(Mandatory)][string]$A,
         [Parameter(Mandatory)][string]$B,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-        [ValidateRange(1,268435456)][long]$MaxEvidenceBytes=67108864,
+        [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes=67108864,
+        [string]$WorkspaceDirectory,
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
         [ValidateRange(1,16000000)][long]$MaxCells=4000000,
@@ -35,10 +36,25 @@ function New-BcComparisonSession {
     )
     $ErrorActionPreference='Stop'
     $id=[guid]::NewGuid().ToString('N')
-    $store=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),$MaxEvidenceBytes,1000000)
+    $store=$null;$backing=$null
+    $storageMode='RAM'
     $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0}
     $keep=$false
     try{
+        if($CancellationToken.IsCancellationRequested){
+            return [pscustomobject]@{contractVersion=1;id=$id;status='Cancelled';publishable=$false;store=$null;diagnostic='Cancelled before opening storage.'}
+        }
+        if($PSBoundParameters.ContainsKey('WorkspaceDirectory')){
+            if([string]::IsNullOrWhiteSpace($WorkspaceDirectory)){throw 'Explicit existing workspace directory required.'}
+            $storageMode='TemporaryFile'
+            if(-not $PSBoundParameters.ContainsKey('MaxEvidenceBytes')){$MaxEvidenceBytes=1073741824}
+            $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($A,$B,$WorkspaceDirectory)
+        }else{
+            if($MaxEvidenceBytes -gt 268435456){throw 'RAM evidence limit cannot exceed 256 MiB.'}
+            $backing=[IO.MemoryStream]::new()
+        }
+        $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000)
+        $backing=$null
         Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -ShowProgress:$ShowProgress | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
             $observationEvent=$_
@@ -69,11 +85,12 @@ function New-BcComparisonSession {
         if($null -eq $state.initial -or $state.incomplete -ne 0 -or $CancellationToken.IsCancellationRequested){throw 'Session cannot be sealed.'}
         $store.Seal($state.initial.pairCount)
         $keep=$true
-        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;diagnostic='Experimental in-process session only; dispose when finished.'}
+        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;payloadBytes=$store.PayloadBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
         [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;diagnostic=$_.Exception.Message}
     }finally{
-        if(-not $keep){$store.Dispose()}
+        if(-not $keep -and $null -ne $store){$store.Dispose()}
+        if($null -ne $backing){$backing.Dispose()}
     }
 }
 function Get-BcComparisonSessionPage {

@@ -14,7 +14,7 @@ namespace CentralBC.Comparator {
             return child.StartsWith(parent.EndsWith("\\",StringComparison.Ordinal)?parent:parent+"\\",
                 StringComparison.OrdinalIgnoreCase);
         }
-        private static bool Overlap(WindowsPathLease a,WindowsPathLease b,string pa,string pb) {
+        internal static bool Overlap(WindowsPathLease a,WindowsPathLease b,string pa,string pb) {
             return Within(pa,pb)||Within(pb,pa)||
                 a.ContainsIdentity(b.Metadata("",true).PhysicalIdentity)||
                 b.ContainsIdentity(a.Metadata("",true).PhysicalIdentity);

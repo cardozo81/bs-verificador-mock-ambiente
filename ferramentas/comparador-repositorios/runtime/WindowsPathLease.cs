@@ -40,6 +40,11 @@ namespace CentralBC.Comparator {
         private static DateTime Time(NativeTime t) {
             return DateTime.FromFileTimeUtc(((long)t.High<<32)|t.Low);
         }
+        internal static void ValidateNewFile(SafeFileHandle handle,string path) {
+            NativeInfo info=Inspect(handle,path,false);
+            if(info.Links!=1 || info.SizeHigh!=0 || info.SizeLow!=0)
+                throw new IOException("New workspace file is not empty with a single link.");
+        }
         private static NativeInfo Inspect(SafeFileHandle handle,string path,bool directory) {
             if(GetFileType(handle)!=1) throw new IOException("Not a disk handle.");
             NativeInfo info;

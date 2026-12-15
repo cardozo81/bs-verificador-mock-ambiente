@@ -60,6 +60,27 @@ namespace CentralBC.Comparator {
         public Dictionary<string,int> Counts() {
             Check(true);return new Dictionary<string,int>(counts,StringComparer.Ordinal);
         }
+        // Directory totals count index rows, not bytes; an ambiguous row is counted
+        // once even if both paths fall under the same directory.
+        private static bool Under(string path,string directory) {
+            if(path==null)return false;
+            if(directory.Length==0)return true;
+            return path.StartsWith(directory+"\\",StringComparison.Ordinal);
+        }
+        public Dictionary<string,int> DirectoryCounts(string directory) {
+            Check(true);
+            if(directory==null)directory="";
+            if(directory.StartsWith("\\",StringComparison.Ordinal)||directory.EndsWith("\\",StringComparison.Ordinal)||
+                directory.IndexOf('/')>=0)throw new ArgumentException("Relative directory required.");
+            if(directory.Length>0)foreach(string part in directory.Split('\\'))
+                if(part.Length==0||part=="."||part=="..")throw new ArgumentException("Relative directory required.");
+            var result=new Dictionary<string,int>(StringComparer.Ordinal);
+            foreach(var row in rows) {
+                if(!Under(row.Path,directory)&&!Under(row.AlternatePath,directory))continue;
+                int count;result.TryGetValue(row.Category,out count);result[row.Category]=count+1;
+            }
+            return result;
+        }
         // Search is display-only case-insensitive substring; comparison identity stays ordinal.
         // Offset is applied after filtering, no materialization of all matching payloads.
         public EvidenceIndexRow[] Page(string category,string query,bool incompleteOnly,int offset,int limit) {

@@ -136,3 +136,29 @@ Próxima dependência: executar gate consolidado, analisar os resultados medidos
 Antes de iniciar qualquer nova onda, confirmar o SHA do HEAD da branch exclusiva e todos os checks obrigatórios concluídos com sucesso (Windows PowerShell 5.1 e PowerShell 7, incluindo regressões). Falha, execução pendente, ausência de resultado ou skip não liberam o avanço. Corrigir a causa raiz em lote isolado, sem ampliar escopo ou reduzir cobertura, e repetir a validação integral até comprovar verde no novo HEAD. Dentro da onda, consolidar subblocos sem testes/checkpoints intermediários; executar o gate no encerramento. Registrar resultado real na Issue #4. Verde da CI não equivale a homologação operacional.
 
 Correção do gate 49533646085: o switch do PowerShell redefine a variável automática $_ para o seletor; o adaptador de sessão conserva explicitamente o objeto original do pipeline antes do despacho Initial/Pair/Final. Não foi alterado o contrato dos motores. A regressão verifica também a preservação dos objetos Initial e Final.
+
+
+## Onda de armazenamento temporário e resultado vigente — candidato experimental
+
+Gate de entrada: CI 49534053411 concluída com success no HEAD afb193a3ac735be60c8edbe2e326f8cc3f4c2d1d, checks 5.1 e 7 verdes, após correção isolada do switch. Somente depois do gate foi implementado este lote.
+
+### Evidência de viabilidade
+
+Logs do mesmo gate: 6.150 registros sintéticos equivalentes, payload 12.890.400 bytes em cada candidato, três repetições por host Windows-latest. Medianas observadas (ms), não metas nem benchmark integral:
+
+| Host | RAM gravação | Arquivo gravação | RAM filtro + leitura | Arquivo filtro + leitura |
+|---|---:|---:|---:|---:|
+| Windows PowerShell 5.1 | 45,48 | 48,10 | 5,55 | 5,98 |
+| PowerShell 7 | 90,44 | 93,11 | 13,95 | 10,04 |
+
+Delta gerenciado mediano no experimento: 28.721.224 vs 11.442.992 bytes em 5.1; 20.341.240 vs 2.902.376 em 7 (RAM vs arquivo). Não é pico isolado nem prova de benefício de RAM total. Custo mediano de gravação aproximadamente +5,7% e +3,0% respectivamente, sem equivalência a overhead fim a fim. Justifica **candidato nativo segmentado** para teste de workspace, sem adotar SQLite por antecipação. SQLite ainda deve ser avaliado se houver provider fixado, licença compatível e justificativa de consultas/escala; não há comparação SQLite executada. Não escolher arquitetura final antes de benchmarks reais da issue.
+
+### Contratos novos
+
+TemporaryWorkspace.Open recebe A, B e um diretório existente absoluto local. Reutiliza as verificações de WindowsPathLease e DestinationPolicy. Abre/retém os três conjuntos de handles, recusa sobreposição nominal e física, e cria somente um nome aleatório próprio com NtCreateFile relativo ao handle do diretório (OBJ_DONT_REPARSE, FILE_CREATE, FILE_DELETE_ON_CLOSE, FILE_NON_DIRECTORY_FILE e compartilhamento zero). Nunca abre nem sobrescreve folha existente, não cria diretórios, não reabre pelo path, não faz limpeza recursiva. Valida handle criado, vazio, com um link; o FileStream usa o mesmo handle. Dispose fecha o handle e libera leases, permitindo a exclusão pelo kernel. Não depende de instalação, provider de banco ou rede. ACLs do diretório/volume e disponibilidade de APIs nativas continuam condições; não é fronteira de segurança contra administrador, volumes especiais, drivers, corridas adversariais ou manipulação de ACL. Falha não aciona fallback silencioso. Requer CI, testes adicionais de exclusão no fechamento/processo interrompido, concorrência, hardlinks, aliases, permissões e desempenho. Não há recuperação de workspace antigo.
+
+New-BcComparisonSession recebe WorkspaceDirectory opcional e explícito. Omitir mantém RAM, default 64 MiB, máximo 256 MiB. Informar ativa arquivo temporário candidato, default 1 GiB, teto configurável de 8 GiB de payload, não de RAM ou tamanho de A/B. Arquivo só existe durante sessão; índice continua em RAM, serialização por par e limites dos motores não mudaram. Cancelamento prévio não abre storage; falha/limite/cancelamento descarta o candidato. Cada nova comparação relê A/B e cria nova evidência. Sem cache, persistência histórica, cópia de binários ou publicação de resultados parciais.
+
+current-comparison.ps1 oferece proprietário interno do resultado vigente em um único runspace: New-BcCurrentComparisonController, Invoke-BcCurrentComparison, Get-BcCurrentComparisonDirectoryCounts e Close-BcCurrentComparisonController. Substituição lógica somente de sessão estável e selada; descarta tentativa incompleta e conserva resultado anterior como anterior, não como novo. Após substituição, Dispose do anterior. O controller mantém um resultado vigente por instância; não é singleton de processos, thread-safe, CLI pública ou garantia de transação persistida. Publishable continua false. DirectoryCounts conta linhas descendentes por caminho ordinal, incluindo categorias e alternativa ambígua sem dupla contagem; não inclui a própria linha de diretório. Não equivale a uma contagem de arquivos apenas.
+
+Test-Workspace.ps1 acrescenta fixtures sintéticas de sobreposição, junção, leitura/escrita pelo mesmo handle, descarte, preservação da sessão vigente, substituição e integridade das fontes. Gate somente no fim do lote. Não foram implantados CLI pública, UI, GRT de download ou exportação. Para CLI segura ainda é necessário tratar criação de temporários de compilação do host, inicialização e configuração fora de A/B; não anunciar comando operacional prematuramente.
