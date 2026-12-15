@@ -46,6 +46,14 @@ try{
         $busy=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,100,$true)
         Assert-True ($busy.Status -ceq 'Inconclusive') 'Existing writer cannot be compared'
     }finally{$lock.Dispose()}
+    # A hard link added outside A must change metadata without permitting writes.
+    $alias=Join-Path $root 'hardlink.skye'
+    try{
+        [void](New-Item -ItemType HardLink -Path $alias -Target $fileA -ErrorAction Stop)
+        $linked=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,100,$true)
+        Assert-True ($linked.Status -ceq 'Observed' -and $linked.Sha256 -ceq $left.Sha256 -and $linked.ObservedMetadata.PhysicalIdentity -ceq $left.ObservedMetadata.PhysicalIdentity -and $linked.ObservedMetadata.LinkCount -gt $left.ObservedMetadata.LinkCount) 'Hardlink identity and count observed without modifying bytes'
+        Assert-True (-not [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($left.ObservedMetadata,$linked.ObservedMetadata)) 'Link-count change invalidates earlier evidence'
+    }finally{if([IO.File]::Exists($alias)){[IO.File]::Delete($alias)}}
     $limitedInventory=[CentralBC.Comparator.Discovery]::Inventory($a,1)
     Assert-True ($limitedInventory.Status -ceq 'Partial') 'Inventory limit explicit'
     foreach($bad in @('relative.txt','C:\some\..\file','C:\foo:stream','\\server\share')){

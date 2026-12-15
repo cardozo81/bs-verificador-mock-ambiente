@@ -42,6 +42,13 @@ try{
     $rejected=$false
     try{Export-BcComparisonBundle $session $a|Out-Null}catch{$rejected=$true}
     Assert-True $rejected 'Overlap blocked'
+    $alias=Join-Path $dest 'alias-to-A'
+    try{
+        [void](New-Item -ItemType Junction -Path $alias -Target $a -ErrorAction Stop)
+        $rejected=$false
+        try{Export-BcComparisonBundle $session $alias|Out-Null}catch{$rejected=$true}
+        Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $a -Force).Count -eq 1) 'Reparse destination cannot write into a source'
+    }finally{if(Test-Path -LiteralPath $alias){[IO.Directory]::Delete($alias)}}
     $rejected=$false
     try{Export-BcComparisonBundle $session $dest -MaxEntries 1|Out-Null}catch{$rejected=$true}
     Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Failed export leaves no final file'

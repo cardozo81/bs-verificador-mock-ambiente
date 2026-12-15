@@ -178,3 +178,51 @@ function Find-BcDiffLine {
     }
     return -1
 }
+
+
+# A context projection contains original row indices; it never deletes evidence.
+# Context folds only contiguous Equal rows outside the chosen radius.
+function Get-BcDiffContextIndex {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+          [ValidateRange(0,100)][int]$Context=3)
+    $result=New-Object 'System.Collections.Generic.List[object]'
+    $i=0
+    while($i -lt $Rows.Count){
+        if($Rows[$i].Kind -cne 'Equal'){
+            $result.Add([pscustomobject]@{kind='Row';start=$i;count=1});$i++;continue
+        }
+        $start=$i
+        while($i -lt $Rows.Count -and $Rows[$i].Kind -ceq 'Equal'){$i++}
+        $end=$i
+        $leading=if($start -gt 0){[Math]::Min($Context,$end-$start)}else{0}
+        $trailing=if($end -lt $Rows.Count){[Math]::Min($Context,$end-$start-$leading)}else{0}
+        for($j=$start;$j -lt $start+$leading;$j++){$result.Add([pscustomobject]@{kind='Row';start=$j;count=1})}
+        $hidden=$end-$start-$leading-$trailing
+        if($hidden -gt 0){$result.Add([pscustomobject]@{kind='Context';start=$start+$leading;count=$hidden})}
+        for($j=$end-$trailing;$j -lt $end;$j++){$result.Add([pscustomobject]@{kind='Row';start=$j;count=1})}
+    }
+    $result.ToArray()
+}
+function Get-BcDiffContextPage {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+          [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
+          [ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    $end=[Math]::Min($Index.Count,$Offset+$Limit)
+    $page=@(for($i=$Offset;$i -lt $end;$i++){
+        $item=$Index[$i]
+        if($item.kind -ceq 'Row'){
+            (Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 1).rows[0]
+        }else{
+            [pscustomobject]@{index=$item.start;kind='Context';hiddenCount=$item.count;original=$null;
+                segments=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});
+                segmentsA=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});segmentsB=@()}
+        }
+    })
+    [pscustomobject]@{total=$Index.Count;offset=$Offset;limit=$Limit;rows=$page;originalTotal=$Rows.Count}
+}
+function Get-BcCapturedLineForCopy {
+    param([Parameter(Mandatory)]$Row)
+    if($Row.kind -ceq 'Context' -or $null -eq $Row.original){throw 'Select a visible captured line.'}
+    # Includes the original terminator; clipboard may normalize on paste.
+    [string]$Row.original
+}

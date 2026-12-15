@@ -65,6 +65,22 @@ try{
         try{[CentralBC.Comparator.ExactText]::Compare('a','b',10,100,$cts.Token)|Out-Null}catch{$rejected=$true}
         Assert-True $rejected 'Cancelled text diff does not return a complete script'
     }finally{$cts.Dispose()}
+    $contextRows=@(foreach($i in 0..19){
+        [pscustomobject]@{Kind=$(if($i -eq 10){'Remove'}else{'Equal'});Text=('line'+$i+[char]10);LineA=$i+1;LineB=$i+1;ChangedSpans=@()}
+    })
+    $context=@(Get-BcDiffContextIndex -Rows $contextRows -Context 3)
+    $covered=0
+    foreach($entry in $context){
+        Assert-True ($entry.start -eq $covered) 'Context projection is ordered and lossless'
+        if($entry.kind -ceq 'Context'){
+            for($i=$entry.start;$i -lt ($entry.start+$entry.count);$i++){Assert-True ($contextRows[$i].Kind -ceq 'Equal') 'Only equal context may be hidden'}
+        }
+        $covered+=$entry.count
+    }
+    Assert-True ($covered -eq $contextRows.Count -and @($context|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Context index covers every original row'
+    $contextPage=Get-BcDiffContextPage -Rows $contextRows -Index $context
+    $changed=@($contextPage.rows|Where-Object {$_.kind -ceq 'Remove'})[0]
+    Assert-True ($changed.index -eq 10 -and (Get-BcCapturedLineForCopy $changed) -ceq ('line10'+[char]10)) 'Original index and copy'
     $tokens=$null;$errors=$null
     [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $runtime 'viewer.ps1'),[ref]$tokens,[ref]$errors)
     Assert-True ($errors.Count -eq 0) 'Native viewer parses'
