@@ -1,4 +1,8 @@
-# Regression oracle: previous PowerShell projection, frozen solely for test equivalence.
+# Regression oracle: previous PowerShell projection, with explicit scalar nulls.
+# Windows PowerShell 5.1 serializes AutomationNull.Value (an empty pipeline)
+# as {} in nested PSCustomObjects. That is not an XML value. Explicit $null
+# makes the absent-field contract identical on both hosts, without changing
+# any XPath, attribute selection, array, ordering or classification.
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
 . (Join-Path $runtime 'compiler-options.ps1')
@@ -34,13 +38,13 @@ function Get-LegacyCapturedHistory {
             if($recordStatus -eq 'UnrecognizedShape'){$unrecognized++}
             [pscustomobject]@{
                 index=$index;status=$recordStatus
-                property=$(if($entry.HasAttribute('Prop')){$entry.GetAttribute('Prop')})
-                user=$(if($entry.HasAttribute('User')){$entry.GetAttribute('User')})
-                timestampLiteral=$(if($entry.HasAttribute('Timestamp')){$entry.GetAttribute('Timestamp')})
-                newValue=$(if($entry.HasAttribute('NewStr')){$entry.GetAttribute('NewStr')})
-                nodeName=$(if($node.Count -eq 1 -and $node[0].HasAttribute('Name')){$node[0].GetAttribute('Name')})
-                nodeType=$(if($node.Count -eq 1 -and $node[0].HasAttribute('Type')){$node[0].GetAttribute('Type')})
-                parentName=$(if($parent.Count -eq 1 -and $parent[0].HasAttribute('Name')){$parent[0].GetAttribute('Name')})
+                property=$(if($entry.HasAttribute('Prop')){$entry.GetAttribute('Prop')}else{$null})
+                user=$(if($entry.HasAttribute('User')){$entry.GetAttribute('User')}else{$null})
+                timestampLiteral=$(if($entry.HasAttribute('Timestamp')){$entry.GetAttribute('Timestamp')}else{$null})
+                newValue=$(if($entry.HasAttribute('NewStr')){$entry.GetAttribute('NewStr')}else{$null})
+                nodeName=$(if($node.Count -eq 1 -and $node[0].HasAttribute('Name')){$node[0].GetAttribute('Name')}else{$null})
+                nodeType=$(if($node.Count -eq 1 -and $node[0].HasAttribute('Type')){$node[0].GetAttribute('Type')}else{$null})
+                parentName=$(if($parent.Count -eq 1 -and $parent[0].HasAttribute('Name')){$parent[0].GetAttribute('Name')}else{$null})
                 attributes=@(Get-LegacyHistoryLiteralAttributes $entry)
                 nodeAttributes=@(if($node.Count -eq 1){Get-LegacyHistoryLiteralAttributes $node[0]})
                 parentAttributes=@(if($parent.Count -eq 1){Get-LegacyHistoryLiteralAttributes $parent[0]})
@@ -73,7 +77,15 @@ foreach($xml in $fixtures){
         while($at -lt [Math]::Min($oldJson.Length,$newJson.Length) -and $oldJson[$at] -ceq $newJson[$at]){$at++}
         throw ('Exact history evidence equivalence failed at JSON offset {0}; host {1}; fixture {2}' -f $at,$PSVersionTable.PSVersion,$xml)
     }
+    # Independent wire assertions: no substitution or normalization of native output.
+    $wire=ConvertFrom-Json -InputObject $newJson
+    if($xml -like '*DefaultValue*'){
+        $record=$wire.records[0]
+        Assert-True ($record.timestampLiteral -is [string] -and $record.timestampLiteral.Length -eq 0 -and $record.newValue -is [string] -and $record.newValue.Length -eq 0) 'Present empty attributes are empty strings in JSON'
+    }
     if($xml -like '*xmlns:h=*'){
+        Assert-True ($null -eq $wire.records[0].user -and $null -eq $wire.records[0].timestampLiteral -and $null -eq $wire.records[0].nodeType -and $null -eq $wire.records[1].newValue) 'Missing scalars are JSON null, not objects'
+        Assert-True ($wire.records[1].nodeAttributes -is [array] -and $wire.records[1].nodeAttributes.Count -eq 0 -and $wire.records[1].parentAttributes -is [array] -and $wire.records[1].parentAttributes.Count -eq 0) 'Missing child attribute collections remain empty arrays'
         Assert-True ($new.status -ceq 'PartialKnownFields' -and $new.records.Count -eq 2) 'Ambiguous Node not inferred'
         $first=$new.records[0];$second=$new.records[1]
         Assert-True (@($first.attributes|Where-Object {$_.name -ceq 'x:other' -and $_.namespaceUri -ceq 'urn:x' -and $_.value -ceq 'literal'}).Count -eq 1) 'Qualified attribute retained literally'
