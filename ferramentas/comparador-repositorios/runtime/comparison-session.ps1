@@ -40,22 +40,24 @@ function New-BcComparisonSession {
     $keep=$false
     try{
         Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -ShowProgress:$ShowProgress | ForEach-Object {
-            switch -CaseSensitive ($_.event){
+            # switch sets $_ to the selector; preserve the pipeline object explicitly.
+            $observationEvent=$_
+            switch -CaseSensitive ($observationEvent.event){
                 'Initial' {
                     if($null -ne $state.initial -or $null -ne $state.final){throw 'Unexpected Initial event.'}
-                    $state.initial=$_
+                    $state.initial=$observationEvent
                 }
                 'Pair' {
-                    if($null -eq $state.initial -or $null -ne $state.final -or -not $_.provisional){throw 'Unexpected Pair event.'}
-                    $index=Get-BcEvidenceIndexRow $_
-                    $json=ConvertTo-Json -InputObject $_ -Depth 100 -Compress -WarningAction Stop
+                    if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
+                    $index=Get-BcEvidenceIndexRow $observationEvent
+                    $json=ConvertTo-Json -InputObject $observationEvent -Depth 100 -Compress -WarningAction Stop
                     $store.Append($index.path,$index.alternatePath,$index.category,$index.incomplete,$json)
                     $state.count++
                     if($index.incomplete){$state.incomplete++}
                 }
                 'Final' {
                     if($null -ne $state.final){throw 'Duplicate Final event.'}
-                    $state.final=$_
+                    $state.final=$observationEvent
                 }
                 default {throw 'Unknown observation event.'}
             }

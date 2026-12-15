@@ -24,6 +24,7 @@ try{
     [IO.File]::WriteAllText((Join-Path $a 'only.txt'),'exclusive')
     $session=New-BcComparisonSession -A $a -B $b
     Assert-True ($session.status -ceq 'ObservedStable' -and -not $session.publishable -and $session.store.IsSealed) "Stable session candidate: $($session.diagnostic)"
+    Assert-True ($session.initial.event -ceq 'Initial' -and $session.final.event -ceq 'Final' -and $session.initial.pairCount -eq 3) 'Original event objects retained across switch dispatch'
     Assert-True ($session.observedCount -eq 3 -and $session.counts['Different'] -eq 1 -and $session.counts['OnlyA'] -eq 2) 'Counts use pair categories'
     $page=@(Get-BcComparisonSessionPage $session -Category Different -Query ROOT -Limit 1)
     Assert-True ($page.Count -eq 1 -and $page[0].Path -ceq 'root.skye') 'Search and category'

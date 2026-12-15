@@ -130,3 +130,9 @@ Escopo desta onda de infraestrutura: política de destinos, vinculação de leit
 - Comentários técnicos: autorização explícita registrada na Issue #4, sem impedimento de leitura. Continua necessária a evidência da estrutura proprietária e de variantes; comparação genérica literal/estrutural permanece independente. Não divulgar conteúdo interno nem adivinhar formato.
 
 Próxima dependência: executar gate consolidado, analisar os resultados medidos, comparar SQLite com provider fixado e licenciado se justificável, fechar a proteção da escrita e o ciclo de vida de um workspace vigente, depois integrar CLI, GRT, UI e exportação. Nenhuma interface pública ou comando de produção anunciado antes dessas condições.
+
+## Gate obrigatório entre grandes ondas
+
+Antes de iniciar qualquer nova onda, confirmar o SHA do HEAD da branch exclusiva e todos os checks obrigatórios concluídos com sucesso (Windows PowerShell 5.1 e PowerShell 7, incluindo regressões). Falha, execução pendente, ausência de resultado ou skip não liberam o avanço. Corrigir a causa raiz em lote isolado, sem ampliar escopo ou reduzir cobertura, e repetir a validação integral até comprovar verde no novo HEAD. Dentro da onda, consolidar subblocos sem testes/checkpoints intermediários; executar o gate no encerramento. Registrar resultado real na Issue #4. Verde da CI não equivale a homologação operacional.
+
+Correção do gate 49533646085: o switch do PowerShell redefine a variável automática $_ para o seletor; o adaptador de sessão conserva explicitamente o objeto original do pipeline antes do despacho Initial/Pair/Final. Não foi alterado o contrato dos motores. A regressão verifica também a preservação dos objetos Initial e Final.
