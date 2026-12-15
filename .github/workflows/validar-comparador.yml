@@ -36,6 +36,8 @@ jobs:
           }
       - name: Exact text evidence candidate
         run: .\ferramentas\comparador-repositorios\tests\Test-ExactText.ps1
+      - name: Read-only inventory and evidence candidates
+        run: .\ferramentas\comparador-repositorios\tests\Test-ReadOnlyFiles.ps1
       - name: Existing definition reader
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Existing mock usage

@@ -1,0 +1,49 @@
+$ErrorActionPreference='Stop'
+Add-Type -Path (Join-Path $PSScriptRoot '../runtime/ReadOnlyFiles.cs')
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bc-comparator-'+[guid]::NewGuid().ToString('N'))
+try{
+    $a=Join-Path $root 'A'
+    $b=Join-Path $root 'B'
+    [void][IO.Directory]::CreateDirectory((Join-Path $a 'empty'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $a 'nested'))
+    [void][IO.Directory]::CreateDirectory($b)
+    $fileA=Join-Path $a 'source.skye'
+    $fileB=Join-Path $b 'source.skye'
+    [IO.File]::WriteAllBytes($fileA,[byte[]]@(97,10))
+    [IO.File]::WriteAllBytes($fileB,[byte[]]@(98,10))
+    $hidden=Join-Path $a 'nested/source.skye'
+    [IO.File]::WriteAllBytes($hidden,[byte[]]@(97,10))
+    [IO.File]::SetAttributes($hidden,[IO.FileAttributes]::Hidden)
+    $inventory=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($a,100)
+    Assert-True ($inventory.Status -ceq 'Observed' -and $inventory.Entries.Count -eq 4) 'Full inventory'
+    Assert-True (@($inventory.Entries|Where-Object {$_.RelativePath -ceq 'empty' -and $_.Kind -ceq 'Directory'}).Count -eq 1) 'Empty directory'
+    Assert-True (@($inventory.Entries|Where-Object {$_.RelativePath -ceq 'nested\source.skye'}).Count -eq 1) 'Hidden file and full identity'
+    $left=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,100,$true)
+    $right=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileB,100,$true)
+    Assert-True ($left.Status -ceq 'Observed' -and $right.Status -ceq 'Observed') 'Stable reads'
+    Assert-True ($left.Size -eq $right.Size -and $left.Sha256 -cne $right.Sha256) 'Same size different content'
+    Assert-True ($left.Sha256 -ceq (Get-FileHash -LiteralPath $fileA).Hash.ToLowerInvariant()) 'Independent hash'
+    Assert-True ($left.Bytes.Length -eq 2 -and $left.Bytes[0] -eq 97 -and $left.Bytes[1] -eq 10) 'Captured original'
+    $limited=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,1,$true)
+    Assert-True ($limited.Status -ceq 'Observed' -and $limited.CaptureStatus -ceq 'LimitExceeded' -and $null -eq $limited.Bytes -and $limited.Sha256 -ceq $left.Sha256) 'Hash despite capture limit'
+    Assert-True ([CentralBC.Comparator.ReadOnlyFiles]::IsTextCandidate('foo.SKYE')) 'Explicit .skye policy'
+    $missing=[CentralBC.Comparator.ReadOnlyFiles]::Read((Join-Path $a 'missing'),100,$true)
+    Assert-True ($missing.Status -ceq 'Inconclusive' -and $null -eq $missing.Sha256) 'Missing read is not evidence'
+    $lock=[IO.File]::Open($fileA,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::ReadWrite)
+    try{
+        $busy=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,100,$true)
+        Assert-True ($busy.Status -ceq 'Inconclusive') 'Existing writer cannot be compared'
+    }finally{$lock.Dispose()}
+    $limitedInventory=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($a,1)
+    Assert-True ($limitedInventory.Status -ceq 'Partial') 'Inventory limit explicit'
+    foreach($bad in @('relative.txt','C:\some\..\file','C:\foo:stream','\\server\share')){
+        $blocked=$false
+        try{[void][CentralBC.Comparator.ReadOnlyFiles]::LocalPath($bad)}catch{$blocked=$true}
+        Assert-True $blocked "Unsafe path accepted: $bad"
+    }
+    Assert-True ((Get-FileHash -LiteralPath $fileA).Hash.ToLowerInvariant() -ceq $left.Sha256) 'Input preserved'
+    Write-Host 'PASS read-only inventory and evidence candidates'
+}finally{
+    if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
+}
