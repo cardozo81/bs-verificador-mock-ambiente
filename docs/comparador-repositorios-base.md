@@ -19,3 +19,9 @@ Identidade ordinal por caminho relativo completo; colisões case-insensitive e d
 ## Validação
 
 Test-ExactText.ps1 contém casos conhecidos e 500 casos pseudoaleatórios de reconstrução, limites e codificações. Rodar em Windows PowerShell 5.1 e 7; regressão do leitor/mocks separada. Nenhum teste de runtime ou benchmark executado na sessão de autoria; não confundir presença de testes com aprovação.
+
+## Segunda etapa experimental da base
+
+ReadOnlyFiles.cs implementa descoberta incremental read-only, pastas vazias e ocultos, limites e diagnóstico de reparse points (inclusive ancestrais), captura opcional limitada e SHA-256 streaming dos mesmos bytes. Não há gravação pelo componente. A política provisória limita a caminhos de unidade local Windows; UNC, caminhos de dispositivo, ADS e segmentos ambíguos são rejeitados. Alias de volume, nomes 8.3, validação por handle, corridas maliciosas e revalidação final ainda exigem trabalho. Limites e memória são experimentais. A lista textual inclui .skye explicitamente, sem depender de extensão genérica.
+
+Pairing.cs fornece planejamento nominal provisório e evidência por par, com colisões de caixa e descendentes ambíguos, conflitos de tipo, ausência não afirmada com inventário parcial, SHA-256 de ambos os lados e diff externo .skye. Não publica resultado consolidado: a política de ausência e estabilidade precisa de revalidação final. ZIP divergente ainda não recebe classificação interna; arquivos não identificados como texto ficam somente com evidência binária. A etapa de produção deve resolver política de codificação, identificação de textos sem extensão, limites por execução, leitura segura por handle, cancelamento, persistência e todos os critérios restantes. Test-Pairing.ps1 e Test-ReadOnlyFiles.ps1 acrescentam fixtures; consultar CI do HEAD para o resultado efetivo.
