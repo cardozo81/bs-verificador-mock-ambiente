@@ -7,7 +7,27 @@ namespace CentralBC.Comparator {
         public InventoryEntry[] A { get; internal set; }
         public InventoryEntry[] B { get; internal set; }
     }
+    public sealed class PlanSummary {
+        public int filesA {get;internal set;}
+        public int filesB {get;internal set;}
+        public int commonPairs {get;internal set;}
+        public int onlyA {get;internal set;}
+        public int onlyB {get;internal set;}
+        public long bytesA {get;internal set;}
+        public long bytesB {get;internal set;}
+    }
     public static class Pairing {
+        public static PlanSummary Summarize(InventoryResult a,InventoryResult b,PairItem[] plan) {
+            var s=new PlanSummary();
+            foreach(var x in a.Entries)if(x.Kind=="File"){s.filesA++;s.bytesA+=x.Size.GetValueOrDefault();}
+            foreach(var x in b.Entries)if(x.Kind=="File"){s.filesB++;s.bytesB+=x.Size.GetValueOrDefault();}
+            foreach(var x in plan){
+                if(x.Condition=="PairedFile")s.commonPairs++;
+                else if(x.Condition=="OnlyA"&&x.A[0].Kind=="File")s.onlyA++;
+                else if(x.Condition=="OnlyB"&&x.B[0].Kind=="File")s.onlyB++;
+            }
+            return s;
+        }
         private static Dictionary<string,List<InventoryEntry>> Group(InventoryEntry[] entries) {
             var result=new Dictionary<string,List<InventoryEntry>>(StringComparer.OrdinalIgnoreCase);
             foreach(var e in entries) {

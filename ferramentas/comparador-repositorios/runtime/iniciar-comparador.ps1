@@ -21,10 +21,13 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System
 . (Join-Path $PSScriptRoot 'viewer.ps1')
 . (Join-Path $PSScriptRoot 'worker-progress.ps1')
 $controller=New-BcCurrentComparisonController
+$lastSelection=$null
+$lockLimit=$PSBoundParameters.ContainsKey('MaxEvidenceBytes')
 try{
     do{
-        $selection=Show-BcDirectorySelection -Mode Compare -Limits $limits
+        $selection=Show-BcDirectorySelection -Mode Compare -Limits $limits -PreviousSelection $lastSelection -LockEvidenceLimit:$lockLimit
         if($null -eq $selection){break}
+        $lastSelection=$selection
         $params=@{Controller=$controller;RetainDiagnosticPartial=$true}
         foreach($key in $limits.Keys){$params[$key]=$limits[$key]}
         foreach($key in $selection.Keys){$params[$key]=$selection[$key]}

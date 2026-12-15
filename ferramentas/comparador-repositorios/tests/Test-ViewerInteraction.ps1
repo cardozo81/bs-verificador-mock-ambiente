@@ -20,6 +20,11 @@ try{
         Assert-True ($controls.Disk.IsChecked -and $controls.Destination.IsEnabled) 'Temporary file suggested; explicit workspace required'
         $controls.PathA.Text='"'+$a+'"'
         $controls.PathB.Text=$b
+        $controls.Swap.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.PathA.Text -ceq $b -and $controls.PathB.Text -ceq ('"'+$a+'"')) 'Swap preserves literal paths'
+        $controls.Swap.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        $drop=[Windows.DataObject]::new();$drop.SetData([Windows.DataFormats]::FileDrop,[string[]]@($workspace))
+        Assert-True ((Get-BcDroppedFolder $drop) -ceq $workspace -and $controls.PathA.AllowDrop -and $controls.PathDestination.AllowDrop) 'Single folder drop'
         $controls.PathDestination.Text=$a
         $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($null -eq $state.selection -and $controls.Validation.Text.Contains('recusada')) 'Workspace overlap rejected without closing'
@@ -30,14 +35,25 @@ try{
         $controls.PathB.Text=$b
         $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($state.selection.WorkspaceDirectory -ceq $workspace -and $state.selection.A -ceq $a -and $state.selection.B -ceq $b -and -not $controls.Validation.Text) 'Quoted path accepted literally'
+        $controls.Quota.Text='512'
         $controls.Ram.IsChecked=$true
         Assert-True (-not $controls.Destination.IsEnabled) 'RAM disables workspace'
         $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-        Assert-True ($state.selection -and -not $state.selection.ContainsKey('WorkspaceDirectory')) 'RAM ignores disabled workspace'
+        Assert-True ($state.selection -and -not $state.selection.ContainsKey('WorkspaceDirectory') -and $state.selection.MaxEvidenceBytes -eq 64MB) 'RAM ignores disabled workspace'
+        $controls.Quota.Text='257'
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($null -eq $state.selection) 'RAM quota maximum enforced'
+        $controls.Quota.Text='64'
         $controls.Disk.IsChecked=$true
         $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
     }
-    Assert-True ($selection.WorkspaceDirectory -ceq $workspace -and $selection.A -ceq $a -and $selection.B -ceq $b) 'Compare input result'
+    Assert-True ($selection.WorkspaceDirectory -ceq $workspace -and $selection.A -ceq $a -and $selection.B -ceq $b -and $selection.MaxEvidenceBytes -eq 512MB) 'Compare input result and per-mode quota'
+    $remembered=Show-BcDirectorySelection -Mode Compare -PreviousSelection $selection -EngineeringInteractionTest {
+        param($window,$controls,$state)
+        Assert-True ($controls.PathA.Text -ceq $a -and $controls.PathDestination.Text -ceq $workspace -and $controls.Quota.Text -ceq '512') 'Session-only paths and quota restored'
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }
+    Assert-True ($remembered.MaxEvidenceBytes -eq 512MB) 'Remembered quota accepted'
     $selection=Show-BcDirectorySelection -Mode Export -RootA $a -RootB $b -EngineeringInteractionTest {
         param($window,$controls,$state)
         Assert-True ($controls.Sources.Visibility -eq [Windows.Visibility]::Collapsed -and $controls.Accept.Content -ceq 'Exportar ZIP') 'Export reuses input without A/B controls'
@@ -104,6 +120,32 @@ try{
             Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Incomplete) 'Diagnostic filter event'
         }
     }finally{if($diagnostic.store){$diagnostic.store.Dispose()}}
+    # Same external length, distinct ZIP timestamps, identical internal bytes.
+    foreach($side in @('A','B')){
+        $dir=if($side -ceq 'A'){$a}else{$b}
+        $day=if($side -ceq 'A'){1}else{2}
+        $stream=[IO.File]::Open((Join-Path $dir 'packaging.zip'),[IO.FileMode]::CreateNew)
+        $zip=$null
+        try{
+            $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+            $entry=$zip.CreateEntry('same.txt');$entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$day,0,0,0,[TimeSpan]::Zero)
+            $data=$entry.Open();try{$data.WriteByte(65)}finally{$data.Dispose()}
+        }finally{if($zip){$zip.Dispose()}else{$stream.Dispose()}}
+        [IO.File]::Delete((Join-Path $dir 'invalid.skye'))
+    }
+    $zipSession=New-BcComparisonSession -A $a -B $b
+    try{
+        Assert-True ($zipSession.status -ceq 'ObservedStable') 'ZIP presentation fixture stable'
+        Show-BcComparisonViewer $zipSession -EngineeringInteractionTest {
+            param($window,$controls)
+            $controls.Category.SelectedIndex=1
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $row=@($controls.Files.Items|Where-Object {$_.Path -ceq 'packaging.zip'})[0]
+            Assert-True ($row.SizeA -eq $row.SizeB -and $row.Category -ceq 'Different' -and $row.PackageCondition -ceq 'PackagingOnly') 'Binary difference and packaging distinction'
+            $controls.Files.SelectedItem=$row
+            Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
+        }
+    }finally{if($zipSession.store){$zipSession.store.Dispose()}}
     Write-Host 'PASS WPF localized labels, filter keys, selection, mode, search, navigation and context; no visual homologation'
 }finally{
     if($session -and $session.store){$session.store.Dispose()}

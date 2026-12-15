@@ -95,7 +95,7 @@ function Export-BcComparisonBundleToStream {
             $pageNumber=[int]($offset/$PageSize)+1
             [void]$index.Append('<li><a href="list-'+$pageNumber+'.html">Registros '+($offset+1)+'–'+($offset+$page.rows.Count)+'</a></li>')
             $list=[Text.StringBuilder]::new()
-            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição</th><th>Tipo</th></tr></thead><tbody>')
+            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th></tr></thead><tbody>')
             foreach($row in $page.rows){
                 $CancellationToken.ThrowIfCancellationRequested()
                 $id=$row.Id;$view=Get-BcPresentationDetail $Session $id;$record=$view.detail
@@ -113,11 +113,12 @@ function Export-BcComparisonBundleToStream {
                 $csvLine=(@(foreach($field in $fields){ConvertTo-BcCsvField $field}) -join ',')
                 if($csv.Length+$csvLine.Length+2 -gt $MaxUncompressedBytes){throw 'CSV budget exceeded.'}
                 [void]$csv.AppendLine($csvLine)
-                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td></tr>')
+                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td></tr>')
                 Add-BcBundleEntry $archive $state ('pair-'+$id+'.json') $view.json
                 $body=[Text.StringBuilder]::new()
                 [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.Category))+' · '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</p>')
                 [void]$body.Append('<table><tr><th></th><th>A</th><th>B</th></tr><tr><th>Bytes</th><td>'+(ConvertTo-BcHtmlText $sizeA)+'</td><td>'+(ConvertTo-BcHtmlText $sizeB)+'</td></tr><tr><th>SHA-256</th><td><code>'+(ConvertTo-BcHtmlText $hashA)+'</code></td><td><code>'+(ConvertTo-BcHtmlText $hashB)+'</code></td></tr></table>')
+                if($view.diffSections.Count -eq 0){[void]$body.Append('<p>'+(ConvertTo-BcHtmlText $view.noTextDiffMessage)+'</p>')}
                 foreach($section in $view.diffSections){
                     [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.status))+' · Intralinha: '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.inlineStatus))+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
                     # Page on the shared split index so aligned pairs cannot straddle pages.

@@ -40,6 +40,15 @@ try{
     Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.initialWorkerLimit) 'Bounded queue'
     if($parallel.final.timings.peakInFlight -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}
     else{Write-Host "ACTUAL IN-FLIGHT WORK: $($parallel.final.timings.peakInFlight)"}
+    Assert-True ($parallel.final.timings.rehashWorkerLimit -ge 1 -and $parallel.final.timings.rehashWorkerLimit -le 4 -and $serial.final.timings.rehashWorkerLimit -eq 1) 'Native bounded rehash admission'
+    $inv=[CentralBC.Comparator.Discovery]::Inventory($a,100)
+    $file=@($inv.Entries|Where-Object {$_.RelativePath -ceq 'diff.skye'})[0]
+    $hash=(Get-FileHash -LiteralPath (Join-Path $a 'diff.skye')).Hash.ToLowerInvariant()
+    $req=[CentralBC.Comparator.RehashRequest]::new($inv,$file,'A',$hash)
+    $wrong=[CentralBC.Comparator.RehashRequest]::new($inv,$file,'A',('0'*64))
+    [CentralBC.Comparator.RehashRequest[]]$batch=@($req,$wrong,$req)
+    $check=[CentralBC.Comparator.RehashBatch]::Check($batch,2,[Threading.CancellationToken]::None)
+    Assert-True ($check.Length -eq 3 -and $null -eq $check[0] -and $check[1].observedSha256 -ceq $hash -and $null -eq $check[2]) 'Native rehash verifies each expected hash and preserves order'
     $export=Export-BcComparisonBundle $parallel $workspace
     Assert-True ([IO.File]::Exists($export.path)) 'Parallel evidence exported and verified'
     [IO.File]::Delete($export.path)

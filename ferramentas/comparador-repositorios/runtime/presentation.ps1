@@ -6,6 +6,9 @@ function Get-BcPresentationLabel {
         '' {''}
         'Equal' {'Igual'}
         'Different' {'Diferente'}
+        'PackagingOnly' {'Somente empacotamento'}
+        'InternalContentDifferent' {'Conteúdo interno diferente'}
+        'NotEstablished' {'Não estabelecido'}
         'OnlyA' {'Somente A'}
         'OnlyB' {'Somente B'}
         'Directory' {'Diretório'}
@@ -108,6 +111,27 @@ function Get-BcDiffPresentationPage {
     })
     [pscustomobject]@{total=$Rows.Count;offset=$Offset;limit=$Limit;rows=$page}
 }
+# Presentation only: binary identity and internal member identity are distinct.
+function Get-BcNoTextDiffMessage {
+    param($Detail)
+    if($null -eq $Detail){return 'Selecione um arquivo para consultar a evidência.'}
+    if($Detail.package){
+        if($Detail.package.status -cne 'ObservedInternalBytes'){
+            return 'Análise interna incompleta. Consulte Resumo e ZIP para as evidências e limitações; ausência de diff não prova igualdade.'
+        }
+        if($Detail.package.packageCondition -ceq 'PackagingOnly'){
+            return 'Somente empacotamento: os ZIPs têm SHA-256 externos distintos, mas as entradas internas verificadas têm os mesmos caminhos, tamanhos e SHA-256. Não há diff textual. O tamanho externo igual não significa bytes idênticos. A causa exata da diferença de empacotamento não foi identificada.'
+        }
+        if($Detail.package.packageCondition -ceq 'InternalContentDifferent'){
+            return 'Há diferenças nas entradas internas, mas não há linhas de diff textual disponíveis. Consulte ZIP para arquivos exclusivos, binários ou demais evidências, e Estrutura XML quando disponível.'
+        }
+    }
+    if($Detail.file.BinaryStatus -ceq 'Equal'){return 'Arquivos com SHA-256 e tamanho iguais. Não há diferença binária observada.'}
+    if($Detail.file.BinaryStatus -ceq 'Different'){
+        return 'Diferença binária observada. Não há linhas de diff textual disponíveis; consulte Resumo e, quando disponível, Estrutura XML.'
+    }
+    return 'Não há linhas de diff textual para esta evidência. Consulte Resumo.'
+}
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
     Assert-BcReadablePresentationSession $Session
@@ -125,7 +149,7 @@ function Get-BcPresentationDetail {
         }
     }
     $overview=Get-BcEvidenceOverview $detail
-    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview}
+    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
 }
 
 
@@ -190,7 +214,10 @@ function Get-BcEvidenceOverview {
     $entries=@()
     if($null -ne $Detail.package){
         $package=$Detail.package
-        $lines.Add('ZIP: '+$package.packageCondition+' | '+$package.status)
+        $lines.Add('ZIP: '+(Get-BcPresentationLabel $package.packageCondition)+' | '+$package.status)
+        if($package.packageCondition -ceq 'PackagingOnly' -and $package.status -ceq 'ObservedInternalBytes'){
+            $lines.Add((Get-BcNoTextDiffMessage $Detail))
+        }
         foreach($side in @('A','B')){
             $definition=$package.('definition'+$side)
             if($null -ne $definition){
@@ -205,9 +232,13 @@ function Get-BcEvidenceOverview {
                 if($definition.diagnostic){$lines.Add('Diagnóstico '+$side+': '+$definition.diagnostic)}
             }
         }
-        if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças: '+@($package.xmlStructure.differences).Count)}
+        if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças estruturais XML: '+@($package.xmlStructure.differences).Count)}
         $entries=@($package.entries|Where-Object {$null -ne $_})
         $lines.Add('Entradas ZIP: '+$entries.Count)
+        foreach($kind in @('Equal','Different','OnlyA','OnlyB')){
+            $lines.Add('Entradas internas - '+(Get-BcPresentationLabel $kind)+': '+@($entries|Where-Object {$_.condition -ceq $kind}).Count)
+        }
+        if($package.status -cne 'ObservedInternalBytes'){$lines.Add('Contagens internas são observadas, não comprovam cobertura completa.')}
         $lines.Add('Conflitos arquivo/diretório internos: '+@($package.pathConflicts|Where-Object {$null -ne $_}).Count)
         foreach($conflict in @($package.pathConflicts|Where-Object {$null -ne $_}|Select-Object -First 20)){
             $lines.Add($conflict.path+' | A: '+$conflict.kindA+' | B: '+$conflict.kindB)

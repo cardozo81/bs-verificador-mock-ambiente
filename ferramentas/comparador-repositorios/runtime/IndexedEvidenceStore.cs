@@ -13,6 +13,7 @@ namespace CentralBC.Comparator {
         public string AlternatePath { get; internal set; }
         public string Category { get; internal set; }
         public string ContentKind { get; internal set; }
+        public string PackageCondition { get; internal set; }
         public bool Incomplete { get; internal set; }
         public long? SizeA { get; internal set; }
         public long? SizeB { get; internal set; }
@@ -64,6 +65,9 @@ namespace CentralBC.Comparator {
             Append(path,alternatePath,category,contentKind,incomplete,json,null,null,contentKind=="Directory"||category=="Directory");
         }
         public void Append(string path,string alternatePath,string category,string contentKind,bool incomplete,string json,long? sizeA,long? sizeB,bool hasDirectory) {
+            Append(path,alternatePath,category,contentKind,incomplete,json,sizeA,sizeB,hasDirectory,null);
+        }
+        public void Append(string path,string alternatePath,string category,string contentKind,bool incomplete,string json,long? sizeA,long? sizeB,bool hasDirectory,string packageCondition) {
             lock(gate) {
                 Check(false);
                 try {
@@ -96,7 +100,7 @@ namespace CentralBC.Comparator {
                     stream.Position=offset;stream.Write(bytes,0,bytes.Length);
                     expectedLength=offset+length;logicalLength+=originalLength;
                     rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
-                        Category=category,ContentKind=contentKind,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});
+                        Category=category,ContentKind=contentKind,PackageCondition=packageCondition,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});
                     int count;counts.TryGetValue(category,out count);counts[category]=count+1;
                 } catch { faulted=true;throw; }
             }

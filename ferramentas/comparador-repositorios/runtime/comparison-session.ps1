@@ -1,4 +1,4 @@
-# Internal experimental read-only session. Requires comparator types preloaded.
+﻿# Internal experimental read-only session. Requires comparator types preloaded.
 # Bounded RAM or explicitly selected leased temporary stream; no public CLI.
 . (Join-Path $PSScriptRoot 'observe-repositories.ps1')
 function Get-BcEvidenceIndexRow {
@@ -54,7 +54,7 @@ function New-BcComparisonSession {
     $store=$null;$backing=$null
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;issues=(New-Object 'System.Collections.Generic.List[object]')}
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;issues=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -79,6 +79,10 @@ function New-BcComparisonSession {
                 'Initial' {
                     if($null -ne $state.initial -or $null -ne $state.final){throw 'Unexpected Initial event.'}
                     $state.initial=$observationEvent
+                    if($ShowProgress){
+                        $s=$state.initial.inventorySummary
+                        Write-Progress -Id 6 -Activity 'Inventário observado' -Status ('A: {0} arquivos | B: {1} arquivos | {2} pares comuns | exclusivos A/B: {3}/{4} | {5:N1} MiB' -f $s.filesA,$s.filesB,$s.commonPairs,$s.onlyA,$s.onlyB,(($s.bytesA+$s.bytesB)/1MB)) -PercentComplete -1
+                    }
                 }
                 'Pair' {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
@@ -87,9 +91,14 @@ function New-BcComparisonSession {
                     $json=ConvertTo-Json -InputObject $observationEvent -Depth 100 -Compress -WarningAction Stop
                     $state.serializationMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     $mark=$clock.Elapsed.TotalMilliseconds
-                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory)
+                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.package.packageCondition)
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     $state.count++
+                    if($observationEvent.identity.Condition -ceq 'PairedFile'){
+                        $state.pairsProcessed++
+                        if($index.category -ceq 'Equal'){$state.equal++}
+                        elseif($index.category -ceq 'Different'){$state.different++}
+                    }
                     if($index.incomplete){
                         $state.incomplete++
                         if($state.issues.Count -lt 100){
@@ -100,7 +109,17 @@ function New-BcComparisonSession {
                         $percent=[int](100*$state.count/[Math]::Max(1,$state.initial.pairCount))
                         $used=[Math]::Round($store.PayloadBytes/1MB,1)
                         $limit=[Math]::Round($MaxEvidenceBytes/1MB,1)
-                        Write-Progress -Id 5 -Activity 'Evidencias armazenadas' -Status ("{0}/{1} itens | {2}/{3} MiB | {4} incompletos" -f $state.count,$state.initial.pairCount,$used,$limit,$state.incomplete) -PercentComplete $percent
+                        $freeText=''
+                        if($storageMode -ceq 'TemporaryFile'){
+                            try{
+                                $free=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($workspacePath)).AvailableFreeSpace
+                                $freeText=(' | disco livre {0:N1} MiB' -f ($free/1MB))
+                                if($free -lt ($MaxEvidenceBytes-$store.PayloadBytes)){$freeText+=' (inferior ao saldo da quota)'}
+                            }catch{}
+                        }
+                        $warning=if($store.PayloadBytes -ge ($MaxEvidenceBytes*0.8)){' | atenção: 80% ou mais da quota'}else{''}
+                        Write-Progress -Id 5 -Activity 'Evidências armazenadas' -Status ('{0}/{1} itens | {2}/{3} MiB | incompletos {4}{5}{6}' -f $state.count,$state.initial.pairCount,$used,$limit,$state.incomplete,$freeText,$warning) -PercentComplete $percent
+                        Write-Progress -Id 7 -Activity 'Pares físicos' -Status ('{0}/{1} pares processados | restantes {2} | iguais {3} | diferentes {4}' -f $state.pairsProcessed,$state.initial.inventorySummary.commonPairs,($state.initial.inventorySummary.commonPairs-$state.pairsProcessed),$state.equal,$state.different) -PercentComplete -1
                         $state.lastProgressMs=$clock.ElapsedMilliseconds
                     }
                 }
