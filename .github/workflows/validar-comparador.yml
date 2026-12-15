@@ -1,0 +1,44 @@
+name: Validar Comparador de Repositorios
+on:
+  push:
+    branches: [feat/comparador-repositorios]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  precision:
+    if: github.ref_name == 'feat/comparador-repositorios'
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify scope and baseline
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'c955280ebe91fce58e6adc2cd7896aad73c5fe3c'
+          git merge-base --is-ancestor $base HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline not ancestral' }
+          $changed = @(git diff --name-only $base HEAD)
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect baseline' }
+          foreach ($path in $changed) {
+            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','.github/workflows/validar-comparador.yml')) {
+              throw "Change outside initial isolated scope: $path"
+            }
+          }
+      - name: Exact text evidence candidate
+        run: .\ferramentas\comparador-repositorios\tests\Test-ExactText.ps1
+      - name: Existing definition reader
+        run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
+      - name: Existing mock usage
+        run: .\ferramentas\verificador-mock\tests\Test-Auditoria.ps1
+      - name: Existing mock endpoints
+        run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
