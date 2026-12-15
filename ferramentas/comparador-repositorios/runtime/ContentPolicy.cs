@@ -11,6 +11,14 @@ namespace CentralBC.Comparator {
         public static bool IsTextCandidate(string name) {
             return TextExtensions.Contains(Path.GetExtension(name));
         }
+        // Explicit first-release binary-only formats. Do not infer document semantics
+        // from bytes, and do not dispatch XLSX to the Definition ZIP reader.
+        public static bool IsDocumentBinaryCandidate(string name) {
+            string ext=Path.GetExtension(name);
+            return String.Equals(ext,".xls",StringComparison.OrdinalIgnoreCase) ||
+                   String.Equals(ext,".xlsx",StringComparison.OrdinalIgnoreCase) ||
+                   String.Equals(ext,".pdf",StringComparison.OrdinalIgnoreCase);
+        }
         public static bool IsZipCandidate(string name) {
             return String.Equals(Path.GetExtension(name),".zip",StringComparison.OrdinalIgnoreCase);
         }

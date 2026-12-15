@@ -44,3 +44,7 @@ Pendentes: detecção efetiva de SO/arquitetura e requisitos, cobertura de todos
 4. **Certificação e homologação:** matriz completa, massa real autorizada, benchmarks previstos, segurança de dependências e leitura, UI visual, regressões do HEAD, roteiro e comandos locais, issue aberta até aceite expresso; sem merge em main.
 
 Não pedir homologação operacional de protótipos. Não declarar ausência absoluta de bugs a partir dos testes. Registrar decisões e limitações no checkpoint de cada onda.
+
+## Cobertura explícita de formatos
+
+Inventário e correspondência abrangem todos os arquivos, sem allowlist de extensão. XLS e XLSX (Excel) e PDF entram explicitamente no rol obrigatório: presença, tamanho, SHA-256 e igualdade binária para pares. XLSX não é Definition, ainda que seja um contêiner ZIP. CSV recebe os mesmos critérios e diff textual literal, preservando delimitadores, aspas, quebras, espaços e codificação. Nenhum desses resultados certifica validade de formato ou equivalência semântica de células, fórmulas, estilos, registros, páginas, texto extraído ou imagem. Comparações especializadas de Excel/PDF e alinhamento semântico de registros CSV não foram autorizados nesta etapa; requerem escopo e avaliação de dependências próprios. Test-Formats.ps1 usa fixtures sintéticas de roteamento, não documentos reais válidos.

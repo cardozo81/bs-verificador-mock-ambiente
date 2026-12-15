@@ -49,7 +49,10 @@ namespace CentralBC.Comparator {
                 return result;
             }
             if(!text) {
-                result.Diagnostic="Text nature not established; binary evidence only.";
+                result.TextStatus=ContentPolicy.IsDocumentBinaryCandidate(relative)?"NotApplicableBinaryDocument":"NotEvaluated";
+                result.Diagnostic=ContentPolicy.IsDocumentBinaryCandidate(relative)?
+                    "Binary document: size and SHA-256 only; no semantic content comparison.":
+                    "Text nature not established; binary evidence only.";
                 return result;
             }
             var compared=TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells);
