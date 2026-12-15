@@ -3,6 +3,7 @@
 . (Join-Path $PSScriptRoot '../../../compartilhado/definitions/leitor-definition.ps1')
 . (Join-Path $PSScriptRoot 'xml-structure.ps1')
 . (Join-Path $PSScriptRoot 'history-evidence.ps1')
+. (Join-Path $PSScriptRoot 'workbook-evidence.ps1')
 
 function Open-BcComparisonPackage {
     param([byte[]]$Bytes,[int]$MaxEntries,[int]$MaxEntryBytes,[long]$MaxTotalBytes)
@@ -125,7 +126,7 @@ function Compare-BcCapturedPackage {
         $mainCandidatesB=@($right.index.Keys|Where-Object {$_ -match '^Definition_[^/\\]+\.xml$'})
         foreach($key in $ordered){
             $CancellationToken.ThrowIfCancellationRequested()
-            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null
+            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
                 if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken}
@@ -207,7 +208,13 @@ function Compare-BcCapturedPackage {
                 }
                 if($historyA.status -ceq 'Inconclusive' -or $historyB.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
             }
-            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
+            if($condition -ceq 'Different' -and [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx')){
+                $workbookLimits=@{MaxZipEntries=$MaxEntries;MaxZipEntryBytes=$MaxEntryBytes;MaxZipTotalBytes=$MaxTotalBytes;MaxXmlBytes=$MaxXmlBytes;MaxXmlCharacters=$MaxXmlCharacters;MaxPackageRows=[Math]::Max(1,$remaining)}
+                $workbook=Compare-BcCapturedWorkbook -Path $key -A $x.bytes -B $y.bytes -Limits $workbookLimits -CancellationToken $CancellationToken
+                if($workbook.status -ceq 'Inconclusive' -or $workbook.rows.Count -gt $remaining){$analysisIncomplete=$true;if($workbook.rows.Count -gt $remaining){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
+                else{$remaining-=$workbook.rows.Count}
+            }
+            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook})
         }
         $CancellationToken.ThrowIfCancellationRequested()
         $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'
@@ -275,6 +282,7 @@ function Compare-BcCapturedPackage {
                     $reason=@($entry.diff.diagnostic,$entry.diff.inlineDiagnostic | Where-Object {$_}) -join '; '
                     $reasons.Add($entry.path+': '+$(if($reason){$reason}else{'Text analysis incomplete.'}))
                 }
+                if($entry.workbook.status -ceq 'Inconclusive'){$reasons.Add($entry.path+': '+$entry.workbook.diagnostic)}
                 if($entry.xmlStructure.status -ceq 'Inconclusive'){$reasons.Add($entry.path+': '+$entry.xmlStructure.diagnostic)}
                 foreach($side in @('A','B')){
                     $history=$entry.('history'+$side)

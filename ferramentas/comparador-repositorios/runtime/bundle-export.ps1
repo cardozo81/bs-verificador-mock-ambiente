@@ -165,6 +165,17 @@ function Export-BcComparisonBundleToStream {
                     }
                     [void]$body.Append('</ul>')
                 }
+                foreach($book in @(Get-BcWorkbookSections $record)){
+                    [void]$body.Append('<h2>Planilhas - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>'+(ConvertTo-BcHtmlText ($book.evidence.status+' - '+$book.evidence.diagnostic))+'</p><table><thead><tr><th>Planilha</th><th>Célula / parte</th><th>Propriedade</th><th>A</th><th>B</th><th>Condição</th></tr></thead><tbody>')
+                    $bookPage=Get-BcWorkbookPage -Evidence $book.evidence -Limit 500
+                    foreach($wr in $bookPage.rows){
+                        $CancellationToken.ThrowIfCancellationRequested()
+                        [void]$body.Append('<tr>')
+                        foreach($field in @($wr.sheet,$wr.cell,$wr.property,$wr.A,$wr.B,$wr.conditionLabel)){[void]$body.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
+                        [void]$body.Append('</tr>')
+                    }
+                    [void]$body.Append('</tbody></table><p>Prévia de até 500 diferenças; evidência integral no JSON do arquivo.</p>')
+                }
                 [void]$body.Append('<h2>Resumo da evidência</h2><pre>'+(ConvertTo-BcHtmlText $view.overview.summary)+'</pre>')
                 if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure -or $null -ne $record.package.definitionA.inventory -or $null -ne $record.package.definitionB.inventory){
                     [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')

@@ -15,7 +15,7 @@
     MaxXmlCharacters = 33554432      # maximum 67108864 characters
     MaxXmlNodes = 100000             # maximum 500000 structural nodes
     MaxHistoryRecords = 20000        # maximum 100000 per side
-    MaxPackageRows = 200000          # maximum 1000000 internal diff rows
+    MaxPackageRows = 200000          # maximum 1000000 internal diff rows; also workbook fields per side and differences
     # Upper bound, adapted to CPU/free physical RAM. 1 forces sequential.
     MaxWorkers = 4
     # Coordinator is the conservative default. Workers is an optional measured alternative.

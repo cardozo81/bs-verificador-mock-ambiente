@@ -44,8 +44,9 @@ namespace CentralBC.Comparator {
             string pathB=ReadOnlyFiles.LocalPath(Path.Combine(b.Root,relative));
             bool text=ContentPolicy.IsTextCandidate(relative)||ContentPolicy.IsExtensionlessCandidate(relative);
             bool zip=ContentPolicy.IsZipCandidate(relative);
-            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip,a.Root,a.RootIdentity,token);
-            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip,b.Root,b.RootIdentity,token);
+            bool workbook=String.Equals(Path.GetExtension(relative),".xlsx",StringComparison.OrdinalIgnoreCase);
+            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip||workbook,a.Root,a.RootIdentity,token);
+            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip||workbook,b.Root,b.RootIdentity,token);
             var result=new PairEvidence{RelativePath=relative,ContentKind=ContentPolicy.Kind(relative),Sha256A=left.Sha256,Sha256B=right.Sha256,
                 SizeA=left.Size,SizeB=right.Size,BinaryStatus="Inconclusive",TextStatus="NotEvaluated"};
             var captured=new CapturedPair{Evidence=result,Left=left,Right=right};

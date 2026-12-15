@@ -188,6 +188,7 @@ function Get-BcNoTextDiffMessage {
         if($Detail.file.ContentKind -ceq 'Zip'){return 'ZIPs com SHA-256 e tamanho iguais. A inspeção interna não foi repetida; não há diferença binária observada.'}
         return 'Arquivos com SHA-256 e tamanho iguais. Não há diferença binária observada.'
     }
+    if($Detail.workbook){return ('Diferença binária observada. Consulte Planilhas: '+$Detail.workbook.status+' - '+$Detail.workbook.diagnostic)}
     if($Detail.file.BinaryStatus -ceq 'Different'){
         return 'Diferença binária observada. Não há linhas de diff textual disponíveis; consulte Resumo e, quando disponível, Estrutura XML.'
     }
@@ -272,6 +273,7 @@ function Get-BcEvidenceOverview {
     if($null -ne $Detail.xmlStructure){
         $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+@($Detail.xmlStructure.differences).Count)
     }
+    if($Detail.workbook){$lines.Add('Excel: '+$Detail.workbook.status+' | Diferenças projetadas: '+@($Detail.workbook.rows).Count+' | '+$Detail.workbook.diagnostic)}
     $entries=@()
     if($null -ne $Detail.package){
         $package=$Detail.package
@@ -339,7 +341,7 @@ function Format-BcEntryEvidence {
 function Get-BcEntryOverview {
     param([Parameter(Mandatory)]$Entry)
     $Entry|Select-Object path,role,contentKind,condition,sizeA,sizeB,sha256A,sha256B,textStatus,
-        xmlStructure,historyA,historyB
+        xmlStructure,historyA,historyB,workbook
 }
 
 
@@ -559,4 +561,28 @@ function Format-BcXmlEvidence {
         }
     }
     $lines.ToArray() -join [Environment]::NewLine
+}
+
+function Get-BcWorkbookSections($Detail){
+    if($Detail.workbook){[pscustomobject]@{label='Arquivo';evidence=$Detail.workbook}}
+    foreach($entry in @($Detail.package.entries|Where-Object {$null -ne $_ -and $null -ne $_.workbook})){[pscustomobject]@{label=$entry.path;evidence=$entry.workbook}}
+}
+function Get-BcWorkbookPage {
+    param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    $rows=New-Object 'System.Collections.Generic.List[object]';$total=0
+    foreach($row in @($Evidence.rows|Where-Object {$null -ne $_})){
+        if($Sheet -and $row.sheet -cne $Sheet){continue}
+        if($Query){
+            $match=$false
+            foreach($field in @($row.cell,$row.property,$row.A,$row.B)){
+                if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
+            }
+            if(-not $match){continue}
+        }
+        if($total -ge $Offset -and $rows.Count -lt $Limit){
+            $rows.Add([pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B})
+        }
+        $total++
+    }
+    [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
 }

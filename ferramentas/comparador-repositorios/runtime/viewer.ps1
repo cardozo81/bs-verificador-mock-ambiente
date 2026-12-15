@@ -49,7 +49,11 @@ function Show-BcComparisonViewer {
         <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding kind}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger><DataTrigger Binding="{Binding kind}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
         <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTextColumn Header="Tipo" Binding="{Binding kindLabel}" Width="85"/><DataGridTemplateColumn Header="Texto" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segments}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding ending}" Width="50"/></DataGrid.Columns>
        </DataGrid></Grid></TabItem>
-     <TabItem Name="OverviewTab" Header="Resumo"><TextBox Name="Overview" AutomationProperties.Name="Resumo da evidência" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
+     <TabItem Name="WorkbookTab" Header="Planilhas" Visibility="Collapsed"><DockPanel>
+       <StackPanel DockPanel.Dock="Top"><TextBlock Name="WorkbookNotice" TextWrapping="Wrap" Margin="4"/><WrapPanel><ComboBox Name="WorkbookSource" DisplayMemberPath="label" Width="165" Margin="4" AutomationProperties.Name="Arquivo Excel"/><ComboBox Name="WorkbookSheet" DisplayMemberPath="label" SelectedValuePath="key" Width="150" Margin="4" AutomationProperties.Name="Planilha"/><TextBox Name="WorkbookQuery" Width="145" Margin="4" AutomationProperties.Name="Pesquisar célula ou conteúdo"/><Button Name="WorkbookApply" Content="Filtrar"/><Button Name="WorkbookPrev" Content="Anterior"/><Button Name="WorkbookNext" Content="Próxima"/><TextBlock Name="WorkbookInfo" VerticalAlignment="Center"/></WrapPanel></StackPanel>
+       <DataGrid Name="WorkbookRows" AutomationProperties.Name="Diferenças de planilha" SelectionMode="Single"><DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding condition}" Value="Different"><Setter Property="Background" Value="#fff8df"/></DataTrigger><DataTrigger Binding="{Binding condition}" Value="OnlyA"><Setter Property="Background" Value="#fff0ee"/></DataTrigger><DataTrigger Binding="{Binding condition}" Value="OnlyB"><Setter Property="Background" Value="#edf6ff"/></DataTrigger><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#0969da"/><Setter Property="Foreground" Value="White"/></Trigger></Style.Triggers></Style></DataGrid.RowStyle><DataGrid.Columns><DataGridTextColumn Header="Planilha" Binding="{Binding sheet}" Width="100"/><DataGridTextColumn Header="Célula / parte" Binding="{Binding cell}" Width="120"/><DataGridTextColumn Header="Propriedade" Binding="{Binding property}" Width="110"/><DataGridTextColumn Header="Conteúdo A" Binding="{Binding A}" Width="*"/><DataGridTextColumn Header="Conteúdo B" Binding="{Binding B}" Width="*"/><DataGridTextColumn Header="Condição" Binding="{Binding conditionLabel}" Width="90"/></DataGrid.Columns></DataGrid>
+      </DockPanel></TabItem>
+      <TabItem Name="OverviewTab" Header="Resumo"><TextBox Name="Overview" AutomationProperties.Name="Resumo da evidência" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
      <TabItem Name="MembersTab" Header="ZIP" Visibility="Collapsed"><Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <DataGrid Name="Members" AutomationProperties.Name="Entradas do ZIP"><DataGrid.Columns><DataGridTextColumn Header="Entrada" Binding="{Binding path}" Width="*"/><DataGridTextColumn Header="Papel" Binding="{Binding roleLabel}" Width="110"/><DataGridTextColumn Header="Condição" Binding="{Binding conditionLabel}" Width="100"/><DataGridTextColumn Header="Bytes A" Binding="{Binding sizeA}" Width="75"/><DataGridTextColumn Header="Bytes B" Binding="{Binding sizeB}" Width="75"/></DataGrid.Columns></DataGrid>
        <TextBox Name="MemberEvidence" Grid.Row="1" AutomationProperties.Name="Evidência da entrada ZIP" IsReadOnly="True" FontFamily="Consolas" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></Grid></TabItem>
@@ -67,11 +71,11 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','FilteredList')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','FilteredList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookQuery','WorkbookApply','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
-    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null}
+    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcPresentationLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -119,6 +123,30 @@ function Show-BcComparisonViewer {
     $controls.UuidApply.Add_Click({try{$state.uuidOffset=0;Update-BcUuidPage}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.UuidPrev.Add_Click({try{$state.uuidOffset=[Math]::Max(0,$state.uuidOffset-100);Update-BcUuidPage}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.UuidNext.Add_Click({try{if($state.uuidOffset+100 -lt $state.uuidTotal){$state.uuidOffset+=100;Update-BcUuidPage}}catch{$controls.Status.Text=$_.Exception.Message}})
+    function Update-BcWorkbookPage {
+        $source=$controls.WorkbookSource.SelectedItem
+        if($null -eq $source){$controls.WorkbookRows.ItemsSource=$null;$controls.WorkbookInfo.Text='';$state.workbookTotal=0;return}
+        $page=Get-BcWorkbookPage -Evidence $source.evidence -Sheet ([string]$controls.WorkbookSheet.SelectedValue) -Query $controls.WorkbookQuery.Text -Offset $state.workbookOffset
+        $state.workbookTotal=$page.total;$controls.WorkbookRows.ItemsSource=@($page.rows)
+        $controls.WorkbookInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
+        $controls.WorkbookPrev.IsEnabled=$state.workbookOffset -gt 0;$controls.WorkbookNext.IsEnabled=$state.workbookOffset+100 -lt $page.total
+    }
+    $controls.WorkbookSource.Add_SelectionChanged({
+        try{
+            $state.workbookOffset=0;$source=$controls.WorkbookSource.SelectedItem
+            $choices=New-Object 'System.Collections.Generic.List[object]';$choices.Add([pscustomobject]@{key='';label='Todas as planilhas / partes'})
+            if($source){
+                foreach($name in @($source.evidence.rows|ForEach-Object {$_.sheet}|Where-Object {$_}|Sort-Object -CaseSensitive -Unique)){$choices.Add([pscustomobject]@{key=$name;label=$name})}
+                $controls.WorkbookNotice.Text=$source.evidence.status+' - '+$source.evidence.diagnostic
+            }else{$controls.WorkbookNotice.Text=''}
+            $controls.WorkbookSheet.ItemsSource=$choices.ToArray();$controls.WorkbookSheet.SelectedIndex=0;Update-BcWorkbookPage
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.WorkbookSheet.Add_SelectionChanged({try{$state.workbookOffset=0;Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookApply.Add_Click({try{$state.workbookOffset=0;Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookQuery.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{$state.workbookOffset=0;Update-BcWorkbookPage;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
+    $controls.WorkbookPrev.Add_Click({try{$state.workbookOffset=[Math]::Max(0,$state.workbookOffset-100);Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookNext.Add_Click({try{if($state.workbookOffset+100 -lt $state.workbookTotal){$state.workbookOffset+=100;Update-BcWorkbookPage}}catch{$controls.Status.Text=$_.Exception.Message}})
     function Get-BcActiveDiffIndex($section){
         if($controls.FoldContext.IsChecked){
             if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows @($section.rows))}
@@ -352,13 +380,15 @@ function Show-BcComparisonViewer {
     $controls.Files.Add_SelectionChanged({
         try{
             $row=$controls.Files.SelectedItem
-            $state.package=$null;$state.uuidOffset=0;$controls.UuidTab.Visibility='Collapsed';Update-BcUuidPage
+            $controls.WorkbookSource.ItemsSource=$null;$controls.WorkbookQuery.Clear();$controls.WorkbookTab.Visibility='Collapsed';$state.package=$null;$state.uuidOffset=0;$controls.UuidTab.Visibility='Collapsed';Update-BcUuidPage
             $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$controls.Members.ItemsSource=$null;$controls.MemberEvidence.Text='';$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
                 $view=Get-BcPresentationDetail $Session $row.Id
                 $controls.Selected.Text=$row.Path;$controls.Raw.Text=$view.json
                 $controls.Overview.Text=$view.overview.summary
                 $state.noTextDiffMessage=$view.noTextDiffMessage
+                $books=@(Get-BcWorkbookSections $view.detail)
+                if($books.Count){$controls.WorkbookTab.Visibility='Visible';$controls.WorkbookSource.ItemsSource=$books;$controls.WorkbookSource.SelectedIndex=0}
                 $state.package=$view.detail.package
                 if($state.package.definitionA.inventory -or $state.package.definitionB.inventory){$controls.UuidTab.Visibility='Visible';Update-BcUuidPage}
                 if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure -or $null -ne $view.detail.package.definitionA.inventory -or $null -ne $view.detail.package.definitionB.inventory){$controls.Structure.Text=Format-BcXmlEvidence $view.detail;$controls.StructureTab.Visibility='Visible'}
@@ -368,6 +398,7 @@ function Show-BcComparisonViewer {
                 $firstWithRows=-1
                 for($i=0;$i -lt $view.diffSections.Count;$i++){if(@($view.diffSections[$i].rows|Where-Object {$null -ne $_}).Count -gt 0){$firstWithRows=$i;break}}
                 if($firstWithRows -ge 0){$controls.Sections.SelectedIndex=$firstWithRows;$controls.EvidenceTabs.SelectedIndex=0}
+                elseif($books.Count){$controls.EvidenceTabs.SelectedItem=$controls.WorkbookTab}
                 else{$controls.EvidenceTabs.SelectedItem=$controls.OverviewTab}
             }
             Update-BcViewerDiff

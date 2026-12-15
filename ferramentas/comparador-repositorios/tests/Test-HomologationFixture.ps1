@@ -62,7 +62,13 @@ try{
             throw ('Invalid binary evidence for representative document: '+$name)
         }
     }
-    # Inspect only test-owned fixtures; the comparator remains binary-only.
+    $page=Get-BcPresentationPage $session -Query 'valid.xlsx'
+    $workbook=(Get-BcPresentationDetail $session $page.rows[0].Id).detail.workbook
+    $cell=@($workbook.rows|Where-Object {$_.sheet -ceq 'Synthetic' -and $_.cell -ceq 'A1' -and $_.property -ceq 'Value'})
+    if($workbook.status -cne 'ObservedWorkbookFields' -or $cell.Count -ne 1 -or $cell[0].A -cne '1' -or $cell[0].B -cne '2'){throw 'Workbook literal A1 diff missing.'}
+    $preview=Get-BcWorkbookPage -Evidence $workbook -Sheet 'Synthetic' -Query 'A1'
+    if($preview.total -ne 1 -or $preview.rows[0].condition -cne 'Different'){throw 'Workbook filtered preview mismatch.'}
+    # Independently inspect test-owned fixtures.
     for($i=1;$i -le 2;$i++){
         $source=if($i -eq 1){$fixture.A}else{$fixture.B}
         $pdf=[IO.File]::ReadAllText((Join-Path $source 'valid.pdf'))
@@ -80,7 +86,7 @@ try{
             }finally{$archive.Dispose()}
         }finally{$stream.Dispose()}
     }
-    Write-Host 'PASS practical fixture, image hashes and representative PDF/XLSX binary evidence'
+    Write-Host 'PASS practical fixture, image hashes, PDF binary and XLSX cell evidence'
 }finally{
     if($session -and $session.store){$session.store.Dispose()}
     if(Test-Path -LiteralPath $fixture.root){Remove-Item -LiteralPath $fixture.root -Recurse -Force}

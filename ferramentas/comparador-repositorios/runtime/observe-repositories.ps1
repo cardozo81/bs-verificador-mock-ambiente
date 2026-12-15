@@ -20,7 +20,7 @@ function Invoke-BcRepositoryObservation {
     $PackageLimits=Resolve-BcPackageLimits $PackageLimits
     # Admission includes the largest configured capture/member and scaled structural budgets.
     $memoryBasis=[Math]::Max($MaxCaptureBytes,[Math]::Max($PackageLimits.MaxZipEntryBytes,$PackageLimits.MaxXmlBytes))
-    $memoryBasis=[int][Math]::Min(536870912,[long]$memoryBasis+[long][Math]::Max(0,$PackageLimits.MaxXmlNodes-100000)*256+[long][Math]::Max(0,$PackageLimits.MaxHistoryRecords-20000)*512+[long][Math]::Max(0,$PackageLimits.MaxPackageRows-200000)*128)
+    $memoryBasis=[int][Math]::Min(536870912,[long]$memoryBasis+[long][Math]::Max(0,$PackageLimits.MaxXmlNodes-100000)*256+[long][Math]::Max(0,$PackageLimits.MaxHistoryRecords-20000)*512+[long][Math]::Max(0,$PackageLimits.MaxPackageRows-200000)*128+[long][Math]::Max(0,$MaxCells-4000000)*4+[long][Math]::Max(0,$MaxLines-100000)*64)
     $start=[DateTime]::UtcNow
     $clock=[Diagnostics.Stopwatch]::StartNew()
     if($CancellationToken.IsCancellationRequested){

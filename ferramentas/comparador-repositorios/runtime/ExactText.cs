@@ -165,6 +165,14 @@ namespace CentralBC.Comparator {
             if(ix!=0 || iy!=0) return false;
             reverse.Reverse(); rows.AddRange(reverse); return true;
         }
+        // Exact fast path only when no ordinal line matches exist in the middle.
+        private static bool Disjoint(string[] a,string[] b,int start,int n,int m,long budget,CancellationToken token) {
+            if((long)n+m>budget)return false;
+            var values=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();values.Add(a[start+i]);}
+            for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();if(values.Contains(b[start+j]))return false;}
+            return true;
+        }
         // Exact LCS with common prefix/suffix reduction. Bounded matrix; baseline candidate,
         // with bounded Myers for large divergent regions. No partial scripts are returned.
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells) {
@@ -194,7 +202,10 @@ namespace CentralBC.Comparator {
                     for(int i=0;i<n;i++) rows.Add(Del(a,prefix+i));
                     for(int j=0;j<m;j++) rows.Add(Add(b,prefix+j));
                 } else if(((long)n+1)*((long)m+1)>maxCells) {
-                    if(!Myers(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded.");
+                    if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
+                        for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
+                        for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
+                    } else if(!Myers(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded.");
                 } else {
                     int[,] lcs=new int[n+1,m+1];
                     for(int i=n-1;i>=0;i--) {

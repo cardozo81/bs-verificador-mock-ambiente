@@ -23,6 +23,7 @@ function Get-BcEvidenceIndexRow {
         ($null -ne $Pair.file -and ($Pair.file.TextStatus -ceq 'Inconclusive' -or ($null -ne $Pair.file.Diff -and $Pair.file.Diff.InlineStatus -ceq 'Inconclusive'))) -or
         ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
         ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
+        ($null -ne $Pair.workbook -and $Pair.workbook.status -ceq 'Inconclusive') -or
         ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed') -or
         ($null -ne $Pair.conflictFile -and $Pair.conflictFile.status -cne 'Observed')
     $contentKind=if($null -ne $Pair.file){$Pair.file.ContentKind}
@@ -48,7 +49,7 @@ function ConvertTo-BcSerializedPair {
     $CancellationToken.ThrowIfCancellationRequested()
     $index=Get-BcEvidenceIndexRow $Pair
     $issue=$null
-    if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.file.Diff.InlineDiagnostic,$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
+    if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.file.Diff.InlineDiagnostic,$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
     $clock=[Diagnostics.Stopwatch]::StartNew()
     try{$json=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop}
     catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
@@ -66,7 +67,7 @@ function Get-BcPlanItemObservation {
     if($null -eq $StageTimings){$stageTimings=New-BcPairStageTimings}
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $inconclusive=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
-    $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null
+    $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null;$workbook=$null
     if($item.Condition -ceq 'PairedFile'){
         $mark=$clock.Elapsed.TotalMilliseconds
         $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
@@ -98,10 +99,14 @@ function Get-BcPlanItemObservation {
             $observed.Add([pscustomobject]@{path=$evidence.RelativePath;side='B';sha256=$evidence.Sha256B;metadata=$item.B[0]})
             $pairedObserved++
         }
+        if($evidence.BinaryStatus -ceq 'Different' -and [IO.Path]::GetExtension($evidence.RelativePath) -iin @('.xls','.xlsx')){
+            $workbook=Compare-BcCapturedWorkbook -Path $evidence.RelativePath -A $captured.Left.Bytes -B $captured.Right.Bytes -Limits $PackageLimits -CancellationToken $CancellationToken
+        }
         $captured=$null
         if($evidence.BinaryStatus -ceq 'Inconclusive' -or $evidence.TextStatus -ceq 'Inconclusive' -or
            ($null -ne $internal -and $internal.status -cne 'ObservedInternalBytes') -or
            ($null -ne $xml -and $xml.status -ceq 'Inconclusive') -or
+           ($null -ne $workbook -and $workbook.status -ceq 'Inconclusive') -or
            ($null -ne $evidence.Diff -and $evidence.Diff.InlineStatus -ceq 'Inconclusive')){$inconclusive++}
     }elseif($item.Condition -cin @('OnlyA','OnlyB','TypeConflict')){
         $side=if($item.Condition -ceq 'OnlyA' -or ($item.Condition -ceq 'TypeConflict' -and $item.A[0].Kind -ceq 'File')){'A'}else{'B'}
@@ -123,7 +128,7 @@ function Get-BcPlanItemObservation {
         }
     }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
     if($CancellationToken.IsCancellationRequested){return}
-    $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict}
+    $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict;workbook=$workbook}
     if($SerializePair){
         if($CancellationToken.IsCancellationRequested){return}
         try{$event=ConvertTo-BcSerializedPair $event $CancellationToken}catch{if($CancellationToken.IsCancellationRequested){return};throw}

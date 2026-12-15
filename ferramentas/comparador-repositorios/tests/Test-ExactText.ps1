@@ -69,6 +69,9 @@ for($case=0;$case -lt 500;$case++){
     $b=-join @(for($i=0;$i -lt 12;$i++){if($rng.Next(3) -ne 0){$alphabet[$rng.Next($alphabet.Count)]+[char]10}})
     Assert-Diff $a $b (Get-EditCost $a $b)
 }
+$disjointA=-join @(for($i=0;$i -lt 4000;$i++){"left-$i"+[char]10})
+$disjointB=-join @(for($i=0;$i -lt 4000;$i++){"right-$i"+[char]10})
+Assert-Diff $disjointA $disjointB 8000 10000
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
 Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit matrix limit'
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb","a`nb",1,100)
