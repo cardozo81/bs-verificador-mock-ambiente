@@ -29,3 +29,7 @@ Pairing.cs fornece planejamento nominal provisório e evidência por par, com co
 ## Revisão arquitetural posterior
 
 Consultar [arquitetura modular e GRT](comparador-repositorios-arquitetura.md) para as decisões vigentes. As descrições de Pairing.cs e identificação textual acima representam o protótipo anterior à separação de responsabilidades. O arquivo .skye esperado fica na raiz; suporte genérico continua. O novo GRT planeja o uso de recursos portáteis locais, ainda sem provisionamento/ativação certificados.
+
+## Onda 9 — quarto lote: continuidade SST, precisão e apresentação
+
+O gate corretivo 49665140095 do SHA 933eea61277f074d77c5819169f257cdb14a54dd passou nos três jobs obrigatórios (5.1, 7 e Portal); benchmarks longos foram dispensados. O quarto lote candidato estende SST BIFF8 com Continue e mudanças de compressão durante caracteres, valida marcadores DIFAT, limite do diretório e tamanho v4; inclui fixture XLS gerada pelo LibreOffice Calc 25.2.3.2 (dados artificiais, hash fixo), mini FAT e ciclo inválido. XLSX projeta atributos de linhas/colunas e XF direto aplicado, além do índice e da tabela literal. Não resolve dependências indiretas de estilos, comentários modernos, fórmulas compartilhadas/matriciais ou cache textual BIFF. A aba Planilhas filtra condição junto à pesquisa e planilha, sem alterar evidências. MaxPackageRows abrange também os novos campos; padrões não mudaram. Gate do novo HEAD e validação prática ainda obrigatórios; não há ganho de desempenho medido.

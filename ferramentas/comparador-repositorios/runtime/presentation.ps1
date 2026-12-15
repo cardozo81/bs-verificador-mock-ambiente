@@ -568,10 +568,11 @@ function Get-BcWorkbookSections($Detail){
     foreach($entry in @($Detail.package.entries|Where-Object {$null -ne $_ -and $null -ne $_.workbook})){[pscustomobject]@{label=$entry.path;evidence=$entry.workbook}}
 }
 function Get-BcWorkbookPage {
-    param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[ValidateSet('','Different','OnlyA','OnlyB')][string]$Condition='')
     $rows=New-Object 'System.Collections.Generic.List[object]';$total=0
     foreach($row in @($Evidence.rows|Where-Object {$null -ne $_})){
         if($Sheet -and $row.sheet -cne $Sheet){continue}
+        if($Condition -and $row.condition -cne $Condition){continue}
         if($Query){
             $match=$false
             foreach($field in @($row.cell,$row.property,$row.A,$row.B)){

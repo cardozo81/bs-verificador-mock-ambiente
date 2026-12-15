@@ -54,6 +54,7 @@ namespace CentralBC.Comparator {
                     next=U32(b,q+sector-4);
                 }
                 Need(next==End||next==Free,"Invalid DIFAT termination.");
+                var difatIds=new HashSet<uint>(reserved);
                 Need(ids.Count==nf,"CFB FAT count mismatch.");
                 fat=new uint[count];int at=0;
                 foreach(uint s in ids){
@@ -62,7 +63,7 @@ namespace CentralBC.Comparator {
                 }
                 Need(at==count,"Incomplete CFB FAT.");
                 foreach(uint s in ids)Need(fat[(int)s]==Fat,"Invalid FAT marker.");
-                foreach(uint s in reserved)Need(fat[(int)s]==Fat||fat[(int)s]==Dif,"Invalid reserved sector marker.");
+                foreach(uint s in difatIds)Need(fat[(int)s]==Dif,"Invalid DIFAT marker.");
             }
             byte[] Chain(uint start,int length,bool exact){
                 Need(length>=0&&length<=limit,"CFB stream exceeds byte budget.");
@@ -73,7 +74,7 @@ namespace CentralBC.Comparator {
                         token.ThrowIfCancellationRequested();int pos=Pos(s);
                         Need(!reserved.Contains(s)&&seen.Add(s),"CFB chain intersects reserved sector or cycles.");
                         int remaining=length-(int)output.Length;
-                        Need(remaining>0,"CFB chain exceeds expected length.");
+                        Need(remaining>0&&(exact||remaining>=sector),"CFB chain exceeds expected length or byte budget.");
                         int take=Math.Min(sector,remaining);output.Write(b,pos,take);s=fat[(int)s];
                     }
                     Need(!exact||output.Length==length,"CFB chain shorter than declared stream.");
@@ -88,6 +89,7 @@ namespace CentralBC.Comparator {
             public byte[] Workbook(){
                 byte[] dir=Chain(U32(b,48),limit,false);
                 Need(dir.Length>=128&&dir.Length%128==0&&dir[66]==5,"Invalid CFB root directory.");
+                if(U16(b,26)==4)Need(U32(b,40)==(uint)(dir.Length/sector),"CFB directory sector count mismatch.");
                 var pending=new Stack<uint>();var seen=new HashSet<uint>();pending.Push(U32(dir,76));
                 int workbook=-1;
                 while(pending.Count>0){
@@ -151,6 +153,53 @@ namespace CentralBC.Comparator {
                 else{char[] c=new char[chars];for(int i=0;i<chars;i++)c[i]=(char)b[p+i];value=new string(c);}
                 p+=len;long skip=4L*runs+ext;Need(skip<=end-p,"Truncated BIFF rich data.");p+=(int)skip;return value;
             }
+            // SST record boundaries are not byte concatenation boundaries: a Continue
+            // beginning in character data starts with a fresh compression flag.
+            // Header/rich-run/extension data cross record boundaries without that flag.
+            sealed class SstCursor {
+                readonly Reader reader;
+                public int Pos,End,Next;
+                public SstCursor(Reader r,int pos,int end,int next){reader=r;Pos=pos;End=end;Next=next;}
+                void Continue(){
+                    int type,end;
+                    Pos=reader.Record(ref Next,out type,out end);End=end;
+                    Need(type==0x003c&&Pos<End,"Missing or empty SST Continue record.");
+                }
+                public byte Byte(){if(Pos==End)Continue();return reader.b[Pos++];}
+                public ushort Word(){int a=Byte();return (ushort)(a|Byte()<<8);}
+                public uint Dword(){uint a=Word();return a|((uint)Word()<<16);}
+                public void Skip(long n){
+                    while(n>0){reader.token.ThrowIfCancellationRequested();if(Pos==End)Continue();int take=(int)Math.Min(n,End-Pos);Pos+=take;n-=take;}
+                }
+                public string Text(int chars,int flags){
+                    char[] value=new char[chars];int width=(flags&1)!=0?2:1;
+                    for(int i=0;i<chars;i++){
+                        if(Pos==End){Continue();int f=reader.b[Pos++];Need((f&~1)==0&&Pos<End,"Invalid SST continuation compression flag.");width=(f&1)!=0?2:1;}
+                        Need(End-Pos>=width,"SST character split across record boundary.");
+                        value[i]=width==1?(char)reader.b[Pos]:(char)U16(reader.b,Pos);Pos+=width;
+                    }
+                    string text=new string(value);
+                    new UnicodeEncoding(false,false,true).GetByteCount(text);
+                    return text;
+                }
+            }
+            void ReadSst(int q,int end,ref int p){
+                uint total=U32(b,q),count=U32(b,q+4);
+                Need(count<=total&&count<=limit,"Invalid SST count or MaxPackageRows budget exceeded.");
+                var cursor=new SstCursor(this,q+8,end,p);
+                for(uint i=0;i<count;i++){
+                    token.ThrowIfCancellationRequested();
+                    int chars=cursor.Word(),flags=cursor.Byte();
+                    Need((flags&~13)==0&&chars<=32767,"Invalid SST string flags or length.");
+                    int runs=(flags&8)!=0?cursor.Word():0;
+                    uint ext=(flags&4)!=0?cursor.Dword():0;
+                    sst.Add(cursor.Text(chars,flags));
+                    cursor.Skip(4L*runs+ext);
+                }
+                Need(cursor.Pos==cursor.End,"Unsupported SST trailing data.");
+                p=cursor.Next;
+                if(p<=b.Length-4)Need(U16(b,p)!=0x003c,"Unexpected SST Continue after final string.");
+            }
             void Cell(string sheet,int row,int col,int xf,string type,string value,string formula){
                 string address=Address(row,col);Add(sheet,address,"Cell","present");Add(sheet,address,"Type",type);
                 Add(sheet,address,"StyleIndex",xf.ToString(CultureInfo.InvariantCulture));
@@ -174,11 +223,7 @@ namespace CentralBC.Comparator {
                     }
                     if(type==0x00fc){
                         Need(!hasSst&&n>=8,"Invalid SST.");hasSst=true;
-                        uint count=U32(b,q+4);Need(count<=limit,"MaxPackageRows: SST budget exceeded.");
-                        int t=q+8;
-                        for(uint i=0;i<count;i++){token.ThrowIfCancellationRequested();Need(t<=end-2,"SST continuation not supported.");int chars=U16(b,t);t+=2;sst.Add(Unicode(ref t,end,chars,true));}
-                        Need(t==end,"Unsupported SST trailing or continuation data.");
-                        if(p<=b.Length-4)Need(U16(b,p)!=0x003c,"SST continuation not supported.");
+                        ReadSst(q,end,ref p);
                     }
                     if(type==0x00e0||type==0x041e||type==0x0031)Add("","",("GlobalRecord-"+type.ToString("X4",CultureInfo.InvariantCulture)+"-"+fields.Count.ToString(CultureInfo.InvariantCulture)),Hex(b,q,n));
                 }

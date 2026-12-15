@@ -87,6 +87,7 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                 $strings.Add((Get-BcWorkbookText $si $ns))
             }
         }
+        $cellStyles=New-Object 'System.Collections.Generic.List[string]'
         $styleRels=@($rels.Values|Where-Object {$_.type -ceq ($relNs+'/styles')})
         if($styleRels.Count -gt 1){throw 'Ambiguous style table.'}
         if($styleRels.Count){
@@ -99,6 +100,10 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                     $Token.ThrowIfCancellationRequested()
                     if($style -isnot [Xml.XmlElement]){continue}
                     Add-BcWorkbookField $map '' ($group.LocalName+'['+$i+']') 'StyleXml' $style.OuterXml $Limits.MaxPackageRows
+                    if($group.LocalName -ceq 'cellXfs' -and $group.NamespaceURI -ceq $ns){
+                        if($style.LocalName -cne 'xf' -or $style.NamespaceURI -cne $ns){throw 'Invalid cell XF record.'}
+                        $cellStyles.Add($style.OuterXml)
+                    }
                     $i++
                 }
             }
@@ -124,6 +129,32 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
             Add-BcWorkbookField $map $name '' 'Order' ([string]$ordinal) $Limits.MaxPackageRows
             $state=$sheet.GetAttribute('state');if(-not $state){$state='visible'}
             Add-BcWorkbookField $map $name '' 'Visibility' $state $Limits.MaxPackageRows
+            # Row/column properties are literal attributes, not a rendered layout.
+            $rowIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach($row in $doc.DocumentElement.SelectNodes("./*[local-name()='sheetData']/*[local-name()='row']")){
+                $Token.ThrowIfCancellationRequested()
+                $rowId=$row.GetAttribute('r')
+                if($row.NamespaceURI -cne $ns){throw 'Invalid worksheet row namespace.'}
+                if(-not $rowId){continue}
+                if($rowId -cnotmatch '^[1-9][0-9]{0,6}$' -or [int]$rowId -gt 1048576 -or -not $rowIds.Add($rowId)){throw 'Invalid or duplicate worksheet row identity.'}
+                foreach($attr in $row.Attributes){
+                    if($attr.Name -ceq 'r' -or $attr.NamespaceURI -ceq 'http://www.w3.org/2000/xmlns/'){continue}
+                    Add-BcWorkbookField $map $name ('row:'+$rowId) ('Row/@'+$attr.Name) $attr.Value $Limits.MaxPackageRows
+                }
+            }
+            $colIds=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach($col in $doc.DocumentElement.SelectNodes("./*[local-name()='cols']/*[local-name()='col']")){
+                $Token.ThrowIfCancellationRequested()
+                $min=0;$max=0
+                if($col.NamespaceURI -cne $ns -or -not [int]::TryParse($col.GetAttribute('min'),[ref]$min) -or -not [int]::TryParse($col.GetAttribute('max'),[ref]$max) -or $min -lt 1 -or $max -lt $min -or $max -gt 16384){throw 'Invalid worksheet column range.'}
+                $id='columns:'+$min+'-'+$max
+                if(-not $colIds.Add($id)){throw 'Duplicate worksheet column range.'}
+                Add-BcWorkbookField $map $name $id 'ColumnRange' $id $Limits.MaxPackageRows
+                foreach($attr in $col.Attributes){
+                    if($attr.Name -cin @('min','max') -or $attr.NamespaceURI -ceq 'http://www.w3.org/2000/xmlns/'){continue}
+                    Add-BcWorkbookField $map $name $id ('Column/@'+$attr.Name) $attr.Value $Limits.MaxPackageRows
+                }
+            }
             $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             foreach($cell in $doc.DocumentElement.SelectNodes("./*[local-name()='sheetData']/*[local-name()='row']/*[local-name()='c']")){
                 $Token.ThrowIfCancellationRequested()
@@ -151,7 +182,13 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                     Add-BcWorkbookField $map $name $address 'Formula' $formulas[0].InnerText $Limits.MaxPackageRows
                     foreach($attr in $formulas[0].Attributes){Add-BcWorkbookField $map $name $address ('Formula/@'+$attr.Name) $attr.Value $Limits.MaxPackageRows}
                 }
-                if($cell.HasAttribute('s')){Add-BcWorkbookField $map $name $address 'StyleIndex' $cell.GetAttribute('s') $Limits.MaxPackageRows}
+                $styleIndex=0
+                if($cell.HasAttribute('s')){
+                    $raw=$cell.GetAttribute('s')
+                    if(-not [int]::TryParse($raw,[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$styleIndex) -or $styleIndex -lt 0 -or $styleIndex -ge $cellStyles.Count){throw 'Invalid cell style index.'}
+                    Add-BcWorkbookField $map $name $address 'StyleIndex' $raw $Limits.MaxPackageRows
+                }
+                if($cellStyles.Count){Add-BcWorkbookField $map $name $address 'AppliedXfXml' $cellStyles[$styleIndex] $Limits.MaxPackageRows}
             }
             # Comments are related from this worksheet, not guessed by part filename.
             $slash=$sheetPart.LastIndexOf('/')
@@ -225,7 +262,7 @@ function Compare-BcCapturedWorkbook {
             $rows.Add([pscustomobject]@{sheet='';cell=$key;property='Part SHA-256';condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$ha;B=$hb})
         }
         $result.rows=$rows.ToArray();$result.status='ObservedWorkbookFields'
-        $result.diagnostic=if($legacy){'BIFF8: valores e registros suportados, tokens de fórmulas em hexadecimal; outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; estilos, comentários e metadados observados como XML literal, sem interpretação completa de formatação ou layout. Hashes de partes separados.'}
+        $result.diagnostic=if($legacy){'BIFF8: valores e registros suportados, tokens de fórmulas em hexadecimal; outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado, atributos de linhas/colunas, estilos, comentários clássicos e metadados literais. Componentes de estilo indiretos, rich text e comentários modernos não interpretados integralmente. Hashes de partes separados.'}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $result.status='Inconclusive';$result.diagnostic=$_.Exception.Message

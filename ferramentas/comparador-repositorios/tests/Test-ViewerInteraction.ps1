@@ -216,6 +216,10 @@ try{
             $controls.WorkbookSheet.SelectedIndex=1;$controls.WorkbookQuery.Text='A1'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 1 -and $controls.WorkbookRows.Items[0].A -ceq '1' -and $controls.WorkbookRows.Items[0].B -ceq '2') 'Excel WPF cell filter and values'
+            $controls.WorkbookCondition.SelectedValue='OnlyA'
+            Assert-True ($controls.WorkbookRows.Items.Count -eq 0) 'Excel condition filter excludes Different'
+            $controls.WorkbookCondition.SelectedValue='Different'
+            Assert-True ($controls.WorkbookRows.Items.Count -eq 1) 'Excel condition filter restores Different'
             $controls.WorkbookQuery.Text='not-found'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 0) 'Excel WPF no stale rows'
