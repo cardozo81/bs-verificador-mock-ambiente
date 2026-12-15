@@ -37,8 +37,8 @@ namespace CentralBC.Comparator {
                 result.Diagnostic="Read failure. A: "+left.Diagnostic+"; B: "+right.Diagnostic;
                 return result;
             }
-            if(left.Size!=item.A[0].Size || right.Size!=item.B[0].Size) {
-                result.Diagnostic="Size differs from initial inventory."; return result;
+            if(!ConsistencyComparison.SameMetadata(item.A[0],left.ObservedMetadata) || !ConsistencyComparison.SameMetadata(item.B[0],right.ObservedMetadata)) {
+                result.Diagnostic="Metadata differs from initial inventory; pair is inconclusive."; return result;
             }
             result.BinaryStatus=IntegrityComparison.Compare(left,right);
             if(result.BinaryStatus=="Equal") {

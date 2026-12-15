@@ -1,4 +1,4 @@
-// Experimental read-only filesystem primitives for Windows; no output/workspace writes.
+// Read-only filesystem access service for Windows; no output/workspace writes.
 using System;
 using System.IO;
 using System.Collections.Generic;
@@ -30,6 +30,7 @@ namespace CentralBC.Comparator {
         public long? Size { get; internal set; }
         public byte[] Bytes { get; internal set; }
         public string CaptureStatus { get; internal set; }
+        public InventoryEntry ObservedMetadata { get; internal set; }
     }
     public static class ReadOnlyFiles {
         // Conservative local drive policy for the prototype. UNC, device, ADS,
@@ -64,7 +65,7 @@ namespace CentralBC.Comparator {
                 throw new ArgumentException("Non-local or unsupported drive.");
             return full.Length==root.Length ? root : full.TrimEnd('\\');
         }
-        private static FileAttributes NoReparse(string full) {
+        internal static FileAttributes NoReparse(string full) {
             string root=Path.GetPathRoot(full);
             FileAttributes attrs=File.GetAttributes(root);
             if ((attrs & FileAttributes.ReparsePoint)!=0) throw new IOException("Reparse root.");
@@ -77,17 +78,12 @@ namespace CentralBC.Comparator {
             }
             return attrs;
         }
-        private static bool Expected(Exception e) {
+        internal static bool Expected(Exception e) {
             return e is IOException || e is UnauthorizedAccessException ||
                 e is ArgumentException || e is NotSupportedException ||
                 e is System.Security.SecurityException;
         }
-        private static string Relative(string prefix,string path) {
-            if (!path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))
-                throw new IOException("Enumeration returned path outside root.");
-            return path.Substring(prefix.Length);
-        }
-        private static InventoryEntry Inspect(string path,string relative,FileAttributes attrs) {
+        internal static InventoryEntry Inspect(string path,string relative,FileAttributes attrs) {
             bool dir=(attrs & FileAttributes.Directory)!=0;
             FileSystemInfo info=dir ? (FileSystemInfo)new DirectoryInfo(path) : new FileInfo(path);
             info.Refresh();
@@ -95,58 +91,6 @@ namespace CentralBC.Comparator {
             return new InventoryEntry { RelativePath=relative, Kind=dir?"Directory":"File",
                 Size=dir?(long?)null:((FileInfo)info).Length, Attributes=attrs,
                 LastWriteUtc=info.LastWriteTimeUtc, CreationUtc=info.CreationTimeUtc };
-        }
-        public static InventoryResult Inventory(string path,int maxEntries) {
-            if(maxEntries<1) throw new ArgumentOutOfRangeException("maxEntries");
-            string root=LocalPath(path);
-            string prefix=root.EndsWith("\\",StringComparison.Ordinal)?root:root+"\\";
-            List<InventoryEntry> entries=new List<InventoryEntry>();
-            List<InventoryDiagnostic> errors=new List<InventoryDiagnostic>();
-            Stack<string> pending=new Stack<string>();
-            pending.Push(root);
-            while(pending.Count>0) {
-                string folder=pending.Pop();
-                string relative=String.Equals(folder,root,StringComparison.Ordinal)?"":Relative(prefix,folder);
-                try {
-                    if ((NoReparse(folder)&FileAttributes.Directory)==0) throw new IOException("Not a directory.");
-                    // Enumerate incrementally; on partial enumeration an error covers this subtree.
-                    foreach(string child in Directory.EnumerateFileSystemEntries(folder)) {
-                        if(entries.Count>=maxEntries) {
-                            errors.Add(new InventoryDiagnostic{RelativePath="",Message="Inventory entry limit exceeded."});
-                            pending.Clear();
-                            break;
-                        }
-                        string rel=Relative(prefix,child);
-                        try {
-                            if(!String.Equals(LocalPath(child),child,StringComparison.Ordinal))
-                                throw new IOException("Non-canonical entry path.");
-                            FileAttributes attrs=NoReparse(child);
-                            InventoryEntry entry=Inspect(child,rel,attrs);
-                            entries.Add(entry);
-                            if(entry.Kind=="Directory") pending.Push(child);
-                        } catch(Exception ex) {
-                            if(!Expected(ex)) throw;
-                            errors.Add(new InventoryDiagnostic{RelativePath=rel,Message=ex.Message});
-                        }
-                    }
-                } catch(Exception ex) {
-                    if(!Expected(ex)) throw;
-                    errors.Add(new InventoryDiagnostic{RelativePath=relative,Message=ex.Message});
-                }
-            }
-            entries.Sort(delegate(InventoryEntry a,InventoryEntry b){return StringComparer.Ordinal.Compare(a.RelativePath,b.RelativePath);});
-            Dictionary<string,string> seen=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            foreach(InventoryEntry entry in entries) {
-                string previous;
-                if(seen.TryGetValue(entry.RelativePath,out previous))
-                    errors.Add(new InventoryDiagnostic{RelativePath=entry.RelativePath,Message="Case-insensitive collision with "+previous});
-                else seen.Add(entry.RelativePath,entry.RelativePath);
-            }
-            return new InventoryResult{Root=root,Status=errors.Count==0?"Observed":"Partial",Entries=entries.ToArray(),Diagnostics=errors.ToArray()};
-        }
-        private static bool SameMetadata(InventoryEntry a,InventoryEntry b) {
-            return a.Kind==b.Kind && a.Size==b.Size && a.Attributes==b.Attributes &&
-                a.LastWriteUtc==b.LastWriteUtc && a.CreationUtc==b.CreationUtc;
         }
         // SHA-256 is computed on exactly the bytes optionally captured for analysis.
         // FileShare.Read rejects concurrent opens for write/delete on Windows;
@@ -172,12 +116,12 @@ namespace CentralBC.Comparator {
                         }
                         sha.TransformFinalBlock(new byte[0],0,0);
                         InventoryEntry after=Inspect(full,"",NoReparse(full));
-                        if(total!=before.Size.Value || file.Length!=total || !SameMetadata(before,after))
+                        if(total!=before.Size.Value || file.Length!=total || !ConsistencyComparison.SameMetadata(before,after))
                             throw new IOException("File changed during reading.");
                         return new FileEvidence{Status="Observed",Size=total,
                             Sha256=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant(),
                             Bytes=keep?memory.ToArray():null,
-                            CaptureStatus=keep?"Captured":capture?"LimitExceeded":"NotRequested"};
+                            CaptureStatus=keep?"Captured":capture?"LimitExceeded":"NotRequested", ObservedMetadata=after};
                     }
                 }
             } catch(Exception ex) {

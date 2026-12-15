@@ -30,7 +30,7 @@ jobs:
           $changed = @(git diff --name-only $base HEAD)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect baseline' }
           foreach ($path in $changed) {
-            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1')) {
+            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','compartilhado/recursos-tecnicos/gerenciador.ps1','dependencias/manifestos/comparador-repositorios.psd1')) {
               throw "Change outside initial isolated scope: $path"
             }
           }

@@ -1,5 +1,6 @@
 $ErrorActionPreference='Stop'
-Add-Type -Path @((Join-Path $PSScriptRoot '../runtime/ReadOnlyFiles.cs'),(Join-Path $PSScriptRoot '../runtime/ContentPolicy.cs'))
+$runtime=Join-Path $PSScriptRoot '../runtime'
+Add-Type -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-comparator-'+[guid]::NewGuid().ToString('N'))
 try{
@@ -15,7 +16,7 @@ try{
     $hidden=Join-Path $a 'nested/source.skye'
     [IO.File]::WriteAllBytes($hidden,[byte[]]@(97,10))
     [IO.File]::SetAttributes($hidden,[IO.FileAttributes]::Hidden)
-    $inventory=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($a,100)
+    $inventory=[CentralBC.Comparator.Discovery]::Inventory($a,100)
     Assert-True ($inventory.Status -ceq 'Observed' -and $inventory.Entries.Count -eq 4) 'Full inventory'
     Assert-True (@($inventory.Entries|Where-Object {$_.RelativePath -ceq 'empty' -and $_.Kind -ceq 'Directory'}).Count -eq 1) 'Empty directory'
     Assert-True (@($inventory.Entries|Where-Object {$_.RelativePath -ceq 'nested\source.skye'}).Count -eq 1) 'Hidden file and full identity'
@@ -35,7 +36,7 @@ try{
         $busy=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,100,$true)
         Assert-True ($busy.Status -ceq 'Inconclusive') 'Existing writer cannot be compared'
     }finally{$lock.Dispose()}
-    $limitedInventory=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($a,1)
+    $limitedInventory=[CentralBC.Comparator.Discovery]::Inventory($a,1)
     Assert-True ($limitedInventory.Status -ceq 'Partial') 'Inventory limit explicit'
     foreach($bad in @('relative.txt','C:\some\..\file','C:\foo:stream','\\server\share')){
         $blocked=$false

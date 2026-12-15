@@ -17,8 +17,8 @@ try{
     [IO.File]::WriteAllBytes((Join-Path $b 'bom.skye'),[byte[]]@(239,187,191,97,10))
     [IO.File]::WriteAllBytes((Join-Path $a 'invalid.skye'),[byte[]]@(192,175))
     [IO.File]::WriteAllBytes((Join-Path $b 'invalid.skye'),[byte[]]@(97,10))
-    $ia=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($a,100)
-    $ib=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($b,100)
+    $ia=[CentralBC.Comparator.Discovery]::Inventory($a,100)
+    $ib=[CentralBC.Comparator.Discovery]::Inventory($b,100)
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     Assert-True (@($plan|Where-Object {$_.Condition -ceq 'TypeConflict'}).Count -eq 1) 'File vs directory'
     Assert-True (@($plan|Where-Object {$_.Condition -ceq 'AmbiguousPath'}).Count -eq 3) 'Case-only parent and descendants are ambiguous'
@@ -36,7 +36,13 @@ try{
     $pair=$plan|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'invalid.skye'}
     $result=[CentralBC.Comparator.PairCoordinator]::CompareFile($ia,$ib,$pair,100,100,10000)
     Assert-True ($result.BinaryStatus -ceq 'Different' -and $result.TextStatus -ceq 'Inconclusive') 'Invalid encoding'
-    $partial=[CentralBC.Comparator.ReadOnlyFiles]::Inventory($b,1)
+    # Same-length replacement/metadata change after initial inventory must not be certified.
+    $pair=$plan|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'paired.skye'}
+    $changed=Join-Path $a 'paired.skye'
+    [IO.File]::SetLastWriteTimeUtc($changed,[IO.File]::GetLastWriteTimeUtc($changed).AddMinutes(2))
+    $result=[CentralBC.Comparator.PairCoordinator]::CompareFile($ia,$ib,$pair,100,100,10000)
+    Assert-True ($result.BinaryStatus -ceq 'Inconclusive' -and $null -eq $result.Diff) 'Metadata drift before read'
+    $partial=[CentralBC.Comparator.Discovery]::Inventory($b,1)
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$partial)
     Assert-True (@($plan|Where-Object {$_.Condition -in @('OnlyA','OnlyB')}).Count -eq 0) 'Incomplete coverage never asserts absence'
     Write-Host 'PASS nominal pairing and external skye candidate'
