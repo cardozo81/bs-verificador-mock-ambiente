@@ -103,6 +103,80 @@ try{
     Set-U32 $mini 2052 0
     $miniBad=Compare-BcCapturedWorkbook -Path 'test.xls' -A $left -B $mini -Limits $limits -CancellationToken $token
     Assert-True ($miniBad.status -ceq 'Inconclusive' -and $miniBad.rows.Count -eq 0) 'Mini FAT cycle fails closed'
+    # Synthetic worksheet records: formula string cache, literal shared/array groups,
+    # and an invalid missing String record. No formula is evaluated.
+    $formula=[byte[]]$left.Clone()
+    $at=1641 # original sheet EOF at workbook stream offset 105
+    Set-U16 $formula $at 6;Set-U16 $formula ($at+2) 23
+    Set-U16 $formula ($at+6) 2
+    Set-U16 $formula ($at+16) 65535
+    Set-U16 $formula ($at+24) 1;$formula[$at+26]=30;$at+=27
+    Set-U16 $formula $at 519;Set-U16 $formula ($at+2) 7;Set-U16 $formula ($at+4) 4
+    [Array]::Copy([Text.Encoding]::ASCII.GetBytes('text'),0,$formula,$at+7,4);$at+=11
+    Set-U16 $formula $at 1212;Set-U16 $formula ($at+2) 11
+    $formula[$at+8]=2;$formula[$at+9]=3;Set-U16 $formula ($at+12) 1;$formula[$at+14]=30;$at+=15
+    Set-U16 $formula $at 545;Set-U16 $formula ($at+2) 15
+    Set-U16 $formula ($at+4) 1;Set-U16 $formula ($at+6) 2
+    Set-U16 $formula ($at+16) 1;$formula[$at+18]=30;$at+=19
+    Set-U16 $formula $at 10
+    $f=[CentralBC.Comparator.LegacyWorkbook]::Observe($formula,1000000,1000,$token)
+    Assert-True (@($f.Fields|Where-Object {$_.Cell -ceq 'C1' -and $_.Property -ceq 'Value' -and $_.Value -ceq 'text'}).Count -eq 1) 'BIFF formula text cache'
+    Assert-True (@($f.Fields|Where-Object {$_.Cell -ceq 'C1:D1' -and $_.Property -ceq 'SharedFormulaRecordHex'}).Count -eq 1) 'BIFF shared formula group literal'
+    Assert-True (@($f.Fields|Where-Object {$_.Cell -ceq 'A2:A3' -and $_.Property -ceq 'ArrayFormulaRecordHex'}).Count -eq 1) 'BIFF array formula group literal'
+    $missing=[byte[]]$formula.Clone();Set-U16 $missing 1668 10;Set-U16 $missing 1670 0
+    $bad=Compare-BcCapturedWorkbook -Path 'test.xls' -A $formula -B $missing -Limits $limits -CancellationToken $token
+    Assert-True ($bad.status -ceq 'Inconclusive' -and $bad.rows.Count -eq 0) 'Missing formula cache fails closed'
+
+    # Build deterministic OPC with independent parts; verify literal differences,
+    # including unchanged cell style index whose referenced font changes.
+    function New-TestZipBytes($Entries){
+        $memory=[IO.MemoryStream]::new()
+        $zip=[IO.Compression.ZipArchive]::new($memory,[IO.Compression.ZipArchiveMode]::Create,$true)
+        try{
+            foreach($name in $Entries.Keys){
+                $entry=$zip.CreateEntry($name);$entry.LastWriteTime=[DateTimeOffset]::new(2024,1,1,0,0,0,[TimeSpan]::Zero)
+                $bytes=if($Entries[$name] -is [byte[]]){,$Entries[$name]}else{,[Text.Encoding]::UTF8.GetBytes([string]$Entries[$name])}
+                $stream=$entry.Open();try{$stream.Write($bytes,0,$bytes.Length)}finally{$stream.Dispose()}
+            }
+        }finally{$zip.Dispose()}
+        try{return ,$memory.ToArray()}finally{$memory.Dispose()}
+    }
+    function New-StyledWorkbook([string]$color,[string]$value,[string]$width,[string]$address='A1'){
+        $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
+        $rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+        $pkg='http://schemas.openxmlformats.org/package/2006/relationships'
+        $entries=[ordered]@{
+            '[Content_Types].xml'='<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>'
+            '_rels/.rels'=('<Relationships xmlns="'+$pkg+'"><Relationship Id="b" Type="'+$rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+            'xl/workbook.xml'=('<workbook xmlns="'+$ns+'" xmlns:r="'+$rel+'"><sheets><sheet name="S" sheetId="1" r:id="s" state="hidden"/></sheets></workbook>')
+            'xl/_rels/workbook.xml.rels'=('<Relationships xmlns="'+$pkg+'"><Relationship Id="s" Type="'+$rel+'/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="st" Type="'+$rel+'/styles" Target="styles.xml"/><Relationship Id="ss" Type="'+$rel+'/sharedStrings" Target="sharedStrings.xml"/></Relationships>')
+            'xl/styles.xml'=('<styleSheet xmlns="'+$ns+'"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.00"/></numFmts><fonts count="1"><font><color rgb="'+$color+'"/></font></fonts><fills count="1"><fill><patternFill patternType="none"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf fontId="0" fillId="0" borderId="0" numFmtId="0"/></cellStyleXfs><cellXfs count="1"><xf fontId="0" fillId="0" borderId="0" numFmtId="164" xfId="0"/></cellXfs></styleSheet>')
+            'xl/sharedStrings.xml'=('<sst xmlns="'+$ns+'" count="1" uniqueCount="1"><si><t>'+$value+'</t></si></sst>')
+            'xl/worksheets/sheet1.xml'=('<worksheet xmlns="'+$ns+'"><cols><col min="1" max="1" width="'+$width+'"/></cols><sheetData><row r="1" ht="'+$width+'"><c r="'+$address+'" t="s" s="0"><v>0</v></c><c r="B1" t="inlineStr"><is><t>'+$value+'</t></is></c><c r="C1"><f t="array" ref="C1">1+'+$width+'</f><v>2</v></c></row></sheetData></worksheet>')
+            'xl/worksheets/_rels/sheet1.xml.rels'=('<Relationships xmlns="'+$pkg+'"><Relationship Id="c" Type="'+$rel+'/comments" Target="../comments1.xml"/><Relationship Id="tc" Type="http://schemas.microsoft.com/office/2017/10/relationships/threadedComment" Target="../threadedComments/threadedComment1.xml"/></Relationships>')
+            'xl/comments1.xml'=('<comments xmlns="'+$ns+'"><authors><author>'+$value+'</author></authors><commentList><comment ref="A1" authorId="0"><text><t>'+$value+'</t></text></comment></commentList></comments>')
+            'xl/threadedComments/threadedComment1.xml'=('<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><threadedComment ref="A1"><text>'+$value+'</text></threadedComment></ThreadedComments>')
+        }
+        return ,(New-TestZipBytes $entries)
+    }
+    $xa=New-StyledWorkbook 'FF000000' 'old' '12'
+    $xb=New-StyledWorkbook 'FFFFFFFF' 'new' '13'
+    $book=Compare-BcCapturedWorkbook -Path 'styled.xlsx' -A $xa -B $xb -Limits $limits -CancellationToken $token
+    Assert-True ($book.status -ceq 'ObservedWorkbookFields') ("XLSX style fixture: "+$book.diagnostic)
+    foreach($field in @(@{cell='A1';property='Value'},@{cell='B1';property='Value'},@{cell='C1';property='Formula'},@{cell='A1';property='AppliedStyleReferences'},@{cell='row:1';property='Row/@ht'},@{cell='columns:1-1';property='Column/@width'},@{cell='A1';property='Comment'},@{cell='A1';property='CommentAuthor'},@{cell='xl/threadedComments/threadedComment1.xml';property='ThreadedCommentsXml'})){
+        Assert-True (@($book.rows|Where-Object {$_.sheet -ceq 'S' -and $_.cell -ceq $field.cell -and $_.property -ceq $field.property -and $_.condition -ceq 'Different'}).Count -eq 1) ("XLSX evidence missing: "+$field.property)
+    }
+    Assert-True (@($book.rows|Where-Object {$_.property -ceq 'StyleIndex' -or $_.property -ceq 'AppliedXfXml'}).Count -eq 0) 'Unchanged XF/index must not be marked different'
+    $invalid=New-StyledWorkbook 'FFFFFFFF' 'new' '13' 'XFE1'
+    $bad=Compare-BcCapturedWorkbook -Path 'styled.xlsx' -A $xa -B $invalid -Limits $limits -CancellationToken $token
+    Assert-True ($bad.status -ceq 'Inconclusive' -and $bad.rows.Count -eq 0) 'Out-of-grid XLSX address rejected'
+    [IO.File]::WriteAllBytes((Join-Path $a 'nested-excel.zip'),(New-TestZipBytes ([ordered]@{'docs/styled.xlsx'=$xa;'docs/legacy.xls'=$left})))
+    [IO.File]::WriteAllBytes((Join-Path $b 'nested-excel.zip'),(New-TestZipBytes ([ordered]@{'docs/styled.xlsx'=$xb;'docs/legacy.xls'=$right})))
+    $ia=[CentralBC.Comparator.Discovery]::Inventory($a,100);$ib=[CentralBC.Comparator.Discovery]::Inventory($b,100)
+    $pair=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'nested-excel.zip'}
+    $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$pair,1000000)
+    $nested=Compare-BcCapturedPackage -Captured $captured -MaxCaptureBytes 1000000
+    Assert-True ($nested.status -ceq 'ObservedInternalBytes' -and $nested.memberCoverage -ceq 'VerifiedAllMembers' -and @($nested.entries|Where-Object {$_.workbook.status -ceq 'ObservedWorkbookFields'}).Count -eq 2) ("Nested Excel: "+$nested.diagnostic)
     $limits.MaxPackageRows=1
     $limited=Compare-BcCapturedWorkbook -Path 'test.xls' -A $left -B $right -Limits $limits -CancellationToken $token
     Assert-True ($limited.status -ceq 'Inconclusive' -and $limited.rows.Count -eq 0) 'BIFF field quota fail closed'

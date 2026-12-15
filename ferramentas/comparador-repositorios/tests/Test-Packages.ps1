@@ -84,6 +84,12 @@ try{
     New-FixtureZip (Join-Path $b 'unknown-shape.zip') @((Entry 'Editor/History.log' $shapeB))
     $shape=Compare-Fixture 'unknown-shape.zip'
     Assert-True ($shape.status -ceq 'ObservedInternalBytes' -and $shape.entries[0].historyA.status -ceq 'PartialKnownFields' -and $shape.entries[0].historyA.literalText -ceq $shapeA -and $shape.entries[0].historyB.literalText -ceq $shapeB) 'Unknown semantic shape preserves entire literal XML without invalidating verified diff'
+    $noEntryA='<History><Event value="old"/></History>'
+    $noEntryB='<History><Event value="new"/></History>'
+    New-FixtureZip (Join-Path $a 'unknown-vocabulary.zip') @((Entry 'Editor/History.log' $noEntryA))
+    New-FixtureZip (Join-Path $b 'unknown-vocabulary.zip') @((Entry 'Editor/History.log' $noEntryB))
+    $unknown=Compare-Fixture 'unknown-vocabulary.zip'
+    Assert-True ($unknown.status -ceq 'ObservedInternalBytes' -and $unknown.memberCoverage -ceq 'VerifiedAllMembers' -and $unknown.entries[0].historyA.status -ceq 'PartialKnownFields' -and $unknown.entries[0].historyA.records.Count -eq 0 -and $unknown.entries[0].historyA.literalText -ceq $noEntryA -and $unknown.entries[0].historyB.literalText -ceq $noEntryB -and $unknown.entries[0].textStatus -ceq 'Different') 'Unknown history vocabulary preserves exact A/B without inventing records'
     # Same physical ZIP may contain distinct Definition types and subtypes.
     $uuid='11111111-2222-3333-4444-555555555555'
     $mixedA='<Product name="SyntheticA" modelType="api"><Item><UUID>'+$uuid+'</UUID></Item><Reference TargetUUID="'+$uuid+'"/><TargetUUID>external-id</TargetUUID><!--A--></Product>'

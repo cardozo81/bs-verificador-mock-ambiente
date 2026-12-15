@@ -92,6 +92,8 @@ foreach($xml in $fixtures){
         Assert-True ($second.status -ceq 'UnrecognizedShape' -and $null -eq $second.nodeName -and $null -eq $second.nodeType -and $null -eq $second.parentName -and $second.nodeAttributes.Count -eq 0 -and $second.parentAttributes.Count -eq 0) 'Ambiguous child has absent scalars and empty attribute lists'
     }
 }
+$unknown=Get-BcCapturedHistory ([Text.Encoding]::UTF8.GetBytes('<History><Event id="1"/></History>'))
+Assert-True ($unknown.status -ceq 'PartialKnownFields' -and $unknown.records.Count -eq 0) 'Valid XML without Entry is a projection limitation, not malformed XML'
 $bytes=[Text.Encoding]::UTF8.GetBytes('<History><Entry Prop="p"><Node/></Entry><Entry Prop="q"><Node/></Entry></History>')
 $limited=Get-BcCapturedHistory $bytes -MaxRecords 1
 Assert-True ($limited.status -ceq 'Inconclusive' -and $limited.diagnostic -like '*MaxHistoryRecords*' -and $limited.records.Count -eq 0) 'Fail closed at record limit'

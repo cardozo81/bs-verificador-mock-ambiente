@@ -46,7 +46,8 @@ namespace CentralBC.Comparator {
             // Exactly the old XPath vocabulary/order; do not flatten or infer unknown fields.
             XmlNodeList nodes=document.SelectNodes("//*[local-name()='Entry']");
             int count=nodes.Count;
-            if(count==0)throw new InvalidOperationException("No Entry records recognized by the existing history vocabulary.");
+            if(count==0)return Map("status","PartialKnownFields","records",new object[0],
+                "diagnostic","Valid XML without recognized Entry records; no proprietary semantics inferred.");
             if(count>maxRecords)throw new InvalidOperationException(String.Format(CultureInfo.InvariantCulture,
                 "MaxHistoryRecords: History record limit exceeded. Observed={0}; Limit={1}.",count,maxRecords));
             var records=new object[count];

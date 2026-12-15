@@ -49,6 +49,38 @@ function Get-BcWorkbookText($Node,[string]$Namespace){
     }
     $sb.ToString()
 }
+function Test-BcWorkbookCellAddress([string]$Address){
+    $m=[regex]::Match($Address,'^([A-Z]{1,3})([1-9][0-9]{0,6})$')
+    if(-not $m.Success){return $false}
+    $col=0
+    foreach($ch in $m.Groups[1].Value.ToCharArray()){$col=$col*26+([int]$ch-64)}
+    return ($col -le 16384 -and [int]$m.Groups[2].Value -le 1048576)
+}
+function Get-BcWorkbookXfReferences($Xf,$Tables,$Formats,[bool]$IncludeBase){
+    # Explicit references only. Hashes identify literal referenced records, not rendered styles.
+    $items=New-Object 'System.Collections.Generic.List[string]'
+    foreach($spec in @(@{attr='fontId';table='fonts'},@{attr='fillId';table='fills'},@{attr='borderId';table='borders'},@{attr='xfId';table='cellStyleXfs'})){
+        if($spec.attr -ceq 'xfId' -and -not $IncludeBase){continue}
+        if(-not $Xf.HasAttribute($spec.attr)){continue}
+        $idx=0
+        if(-not [int]::TryParse($Xf.GetAttribute($spec.attr),[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$idx) -or $idx -lt 0 -or -not $Tables.ContainsKey($spec.table) -or $idx -ge $Tables[$spec.table].Count){throw ('Invalid style reference: '+$spec.attr)}
+        $node=$Tables[$spec.table][$idx]
+        $hash=[CentralBC.Comparator.ZipIntegrity]::Sha256([Text.Encoding]::UTF8.GetBytes($node.OuterXml))
+        $items.Add($spec.attr+'='+$idx+':'+$hash)
+        if($spec.attr -ceq 'xfId'){
+            $base=Get-BcWorkbookXfReferences $node $Tables $Formats $false
+            if($base){$items.Add('base('+ $base +')')}
+        }
+    }
+    if($Xf.HasAttribute('numFmtId')){
+        $id=0
+        if(-not [int]::TryParse($Xf.GetAttribute('numFmtId'),[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$id) -or $id -lt 0){throw 'Invalid number format ID.'}
+        if($Formats.ContainsKey($id)){$items.Add('numFmtId='+$id+':'+$Formats[$id])}
+        elseif($id -lt 164){$items.Add('numFmtId='+$id+':built-in-id')}
+        else{throw 'Missing custom number format.'}
+    }
+    return ($items -join '; ')
+}
 function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.CancellationToken]$Token){
     $package=Open-BcComparisonPackage $Bytes $Limits.MaxZipEntries $Limits.MaxZipEntryBytes $Limits.MaxZipTotalBytes
     try{
@@ -88,6 +120,9 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
             }
         }
         $cellStyles=New-Object 'System.Collections.Generic.List[string]'
+        $styleTables=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+        $numberFormats=[Collections.Generic.Dictionary[int,string]]::new()
+        $styleRefs=[Collections.Generic.Dictionary[int,string]]::new()
         $styleRels=@($rels.Values|Where-Object {$_.type -ceq ($relNs+'/styles')})
         if($styleRels.Count -gt 1){throw 'Ambiguous style table.'}
         if($styleRels.Count){
@@ -96,10 +131,25 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
             foreach($group in $styles.DocumentElement.ChildNodes){
                 if($group -isnot [Xml.XmlElement]){continue}
                 $i=0
+                $isReferenceTable=$group.NamespaceURI -ceq $ns -and $group.LocalName -cin @('fonts','fills','borders','cellStyleXfs','cellXfs')
+                if($isReferenceTable){
+                    if($styleTables.ContainsKey($group.LocalName)){throw 'Duplicate style reference table.'}
+                    $styleTables.Add($group.LocalName,(New-Object 'System.Collections.Generic.List[object]'))
+                }
                 foreach($style in $group.ChildNodes){
                     $Token.ThrowIfCancellationRequested()
                     if($style -isnot [Xml.XmlElement]){continue}
                     Add-BcWorkbookField $map '' ($group.LocalName+'['+$i+']') 'StyleXml' $style.OuterXml $Limits.MaxPackageRows
+                    if($isReferenceTable){
+                        $expected=switch -CaseSensitive ($group.LocalName){'fonts'{'font'} 'fills'{'fill'} 'borders'{'border'} default{'xf'}}
+                        if($style.NamespaceURI -cne $ns -or $style.LocalName -cne $expected){throw 'Invalid style reference record.'}
+                        $styleTables[$group.LocalName].Add($style)
+                    }
+                    if($group.LocalName -ceq 'numFmts' -and $group.NamespaceURI -ceq $ns){
+                        $id=0
+                        if($style.NamespaceURI -cne $ns -or $style.LocalName -cne 'numFmt' -or -not [int]::TryParse($style.GetAttribute('numFmtId'),[ref]$id) -or $id -lt 0 -or $numberFormats.ContainsKey($id)){throw 'Invalid or duplicate number format.'}
+                        $numberFormats.Add($id,[CentralBC.Comparator.ZipIntegrity]::Sha256([Text.Encoding]::UTF8.GetBytes($style.OuterXml)))
+                    }
                     if($group.LocalName -ceq 'cellXfs' -and $group.NamespaceURI -ceq $ns){
                         if($style.LocalName -cne 'xf' -or $style.NamespaceURI -cne $ns){throw 'Invalid cell XF record.'}
                         $cellStyles.Add($style.OuterXml)
@@ -159,7 +209,7 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
             foreach($cell in $doc.DocumentElement.SelectNodes("./*[local-name()='sheetData']/*[local-name()='row']/*[local-name()='c']")){
                 $Token.ThrowIfCancellationRequested()
                 $address=$cell.GetAttribute('r')
-                if($cell.NamespaceURI -cne $ns -or $address -cnotmatch '^[A-Z]{1,3}[1-9][0-9]{0,6}$' -or -not $seen.Add($address)){throw 'Invalid or duplicate cell address.'}
+                if($cell.NamespaceURI -cne $ns -or -not (Test-BcWorkbookCellAddress $address) -or -not $seen.Add($address)){throw 'Invalid or duplicate cell address.'}
                 $type=$cell.GetAttribute('t');if(-not $type){$type='n'}
                 $values=@($cell.SelectNodes("./*[local-name()='v']"));$formulas=@($cell.SelectNodes("./*[local-name()='f']"));$inline=@($cell.SelectNodes("./*[local-name()='is']"))
                 if($values.Count -gt 1 -or $formulas.Count -gt 1 -or $inline.Count -gt 1){throw 'Ambiguous cell content.'}
@@ -188,13 +238,29 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                     if(-not [int]::TryParse($raw,[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$styleIndex) -or $styleIndex -lt 0 -or $styleIndex -ge $cellStyles.Count){throw 'Invalid cell style index.'}
                     Add-BcWorkbookField $map $name $address 'StyleIndex' $raw $Limits.MaxPackageRows
                 }
-                if($cellStyles.Count){Add-BcWorkbookField $map $name $address 'AppliedXfXml' $cellStyles[$styleIndex] $Limits.MaxPackageRows}
+                if($cellStyles.Count){
+                    Add-BcWorkbookField $map $name $address 'AppliedXfXml' $cellStyles[$styleIndex] $Limits.MaxPackageRows
+                    if(-not $styleRefs.ContainsKey($styleIndex)){
+                        $styleRefs.Add($styleIndex,(Get-BcWorkbookXfReferences $styleTables['cellXfs'][$styleIndex] $styleTables $numberFormats $true))
+                    }
+                    if($styleRefs[$styleIndex]){Add-BcWorkbookField $map $name $address 'AppliedStyleReferences' $styleRefs[$styleIndex] $Limits.MaxPackageRows}
+                }
             }
             # Comments are related from this worksheet, not guessed by part filename.
             $slash=$sheetPart.LastIndexOf('/')
             $sheetRels=if($slash -ge 0){$sheetPart.Substring(0,$slash+1)+'_rels/'+$sheetPart.Substring($slash+1)+'.rels'}else{'_rels/'+$sheetPart+'.rels'}
             if($package.index.ContainsKey($sheetRels)){
                 $related=Get-BcWorkbookRels (Read-BcWorkbookXml $package $sheetRels $Limits $Token) $sheetPart
+                # Modern comments: preserve the related XML as literal evidence, without resolving
+                # authors/persons, threads or identities, or following external targets.
+                $threaded=@($related.Values|Where-Object {$_.type -ceq 'http://schemas.microsoft.com/office/2017/10/relationships/threadedComment'})
+                foreach($rel in $threaded){
+                    $Token.ThrowIfCancellationRequested()
+                    if($rel.mode -and $rel.mode -cne 'Internal'){throw 'External threaded comment relationship.'}
+                    $part=Resolve-BcWorkbookPart $rel.base $rel.target
+                    $modern=Read-BcWorkbookXml $package $part $Limits $Token
+                    Add-BcWorkbookField $map $name $part 'ThreadedCommentsXml' $modern.OuterXml $Limits.MaxPackageRows
+                }
                 $commentRels=@($related.Values|Where-Object {$_.type -ceq ($relNs+'/comments')})
                 if($commentRels.Count -gt 1){throw 'Ambiguous worksheet comments.'}
                 if($commentRels.Count){
@@ -204,7 +270,7 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                     foreach($comment in $comments.DocumentElement.SelectNodes("./*[local-name()='commentList']/*[local-name()='comment']")){
                         $Token.ThrowIfCancellationRequested()
                         $addr=$comment.GetAttribute('ref');$author=0
-                        if($addr -cnotmatch '^[A-Z]{1,3}[1-9][0-9]{0,6}$' -or -not [int]::TryParse($comment.GetAttribute('authorId'),[ref]$author) -or $author -lt 0 -or $author -ge $authors.Count){throw 'Invalid comment reference.'}
+                        if(-not (Test-BcWorkbookCellAddress $addr) -or -not [int]::TryParse($comment.GetAttribute('authorId'),[ref]$author) -or $author -lt 0 -or $author -ge $authors.Count){throw 'Invalid comment reference.'}
                         $textNodes=@($comment.SelectNodes("./*[local-name()='text']"))
                         if($textNodes.Count -ne 1){throw 'Ambiguous comment text.'}
                         Add-BcWorkbookField $map $name $addr 'Comment' (Get-BcWorkbookText $textNodes[0] $ns) $Limits.MaxPackageRows
@@ -262,7 +328,7 @@ function Compare-BcCapturedWorkbook {
             $rows.Add([pscustomobject]@{sheet='';cell=$key;property='Part SHA-256';condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$ha;B=$hb})
         }
         $result.rows=$rows.ToArray();$result.status='ObservedWorkbookFields'
-        $result.diagnostic=if($legacy){'BIFF8: valores e registros suportados, tokens de fórmulas em hexadecimal; outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado, atributos de linhas/colunas, estilos, comentários clássicos e metadados literais. Componentes de estilo indiretos, rich text e comentários modernos não interpretados integralmente. Hashes de partes separados.'}
+        $result.diagnostic=if($legacy){'BIFF8: valores/cache reconhecidos, tokens e grupos de fórmulas em hexadecimal sem reconstrução; outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado e hashes de referências explícitas, linhas/colunas, comentários clássicos, XML de comentários modernos e metadados. Tema, rich text, autores modernos e layout não interpretados integralmente. Hashes de partes separados.'}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $result.status='Inconclusive';$result.diagnostic=$_.Exception.Message

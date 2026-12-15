@@ -237,10 +237,11 @@ namespace CentralBC.Comparator {
                     Add(s.name,"","Visibility",s.state==0?"visible":s.state==1?"hidden":"veryHidden");
                     int t=s.start;int stop=b.Length;foreach(int other in starts)if(other>t&&other<stop)stop=other;
                     q=Record(ref t,out type,out end);Need(type==0x0809&&t<=stop,"Sheet BOF missing.");Bof(q,end,0x0010);
-                    eof=false;
+                    eof=false;string pendingString=null;
                     while(t<stop){
                         q=Record(ref t,out type,out end);Need(t<=stop,"BIFF sheet overlaps next substream.");int n=end-q;
-                        if(type==0x000a){Need(n==0,"Invalid sheet EOF.");eof=true;break;}
+                        if(type==0x000a){Need(n==0&&pendingString==null,"Invalid sheet EOF or missing formula string cache.");eof=true;break;}
+                        if(pendingString!=null&&type!=0x0207&&type!=0x0221&&type!=0x04bc)throw new InvalidDataException("Missing BIFF formula string cache.");
                         if(type==0x0809||type==0x002f)throw new InvalidDataException("Nested or encrypted worksheet unsupported.");
                         if(type==0x0203||type==0x027e||type==0x00fd||type==0x0205||type==0x0201||type==0x0006){
                             Need(n>=6,"Truncated BIFF cell.");int row=U16(b,q),col=U16(b,q+2),xf=U16(b,q+4);
@@ -251,7 +252,16 @@ namespace CentralBC.Comparator {
                             else if(type==0x0201){Need(n==6,"Invalid Blank.");Cell(s.name,row,col,xf,"blank",null,null);}
                             else{
                                 Need(n>=22,"Invalid Formula.");int len=U16(b,q+20);Need(len<=n-22,"Invalid formula token size.");
-                                string value=U16(b,q+12)==0xffff?"cached-special:"+Hex(b,q+6,8):Num(BitConverter.Int64BitsToDouble(unchecked((long)U64(b,q+6))));
+                                bool special=U16(b,q+12)==0xffff;
+                                string value=null,address=Address(row,col);
+                                if(special){
+                                    int kind=b[q+6];Need(kind<=3,"Invalid BIFF formula cache kind.");
+                                    Add(s.name,address,"FormulaCacheRecordHex",Hex(b,q+6,8));
+                                    if(kind==0){pendingString=address;Add(s.name,address,"FormulaCacheKind","string");}
+                                    else if(kind==1){Need(b[q+8]<=1,"Invalid BIFF formula Boolean cache.");value=b[q+8]==0?"false":"true";Add(s.name,address,"FormulaCacheKind","boolean");}
+                                    else if(kind==2){value=b[q+8].ToString(CultureInfo.InvariantCulture);Add(s.name,address,"FormulaCacheKind","error");}
+                                    else{value="";Add(s.name,address,"FormulaCacheKind","empty");}
+                                }else value=Num(BitConverter.Int64BitsToDouble(unchecked((long)U64(b,q+6))));
                                 Cell(s.name,row,col,xf,"formula",value,Hex(b,q+22,n-22));
                             }
                         }else if(type==0x00bd||type==0x00be){
@@ -263,9 +273,24 @@ namespace CentralBC.Comparator {
                         }else if(type==0x00e5){
                             Need(n>=2&&n==2+8*U16(b,q),"Invalid merged-cell record.");
                             for(int z=q+2;z<end;z+=8){string range=Address(U16(b,z),U16(b,z+4))+":"+Address(U16(b,z+2),U16(b,z+6));Add(s.name,range,"Merge",range);}
-                        }else if(type==0x0204||type==0x0207||type==0x00d6||type==0x0221||type==0x04bc){
-                            // Do not claim a complete cell interpretation of unsupported string/array/shared formulas.
-                            throw new InvalidDataException("Unsupported BIFF cell/string/formula record: "+type.ToString("X4",CultureInfo.InvariantCulture));
+                        }else if(type==0x0207){
+                            Need(pendingString!=null&&n>=3,"Unexpected or truncated BIFF formula string.");
+                            var cursor=new SstCursor(this,q,end,t);
+                            int chars=cursor.Word(),flags=cursor.Byte();
+                            Need(chars<=32767&&(flags&~1)==0,"Unsupported formula string encoding.");
+                            string value=cursor.Text(chars,flags);
+                            Need(cursor.Pos==cursor.End&&cursor.Next<=stop,"Invalid formula string continuation.");
+                            t=cursor.Next;Add(s.name,pendingString,"Value",value);pendingString=null;
+                        }else if(type==0x0221||type==0x04bc){
+                            // Preserve group ranges and record bytes only; never expand shared/array expressions.
+                            int header=type==0x0221?14:10;
+                            Need(n>=header,"Truncated BIFF formula group.");
+                            int firstRow=U16(b,q),lastRow=U16(b,q+2),firstCol=b[q+4],lastCol=b[q+5];
+                            Need(firstRow<=lastRow&&firstCol<=lastCol&&U16(b,q+header-2)<=n-header,"Invalid BIFF formula group range or tokens.");
+                            string range=Address(firstRow,firstCol)+":"+Address(lastRow,lastCol);
+                            Add(s.name,range,type==0x0221?"ArrayFormulaRecordHex":"SharedFormulaRecordHex",Hex(b,q,n));
+                        }else if(type==0x0204||type==0x00d6){
+                            throw new InvalidDataException("Unsupported BIFF cell/string record: "+type.ToString("X4",CultureInfo.InvariantCulture));
                         }
                     }
                     Need(eof,"Worksheet EOF missing.");
