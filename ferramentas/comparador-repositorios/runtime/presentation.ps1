@@ -65,13 +65,13 @@ function Get-BcPresentationDetail {
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
     $sections=New-Object 'System.Collections.Generic.List[object]'
     if($null -ne $detail.file -and $null -ne $detail.file.Diff){
-        $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;rows=@($detail.file.Diff.Rows)})
+        $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
     }
     $entryNumber=0
     foreach($entry in @($detail.package.entries|Where-Object {$null -ne $_})){
         $entryNumber++
         if($null -ne $entry.diff){
-            $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;rows=@($entry.diff.rows)})
+            $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
         }
     }
     $overview=Get-BcEvidenceOverview $detail
@@ -121,12 +121,18 @@ function Get-BcEvidenceOverview {
             $lines.Add('Codificação A: '+$file.EncodingA+' | BOM: '+$file.BomA)
             $lines.Add('Codificação B: '+$file.EncodingB+' | BOM: '+$file.BomB)
         }
+        if($file.Diff){$lines.Add('Diff: '+$file.Diff.Status+' | Intralinha: '+$file.Diff.InlineStatus);if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
         if($file.Diagnostic){$lines.Add('Diagnóstico: '+$file.Diagnostic)}
     }
     if($null -ne $Detail.exclusiveFile){
         $f=$Detail.exclusiveFile
         $lines.Add('Lado exclusivo: '+$f.side+' | '+$f.path+' | '+$f.status)
         $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256)
+    }
+    if($null -ne $Detail.conflictFile){
+        $f=$Detail.conflictFile
+        $lines.Add('TypeConflict: arquivo no lado '+$f.side+'; outro lado é diretório.')
+        $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256+' | '+$f.status)
     }
     if($null -ne $Detail.xmlStructure){
         $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+@($Detail.xmlStructure.differences).Count)

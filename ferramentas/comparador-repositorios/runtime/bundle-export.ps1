@@ -96,6 +96,10 @@ function Export-BcComparisonBundleToStream {
                     if($record.exclusiveFile.side -ceq 'A'){$sizeA=$record.exclusiveFile.size;$hashA=$record.exclusiveFile.sha256}
                     else{$sizeB=$record.exclusiveFile.size;$hashB=$record.exclusiveFile.sha256}
                 }
+                elseif($null -ne $record.conflictFile){
+                    if($record.conflictFile.side -ceq 'A'){$sizeA=$record.conflictFile.size;$hashA=$record.conflictFile.sha256}
+                    else{$sizeB=$record.conflictFile.size;$hashB=$record.conflictFile.sha256}
+                }
                 $fields=@($id,$row.Path,$row.AlternatePath,$row.Category,$row.ContentKind,$sizeA,$sizeB,$hashA,$hashB)
                 $csvLine=(@(foreach($field in $fields){ConvertTo-BcCsvField $field}) -join ',')
                 if($csv.Length+$csvLine.Length+2 -gt $MaxUncompressedBytes){throw 'CSV budget exceeded.'}
@@ -106,7 +110,7 @@ function Export-BcComparisonBundleToStream {
                 [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText $row.Category)+' · '+(ConvertTo-BcHtmlText $row.ContentKind)+'</p>')
                 [void]$body.Append('<table><tr><th></th><th>A</th><th>B</th></tr><tr><th>Bytes</th><td>'+(ConvertTo-BcHtmlText $sizeA)+'</td><td>'+(ConvertTo-BcHtmlText $sizeB)+'</td></tr><tr><th>SHA-256</th><td><code>'+(ConvertTo-BcHtmlText $hashA)+'</code></td><td><code>'+(ConvertTo-BcHtmlText $hashB)+'</code></td></tr></table>')
                 foreach($section in $view.diffSections){
-                    [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText $section.status)+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
+                    [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText $section.status)+' · Intralinha: '+(ConvertTo-BcHtmlText $section.inlineStatus)+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
                     for($diffOffset=0;$diffOffset -lt $section.rows.Count;$diffOffset+=$PageSize){
                         $diffPage=Get-BcDiffPresentationPage -Rows $section.rows -Offset $diffOffset -Limit $PageSize
                         $number=[int]($diffOffset/$PageSize)+1
@@ -127,7 +131,7 @@ function Export-BcComparisonBundleToStream {
         Add-BcBundleEntry $archive $state 'index.html' (New-BcBundleHtml 'Comparação de repositórios' ($index.ToString()))
         Add-BcBundleEntry $archive $state 'inventory.csv' ($csv.ToString())
         $manifest=[ordered]@{contractVersion=1;sessionId=$Session.id;status='ObservedStable';publishable=$false;
-            initial=$Session.initial;final=$Session.final;counts=$Session.counts;records=$total;algorithm='CentralBC.Comparator.ExactText v1; SHA-256';
+            initial=$Session.initial;final=$Session.final;counts=$Session.counts;records=$total;algorithm='CentralBC.Comparator.ExactText v2 (bounded literal line and scalar edit scripts); SHA-256';
             csvPolicy='Spreadsheet formula prefix for risky fields; JSON retains literal data.';
             limitations='Experimental local evidence; no snapshot, signature, original binary files, or certification. Manifest excludes its own hash.';
             components=$state.files.ToArray()}

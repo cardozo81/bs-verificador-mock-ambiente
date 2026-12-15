@@ -3,6 +3,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Security.Cryptography;
 using System.Collections.Generic;
 namespace CentralBC.Comparator {
     public sealed class EvidenceIndexRow {
@@ -14,6 +15,7 @@ namespace CentralBC.Comparator {
         public bool Incomplete { get; internal set; }
         internal long Offset;
         internal int Length;
+        internal byte[] PayloadHash;
     }
     public sealed class IndexedEvidenceStore : IDisposable {
         private readonly Stream stream;
@@ -50,9 +52,10 @@ namespace CentralBC.Comparator {
                 long offset=stream.Length;
                 if(length>maxBytes-offset) throw new IOException("Evidence byte limit exceeded.");
                 byte[] bytes=Utf8.GetBytes(json);
+                byte[] hash;using(var sha=SHA256.Create())hash=sha.ComputeHash(bytes);
                 stream.Position=offset;stream.Write(bytes,0,bytes.Length);
                 rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
-                    Category=category,ContentKind=contentKind,Incomplete=incomplete,Offset=offset,Length=length});
+                    Category=category,ContentKind=contentKind,Incomplete=incomplete,Offset=offset,Length=length,PayloadHash=hash});
                 int count;counts.TryGetValue(category,out count);counts[category]=count+1;
             } catch { faulted=true;throw; }
         }
@@ -175,7 +178,11 @@ namespace CentralBC.Comparator {
                 if(n<=0) { faulted=true;throw new IOException("Incomplete evidence stream."); }
                 read+=n;
             }
-            return Utf8.GetString(bytes);
+            byte[] actual;using(var sha=SHA256.Create())actual=sha.ComputeHash(bytes);
+            int difference=0;
+            for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.PayloadHash[i];
+            if(difference!=0){faulted=true;throw new IOException("Evidence payload hash mismatch.");}
+            try{return Utf8.GetString(bytes);}catch(DecoderFallbackException){faulted=true;throw;}
         }
         public void Dispose() {
             if(disposed)return;

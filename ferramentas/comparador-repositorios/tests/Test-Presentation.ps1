@@ -41,6 +41,7 @@ try{
     $encoding=[Text.UTF8Encoding]::new($false,$true)
     $manifest=ConvertFrom-Json ($encoding.GetString((Read-Entry 'manifest.json')))
     Assert-True ($manifest.sessionId -ceq $session.id -and $manifest.components.Count -eq ($archive.Entries.Count-1)) 'Manifest coverage'
+    Assert-True ($manifest.initial.policyVersion -eq 2 -and $manifest.initial.runtimeIdentity.moduleVersionId -ceq ([CentralBC.Comparator.ExactText].Assembly.ManifestModule.ModuleVersionId.ToString())) 'Manifest records observed runtime identity'
     foreach($component in $manifest.components){
         $bytes=Read-Entry $component.path
         Assert-True ($bytes.LongLength -eq $component.size -and [CentralBC.Comparator.ZipIntegrity]::Sha256($bytes) -ceq $component.sha256) "Hash $($component.path)"

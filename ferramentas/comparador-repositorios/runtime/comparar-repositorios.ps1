@@ -52,7 +52,7 @@ try{
     $attempt=Invoke-BcCurrentComparison @params
     if(-not $attempt.replaced){
         $code=if($attempt.attempt.status -ceq 'Cancelled'){3}else{2}
-        return [pscustomobject]@{contractVersion=1;code=$code;status=$attempt.attempt.status;id=$attempt.attempt.id;publishable=$false;diagnostic=$attempt.attempt.diagnostic;rows=@()}
+        return [pscustomobject]@{contractVersion=1;code=$code;status=$attempt.attempt.status;id=$attempt.attempt.id;publishable=$false;diagnostic=$attempt.attempt.diagnostic;incompleteCount=$attempt.attempt.incompleteCount;incompleteDiagnostics=$attempt.attempt.incompleteDiagnostics;diagnosticsTruncated=$attempt.attempt.diagnosticsTruncated;final=$attempt.attempt.final;rows=@()}
     }
     $session=$controller.current
     $rows=@(Get-BcComparisonSessionPage -Session $session -Category $Category -ContentKind $ContentKind -Query $Query -Offset $Offset -Limit $Limit)

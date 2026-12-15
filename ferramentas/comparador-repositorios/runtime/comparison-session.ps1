@@ -14,12 +14,14 @@ function Get-BcEvidenceIndexRow {
         default {$Pair.identity.Condition}
     }
     $incomplete=$category -ceq 'Inconclusive' -or
-        ($null -ne $Pair.file -and ($Pair.file.TextStatus -ceq 'Inconclusive' -or ($null -ne $Pair.file.Diff -and $Pair.file.Diff.InlineStatus -cne 'Complete'))) -or
+        ($null -ne $Pair.file -and ($Pair.file.TextStatus -ceq 'Inconclusive' -or ($null -ne $Pair.file.Diff -and $Pair.file.Diff.InlineStatus -ceq 'Inconclusive'))) -or
         ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
         ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
-        ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed')
+        ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed') -or
+        ($null -ne $Pair.conflictFile -and $Pair.conflictFile.status -cne 'Observed')
     $contentKind=if($null -ne $Pair.file){$Pair.file.ContentKind}
         elseif($null -ne $Pair.exclusiveFile){$Pair.exclusiveFile.contentKind}
+        elseif($null -ne $Pair.conflictFile){$Pair.conflictFile.contentKind}
         elseif($category -ceq 'Directory' -or ($category -cin @('OnlyA','OnlyB') -and (($a.Count -eq 1 -and $a[0].Kind -ceq 'Directory') -or ($b.Count -eq 1 -and $b[0].Kind -ceq 'Directory')))){'Directory'}
         else{'Unclassified'}
     [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete}
@@ -76,7 +78,7 @@ function New-BcComparisonSession {
                     if($index.incomplete){
                         $state.incomplete++
                         if($state.issues.Count -lt 100){
-                            $state.issues.Add([pscustomobject]@{path=$index.path;condition=$observationEvent.identity.Condition;binary=$observationEvent.file.BinaryStatus;text=$observationEvent.file.TextStatus;inline=$observationEvent.file.Diff.InlineStatus;package=$observationEvent.package.status;xml=$observationEvent.xmlStructure.status;exclusive=$observationEvent.exclusiveFile.status;diagnostic=@($observationEvent.file.Diagnostic,$observationEvent.file.Diff.InlineDiagnostic,$observationEvent.package.diagnostic,$observationEvent.xmlStructure.diagnostic,$observationEvent.exclusiveFile.diagnostic | Where-Object {$_}) -join '; '})
+                            $state.issues.Add([pscustomobject]@{path=$index.path;condition=$observationEvent.identity.Condition;binary=$observationEvent.file.BinaryStatus;text=$observationEvent.file.TextStatus;inline=$observationEvent.file.Diff.InlineStatus;package=$observationEvent.package.status;xml=$observationEvent.xmlStructure.status;exclusive=$observationEvent.exclusiveFile.status;conflict=$observationEvent.conflictFile.status;diagnostic=@($observationEvent.file.Diagnostic,$observationEvent.file.Diff.InlineDiagnostic,$observationEvent.package.diagnostic,$observationEvent.xmlStructure.diagnostic,$observationEvent.exclusiveFile.diagnostic,$observationEvent.conflictFile.diagnostic | Where-Object {$_}) -join '; '})
                         }
                     }
                 }

@@ -81,7 +81,7 @@ function Show-BcComparisonViewer {
         $page=Get-BcDiffPresentationPage -Rows @($section.rows) -Offset $state.diffOffset -Limit $state.limit
         $state.diffTotal=$page.total
         $controls.Split.ItemsSource=@($page.rows);$controls.Unified.ItemsSource=@($page.rows)
-        $controls.DiffInfo.Text="$($page.offset) / $($page.total)"
+        $controls.DiffInfo.Text="$($page.offset) / $($page.total) | $($section.inlineStatus)"
         $controls.DiffPrev.IsEnabled=$state.diffOffset -gt 0
         $controls.DiffNext.IsEnabled=($state.diffOffset+$state.limit) -lt $state.diffTotal
     }

@@ -30,14 +30,16 @@ function Invoke-BcRepositoryObservation {
     $inventoryMs=$clock.Elapsed.TotalMilliseconds
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
-    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=1;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells};coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    $loadedAssembly=[CentralBC.Comparator.ExactText].Assembly
+    $runtimeIdentity=[pscustomobject]@{assembly=$loadedAssembly.FullName;moduleVersionId=$loadedAssembly.ManifestModule.ModuleVersionId.ToString();clrVersion=[Environment]::Version.ToString();processArchitecture=$env:PROCESSOR_ARCHITECTURE;identityPolicy='ObservedLoadedAssemblyNotSignature'}
+    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells};coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
-    $processed=0;$pairedObserved=0;$exclusiveObserved=0
+    $processed=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     foreach($item in $plan){
         if($CancellationToken.IsCancellationRequested){break}
         if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Status "$processed / $($plan.Length)" -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))}
-        $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null
+        $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null
         if($item.Condition -ceq 'PairedFile'){
             $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
             if($CancellationToken.IsCancellationRequested){break}
@@ -63,9 +65,9 @@ function Invoke-BcRepositoryObservation {
             if($evidence.BinaryStatus -ceq 'Inconclusive' -or $evidence.TextStatus -ceq 'Inconclusive' -or
                ($null -ne $internal -and $internal.status -cne 'ObservedInternalBytes') -or
                ($null -ne $xml -and $xml.status -ceq 'Inconclusive') -or
-               ($null -ne $evidence.Diff -and $evidence.Diff.InlineStatus -cne 'Complete')){$inconclusive++}
-        }elseif($item.Condition -cin @('OnlyA','OnlyB')){
-            $side=if($item.Condition -ceq 'OnlyA'){'A'}else{'B'}
+               ($null -ne $evidence.Diff -and $evidence.Diff.InlineStatus -ceq 'Inconclusive')){$inconclusive++}
+        }elseif($item.Condition -cin @('OnlyA','OnlyB','TypeConflict')){
+            $side=if($item.Condition -ceq 'OnlyA' -or ($item.Condition -ceq 'TypeConflict' -and $item.A[0].Kind -ceq 'File')){'A'}else{'B'}
             $inventory=if($side -ceq 'A'){$ia}else{$ib}
             $entry=if($side -ceq 'A'){$item.A[0]}else{$item.B[0]}
             if($entry.Kind -ceq 'File'){
@@ -75,11 +77,12 @@ function Invoke-BcRepositoryObservation {
                 $exclusive=[pscustomobject]@{side=$side;path=$entry.RelativePath;contentKind=[CentralBC.Comparator.ContentPolicy]::Kind($entry.RelativePath);status=$(if($ok){'Observed'}else{'Inconclusive'});sha256=$(if($ok){$read.Sha256});size=$(if($ok){$read.Size});diagnostic=$(if(-not $ok){'Exclusive file not stable: '+$read.Diagnostic})}
                 if($ok){
                     $observed.Add([pscustomobject]@{path=$entry.RelativePath;side=$side;sha256=$read.Sha256;metadata=$entry})
-                    $exclusiveObserved++
+                    if($item.Condition -ceq 'TypeConflict'){$conflictObserved++}else{$exclusiveObserved++}
                 }else{$inconclusive++}
+                if($item.Condition -ceq 'TypeConflict'){$conflict=$exclusive;$exclusive=$null}
             }
         }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
-        [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive}
+        [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict}
         $processed++
     }
     if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Completed}
@@ -114,7 +117,7 @@ function Invoke-BcRepositoryObservation {
     $status=if($CancellationToken.IsCancellationRequested){'Cancelled'}elseif($ra.Status -ne 'ObservedStable' -or $rb.Status -ne 'ObservedStable' -or $contentChanges.Count -gt 0){'Inconclusive'}elseif($inconclusive -gt 0){'Partial'}else{'ObservedStable'}
     [pscustomobject]@{
         contractVersion=1;event='Final';status=$status;publishable=$false
-        revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
+        revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedConflictFiles=$conflictObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
         timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd}
         limitation='Experimental observation only. Final observed-file hashes and inventory metadata are sequential observations, not an atomic snapshot.'

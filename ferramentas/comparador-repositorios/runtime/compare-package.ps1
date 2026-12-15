@@ -108,7 +108,7 @@ function Compare-BcCapturedPackage {
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
                 $comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)
                 $textStatus=$comparison.Status
-                if($textStatus -eq 'Inconclusive' -or ($null -ne $comparison.Diff -and $comparison.Diff.InlineStatus -ne 'Complete')){$analysisIncomplete=$true}
+                if($textStatus -eq 'Inconclusive' -or ($null -ne $comparison.Diff -and $comparison.Diff.InlineStatus -ceq 'Inconclusive')){$analysisIncomplete=$true}
                 if($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $remaining){
                     $textStatus='Inconclusive';$analysisIncomplete=$true
                     $text=[pscustomobject]@{status='Inconclusive';diagnostic='Package result row budget exceeded.';rows=@()}

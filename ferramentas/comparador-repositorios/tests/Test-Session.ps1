@@ -40,6 +40,25 @@ try{
     Assert-True ($limited.status -ceq 'Inconclusive' -and $null -eq $limited.store -and -not $limited.publishable) 'Budget failure never seals'
     $partial=New-BcComparisonSession -A $a -B $b -MaxEntries 1
     Assert-True ($partial.status -ceq 'Inconclusive' -and $null -eq $partial.store) 'Partial coverage cannot seal'
+    # Unaligned multiline edits are exact whole-line changes, not speculative character pairs.
+    $multiA=Join-Path $a 'multi.skye';$multiB=Join-Path $b 'multi.skye'
+    [IO.File]::WriteAllText($multiA,('a'+[char]10+'b'));[IO.File]::WriteAllText($multiB,('x'+[char]10+'y'))
+    $multi=New-BcComparisonSession -A $a -B $b
+    try{
+        Assert-True ($multi.status -ceq 'ObservedStable' -and $multi.counts['Different'] -eq 1) 'Exact whole-line block remains available'
+        $row=@(Get-BcComparisonSessionPage $multi -Query 'multi.skye')[0]
+        $detail=Get-BcComparisonSessionDetail $multi -Id $row.Id|ConvertFrom-Json
+        Assert-True ($detail.file.Diff.Status -ceq 'Complete' -and $detail.file.Diff.InlineStatus -ceq 'UnalignedBlocks' -and $detail.file.Diff.Rows.Count -eq 4) 'Explicit whole-line evidence, no inferred alignment'
+    }finally{if($multi.store){$multi.store.Dispose()};[IO.File]::Delete($multiA);[IO.File]::Delete($multiB)}
+    $confA=Join-Path $a 'conflict.bin';$confB=Join-Path $b 'conflict.bin'
+    [IO.File]::WriteAllBytes($confA,[byte[]]@(1,2,3));[void][IO.Directory]::CreateDirectory($confB)
+    $conflict=New-BcComparisonSession -A $a -B $b
+    try{
+        Assert-True ($conflict.status -ceq 'ObservedStable' -and $conflict.counts['TypeConflict'] -eq 1 -and $conflict.final.revalidatedConflictFiles -eq 1) 'Type conflict preserves separate file integrity'
+        $row=@(Get-BcComparisonSessionPage $conflict -Category TypeConflict)[0]
+        $detail=Get-BcComparisonSessionDetail $conflict -Id $row.Id|ConvertFrom-Json
+        Assert-True ($detail.conflictFile.side -ceq 'A' -and $detail.conflictFile.size -eq 3 -and $detail.conflictFile.sha256 -ceq (Get-FileHash -LiteralPath $confA).Hash.ToLowerInvariant() -and $null -eq $detail.exclusiveFile -and $null -eq $detail.file) 'No false pairing or exclusive status'
+    }finally{if($conflict.store){$conflict.store.Dispose()};[IO.File]::Delete($confA);[IO.Directory]::Delete($confB)}
     $invalidA=Join-Path $a 'invalid.skye';$invalidB=Join-Path $b 'invalid.skye'
     [IO.File]::WriteAllText($invalidA,'valid');[IO.File]::WriteAllBytes($invalidB,[byte[]]@(255))
     $invalid=New-BcComparisonSession -A $a -B $b

@@ -102,3 +102,31 @@ $d=[CentralBC.Comparator.ExactText]::Compare("a`nb","x`ny",100,1000)
 Assert-True ($d.Status -ceq 'Complete' -and $d.InlineStatus -ceq 'UnalignedBlocks') 'No speculative multi-line alignment'
 $d=[CentralBC.Comparator.ExactText]::Compare(('a'*5000),('b'*5000),100,1000)
 Assert-True ($d.Status -ceq 'Complete' -and $d.InlineStatus -ceq 'Inconclusive') 'Inline limit independent from literal line script'
+
+
+# Long near-identical single-line text: only the differing middle consumes the matrix.
+$prefix='p'*12000;$suffix='q'*12000
+$a=$prefix+$emoji+$suffix+[char]13+[char]10
+$b=$prefix+$other+$suffix+[char]13+[char]10
+$d=[CentralBC.Comparator.ExactText]::Compare($a,$b,100,100000)
+Assert-True ($d.Status -ceq 'Complete' -and $d.InlineStatus -ceq 'Complete') 'Long near-identical line can be precisely highlighted'
+foreach($row in $d.Rows){
+    Assert-True ($row.ChangedSpans.Count -eq 1 -and $row.ChangedSpans[0].Start -eq $prefix.Length -and $row.ChangedSpans[0].Length -eq 2) 'Long scalar span'
+}
+# Independent edit-distance reference for sparse repeated middle. Matrix
+# exceeds the supplied budget, while the bounded Myers trace fits.
+for($case=0;$case -lt 20;$case++){
+    $source=@(for($i=0;$i -lt 80;$i++){$alphabet[$rng.Next($alphabet.Count)]+[char]10})
+    $target=@($source.Clone())
+    $source[0]='left-first'+[char]10;$target[0]='right-first'+[char]10
+    $source[79]='left-last'+[char]10;$target[79]='right-last'+[char]10
+    $target[20+$case]='middle'+[char]10
+    $x=-join $source;$y=-join $target
+    Assert-Diff $x $y (Get-EditCost $x $y) 1500
+}
+# EOL variants and Unicode literals are not normalized.
+foreach($case in 0..29){
+    $x=(-join @(for($i=0;$i -lt 8;$i++){ $alphabet[$rng.Next($alphabet.Count)]+@([string][char]13,[string][char]10,([string][char]13+[char]10))[$rng.Next(3)] }))
+    $y=$x.Replace([string][char]13,[string][char]10)+$emoji
+    Assert-Diff $x $y (Get-EditCost $x $y)
+}

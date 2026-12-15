@@ -232,6 +232,43 @@ namespace CentralBC.Comparator {
                 return new DiffResult { Status="Complete", Rows=rows.ToArray() };
             }
         }
+        private static int ScalarWidth(string value,int index) {
+            return Char.IsHighSurrogate(value[index]) && index+1<value.Length && Char.IsLowSurrogate(value[index+1])?2:1;
+        }
+        private static int PreviousScalarWidth(string value,int end) {
+            return end>=2 && Char.IsLowSurrogate(value[end-1]) && Char.IsHighSurrogate(value[end-2])?2:1;
+        }
+        private static bool ScalarEqual(string a,int x,int w,string b,int y,int z) {
+            return w==z && a[x]==b[y] && (w==1 || a[x+1]==b[y+1]);
+        }
+        // Trim common Unicode scalar boundaries before allocating the inline matrix.
+        // The work budget counts scanned units and the remaining exact matrix.
+        private static bool InlineMiddle(string a,string b,ref long remaining,CancellationToken token,
+            out int prefix,out int lengthA,out int lengthB,out long cost) {
+            prefix=0;lengthA=0;lengthB=0;cost=0;
+            int endA=a.Length,endB=b.Length;
+            while(prefix<endA && prefix<endB) {
+                if((prefix&4095)==0)token.ThrowIfCancellationRequested();
+                if(remaining<=0)return false;
+                remaining--;
+                int wa=ScalarWidth(a,prefix),wb=ScalarWidth(b,prefix);
+                if(!ScalarEqual(a,prefix,wa,b,prefix,wb))break;
+                prefix+=wa;
+            }
+            while(endA>prefix && endB>prefix) {
+                token.ThrowIfCancellationRequested();
+                if(remaining<=0)return false;
+                remaining--;
+                int wa=PreviousScalarWidth(a,endA),wb=PreviousScalarWidth(b,endB);
+                if(!ScalarEqual(a,endA-wa,wa,b,endB-wb,wb))break;
+                endA-=wa;endB-=wb;
+            }
+            lengthA=endA-prefix;lengthB=endB-prefix;
+            cost=((long)lengthA+1)*((long)lengthB+1);
+            if(lengthA>4096 || lengthB>4096 || cost>remaining || cost>65536)return false;
+            remaining-=cost;
+            return true;
+        }
         private static string[] Scalars(string value) {
             var units=new List<string>();
             for(int i=0;i<value.Length;i++) {
@@ -272,15 +309,15 @@ namespace CentralBC.Comparator {
                     for(int j=start;j<i;j++) rows[j].InlineStatus=mixed?"UnalignedBlock":"WholeLine";
                     continue;
                 }
-                long cost=((long)a.Text.Length+1)*((long)b.Text.Length+1);
-                if(a.Text.Length>4096 || b.Text.Length>4096 || cost>remaining || cost>65536) {
+                int prefix,lengthA,lengthB;long cost;
+                if(!InlineMiddle(a.Text,b.Text,ref remaining,token,out prefix,out lengthA,out lengthB,out cost)) {
                     a.InlineStatus=b.InlineStatus="Inconclusive"; limited=true; continue;
                 }
-                remaining-=cost;
-                DiffResult script=CompareUnits(Scalars(a.Text),Scalars(b.Text),cost,token);
+                DiffResult script=CompareUnits(Scalars(a.Text.Substring(prefix,lengthA)),
+                    Scalars(b.Text.Substring(prefix,lengthB)),cost,token);
                 if(script.Status!="Complete") { a.InlineStatus=b.InlineStatus="Inconclusive"; limited=true; continue; }
                 var left=new List<TextSpan>(); var right=new List<TextSpan>();
-                int offsetA=0,offsetB=0;
+                int offsetA=prefix,offsetB=prefix;
                 foreach(DiffRow part in script.Rows) {
                     if(part.Kind=="Remove") AppendSpan(left,offsetA,part.Text.Length);
                     if(part.Kind=="Add") AppendSpan(right,offsetB,part.Text.Length);
