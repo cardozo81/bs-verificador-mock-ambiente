@@ -60,11 +60,13 @@ function Assert-BcReadablePresentationSession {
 function Get-BcPresentationPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Session,[string]$Category,[string]$ContentKind,[string]$Query,
-          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[switch]$IncompleteOnly)
+          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[switch]$IncompleteOnly,
+          [string]$PackageCondition,[switch]$FolderOnly,[string]$Directory='',[switch]$NameOnly,
+          [ValidateSet('Contains','Exact','Starts','Ends')][string]$SearchMode='Contains',[switch]$CaseSensitive)
     Assert-BcReadablePresentationSession $Session
-    $total=$Session.store.MatchCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly)
+    $total=$Session.store.QueryCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive)
     [pscustomobject]@{sessionId=$Session.id;total=$total;offset=$Offset;limit=$Limit;
-        rows=@($Session.store.Page($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$Offset,$Limit))}
+        rows=@($Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$Offset,$Limit))}
 }
 function Get-BcDisplaySegments {
     param([AllowEmptyString()][string]$Original,[int]$BodyLength,[object[]]$Spans,[string]$Kind)
@@ -321,6 +323,7 @@ function Format-BcEntryEvidence {
         $history=$Entry.('history'+$side)
         if($null -eq $history){continue}
         $records=@($history.records|Where-Object {$null -ne $_})
+        if($history.status -ceq 'PartialKnownFields'){$lines.Add('Projeção semântica parcial; XML literal integral preservado no JSON, sem inferência de significado.')}
         $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$records.Count)
         if($history.diagnostic){$lines.Add([string]$history.diagnostic)}
         foreach($record in @($records|Select-Object -First 100)){

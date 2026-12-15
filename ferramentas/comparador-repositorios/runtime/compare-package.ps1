@@ -1,4 +1,4 @@
-# Package engine operates on original captured bytes only. No extraction or writes.
+﻿# Package engine operates on original captured bytes only. No extraction or writes.
 # Existing reader retains its original contracts and remains the only Definition parser.
 . (Join-Path $PSScriptRoot '../../../compartilhado/definitions/leitor-definition.ps1')
 . (Join-Path $PSScriptRoot 'xml-structure.ps1')
@@ -186,7 +186,26 @@ function Compare-BcCapturedPackage {
                     $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -CancellationToken $CancellationToken
                     $historyB=if($condition -ceq 'Equal'){$historyA}else{Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -CancellationToken $CancellationToken}
                 }finally{$StageTimings['zipHistoryMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
-                if($historyA.status -cin @('PartialKnownFields','Inconclusive') -or $historyB.status -cin @('PartialKnownFields','Inconclusive')){$analysisIncomplete=$true}
+                # PartialKnownFields is a limitation of semantic projection, not of verified bytes.
+                # Preserve the complete literal XML on unknown shapes; a decoding failure
+                # or a genuinely incomplete parse/limit still blocks full evidence.
+                foreach($side in @('A','B')){
+                    $history=if($side -ceq 'A'){$historyA}else{$historyB}
+                    $verified=if($side -ceq 'A'){$x}else{$y}
+                    if($history.status -ceq 'PartialKnownFields' -and -not $history.Contains('literalText')){
+                        try{
+                            $literal=[CentralBC.Comparator.ExactText]::Decode($verified.bytes,$MaxXmlBytes,$CancellationToken)
+                            $history.Add('literalText',$literal.Text)
+                            $history.Add('literalEncoding',$literal.EncodingName)
+                            $history.Add('literalBom',$literal.HasBom)
+                        }catch{
+                            $CancellationToken.ThrowIfCancellationRequested()
+                            $history['status']='Inconclusive'
+                            $history['diagnostic']=$_.Exception.Message
+                        }
+                    }
+                }
+                if($historyA.status -ceq 'Inconclusive' -or $historyB.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
             }
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
         }
@@ -259,7 +278,7 @@ function Compare-BcCapturedPackage {
                 if($entry.xmlStructure.status -ceq 'Inconclusive'){$reasons.Add($entry.path+': '+$entry.xmlStructure.diagnostic)}
                 foreach($side in @('A','B')){
                     $history=$entry.('history'+$side)
-                    if($history.status -cin @('PartialKnownFields','Inconclusive')){$reasons.Add($entry.path+' ['+$side+']: '+$history.status+' — '+$history.diagnostic)}
+                    if($history.status -ceq 'Inconclusive'){$reasons.Add($entry.path+' ['+$side+']: '+$history.status+' - '+$history.diagnostic)}
                 }
             }
             foreach($side in @('A','B')){

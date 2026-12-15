@@ -121,6 +121,20 @@ try{
         $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Category -ceq 'Different' -and $controls.Files.Items[0].CategoryLabel -ceq 'Diferente') 'Localized row retains official category'
         Assert-True ($controls.Files.Items[0].ContentKindLabel -ceq 'Texto' -and $controls.Summary.Text.Contains('Diferente: 1') -and $controls.PageInfo.Text -ceq '1-1 de 1') 'Localized summary and page range'
+        $controls.FolderMode.IsChecked=$true
+        $controls.FolderMode.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        $controls.SearchField.SelectedIndex=1;$controls.SearchMode.SelectedIndex=1;$controls.Query.Text='sample.skye'
+        $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Query.IsEnabled -and $controls.Category.IsEnabled -and $controls.Files.Items.Count -eq 1) 'Exact file-name query works together with folder and category'
+        $controls.Query.Text='sample'
+        $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Files.Items.Count -eq 0) 'Exact query rejects substring'
+        $controls.SearchMode.SelectedIndex=0
+        Assert-True ($controls.Files.Items.Count -eq 1) 'Automatic contains search'
+        $controls.ClearFilters.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Files.Items.Count -eq 1 -and -not $controls.Query.Text) 'Clear filters preserves current directory'
+        $controls.FolderMode.IsChecked=$false
+        $controls.FolderMode.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         $controls.Files.SelectedIndex=0
         Assert-True ($controls.Selected.Text -ceq 'sample.skye' -and $controls.Sections.Items.Count -eq 1) "Selection event: $($controls.Status.Text)"
         Assert-True (@($controls.Split.ItemsSource|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Default folded equal context'

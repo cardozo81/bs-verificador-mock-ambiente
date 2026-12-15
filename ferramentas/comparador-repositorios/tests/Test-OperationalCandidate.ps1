@@ -106,6 +106,12 @@ try{
     Assert-True $rejected 'Diagnostic must close before another attempt'
     Close-BcDiagnosticComparison $controller
     Assert-True ($null -eq $controller.diagnosticSession -and $controller.current.id -ceq $session.id -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Diagnostic backing disposed without touching current'
+    $list=Export-BcChangedFileList -Session $session -Directory $dest -Filter @{NameOnly=$true;SearchMode='Exact';Query='source.skye'}
+    Assert-True ($list.records -eq 1 -and $list.path.EndsWith('.txt') -and [IO.File]::ReadAllText($list.path).Contains('nested\source.skye') -and (Get-FileHash -LiteralPath $list.path).Hash.ToLowerInvariant() -ceq $list.sha256) 'Protected TXT contains exact filtered relative path'
+    [IO.File]::Delete($list.path)
+    $rejected=$false
+    try{Export-BcChangedFileList -Session $session -Directory $a|Out-Null}catch{$rejected=$true}
+    Assert-True $rejected 'TXT rejects source destination'
     $coverage=Invoke-BcCurrentComparison -Controller $controller -A $a -B $b -MaxEntries 1 -RetainDiagnosticPartial
     Assert-True (-not $coverage.diagnosticReady -and -not $coverage.replaced) 'Incomplete inventory not retained'
     foreach($name in @('viewer.ps1','iniciar-comparador.ps1','iniciar-comparador-cli.ps1','comparison-worker.ps1','worker-progress.ps1')){

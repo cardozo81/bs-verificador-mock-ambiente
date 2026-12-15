@@ -312,3 +312,30 @@ function Export-BcComparisonBundle {
             sha256=$published.Sha256;entries=$verified.entries;uncompressedBytes=$verified.uncompressedBytes;timings=[pscustomobject]@{buildMs=$buildMs;verifyMs=$verifyMs;publishMs=$phaseClock.Elapsed.TotalMilliseconds}}
     }finally{if($ShowProgress){Write-Progress -Id 9 -Activity 'Publicando ZIP verificado' -Completed};$staging.Dispose()}
 }
+
+# Compact inventory list; no rereading original files or detail payloads.
+function Export-BcChangedFileList {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory,
+        [hashtable]$Filter=@{},[System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None)
+    $ErrorActionPreference='Stop'
+    Assert-BcReadablePresentationSession $Session
+    if([string]::IsNullOrWhiteSpace($Session.initial.rootIdentityA) -or [string]::IsNullOrWhiteSpace($Session.initial.rootIdentityB)){throw 'Source identities required for protected export.'}
+    $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
+    $writer=$null
+    try{
+        $writer=[IO.StreamWriter]::new($staging,[Text.UTF8Encoding]::new($true,$true),65536,$true)
+        if($Session.status -ceq 'Partial'){$writer.WriteLine('[DIAGNOSTICO PARCIAL - apenas registros completos observados; nao representa comparacao integral]')}
+        $total=0
+        foreach($target in @('Different','OnlyA','OnlyB')){
+            $header=switch -CaseSensitive ($target){'Different'{'[DIFERENTES]'} 'OnlyA'{'[SOMENTE A]'} 'OnlyB'{'[SOMENTE B]'}}
+            $writer.WriteLine($header)
+            $mode=if($Filter.SearchMode){[string]$Filter.SearchMode}else{'Contains'}
+            $paths=$Session.store.ChangedPaths($target,[string]$Filter.Category,[string]$Filter.Query,[string]$Filter.ContentKind,[bool]$Filter.IncompleteOnly,[string]$Filter.PackageCondition,[bool]$Filter.FolderOnly,[string]$Filter.Directory,[bool]$Filter.NameOnly,$mode,[bool]$Filter.CaseSensitive)
+            foreach($path in $paths){$CancellationToken.ThrowIfCancellationRequested();$writer.WriteLine($path);$total++}
+            $writer.WriteLine()
+        }
+        $writer.Dispose();$writer=$null
+        $published=[CentralBC.Comparator.TemporaryWorkspace]::PublishVerifiedText($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,$Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,$CancellationToken)
+        [pscustomobject]@{status='ListExported';diagnosticOnly=($Session.status -ceq 'Partial');path=$published.Path;sha256=$published.Sha256;records=$total}
+    }finally{if($writer){$writer.Dispose()};$staging.Dispose()}
+}

@@ -78,6 +78,12 @@ try{
     Assert-True ($hist.historyA.status -ceq 'ObservedKnownFields' -and $hist.historyA.records.Count -eq 2) 'All known Entry records, no mock filter'
     Assert-True ($hist.historyA.records[0].newValue -ceq '' -and $hist.historyA.records[1].property -ceq 'Other' -and $hist.historyB.records[1].newValue -ceq 'B') 'Empty literal and independent properties'
     Assert-True (@($hist.historyA.records[1].attributes|Where-Object {$_.name -ceq 'Unknown' -and $_.value -ceq 'literal'}).Count -eq 1) 'Unknown attributes retained without invented semantics'
+    $shapeA='<History><Entry><Unknown custom="old"/></Entry></History>'
+    $shapeB=$shapeA.Replace('old','new')
+    New-FixtureZip (Join-Path $a 'unknown-shape.zip') @((Entry 'Editor/History.log' $shapeA))
+    New-FixtureZip (Join-Path $b 'unknown-shape.zip') @((Entry 'Editor/History.log' $shapeB))
+    $shape=Compare-Fixture 'unknown-shape.zip'
+    Assert-True ($shape.status -ceq 'ObservedInternalBytes' -and $shape.entries[0].historyA.status -ceq 'PartialKnownFields' -and $shape.entries[0].historyA.literalText -ceq $shapeA -and $shape.entries[0].historyB.literalText -ceq $shapeB) 'Unknown semantic shape preserves entire literal XML without invalidating verified diff'
     # Same physical ZIP may contain distinct Definition types and subtypes.
     $uuid='11111111-2222-3333-4444-555555555555'
     $mixedA='<Product name="SyntheticA" modelType="api"><Item><UUID>'+$uuid+'</UUID></Item><Reference TargetUUID="'+$uuid+'"/><TargetUUID>external-id</TargetUUID><!--A--></Product>'

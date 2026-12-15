@@ -5,6 +5,9 @@
     MaxCells = 4000000
     # Independent analysis budgets; bytes are binary units (1 MiB = 1048576).
     # Defaults unchanged; increase only a limit identified in diagnostics.
+    # Real homologation profile (only replace the corresponding existing keys if needed):
+    # MaxLines = 250000; MaxCells = 8000000; MaxXmlNodes = 250000; MaxHistoryRecords = 50000
+    # These are starting values, not guarantees. MaxPackageRows may also require adjustment.
     MaxZipEntries = 2000            # maximum 10000 per ZIP
     MaxZipEntryBytes = 33554432      # maximum 128 MiB per member
     MaxZipTotalBytes = 134217728     # maximum 512 MiB per ZIP, expanded

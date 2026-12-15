@@ -242,6 +242,66 @@ namespace CentralBC.Comparator {
                 return found.ToArray();
             }
         }
+        // Display-only predicates, separate from ordinal pairing identity.
+        private static bool SearchText(string path,string query,bool nameOnly,string mode,bool caseSensitive) {
+            if(path==null)return false;
+            if(nameOnly)path=Path.GetFileName(path);
+            var comparison=caseSensitive?StringComparison.Ordinal:StringComparison.OrdinalIgnoreCase;
+            if(mode=="Exact")return String.Equals(path,query,comparison);
+            if(mode=="Starts")return path.StartsWith(query,comparison);
+            if(mode=="Ends")return path.EndsWith(query,comparison);
+            return path.IndexOf(query,comparison)>=0;
+        }
+        private static bool QueryMatches(EvidenceIndexRow row,string category,string query,string contentKind,bool incompleteOnly,
+            string packageCondition,bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive) {
+            if(!Matches(row,category,null,contentKind,incompleteOnly))return false;
+            if(!String.IsNullOrEmpty(packageCondition)&&!String.Equals(row.PackageCondition,packageCondition,StringComparison.Ordinal))return false;
+            if(folderOnly&&!DirectChild(row.Path,directory))return false;
+            return String.IsNullOrEmpty(query)||SearchText(row.Path,query,nameOnly,mode,caseSensitive)||
+                SearchText(row.AlternatePath,query,nameOnly,mode,caseSensitive);
+        }
+        private static void ValidateQuery(bool folderOnly,string directory,string mode) {
+            if(folderOnly)ValidateDirectory(directory);
+            if(mode!="Contains"&&mode!="Exact"&&mode!="Starts"&&mode!="Ends")throw new ArgumentException("Search mode");
+        }
+        public int QueryCount(string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
+            bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive) {
+            lock(gate) {
+                Check(true);ValidateQuery(folderOnly,directory,mode);int count=0;
+                foreach(var row in rows)if(QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive))count++;
+                return count;
+            }
+        }
+        public EvidenceIndexRow[] QueryPage(string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
+            bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,int offset,int limit) {
+            lock(gate) {
+                Check(true);ValidateQuery(folderOnly,directory,mode);
+                if(offset<0||limit<1||limit>500)throw new ArgumentOutOfRangeException("page");
+                var result=new List<EvidenceIndexRow>();
+                foreach(var row in rows) {
+                    if(!QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive))continue;
+                    if(offset>0){offset--;continue;}
+                    result.Add(row);if(result.Count==limit)break;
+                }
+                return result.ToArray();
+            }
+        }
+        // One pass per category; no payload reads and no quadratic pagination.
+        public string[] ChangedPaths(string target,string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
+            bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive) {
+            if(target!="Different"&&target!="OnlyA"&&target!="OnlyB")throw new ArgumentException("List category");
+            lock(gate) {
+                Check(true);ValidateQuery(folderOnly,directory,mode);
+                var result=new List<string>();
+                foreach(var row in rows) {
+                    if(row.Category!=target||row.HasDirectory||row.Incomplete)continue;
+                    if(QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive))
+                        result.Add(row.Path);
+                }
+                result.Sort(StringComparer.Ordinal);
+                return result.ToArray();
+            }
+        }
         public string Read(int id) {
             lock(gate) {
                 Check(true);
