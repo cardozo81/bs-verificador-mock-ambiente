@@ -16,6 +16,6 @@ function Get-BcComparatorLimits {
         if(($value -isnot [int] -and $value -isnot [long]) -or $value -lt 1 -or $value -gt $bounds[$key]){throw ('Limite invalido: '+$key)}
         $limits[$key]=$value
     }
-    foreach($key in $bounds.Keys){if($Overrides.Contains($key)){$limits[$key]=$Overrides[$key]}}
+    foreach($key in $bounds.Keys){if($Overrides.Keys -contains $key){$limits[$key]=$Overrides[$key]}}
     $limits
 }

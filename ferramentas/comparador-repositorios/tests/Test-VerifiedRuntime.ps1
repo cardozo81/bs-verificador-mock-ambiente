@@ -39,7 +39,7 @@ try{
     $launcher=Join-Path $runtime 'iniciar-comparador-cli.ps1'
     $raw=& $hostExe -NoProfile -NonInteractive -File $launcher -A $a -B $b -RuntimeManifest $built.manifestPath -ExpectedManifestSha256 $built.manifestSha256 -WorkspaceDirectory $workspace -NoProgress
     $code=$LASTEXITCODE;$parsed=($raw -join [Environment]::NewLine)|ConvertFrom-Json
-    Assert-True ($code -eq 0 -and $parsed.code -eq 0 -and $parsed.counts.Different -eq 1) 'Standalone direct CLI JSON and exit 0'
+    Assert-True ($code -eq 0 -and $parsed.code -eq 0 -and $parsed.counts.Different -eq 1) "Standalone direct CLI JSON and exit 0: code=$code; status=$($parsed.status); diagnostic=$($parsed.diagnostic)"
     Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Standalone CLI disposes workspace'
     [IO.File]::WriteAllBytes((Join-Path $b 'sample.skye'),[byte[]]@(255))
     $raw=& $hostExe -NoProfile -NonInteractive -File $launcher -A $a -B $b -RuntimeManifest $built.manifestPath -ExpectedManifestSha256 $built.manifestSha256 -NoProgress
