@@ -30,9 +30,9 @@ function Select-BcFolder([string]$Description){
 $controller=New-BcCurrentComparisonController
 try{
     do{
-        $a=Select-BcFolder 'Selecione o repositório A (antes). Somente leitura.'
+        $a=Select-BcFolder 'Selecione o repositório A. Somente leitura.'
         if(-not $a){break}
-        $b=Select-BcFolder 'Selecione o repositório B (depois). Somente leitura.'
+        $b=Select-BcFolder 'Selecione o repositório B. Somente leitura.'
         if(-not $b){break}
         $choice=[Windows.MessageBox]::Show('Usar arquivo temporário em diretório separado? Sim: selecionar workspace (padrão 1 GiB). Não: RAM (padrão 64 MiB). Limites configurados ou explícitos do comando prevalecem.','Armazenamento experimental','YesNoCancel','Question')
         if($choice -eq [Windows.MessageBoxResult]::Cancel){break}

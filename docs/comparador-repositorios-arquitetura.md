@@ -330,3 +330,21 @@ Pico cumulativo do processo: 457.613.312 bytes (436,41 MiB); não é pico isolad
 ### Apresentação e exportação offline
 
 Get-BcPresentationLabel centraliza rótulos PT-BR para apresentação WPF/HTML de condições e tipos reconhecidos. Valores não mapeados permanecem literais; filtros usam chaves originais, CSV/JSON, hashes, evidência, diff e regras não são reescritos. Cabeçalhos Conteúdo A/B evitam inferência temporal de Antes/Depois. Nomes acessíveis e paginação com intervalo visível. Test-ViewerInteraction e Test-Presentation verificam projeções e chaves; não substituem validação visual. Test-OfflineBundleBrowser gera fixture exclusivamente sintética, exporta com paginação de cinco registros, verifica ZIP e hash, fecha sessão, move as raízes sintéticas para tornar os caminhos originais indisponíveis e abre o pacote extraído no Edge via Playwright já usado no gate portal. Percorre todas as páginas HTML declaradas e alcançáveis, valida links internos, CSP, ausência de rede/markup ativo, navegação real e expansão do modo unificado. Nenhuma dependência nova de produto; gate pendente. RC1 não liberada antes do gate integral, reconciliação de pendências e distinção de homologação sintética/real.
+
+## RC1 — fechamento técnico para primeira homologação sintética
+
+Gate 49564959720 concluído com sucesso nos três checks obrigatórios, no HEAD 9466d2cecdc5c2ae80d41a78c6406e4aef4c1d1f. Logs dos dois precision confirmam aprovação da massa de 22 registros, PDF/XLSX representativos, hashes da fixture JPEG, apresentação, rótulos PT-BR, interação WPF sintética, interrupção abrupta e Smoke. O portal confirmou navegação das 38 páginas HTML alcançáveis do pacote de 23 registros (22 do roteiro e um caso de conteúdo hostil de teste), fontes originais indisponíveis, conteúdo inerte e ausência de solicitações externas. Regressões dos motores existentes aprovadas. Reference mantém evidência do HEAD 2eacbd78, CI 49557791533; não atribuir a esta versão uma nova execução Reference.
+
+### Ensaio de texto moderado — Smoke, 2.000 linhas/lado, 20 alterações
+
+| Medida | PowerShell 5.1 | PowerShell 7 |
+|---|---:|---:|
+| Comparação completa (ms) | 97,94 | 155,08 |
+| Detalhe e projeção inicial (ms) | 545,52 | 264,90 |
+| Navegação p50 (ms), n=20 | 175,89 | 87,72 |
+| Navegação p95 (ms), n=20 | 205,24 | 103,23 |
+| Navegação máxima (ms) | 209,29 | 103,28 |
+
+A projeção inicial fica abaixo de 2 s nesta massa. Em 5.1, p95 de navegação supera a meta preliminar de 200 ms em 5,24 ms (2,62%). A medição não contempla renderização WPF, e as 20 observações pertencem a uma única fixture/processo por host; o desvio permanece para homologação no hardware-alvo, sem reduzir precisão ou atribuir desempenho real a esse ensaio. Priorizar correção se o desvio for reproduzido ou percebido na interface; não ampliar motores sem evidência.
+
+A entrega de fechamento ajusta exclusivamente o texto dos seletores A/B para neutralidade e reconcilia README, instalação, manual, estado técnico, matriz e roteiro. Não altera código de comparação, limites, persistência, exportação, dependências ou testes. A liberação da RC1 sintética é condicionada ao gate integral verde do SHA final e ao registro explícito desse SHA na Issue #4; não confundir registro histórico do gate anterior com certificação do novo commit. O roteiro inclui conferência da branch/HEAD, inicialização em Windows, matriz de cenários e registro do observado. As pendências de visual/acessibilidade reais, benchmark local e exportação em volume, amostra XLS válida, formatos proprietários e autenticidade da distribuição são mantidas para aceite integral; os dois últimos não autorizam interpretação não comprovada ou uso corporativo. Não integrar em main nem encerrar a issue sem aceite explícito. A recomendação de início com fixtures não afirma satisfação de todos os 17 critérios.

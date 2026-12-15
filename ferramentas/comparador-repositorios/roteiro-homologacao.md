@@ -1,6 +1,6 @@
 # Roteiro da primeira homologação prática — candidato RC1
 
-Preparação, não autorização de uso corporativo. Só iniciar com gate verde no HEAD exato e liberação explícita. Não selecionar diretórios reais até a liberação. Não executar pull, build ou provisionamento dentro das fontes.
+Primeira etapa de homologação: exclusivamente massa sintética. Só iniciar quando o SHA exato do checkout estiver explicitamente liberado na Issue #4 e os checks precision (powershell), precision (pwsh) e portal estiverem concluídos com sucesso nele. Não é autorização para produção nem uso de fontes reais. Não executar pull, build ou provisionamento dentro das fontes.
 
 ## Preparação e teste sintético
 
@@ -10,13 +10,17 @@ Da raiz da cópia confiável da branch feat/comparador-repositorios, em Windows:
     git fetch origin
     git switch feat/comparador-repositorios
     git pull --ff-only origin feat/comparador-repositorios
+    git rev-parse HEAD
+
+Conferir o SHA com o registro de liberação na issue. Interromper se houver alterações locais não conciliadas, erro de comando Git ou SHA diferente. Conferir também se `ferramentas/comparador-repositorios/runtime/config.psd1` existe: limites locais prevalecem sobre defaults e não devem ser sobrescritos. Registrar os limites usados. Após a conferência:
+
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\New-HomologationFixture.ps1
 
 Não descartar alterações locais para forçar a troca de branch. Anotar os caminhos A, B, workspace e root retornados. O gerador cria pasta temporária nova, sem receber caminhos de repositórios. A pasta Output é irmã de A/B.
 
     powershell.exe -NoProfile -STA -File .\iniciar.ps1 -Comparador
 
-Selecionar A e B da fixture. Escolher armazenamento temporário, usando Output, ou RAM. Resultado esperado: 22 registros, 1 igual, 18 diferentes, 1 somente A, 1 somente B e 1 diretório comum vazio. PDF, XLS, XLSX e sample.webp contêm bytes de teste de classificação, não formatos válidos. Os seis pares valid.png, valid.jpg, valid.gif, valid.webp, valid.ico e valid.avif são imagens codificadas sintéticas de 16 × 16; comparar tamanho e SHA-256, sem decodificação ou avaliação de pixels. Os pares valid.pdf (uma página) e valid.xlsx (uma planilha, A1 = 1/2) são documentos sintéticos estruturados; conferir apenas hashes e tamanho. sample.xls ainda é uma fixture de classificação, não uma planilha XLS válida.
+Selecionar A e B da fixture. Escolher armazenamento temporário, usando Output, ou RAM. Resultado esperado: 22 registros, 1 igual, 18 diferentes, 1 somente A, 1 somente B e 1 diretório comum vazio. sample.pdf, sample.xls, sample.xlsx e sample.webp contêm bytes de teste de classificação, não formatos válidos. Os seis pares valid.png, valid.jpg, valid.gif, valid.webp, valid.ico e valid.avif são imagens codificadas sintéticas de 16 × 16; comparar tamanho e SHA-256, sem decodificação ou avaliação de pixels. Os pares valid.pdf (uma página) e valid.xlsx (uma planilha, A1 = 1/2) são documentos sintéticos estruturados; conferir apenas hashes e tamanho. sample.xls ainda é uma fixture de classificação, não uma planilha XLS válida.
 
 Verificar root.skye em Lado a lado (Split)/Unificado (Unified), CRLF/LF e cópia da coluna escolhida; data.csv sem normalização; data.xml na aba Estrutura XML com comentários old/new; generic.zip com nested/inside.skye; definition.zip com nome lógico Synthetic, XML, comentário e histórico NewStr one/two; icon.svg com diferença textual e estrutural; filtros, árvore e hashes. No Split, somente pares reciprocamente alinhados pelo motor ocupam a mesma linha; blocos não alinhados permanecem separados. Exportar para Output, abrir HTML offline extraído fora de A/B e conferir SHA-256 do ZIP e manifesto. Registrar o caminho, o ID de sessão e o SHA-256 externo apresentados na janela. Conferir o pacote em outro processo, sem acesso às fontes, substituindo os três valores pelo registro confiável da exportação:
 
@@ -41,10 +45,28 @@ Fornecer A/B da fixture e escolher armazenamento; confirmar as mesmas contagens 
 - Registrar HEAD, CI, Windows/PowerShell, hardware, cenário, esperado, observado e evidência visual sem dados internos.
 - Remover manualmente apenas a pasta root sintética gerada, após fechar o comparador e confirmar o caminho. Não excluir A/B reais.
 
+## Registro de homologação inicial (preencher localmente)
+
+| Cenário | Esperado | Observado / evidência |
+|---|---|---|
+| Inicialização e seleção | GUI abre, identifica A/B, armazenamento e progresso; sem download | |
+| Comparação em RAM e em disco | 22 registros em cada nova leitura, 1/18/1/1/1 | |
+| Filtros e árvore | Pesquisa global e navegação por diretório, contagens consistentes | |
+| Diff Skye/CSV/XML e SVG | Texto literal, CRLF/LF, lado A/B, comentários e estrutura XML | |
+| Definition e ZIP genérico | Nome físico/lógico, histórico one/two e membros internos | |
+| Binários | Tamanhos/hash, sem comparação semântica ou visual fabricada | |
+| Exportação | ZIP voluntário em Output, HTML offline, verificador externo code=0 e records=22 | |
+| CLI | Nova leitura, contagens equivalentes, exit code 0, sem exportação automática | |
+| Cancelamento e falhas | Sessão anterior preservada, parcial claramente identificado, sem exportar | |
+| Visual e acessibilidade | Capturas de seleção, progresso, listagem, diff, vazio, falha e parcial; teclado, foco, contraste e resolução | |
+| Preservação | A/B intactos e descarte normal do backing após fechamento | |
+
+Registrar resultado aprovado, reprovado ou não executado por cenário; anotar SHA, CI, hardware, Windows, PowerShell, limites e passos para reproduzir qualquer problema. Não publicar arquivos, capturas ou relatórios com conteúdo interno. Encerrar somente a sessão e a massa sintética que criou; não limpar automaticamente outros arquivos. Uma falha em precisão, integridade ou isolamento impede avanço para fontes reais; falhas visuais e de desempenho devem ser registradas para correção e novo gate.
+
 ## Capacidade e aceite
 
 Executar Reference separadamente em hardware identificado (16 GB e NVMe como referência), com espaço disponível:
 
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 3
 
-Reference hospedado já foi concluído na CI 49557791533 (12.300 arquivos por execução, seis combinações); consulte a arquitetura para números por etapa e ressalvas. O script atualizado mostra cenário/amostra no console, confirma descarte do backing e mede projeção/navegação de texto moderado em ensaio separado. Reference também pode ser disparado no GitHub Actions por workflow_dispatch ou commit explicitamente marcado [reference-benchmark], em job separado após precision. Hardware hospedado não equivale ao alvo, uma repetição por combinação não certifica p95. Não confundir Smoke com Reference; incluir exportação somente com -IncludeExport e capacidade suficiente. Registrar latências, memória, disco e limitações. Aprovação visual, formatos proprietários representativos e segurança adversarial continuam critérios de aceite. Não integrar em main nem encerrar Issue #4 sem aprovação explícita.
+O ensaio moderado da CI 49564959720 mediu projeção inicial de 545,52/264,90 ms (5.1/7) e navegação p95 de 205,24/103,23 ms, sem renderização WPF. O pequeno desvio de 5,24 ms em 5.1 frente a 200 ms deve ser reavaliado no equipamento-alvo. Reference hospedado já foi concluído na CI 49557791533 (12.300 arquivos por execução, seis combinações); consulte a arquitetura para números por etapa e ressalvas. O script atualizado mostra cenário/amostra no console, confirma descarte do backing e mede projeção/navegação de texto moderado em ensaio separado. Reference também pode ser disparado no GitHub Actions por workflow_dispatch ou commit explicitamente marcado [reference-benchmark], em job separado após precision. Hardware hospedado não equivale ao alvo, uma repetição por combinação não certifica p95. Não confundir Smoke com Reference; incluir exportação somente com -IncludeExport e capacidade suficiente. Registrar latências, memória, disco e limitações. Aprovação visual, formatos proprietários representativos e segurança adversarial continuam critérios de aceite. Não integrar em main nem encerrar Issue #4 sem aprovação explícita.
