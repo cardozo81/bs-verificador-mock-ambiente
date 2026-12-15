@@ -62,6 +62,17 @@ try{
     Assert-True ($hist.historyA.status -ceq 'ObservedKnownFields' -and $hist.historyA.records.Count -eq 2) 'All known Entry records, no mock filter'
     Assert-True ($hist.historyA.records[0].newValue -ceq '' -and $hist.historyA.records[1].property -ceq 'Other' -and $hist.historyB.records[1].newValue -ceq 'B') 'Empty literal and independent properties'
     Assert-True (@($hist.historyA.records[1].attributes|Where-Object {$_.name -ceq 'Unknown' -and $_.value -ceq 'literal'}).Count -eq 1) 'Unknown attributes retained without invented semantics'
+    $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'
+    $svgB=$svgA.Replace('width="1"','width="2"')
+    New-FixtureZip (Join-Path $a 'images.zip') @((Entry 'asset.webp' 'A'),(Entry 'icon.svg' $svgA),(Entry 'only.png' 'raw'))
+    New-FixtureZip (Join-Path $b 'images.zip') @((Entry 'asset.webp' 'B'),(Entry 'icon.svg' $svgB))
+    $im=Compare-Fixture 'images.zip'
+    Assert-True ($im.status -ceq 'ObservedInternalBytes' -and $im.packageCondition -ceq 'InternalContentDifferent') 'Images inside ZIP compared'
+    $raster=@($im.entries|Where-Object {$_.path -ceq 'asset.webp'})[0]
+    Assert-True ($raster.contentKind -ceq 'BinaryImage' -and $raster.textStatus -ceq 'NotApplicableBinaryImage' -and $raster.sha256A -cne $raster.sha256B -and $null -eq $raster.diff) 'ZIP binary image evidence'
+    $vector=@($im.entries|Where-Object {$_.path -ceq 'icon.svg'})[0]
+    Assert-True ($vector.contentKind -ceq 'SvgXml' -and $vector.textStatus -ceq 'Different' -and $vector.xmlStructure.status -ceq 'Different') 'ZIP SVG literal and structure'
+    Assert-True (@($im.entries|Where-Object {$_.path -ceq 'only.png' -and $_.condition -ceq 'OnlyA' -and $_.contentKind -ceq 'BinaryImage'}).Count -eq 1) 'ZIP exclusive image'
     $r=Compare-Fixture 'definition.zip' 5
     Assert-True ($r.status -ceq 'Inconclusive' -and $r.packageCondition -ceq 'NotEstablished') 'Expansion bound'
     foreach($case in @('duplicate','traversal','case','conflict')){

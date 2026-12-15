@@ -1,0 +1,62 @@
+$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../runtime'
+$cli=Join-Path $runtime 'comparar-repositorios.ps1'
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+# Verify the adapter fails closed without compiling/loading a runtime.
+$unloaded=& $cli -A 'C:\unused-a' -B 'C:\unused-b' -NoProgress
+Assert-True ($unloaded.code -eq 1 -and $unloaded.status -ceq 'RuntimeUnavailable') 'No implicit compilation or source access'
+Add-Type -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
+. (Join-Path $runtime 'comparison-session.ps1')
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bc-image-'+[guid]::NewGuid().ToString('N'))
+try{
+    $a=Join-Path $root 'A';$b=Join-Path $root 'B';$dest=Join-Path $root 'Workspace'
+    foreach($dir in @($a,$b,$dest)){[void][IO.Directory]::CreateDirectory($dir)}
+    $extensions=@('png','apng','jpg','JPEG','jpe','jfif','gif','webp','avif','ico','bmp','tif','tiff','heic','heif','svgz','jxl')
+    # Byte fixtures deliberately do not claim valid encoded images.
+    foreach($extension in $extensions){
+        $name='asset.'+$extension
+        [IO.File]::WriteAllBytes((Join-Path $a $name),[byte[]]@(1,2,3))
+        [IO.File]::WriteAllBytes((Join-Path $b $name),[byte[]]@(1,2,4))
+        Assert-True ([CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate($name) -and -not [CentralBC.Comparator.ContentPolicy]::IsTextCandidate($name)) "Image dispatch: $name"
+    }
+    [IO.File]::WriteAllBytes((Join-Path $a 'equal.webp'),[byte[]]@(7,8,9))
+    [IO.File]::WriteAllBytes((Join-Path $b 'equal.webp'),[byte[]]@(7,8,9))
+    [IO.File]::WriteAllBytes((Join-Path $b 'only.png'),[byte[]]@(3,4,5))
+    $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>'
+    $svgB=$svgA.Replace('width="1"','width="2"')
+    [IO.File]::WriteAllText((Join-Path $a 'icon.svg'),$svgA)
+    [IO.File]::WriteAllText((Join-Path $b 'icon.svg'),$svgB)
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $images=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.ContentKind -ceq 'BinaryImage' -and $_.file.BinaryStatus -ceq 'Different'})
+    Assert-True ($images.Count -eq $extensions.Count) 'All raster/compressed image extensions compared'
+    foreach($image in $images){
+        Assert-True ($image.file.TextStatus -ceq 'NotApplicableBinaryImage' -and $image.file.SizeA -eq $image.file.SizeB -and $image.file.Sha256A -cne $image.file.Sha256B -and $null -eq $image.file.Diff) 'Same-size change without fake pixel diff'
+    }
+    $svg=@($events|Where-Object {$_.file.RelativePath -ceq 'icon.svg'})[0]
+    Assert-True ($svg.file.ContentKind -ceq 'SvgXml' -and $svg.file.TextStatus -ceq 'Different' -and $svg.xmlStructure.status -ceq 'Different') 'SVG literal and structure'
+    $only=@($events|Where-Object {$_.exclusiveFile.path -ceq 'only.png'})[0]
+    Assert-True ($only.exclusiveFile.contentKind -ceq 'BinaryImage' -and $only.exclusiveFile.status -ceq 'Observed') 'Exclusive image evidence'
+    $equal=@($events|Where-Object {$_.file.RelativePath -ceq 'equal.webp'})[0]
+    Assert-True ($equal.file.ContentKind -ceq 'BinaryImage' -and $equal.file.BinaryStatus -ceq 'Equal') 'Identical bytes'
+    Assert-True ($events[-1].status -ceq 'ObservedStable') 'Stable image comparison'
+    $result=& $cli -A $a -B $b -WorkspaceDirectory $dest -ContentKind BinaryImage -Category Different -Limit 3 -NoProgress
+    Assert-True ($result.code -eq 0 -and $result.status -ceq 'ObservedStable' -and $result.rows.Count -eq 3 -and -not $result.publishable) "CLI candidate: $($result.diagnostic)"
+    Assert-True (@($result.rows|Where-Object {$_.ContentKind -cne 'BinaryImage' -or $_.Category -cne 'Different'}).Count -eq 0) 'Official indexed image filter'
+    Assert-True ($result.counts['Different'] -eq ($extensions.Count+1) -and $result.counts['Equal'] -eq 1 -and $result.counts['OnlyB'] -eq 1) 'Counts independent of filters'
+    $detail=& $cli -A $a -B $b -DetailId $result.rows[0].Id -NoProgress
+    Assert-True ($detail.code -eq 0 -and $detail.detail.file.ContentKind -ceq 'BinaryImage' -and $detail.id -cne $result.id) 'Fresh comparison and explicit detail'
+    Assert-True (@(Get-ChildItem -LiteralPath $dest -Force).Count -eq 0) 'CLI closes its workspace'
+    $limited=& $cli -A $a -B $b -MaxEvidenceBytes 1 -NoProgress
+    Assert-True ($limited.code -eq 2 -and $limited.rows.Count -eq 0) 'Incomplete not exposed as stable'
+    $blocked=& $cli -A $a -B $b -WorkspaceDirectory $a -NoProgress
+    Assert-True ($blocked.code -eq 2 -and $blocked.rows.Count -eq 0) 'Overlap rejected'
+    $cts=[System.Threading.CancellationTokenSource]::new()
+    try{$cts.Cancel();$cancel=& $cli -A $a -B $b -CancellationToken $cts.Token -NoProgress
+        Assert-True ($cancel.code -eq 3 -and $cancel.status -ceq 'Cancelled') 'Cancellation code'
+    }finally{$cts.Dispose()}
+    [IO.File]::WriteAllText((Join-Path $b 'icon.svg'),'<!DOCTYPE svg [<!ENTITY e SYSTEM "file:///C:/not-read">]><svg>&e;</svg>')
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $svg=@($events|Where-Object {$_.file.RelativePath -ceq 'icon.svg'})[0]
+    Assert-True ($svg.file.BinaryStatus -ceq 'Different' -and $svg.xmlStructure.status -ceq 'Inconclusive' -and $events[-1].status -ceq 'Partial') 'SVG DTD blocked; binary evidence retained'
+    Write-Host 'PASS external image policies, SVG safety and CLI adapter'
+}finally{if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}}

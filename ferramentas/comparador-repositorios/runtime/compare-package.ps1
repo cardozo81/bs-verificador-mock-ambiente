@@ -94,12 +94,13 @@ function Compare-BcCapturedPackage {
         $remaining=$MaxResultRows
         $different=$false;$analysisIncomplete=$false
         foreach($key in $ordered){
-            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null
+            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null
             if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes}
             if($right.index.ContainsKey($key)){$y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes}
             $condition=if($null -eq $x){'OnlyB'}elseif($null -eq $y){'OnlyA'}elseif($x.size -eq $y.size -and $x.sha256 -ceq $y.sha256){'Equal'}else{'Different'}
             if($condition -ne 'Equal'){$different=$true}
-            $textStatus='NotApplicable'
+            $contentKind=if($key.EndsWith('/')){'Directory'}else{[CentralBC.Comparator.ContentPolicy]::Kind($key)}
+            $textStatus=if($contentKind -ceq 'BinaryImage'){'NotApplicableBinaryImage'}elseif($contentKind -ceq 'BinaryDocument'){'NotApplicableBinaryDocument'}else{'NotApplicable'}
             if($condition -eq 'Different' -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))){
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
                 $comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells)
@@ -120,12 +121,21 @@ function Compare-BcCapturedPackage {
                 }
             }
             $role=if($key -ceq 'Editor/History.log'){'HistoryRaw'}elseif($key -match '^Definition_[^/\\]+\.xml$'){'MainXmlCandidate'}else{'Entry'}
+            # Main Definition structure remains the shared reader's responsibility.
+            if($condition -ceq 'Different' -and $role -cne 'MainXmlCandidate' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($key)){
+                $entryXml=Compare-BcCapturedXml -A $x.bytes -B $y.bytes
+                if($entryXml.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
+                elseif($entryXml.differences.Count -gt $remaining){
+                    $entryXml=[pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic='Package result row budget exceeded.'}
+                    $analysisIncomplete=$true
+                }else{$remaining-=$entryXml.differences.Count}
+            }
             if($role -ceq 'HistoryRaw'){
                 $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes})
                 $historyB=Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes})
                 if($historyA.status -cin @('PartialKnownFields','Inconclusive') -or $historyB.status -cin @('PartialKnownFields','Inconclusive')){$analysisIncomplete=$true}
             }
-            $rows.Add([pscustomobject]@{path=$key;role=$role;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;historyA=$historyA;historyB=$historyB})
+            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
         }
         $result.entries=$rows.ToArray()
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}

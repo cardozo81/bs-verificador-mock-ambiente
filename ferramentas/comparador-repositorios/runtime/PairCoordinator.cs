@@ -6,6 +6,7 @@ namespace CentralBC.Comparator {
     public sealed class PairEvidence {
         public string RelativePath { get; internal set; }
         public string BinaryStatus { get; internal set; }
+        public string ContentKind { get; internal set; }
         public string TextStatus { get; internal set; }
         public string Diagnostic { get; internal set; }
         public string Sha256A { get; internal set; }
@@ -45,7 +46,7 @@ namespace CentralBC.Comparator {
             bool zip=ContentPolicy.IsZipCandidate(relative);
             FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip,a.Root,a.RootIdentity,token);
             FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip,b.Root,b.RootIdentity,token);
-            var result=new PairEvidence{RelativePath=relative,Sha256A=left.Sha256,Sha256B=right.Sha256,
+            var result=new PairEvidence{RelativePath=relative,ContentKind=ContentPolicy.Kind(relative),Sha256A=left.Sha256,Sha256B=right.Sha256,
                 SizeA=left.Size,SizeB=right.Size,BinaryStatus="Inconclusive",TextStatus="NotEvaluated"};
             var captured=new CapturedPair{Evidence=result,Left=left,Right=right};
             if(left.Status!="Observed" || right.Status!="Observed") {
@@ -73,8 +74,10 @@ namespace CentralBC.Comparator {
                 return result;
             }
             if(!text) {
-                result.TextStatus=ContentPolicy.IsDocumentBinaryCandidate(relative)?"NotApplicableBinaryDocument":"NotEvaluated";
-                result.Diagnostic=ContentPolicy.IsDocumentBinaryCandidate(relative)?
+                result.TextStatus=ContentPolicy.IsBinaryImageCandidate(relative)?"NotApplicableBinaryImage":ContentPolicy.IsDocumentBinaryCandidate(relative)?"NotApplicableBinaryDocument":"NotEvaluated";
+                result.Diagnostic=ContentPolicy.IsBinaryImageCandidate(relative)?
+                    "Binary image: size and SHA-256 only; no pixel equivalence, decoding or rendering claim.":
+                    ContentPolicy.IsDocumentBinaryCandidate(relative)?
                     "Binary document: size and SHA-256 only; no semantic content comparison.":
                     "Text nature not established; binary evidence only.";
                 return result;

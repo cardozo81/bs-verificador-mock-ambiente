@@ -10,6 +10,7 @@ namespace CentralBC.Comparator {
         public string Path { get; internal set; }
         public string AlternatePath { get; internal set; }
         public string Category { get; internal set; }
+        public string ContentKind { get; internal set; }
         public bool Incomplete { get; internal set; }
         internal long Offset;
         internal int Length;
@@ -37,6 +38,9 @@ namespace CentralBC.Comparator {
         public long PayloadBytes { get { return stream.Length; } }
         public bool IsSealed { get { return sealedStore&&!disposed&&!faulted; } }
         public void Append(string path,string alternatePath,string category,bool incomplete,string json) {
+            Append(path,alternatePath,category,null,incomplete,json);
+        }
+        public void Append(string path,string alternatePath,string category,string contentKind,bool incomplete,string json) {
             Check(false);
             try {
                 if(String.IsNullOrEmpty(path)||String.IsNullOrEmpty(category)||String.IsNullOrEmpty(json))
@@ -48,7 +52,7 @@ namespace CentralBC.Comparator {
                 byte[] bytes=Utf8.GetBytes(json);
                 stream.Position=offset;stream.Write(bytes,0,bytes.Length);
                 rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
-                    Category=category,Incomplete=incomplete,Offset=offset,Length=length});
+                    Category=category,ContentKind=contentKind,Incomplete=incomplete,Offset=offset,Length=length});
                 int count;counts.TryGetValue(category,out count);counts[category]=count+1;
             } catch { faulted=true;throw; }
         }
@@ -84,11 +88,15 @@ namespace CentralBC.Comparator {
         // Search is display-only case-insensitive substring; comparison identity stays ordinal.
         // Offset is applied after filtering, no materialization of all matching payloads.
         public EvidenceIndexRow[] Page(string category,string query,bool incompleteOnly,int offset,int limit) {
+            return Page(category,query,null,incompleteOnly,offset,limit);
+        }
+        public EvidenceIndexRow[] Page(string category,string query,string contentKind,bool incompleteOnly,int offset,int limit) {
             Check(true);
             if(offset<0||limit<1||limit>500) throw new ArgumentOutOfRangeException("page");
             var found=new List<EvidenceIndexRow>();
             foreach(var row in rows) {
                 if(!String.IsNullOrEmpty(category)&&!String.Equals(category,row.Category,StringComparison.Ordinal)) continue;
+                if(!String.IsNullOrEmpty(contentKind)&&!String.Equals(contentKind,row.ContentKind,StringComparison.Ordinal)) continue;
                 if(incompleteOnly&&!row.Incomplete) continue;
                 if(!String.IsNullOrEmpty(query)&&row.Path.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0&&
                    (row.AlternatePath==null||row.AlternatePath.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)) continue;

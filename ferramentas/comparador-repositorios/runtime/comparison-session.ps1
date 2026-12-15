@@ -18,7 +18,11 @@ function Get-BcEvidenceIndexRow {
         ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
         ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
         ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed')
-    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;incomplete=[bool]$incomplete}
+    $contentKind=if($null -ne $Pair.file){$Pair.file.ContentKind}
+        elseif($null -ne $Pair.exclusiveFile){$Pair.exclusiveFile.contentKind}
+        elseif($category -ceq 'Directory' -or ($category -cin @('OnlyA','OnlyB') -and (($a.Count -eq 1 -and $a[0].Kind -ceq 'Directory') -or ($b.Count -eq 1 -and $b[0].Kind -ceq 'Directory')))){'Directory'}
+        else{'Unclassified'}
+    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete}
 }
 function New-BcComparisonSession {
     [CmdletBinding()]
@@ -67,7 +71,7 @@ function New-BcComparisonSession {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
                     $index=Get-BcEvidenceIndexRow $observationEvent
                     $json=ConvertTo-Json -InputObject $observationEvent -Depth 100 -Compress -WarningAction Stop
-                    $store.Append($index.path,$index.alternatePath,$index.category,$index.incomplete,$json)
+                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json)
                     $state.count++
                     if($index.incomplete){$state.incomplete++}
                 }
@@ -95,9 +99,10 @@ function New-BcComparisonSession {
 }
 function Get-BcComparisonSessionPage {
     param([Parameter(Mandatory)]$Session,[string]$Category,[string]$Query,[switch]$IncompleteOnly,
+          [string]$ContentKind,
           [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
     if($Session.status -cne 'ObservedStable' -or $null -eq $Session.store -or -not $Session.store.IsSealed){throw 'No sealed session.'}
-    $Session.store.Page($Category,$Query,[bool]$IncompleteOnly,$Offset,$Limit)
+    $Session.store.Page($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$Offset,$Limit)
 }
 function Get-BcComparisonSessionDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)

@@ -42,7 +42,7 @@ function Invoke-BcRepositoryObservation {
             if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
                 $internal=Compare-BcCapturedPackage -Captured $captured -MaxLines $MaxLines -MaxCells $MaxCells
             }
-            if($evidence.BinaryStatus -ceq 'Different' -and [IO.Path]::GetExtension($evidence.RelativePath) -ieq '.xml'){
+            if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath)){
                 $xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes
             }
             if($evidence.BinaryStatus -cne 'Inconclusive'){
@@ -63,7 +63,7 @@ function Invoke-BcRepositoryObservation {
                 $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),0,$false,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
                 if($CancellationToken.IsCancellationRequested){break}
                 $ok=$read.Status -ceq 'Observed' -and [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($entry,$read.ObservedMetadata)
-                $exclusive=[pscustomobject]@{side=$side;path=$entry.RelativePath;status=$(if($ok){'Observed'}else{'Inconclusive'});sha256=$(if($ok){$read.Sha256});size=$(if($ok){$read.Size});diagnostic=$(if(-not $ok){'Exclusive file not stable: '+$read.Diagnostic})}
+                $exclusive=[pscustomobject]@{side=$side;path=$entry.RelativePath;contentKind=[CentralBC.Comparator.ContentPolicy]::Kind($entry.RelativePath);status=$(if($ok){'Observed'}else{'Inconclusive'});sha256=$(if($ok){$read.Sha256});size=$(if($ok){$read.Size});diagnostic=$(if(-not $ok){'Exclusive file not stable: '+$read.Diagnostic})}
                 if($ok){
                     $observed.Add([pscustomobject]@{path=$entry.RelativePath;side=$side;sha256=$read.Sha256;metadata=$entry})
                     $exclusiveObserved++

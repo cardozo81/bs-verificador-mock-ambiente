@@ -56,6 +56,8 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Session.ps1
       - name: Handle-relative workspace and current comparison lifecycle
         run: .\ferramentas\comparador-repositorios\tests\Test-Workspace.ps1
+      - name: Web image evidence and experimental CLI
+        run: .\ferramentas\comparador-repositorios\tests\Test-ImagesAndCli.ps1
       - name: Synthetic persistence equivalence and timing
         run: .\ferramentas\comparador-repositorios\tests\Measure-Persistence.ps1 -Records 6150 -PayloadChars 2048 -Repetitions 3 | ConvertTo-Json -Depth 4
       - name: Existing definition reader
