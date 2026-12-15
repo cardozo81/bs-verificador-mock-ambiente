@@ -77,7 +77,7 @@ function Compare-BcCapturedPackage {
     )
     $ErrorActionPreference='Stop'
     $left=$null;$right=$null
-    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null}
+    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;pathConflicts=@()}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         if($Captured.Evidence.BinaryStatus -ne 'Different' -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
@@ -85,8 +85,15 @@ function Compare-BcCapturedPackage {
         }
         $left=Open-BcComparisonPackage $Captured.Left.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes
         $right=Open-BcComparisonPackage $Captured.Right.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes
-        foreach($key in $left.paths.Keys){
-            if($right.paths.ContainsKey($key) -and $left.paths[$key].name -cne $right.paths[$key].name){throw 'Case-only internal ZIP path ambiguity.'}
+        $conflicts=New-Object 'System.Collections.Generic.List[object]'
+        [string[]]$pathKeys=@($left.paths.Keys);[Array]::Sort($pathKeys,[StringComparer]::Ordinal)
+        foreach($key in $pathKeys){
+            if($right.paths.ContainsKey($key)){
+                if($left.paths[$key].name -cne $right.paths[$key].name){throw 'Case-only internal ZIP path ambiguity.'}
+                if($left.paths[$key].kind -cne $right.paths[$key].kind){
+                    $conflicts.Add([pscustomobject]@{path=$key;condition='TypeConflict';kindA=$left.paths[$key].kind;kindB=$right.paths[$key].kind})
+                }
+            }
         }
         $keys=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $keys.UnionWith($left.index.Keys);$keys.UnionWith($right.index.Keys)
@@ -141,7 +148,7 @@ function Compare-BcCapturedPackage {
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
         }
         $CancellationToken.ThrowIfCancellationRequested()
-        $result.entries=$rows.ToArray()
+        $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray()
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}
         $da=Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes
         $db=Get-BcComparisonDefinition $right $Captured.Evidence.RelativePath $MaxEntryBytes
@@ -157,7 +164,7 @@ function Compare-BcCapturedPackage {
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
     }catch{
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
-        $result.entries=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null
+        $result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null
     }finally{
         if($null -ne $left){$left.archive.Dispose()}
         if($null -ne $right){$right.archive.Dispose()}

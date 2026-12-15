@@ -32,6 +32,12 @@ function Invoke-BcRepositoryObservation {
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
     $loadedAssembly=[CentralBC.Comparator.ExactText].Assembly
     $runtimeIdentity=[pscustomobject]@{assembly=$loadedAssembly.FullName;moduleVersionId=$loadedAssembly.ManifestModule.ModuleVersionId.ToString();clrVersion=[Environment]::Version.ToString();processArchitecture=$env:PROCESSOR_ARCHITECTURE;identityPolicy='ObservedLoadedAssemblyNotSignature'}
+    $pinned=[AppDomain]::CurrentDomain.GetData('BC.Comparator.PinnedRuntime.'+$runtimeIdentity.moduleVersionId)
+    if($pinned -is [string[]] -and $pinned.Length -eq 2){
+        $runtimeIdentity|Add-Member -NotePropertyName manifestSha256 -NotePropertyValue $pinned[0]
+        $runtimeIdentity|Add-Member -NotePropertyName assemblySha256 -NotePropertyValue $pinned[1]
+        $runtimeIdentity.identityPolicy='PinnedAssemblyBytesObservedNotSignature'
+    }
     [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells};coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'

@@ -30,12 +30,12 @@ function Show-BcComparisonViewer {
    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
    <DockPanel Grid.Column="0">
     <StackPanel DockPanel.Dock="Top"><WrapPanel><Button Name="BrowseRoot" Content="Raiz"/><Button Name="BrowseUp" Content="Subir"/><TextBlock Name="Directory" VerticalAlignment="Center" TextWrapping="Wrap"/></WrapPanel><CheckBox Name="FolderMode" Content="Navegar por diretório" Margin="4"/><TreeView Name="Folders" Height="165" Margin="0,4" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling"/></StackPanel><WrapPanel DockPanel.Dock="Bottom"><Button Name="Previous" Content="Anterior"/><Button Name="Next" Content="Próxima"/><TextBlock Name="PageInfo" VerticalAlignment="Center"/></WrapPanel>
-    <DataGrid Name="Files" SelectionMode="Single"><DataGrid.Columns><DataGridTextColumn Header="Caminho" Binding="{Binding Path}" Width="*"/><DataGridTextColumn Header="Condição" Binding="{Binding Category}" Width="105"/><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="110"/></DataGrid.Columns></DataGrid>
+    <DataGrid Name="Files" SelectionMode="Single"><DataGrid.Columns><DataGridTextColumn Header="Caminho" Binding="{Binding Path}" Width="*"/><DataGridTextColumn Header="Condição" Binding="{Binding Category}" Width="105"/><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="110"/><DataGridTextColumn Header="Bytes A" Binding="{Binding SizeA}" Width="80"/><DataGridTextColumn Header="Bytes B" Binding="{Binding SizeB}" Width="80"/></DataGrid.Columns></DataGrid>
    </DockPanel>
    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#d0d7de"/>
    <DockPanel Grid.Column="2" Margin="8,0,0,0">
     <TextBlock Name="Selected" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap"/>
-    <WrapPanel DockPanel.Dock="Top" Margin="0,5"><TextBlock Text="Diferenças" VerticalAlignment="Center"/><ComboBox Name="Sections" DisplayMemberPath="label" Width="180" Margin="4"/><ComboBox Name="Mode" Width="115" Margin="4"/><Button Name="DiffPrev" Content="Anterior"/><Button Name="DiffNext" Content="Próxima"/><TextBlock Name="DiffInfo" VerticalAlignment="Center"/><Button Name="ChangePrev" Content="Alteração anterior"/><Button Name="ChangeNext" Content="Próxima alteração"/></WrapPanel>
+    <WrapPanel DockPanel.Dock="Top" Margin="0,5"><TextBlock Text="Diferenças" VerticalAlignment="Center"/><ComboBox Name="Sections" DisplayMemberPath="label" Width="180" Margin="4"/><ComboBox Name="Mode" Width="115" Margin="4"/><Button Name="DiffPrev" Content="Anterior"/><Button Name="DiffNext" Content="Próxima"/><TextBlock Name="DiffInfo" VerticalAlignment="Center"/><Button Name="ChangePrev" Content="Alteração anterior"/><Button Name="ChangeNext" Content="Próxima alteração"/><TextBox Name="DiffQuery" Width="120" Margin="4" ToolTip="Pesquisar texto literal na seção atual"/><Button Name="DiffFind" Content="Localizar próxima"/></WrapPanel>
     <TabControl>
      <TabItem Header="Diff"><Grid>
        <DataGrid Name="Split">
@@ -60,7 +60,7 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
@@ -157,7 +157,7 @@ function Show-BcComparisonViewer {
     $controls.Files.Add_MouseDoubleClick({
         try{
             $row=$controls.Files.SelectedItem
-            if($null -ne $row -and $row.ContentKind -ceq 'Directory'){
+            if($null -ne $row -and $row.HasDirectory){
                 $state.directory=$row.Path;$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList
             }
         }catch{$controls.Status.Text=$_.Exception.Message}
@@ -181,6 +181,20 @@ function Show-BcComparisonViewer {
         }catch{$controls.Status.Text=$_.Exception.Message}
         finally{$controls.Export.IsEnabled=$true}
     })
+    $controls.DiffFind.Add_Click({
+        try{
+            $section=$controls.Sections.SelectedItem
+            if($null -eq $section -or [string]::IsNullOrEmpty($controls.DiffQuery.Text)){return}
+            $index=Find-BcDiffLine -Rows @($section.rows) -Query $controls.DiffQuery.Text -After $state.changeIndex
+            if($index -lt 0){$controls.Status.Text='Nenhuma ocorrência posterior nesta seção.';return}
+            $state.changeIndex=$index;$state.diffOffset=[int]([Math]::Floor($index/$state.limit)*$state.limit)
+            Update-BcViewerDiff
+            $controls.Split.SelectedIndex=$index-$state.diffOffset;$controls.Unified.SelectedIndex=$index-$state.diffOffset
+            if($controls.Mode.SelectedIndex -eq 1){$controls.Unified.ScrollIntoView($controls.Unified.SelectedItem)}
+            else{$controls.Split.ScrollIntoView($controls.Split.SelectedItem)}
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.DiffQuery.Add_TextChanged({$state.changeIndex=-1})
     $controls.ChangePrev.Add_Click({
         try{$section=$controls.Sections.SelectedItem;if($section){
             $index=Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex -Previous

@@ -48,6 +48,7 @@ try{
     Assert-True ($r.status -ceq 'Partial' -and $r.packageCondition -ceq 'InternalContentDifferent') "Definition comparison: $($r.diagnostic)"
     Assert-True ($r.definitionA.status -ceq 'Recognized' -and $r.definitionA.metadata.name -ceq 'Synthetic') 'Shared reader metadata'
     Assert-True ($r.xmlStructure.status -ceq 'Different') 'Structural difference'
+    Assert-True ($r.xmlStructure.xmlComments.status -ceq 'ObservedXmlNodes' -and $r.xmlStructure.xmlComments.A.Count -eq 1 -and $r.xmlStructure.xmlComments.A[0].value -ceq 'old' -and $r.xmlStructure.xmlComments.B[0].value -ceq 'new') 'Literal DOM XML comment evidence'
     Assert-True (@($r.entries|Where-Object {$_.path -ceq 'Editor/History.log' -and $_.role -ceq 'HistoryRaw' -and $_.textStatus -ceq 'Different'}).Count -eq 1) 'Full raw history diff'
     Assert-True (@($r.entries|Where-Object {$_.path -ceq 'nested/inside.skye' -and $_.textStatus -ceq 'Different'}).Count -eq 1) 'Internal skye diff'
     Assert-True (@($r.entries|Where-Object {$_.condition -ceq 'OnlyA'}).Count -eq 1 -and @($r.entries|Where-Object {$_.condition -ceq 'OnlyB'}).Count -eq 1) 'Complete internal coverage'
@@ -73,6 +74,11 @@ try{
     $vector=@($im.entries|Where-Object {$_.path -ceq 'icon.svg'})[0]
     Assert-True ($vector.contentKind -ceq 'SvgXml' -and $vector.textStatus -ceq 'Different' -and $vector.xmlStructure.status -ceq 'Different') 'ZIP SVG literal and structure'
     Assert-True (@($im.entries|Where-Object {$_.path -ceq 'only.png' -and $_.condition -ceq 'OnlyA' -and $_.contentKind -ceq 'BinaryImage'}).Count -eq 1) 'ZIP exclusive image'
+    New-FixtureZip (Join-Path $a 'cross-kind.zip') @((Entry 'folder' 'file'))
+    New-FixtureZip (Join-Path $b 'cross-kind.zip') @((Entry 'folder/child.txt' 'descendant'))
+    $cross=Compare-Fixture 'cross-kind.zip'
+    Assert-True ($cross.status -ceq 'ObservedInternalBytes' -and $cross.pathConflicts.Count -eq 1 -and $cross.pathConflicts[0].path -ceq 'folder' -and $cross.pathConflicts[0].kindA -ceq 'File' -and $cross.pathConflicts[0].kindB -ceq 'Directory') 'Cross-archive implicit directory conflict'
+    Assert-True (@($cross.entries|Where-Object {$_.condition -ceq 'OnlyA'}).Count -eq 1 -and @($cross.entries|Where-Object {$_.condition -ceq 'OnlyB'}).Count -eq 1) 'Exact member identities remain separate'
     $r=Compare-Fixture 'definition.zip' 5
     Assert-True ($r.status -ceq 'Inconclusive' -and $r.packageCondition -ceq 'NotEstablished') 'Expansion bound'
     foreach($case in @('duplicate','traversal','case','conflict')){

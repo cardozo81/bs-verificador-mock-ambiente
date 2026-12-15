@@ -26,6 +26,8 @@ try{
     Assert-True ($folder.rows.Count -eq 1 -and $folder.rows[0].Path -ceq 'nested\source.skye') 'Directory children'
     $view=Get-BcPresentationDetail $session $folder.rows[0].Id
     Assert-True ((Get-BcNextDifference -Rows $view.diffSections[0].rows) -eq 0 -and (Get-BcNextDifference -Rows $view.diffSections[0].rows -Index 1 -Previous) -eq 0) 'Change navigation'
+    Assert-True ($folder.rows[0].SizeA -eq 3 -and $folder.rows[0].SizeB -eq 3 -and -not $folder.rows[0].HasDirectory) 'Indexed sizes without reading detail'
+    Assert-True ((Find-BcDiffLine -Rows $view.diffSections[0].rows -Query 'NEW') -eq 1 -and (Find-BcDiffLine -Rows $view.diffSections[0].rows -Query 'absent') -eq -1) 'Captured diff search'
     $tree=Get-BcFolderPresentationPage $session -Limit 1
     Assert-True ($tree.total -eq 1 -and $tree.rows[0].Path -ceq 'nested') 'Lazy tree folder-only page'
     $worker=Start-BcExportWorker -Session $session -Directory $dest

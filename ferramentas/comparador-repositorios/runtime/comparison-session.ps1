@@ -24,7 +24,15 @@ function Get-BcEvidenceIndexRow {
         elseif($null -ne $Pair.conflictFile){$Pair.conflictFile.contentKind}
         elseif($category -ceq 'Directory' -or ($category -cin @('OnlyA','OnlyB') -and (($a.Count -eq 1 -and $a[0].Kind -ceq 'Directory') -or ($b.Count -eq 1 -and $b[0].Kind -ceq 'Directory')))){'Directory'}
         else{'Unclassified'}
-    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete}
+    $sizeA=$null;$sizeB=$null
+    if($null -ne $Pair.file){$sizeA=$Pair.file.SizeA;$sizeB=$Pair.file.SizeB}
+    foreach($single in @($Pair.exclusiveFile,$Pair.conflictFile)){
+        if($null -ne $single -and $single.status -ceq 'Observed'){
+            if($single.side -ceq 'A'){$sizeA=$single.size}else{$sizeB=$single.size}
+        }
+    }
+    $folder=@(($a+$b)|Where-Object {$_.Kind -ceq 'Directory'}).Count -gt 0
+    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder}
 }
 function New-BcComparisonSession {
     [CmdletBinding()]
@@ -43,7 +51,7 @@ function New-BcComparisonSession {
     $ErrorActionPreference='Stop'
     $id=[guid]::NewGuid().ToString('N')
     $store=$null;$backing=$null
-    $storageMode='RAM'
+    $storageMode='RAM';$workspacePath=$null
     $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;issues=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
@@ -54,7 +62,8 @@ function New-BcComparisonSession {
             if([string]::IsNullOrWhiteSpace($WorkspaceDirectory)){throw 'Explicit existing workspace directory required.'}
             $storageMode='TemporaryFile'
             if(-not $PSBoundParameters.ContainsKey('MaxEvidenceBytes')){$MaxEvidenceBytes=1073741824}
-            $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($A,$B,$WorkspaceDirectory)
+            $workspacePath=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath($WorkspaceDirectory)
+            $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($A,$B,$workspacePath)
         }else{
             if($MaxEvidenceBytes -gt 268435456){throw 'RAM evidence limit cannot exceed 256 MiB.'}
             $backing=[IO.MemoryStream]::new()
@@ -73,7 +82,7 @@ function New-BcComparisonSession {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
                     $index=Get-BcEvidenceIndexRow $observationEvent
                     $json=ConvertTo-Json -InputObject $observationEvent -Depth 100 -Compress -WarningAction Stop
-                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json)
+                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory)
                     $state.count++
                     if($index.incomplete){
                         $state.incomplete++
@@ -96,7 +105,7 @@ function New-BcComparisonSession {
         if($null -eq $state.initial -or $state.incomplete -ne 0 -or $CancellationToken.IsCancellationRequested){throw 'Session cannot be sealed.'}
         $store.Seal($state.initial.pairCount)
         $keep=$true
-        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;payloadBytes=$store.PayloadBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
+        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
         [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$_.Exception.Message}
     }finally{

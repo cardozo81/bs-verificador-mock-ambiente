@@ -49,7 +49,10 @@ function Compare-BcXmlStructure {
             }
             if($condition -ne 'Equal'){[pscustomobject]@{position=$key;condition=$condition;A=$x;B=$y}}
         })
-        [pscustomobject]@{status=$(if($differences.Count){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$differences;diagnostic=$null}
+        # XML comment nodes, not inferred proprietary comment file semantics.
+        $commentsA=@(foreach($key in $keys){if($left.ContainsKey($key) -and $left[$key].nodeType -ceq 'Comment'){[pscustomobject]@{position=$key;value=$left[$key].value}}})
+        $commentsB=@(foreach($key in $keys){if($right.ContainsKey($key) -and $right[$key].nodeType -ceq 'Comment'){[pscustomobject]@{position=$key;value=$right[$key].value}}})
+        [pscustomobject]@{status=$(if($differences.Count){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$differences;xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$commentsA;B=$commentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
     }catch{
         [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
     }

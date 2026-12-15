@@ -1,7 +1,7 @@
 ﻿# Experimental standalone graphical launcher. Trusted local preparation precedes
 # selection of A/B; no external dependencies, downloads, or automatic exports.
 [CmdletBinding()]
-param()
+param([string]$RuntimeManifest,[string]$ExpectedManifestSha256)
 $ErrorActionPreference='Stop'
 if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
    [Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'Use Windows PowerShell 5.1 ou PowerShell 7 em STA.'}
@@ -10,7 +10,9 @@ $project=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
 $arch=switch -CaseSensitive ($env:PROCESSOR_ARCHITECTURE){'AMD64'{'x64'} 'ARM64'{'arm64'} 'x86'{'x86'} default{throw 'Arquitetura não suportada.'}}
 $plan=Get-BcResourcePlan -ProjectDirectory $project -ToolId comparador-repositorios -Architecture $arch
 if($plan.status -cne 'NoDependencies'){throw 'Dependência externa não homologada; inicialização interrompida.'}
-& (Join-Path $PSScriptRoot 'initialize-comparator.ps1')|Out-Null
+$prepare=@{}
+foreach($key in @('RuntimeManifest','ExpectedManifestSha256')){if($PSBoundParameters.ContainsKey($key)){$prepare[$key]=$PSBoundParameters[$key]}}
+& (Join-Path $PSScriptRoot 'initialize-comparator.ps1') @prepare|Out-Null
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Windows.Forms
 . (Join-Path $PSScriptRoot 'current-comparison.ps1')
 . (Join-Path $PSScriptRoot 'comparison-worker.ps1')

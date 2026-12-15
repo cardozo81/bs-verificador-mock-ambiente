@@ -151,6 +151,11 @@ function Get-BcEvidenceOverview {
         if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças: '+@($package.xmlStructure.differences).Count)}
         $entries=@($package.entries|Where-Object {$null -ne $_})
         $lines.Add('Entradas ZIP: '+$entries.Count)
+        $lines.Add('Conflitos arquivo/diretório internos: '+@($package.pathConflicts|Where-Object {$null -ne $_}).Count)
+        foreach($conflict in @($package.pathConflicts|Where-Object {$null -ne $_}|Select-Object -First 20)){
+            $lines.Add($conflict.path+' | A: '+$conflict.kindA+' | B: '+$conflict.kindB)
+        }
+        if($package.xmlStructure.xmlComments){$lines.Add('Comentários XML observados: A '+@($package.xmlStructure.xmlComments.A).Count+' | B '+@($package.xmlStructure.xmlComments.B).Count)}
         if($package.diagnostic){$lines.Add('Diagnóstico ZIP: '+$package.diagnostic)}
     }
     [pscustomobject]@{summary=($lines.ToArray() -join [Environment]::NewLine);entries=$entries}
@@ -159,4 +164,17 @@ function Get-BcEntryOverview {
     param([Parameter(Mandatory)]$Entry)
     $Entry|Select-Object path,role,contentKind,condition,sizeA,sizeB,sha256A,sha256B,textStatus,
         xmlStructure,historyA,historyB
+}
+
+
+# Search is a projection of captured literal rows, never a second diff.
+function Find-BcDiffLine {
+    param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
+          [Parameter(Mandatory)][AllowEmptyString()][string]$Query,
+          [ValidateRange(-1,2000000)][int]$After=-1)
+    if([string]::IsNullOrEmpty($Query)){return -1}
+    for($i=$After+1;$i -lt $Rows.Count;$i++){
+        if(([string]$Rows[$i].Text).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $i}
+    }
+    return -1
 }

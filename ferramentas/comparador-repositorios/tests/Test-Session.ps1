@@ -56,6 +56,7 @@ try{
     try{
         Assert-True ($conflict.status -ceq 'ObservedStable' -and $conflict.counts['TypeConflict'] -eq 1 -and $conflict.final.revalidatedConflictFiles -eq 1) 'Type conflict preserves separate file integrity'
         $row=@(Get-BcComparisonSessionPage $conflict -Category TypeConflict)[0]
+        Assert-True ($row.SizeA -eq 3 -and $null -eq $row.SizeB -and $row.HasDirectory -and @($conflict.store.DirectoryFolderPage('',0,100)|Where-Object {$_.Path -ceq 'conflict.bin'}).Count -eq 1) 'Conflict directory remains navigable, file size stays on its side'
         $detail=Get-BcComparisonSessionDetail $conflict -Id $row.Id|ConvertFrom-Json
         Assert-True ($detail.conflictFile.side -ceq 'A' -and $detail.conflictFile.size -eq 3 -and $detail.conflictFile.sha256 -ceq (Get-FileHash -LiteralPath $confA).Hash.ToLowerInvariant() -and $null -eq $detail.exclusiveFile -and $null -eq $detail.file) 'No false pairing or exclusive status'
     }finally{if($conflict.store){$conflict.store.Dispose()};[IO.File]::Delete($confA);[IO.Directory]::Delete($confB)}

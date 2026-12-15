@@ -27,7 +27,23 @@ function Invoke-BcCurrentComparison {
         foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
             if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
         }
-        $candidate=New-BcComparisonSession @params
+        # Do not let retained temporary files enter a new source tree.
+        # Replacing a session deletes its owned backing file.
+        $block=$null
+        if(-not $CancellationToken.IsCancellationRequested -and $Controller.current){
+            $previous=$Controller.current
+            if($previous.storageMode -ceq 'TemporaryFile'){
+                $check=[CentralBC.Comparator.DestinationPolicy]::Observe($A,$B,$previous.workspaceDirectory)
+                if($check.Status -cne 'ObservedDisjoint'){$block='Previous workspace cannot overlap new sources: '+$check.Diagnostic}
+            }
+            if(-not $block -and $PSBoundParameters.ContainsKey('WorkspaceDirectory')){
+                $check=[CentralBC.Comparator.DestinationPolicy]::Observe($previous.initial.rootA,$previous.initial.rootB,$WorkspaceDirectory)
+                if($check.Status -cne 'ObservedDisjoint'){$block='New workspace cannot overlap current session sources: '+$check.Diagnostic}
+            }
+        }
+        if($block){
+            $candidate=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');status='Inconclusive';store=$null;diagnostic=$block}
+        }else{$candidate=New-BcComparisonSession @params}
         $Controller.lastAttempt=[pscustomobject]@{id=$candidate.id;status=$candidate.status;diagnostic=$candidate.diagnostic;incompleteCount=$candidate.incompleteCount;incompleteDiagnostics=$candidate.incompleteDiagnostics;diagnosticsTruncated=$candidate.diagnosticsTruncated;final=$candidate.final}
         if($candidate.status -ceq 'ObservedStable' -and $null -ne $candidate.store -and $candidate.store.IsSealed -and -not $CancellationToken.IsCancellationRequested){
             $previous=$Controller.current

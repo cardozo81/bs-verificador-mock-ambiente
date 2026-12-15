@@ -40,6 +40,14 @@ try{
     Assert-True ($counts['Different'] -eq 1 -and -not $counts.ContainsKey('Directory')) 'Descendant counts exclude directory row itself'
     $detail=Get-BcComparisonSessionDetail $old -Id (@(Get-BcComparisonSessionPage $old -Category Different)[0].Id)|ConvertFrom-Json
     Assert-True ($detail.file.Diff.Rows[0].Text -ceq 'first') 'Official evidence read from disk'
+    $ownedCount=@(Get-ChildItem -LiteralPath $dest -Force).Count
+    $blocked=Invoke-BcCurrentComparison -Controller $controller -A $dest -B $b
+    Assert-True (-not $blocked.replaced -and $blocked.attempt.status -ceq 'Inconclusive' -and $blocked.attempt.diagnostic -like 'Previous workspace*' -and $controller.current.id -ceq $old.id) 'Retained workspace cannot become a source'
+    $newA=Join-Path $root 'newA';$newB=Join-Path $root 'newB'
+    [void][IO.Directory]::CreateDirectory($newA);[void][IO.Directory]::CreateDirectory($newB)
+    $blocked=Invoke-BcCurrentComparison -Controller $controller -A $newA -B $newB -WorkspaceDirectory $a
+    Assert-True (-not $blocked.replaced -and $blocked.attempt.status -ceq 'Inconclusive' -and $blocked.attempt.diagnostic -like 'New workspace*' -and $controller.current.id -ceq $old.id) 'New workspace cannot write into retained sources'
+    Assert-True (@(Get-ChildItem -LiteralPath $dest -Force).Count -eq $ownedCount -and @(Get-ChildItem -LiteralPath $a -Force).Count -eq 1) 'Blocked attempts preserve source and owned backing'
     $bad=Invoke-BcCurrentComparison -Controller $controller -A $a -B $b -WorkspaceDirectory $dest -MaxEvidenceBytes 1
     Assert-True (-not $bad.replaced -and $bad.attempt.status -ceq 'Inconclusive' -and $controller.current.id -ceq $old.id -and $old.store.IsSealed) 'Failed candidate preserves current'
     $cts=[System.Threading.CancellationTokenSource]::new()

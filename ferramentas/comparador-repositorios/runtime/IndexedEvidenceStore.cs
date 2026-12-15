@@ -13,6 +13,9 @@ namespace CentralBC.Comparator {
         public string Category { get; internal set; }
         public string ContentKind { get; internal set; }
         public bool Incomplete { get; internal set; }
+        public long? SizeA { get; internal set; }
+        public long? SizeB { get; internal set; }
+        public bool HasDirectory { get; internal set; }
         internal long Offset;
         internal int Length;
         internal byte[] PayloadHash;
@@ -43,6 +46,9 @@ namespace CentralBC.Comparator {
             Append(path,alternatePath,category,null,incomplete,json);
         }
         public void Append(string path,string alternatePath,string category,string contentKind,bool incomplete,string json) {
+            Append(path,alternatePath,category,contentKind,incomplete,json,null,null,contentKind=="Directory"||category=="Directory");
+        }
+        public void Append(string path,string alternatePath,string category,string contentKind,bool incomplete,string json,long? sizeA,long? sizeB,bool hasDirectory) {
             Check(false);
             try {
                 if(String.IsNullOrEmpty(path)||String.IsNullOrEmpty(category)||String.IsNullOrEmpty(json))
@@ -55,7 +61,7 @@ namespace CentralBC.Comparator {
                 byte[] hash;using(var sha=SHA256.Create())hash=sha.ComputeHash(bytes);
                 stream.Position=offset;stream.Write(bytes,0,bytes.Length);
                 rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
-                    Category=category,ContentKind=contentKind,Incomplete=incomplete,Offset=offset,Length=length,PayloadHash=hash});
+                    Category=category,ContentKind=contentKind,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash});
                 int count;counts.TryGetValue(category,out count);counts[category]=count+1;
             } catch { faulted=true;throw; }
         }
@@ -119,7 +125,7 @@ namespace CentralBC.Comparator {
             Check(true);ValidateDirectory(directory);
             int count=0;
             foreach(var row in rows)
-                if(row.ContentKind=="Directory"&&DirectChild(row.Path,directory))count++;
+                if(row.HasDirectory&&DirectChild(row.Path,directory))count++;
             return count;
         }
         private static void ValidateDirectory(string directory) {
@@ -133,7 +139,7 @@ namespace CentralBC.Comparator {
             if(offset<0||limit<1||limit>500)throw new ArgumentOutOfRangeException("page");
             var result=new List<EvidenceIndexRow>();
             foreach(var row in rows) {
-                if(row.ContentKind!="Directory"||!DirectChild(row.Path,directory))continue;
+                if(!row.HasDirectory||!DirectChild(row.Path,directory))continue;
                 if(offset>0){offset--;continue;}
                 result.Add(row);if(result.Count==limit)break;
             }

@@ -42,6 +42,8 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Pairing.ps1
       - name: Independent module contracts
         run: .\ferramentas\comparador-repositorios\tests\Test-Modules.ps1
+      - name: Optional pinned runtime build, load and tamper rejection
+        run: .\ferramentas\comparador-repositorios\tests\Test-VerifiedRuntime.ps1
       - name: Portable resource planning
         run: .\ferramentas\comparador-repositorios\tests\Test-Resources.ps1
       - name: Explicit document and CSV formats
