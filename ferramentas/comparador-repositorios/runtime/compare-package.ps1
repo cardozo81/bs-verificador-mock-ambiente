@@ -74,7 +74,7 @@ function Compare-BcCapturedPackage {
     if($null -eq $StageTimings){$StageTimings=@{}}
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
-    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;pathConflicts=@()}
+    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@()}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         if($Captured.Evidence.BinaryStatus -ne 'Different' -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
@@ -110,6 +110,13 @@ function Compare-BcCapturedPackage {
                 if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken}
                 if($right.index.ContainsKey($key)){$y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken}
             }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
+            foreach($verified in @($x,$y)){
+                if($null -eq $verified){continue}
+                $StageTimings['zipReadAndDecompressMs']+=$verified.readAndDecompressMs
+                $StageTimings['zipCrcMs']+=$verified.crcMs
+                $StageTimings['zipShaMs']+=$verified.shaMs
+                $StageTimings['zipVerifiedMemberBytes']+=$verified.size
+            }
             $condition=if($null -eq $x){'OnlyB'}elseif($null -eq $y){'OnlyA'}elseif($x.size -eq $y.size -and $x.sha256 -ceq $y.sha256){'Equal'}else{'Different'}
             if($condition -ne 'Equal'){$different=$true}
             $contentKind=if($key.EndsWith('/')){'Directory'}else{[CentralBC.Comparator.ContentPolicy]::Kind($key)}
@@ -158,7 +165,7 @@ function Compare-BcCapturedPackage {
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB})
         }
         $CancellationToken.ThrowIfCancellationRequested()
-        $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray()
+        $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}
         $mark=$stageClock.Elapsed.TotalMilliseconds
         try{
@@ -180,7 +187,7 @@ function Compare-BcCapturedPackage {
                     $tree=if($side -ceq 'B' -and $null -ne $treeA -and $null -ne $mainRow -and $mainRow.condition -ceq 'Equal'){$treeA}else{Get-BcDefinitionInventory $d.document -CancellationToken $CancellationToken}
                     $inventory=$tree.Inventory
                     # Independently inspect unpaired XML paths without fabricating a cross-file diff.
-                    if($null -eq $mainRow){$nodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($tree,$CancellationToken)}
+                    if($null -eq $mainRow -or $side -ceq 'A'){$nodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($tree,$CancellationToken)}
                     if($side -ceq 'A'){$treeA=$tree}else{$treeB=$tree}
                 }catch{
                     $CancellationToken.ThrowIfCancellationRequested()
@@ -194,8 +201,16 @@ function Compare-BcCapturedPackage {
         $StageTimings['definitionInventoryAndUuidMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark
         if($null -ne $mainRow -and $null -ne $treeA -and $null -ne $treeB){
             $mark=$stageClock.Elapsed.TotalMilliseconds
-            try{$result.xmlStructure=Compare-BcObservedXmlTrees $treeA $treeB -CancellationToken $CancellationToken}
+            try{
+                $result.xmlStructure=Compare-BcObservedXmlTrees $treeA $treeB -CancellationToken $CancellationToken
+                $result.nodeInventoryPolicy='AWithOrdinalDeltaB'
+            }
             finally{$StageTimings['definitionStructuralDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
+        }
+        if($null -eq $result.nodeInventoryPolicy){
+            # If A failed independently, B still needs its own full inventory.
+            if($null -ne $treeB -and $null -eq $result.definitionB.independentNodes){$result.definitionB.independentNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($treeB,$CancellationToken)}
+            $result.nodeInventoryPolicy='IndependentObservedSides'
         }
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
         if($analysisIncomplete){
@@ -222,7 +237,7 @@ function Compare-BcCapturedPackage {
         }
     }catch{
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
-        $result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null
+        $result.memberCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null
     }finally{
         if($null -ne $left){$left.archive.Dispose()}
         if($null -ne $right){$right.archive.Dispose()}

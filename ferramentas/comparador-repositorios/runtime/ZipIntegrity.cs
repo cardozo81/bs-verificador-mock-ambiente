@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Diagnostics;
 namespace CentralBC.Comparator {
     public sealed class ZipRecord {
         public string Name { get; internal set; }
@@ -129,27 +130,44 @@ namespace CentralBC.Comparator {
             public byte[] bytes {get;internal set;}
             public long size {get;internal set;}
             public string sha256 {get;internal set;}
+            public double readAndDecompressMs {get;internal set;}
+            public double crcMs {get;internal set;}
+            public double shaMs {get;internal set;}
         }
         public static VerifiedEntry ReadEntry(Stream source,ZipRecord record,int maxEntryBytes,CancellationToken token) {
             if(source==null||record==null||record.Length<0||record.Length>maxEntryBytes||record.Length>Int32.MaxValue)
                 throw new InvalidDataException("ZIP entry exceeds byte limit.");
             byte[] data=new byte[(int)record.Length];
             uint crc=0xffffffffU;
+            long readTicks=0,crcTicks=0,shaTicks=0;
             using(var sha=SHA256.Create()) {
                 int offset=0;
                 while(offset<data.Length) {
                     token.ThrowIfCancellationRequested();
+                    long mark=Stopwatch.GetTimestamp();
                     int n=source.Read(data,offset,Math.Min(65536,data.Length-offset));
+                    readTicks+=Stopwatch.GetTimestamp()-mark;
                     if(n<=0)throw new InvalidDataException("ZIP entry length or CRC-32 mismatch.");
+                    mark=Stopwatch.GetTimestamp();
                     for(int i=offset;i<offset+n;i++)crc=Table[(int)((crc^data[i])&255)]^(crc>>8);
+                    crcTicks+=Stopwatch.GetTimestamp()-mark;
+                    mark=Stopwatch.GetTimestamp();
                     sha.TransformBlock(data,offset,n,data,offset);
+                    shaTicks+=Stopwatch.GetTimestamp()-mark;
                     offset+=n;
                 }
                 token.ThrowIfCancellationRequested();
-                if(source.ReadByte()!=-1||(crc^0xffffffffU)!=record.Crc32)
+                long finalMark=Stopwatch.GetTimestamp();
+                int trailing=source.ReadByte();
+                readTicks+=Stopwatch.GetTimestamp()-finalMark;
+                if(trailing!=-1||(crc^0xffffffffU)!=record.Crc32)
                     throw new InvalidDataException("ZIP entry length or CRC-32 mismatch.");
+                finalMark=Stopwatch.GetTimestamp();
                 sha.TransformFinalBlock(new byte[0],0,0);
-                return new VerifiedEntry{bytes=data,size=data.LongLength,sha256=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant()};
+                string digest=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant();
+                shaTicks+=Stopwatch.GetTimestamp()-finalMark;
+                double ms=1000.0/Stopwatch.Frequency;
+                return new VerifiedEntry{bytes=data,size=data.LongLength,sha256=digest,readAndDecompressMs=readTicks*ms,crcMs=crcTicks*ms,shaMs=shaTicks*ms};
             }
         }
         public static string Sha256(byte[] bytes) {

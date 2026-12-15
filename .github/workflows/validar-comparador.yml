@@ -8,6 +8,10 @@ on:
         description: 'Run full synthetic Reference on hosted Windows (not homologation hardware)'
         type: boolean
         default: false
+      zip563_benchmark:
+        description: 'Run synthetic Zip563 serial/concurrent on both hosts (not target hardware)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -128,6 +132,25 @@ jobs:
       - name: Opt-in full Reference on hosted runner
         shell: pwsh
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12
+  zip563:
+    if: github.ref_name == 'feat/comparador-repositorios' && ((github.event_name == 'workflow_dispatch' && inputs.zip563_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-benchmark]')))
+    needs: [precision, portal]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+        workers: [1, 4]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic Zip563 controlled load
+        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers ${{ matrix.workers }} -DiskEvidenceBytes 8589934592 | ConvertTo-Json -Depth 12
   portal:
     runs-on: windows-latest
     steps:

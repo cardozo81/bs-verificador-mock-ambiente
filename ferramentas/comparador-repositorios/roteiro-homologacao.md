@@ -101,3 +101,14 @@ Repita com pwsh e RAM ou Both dentro da quota permitida. Falha de capacidade é 
 ## ZIP com tamanho igual e hash diferente
 
 No candidato aprovado pelo gate, reproduzir em cópias isoladas: dois ZIPs com mesmos membros e timestamp de entrada distinto. Confirmar coluna Condição binária = Diferente e Conteúdo ZIP = Somente empacotamento, Resumo com hashes externos distintos, contagem de entradas diferentes zero, Diff com explicação. Verificar também ZIP com membro binário diferente de igual tamanho (Conteúdo interno diferente), exclusivos e análise parcial. Ausência de diff de texto não é equivalência; não inferir causa de empacotamento sem evidência. Verificar HTML exportado e JSON. Para o caso real, coletar somente contagens e condições sanitizadas, não publicar originais. Validar também arraste de uma pasta, inversão A/B, restauração de última seleção e limites RAM/disco; acompanhar taxa, ETA por etapa, quota e memória; repetir benchmark com MaxWorkers 1 e 4, inclusive rehashWorkerLimit. Não há homologação real liberada automaticamente pelo gate.
+
+## Onda 3 — investigação e medição
+
+Em sessão de ZIP divergente com Definition reconhecida, usar UUID, buscar literal e alternar lado/resolução. Conferir posição e declaração única no JSON; Missing/Ambiguous não significam erro negocial. Inventário B pode ser reconstruído por A + delta ordinal oficial; paths XML distintos permanecem independentes. Conferir Cobertura dos membros e diagnóstico complementar. Em ZIP externamente igual, confirmar mensagem de inspeção interna não repetida. Exportar voluntariamente; testar Abrir pasta exportada somente após sucesso e diagnóstico retido copiável, com aviso de truncamento.
+
+Benchmark sintético (PowerShell 5.1 ou 7, checkout da branch candidata, somente após gate):
+```powershell
+.\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 1 -DiskEvidenceBytes 8589934592 -Repetitions 1
+.\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 4 -DiskEvidenceBytes 8589934592 -Repetitions 1
+```
+Repetir com 3 ou mais amostras quando viável, registrar host, hardware, quota real, tamanho físico/lógico, CPU, RAM, pico ativo, tempos por etapa, e usar IncludeExport em execução específica. Zip563 contém 563 pares comuns e 2 exclusivos, não 1126 arquivos exatos. Matriz hospedada opt-in não substitui o equipamento-alvo; não prometer aceleração. Analisar regressão da quota e tempo após inclusão do inventário A + delta B.

@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Security.Cryptography;
 using System.Collections.Generic;
+using System.Diagnostics;
 namespace CentralBC.Comparator {
     public sealed class EvidenceIndexRow {
         public int Id { get; internal set; }
@@ -37,6 +38,10 @@ namespace CentralBC.Comparator {
         private bool sealedStore,disposed,faulted;
         private long expectedLength;
         private long logicalLength;
+        private long compressionTicks,hashTicks,writeTicks;
+        public double CompressionMs {get {lock(gate){return compressionTicks*1000.0/Stopwatch.Frequency;}}}
+        public double PayloadHashMs {get {lock(gate){return hashTicks*1000.0/Stopwatch.Frequency;}}}
+        public double StreamWriteMs {get {lock(gate){return writeTicks*1000.0/Stopwatch.Frequency;}}}
         // Length is derived from successful appends, not from an untrusted backing stream.
         private void VerifyLength() {
             if(stream.Length!=expectedLength) throw new IOException("Evidence stream length mismatch.");
@@ -81,6 +86,7 @@ namespace CentralBC.Comparator {
                     byte[] bytes=raw;
                     bool compressed=false;
                     // Small records stay plain. Only keep compression when it actually shrinks the record.
+                    long mark=Stopwatch.GetTimestamp();
                     if(compressRecords&&originalLength>=4096) {
                         using(var packed=new MemoryStream()) {
                             using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
@@ -88,16 +94,21 @@ namespace CentralBC.Comparator {
                             if(packed.Length<raw.Length) { bytes=packed.ToArray();compressed=true; }
                         }
                     }
+                    compressionTicks+=Stopwatch.GetTimestamp()-mark;
                     int length=bytes.Length;
                     if(length>maxBytes-offset) throw new IOException(String.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",
                         offset,length,maxBytes,maxBytes-offset,originalLength));
                     byte[] hash,rawHash=null;
+                    mark=Stopwatch.GetTimestamp();
                     using(var sha=SHA256.Create()) {
                         hash=sha.ComputeHash(bytes);
                         if(compressed)rawHash=sha.ComputeHash(raw);
                     }
+                    hashTicks+=Stopwatch.GetTimestamp()-mark;
+                    mark=Stopwatch.GetTimestamp();
                     stream.Position=offset;stream.Write(bytes,0,bytes.Length);
+                    writeTicks+=Stopwatch.GetTimestamp()-mark;
                     expectedLength=offset+length;logicalLength+=originalLength;
                     rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
                         Category=category,ContentKind=contentKind,PackageCondition=packageCondition,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});

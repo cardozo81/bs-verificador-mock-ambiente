@@ -25,7 +25,7 @@ function Show-BcComparisonViewer {
    <TextBlock Name="Roots" TextWrapping="Wrap" Margin="0,6"/>
    <TextBlock Name="Summary" TextWrapping="Wrap"/>
    <TextBlock Name="SessionNotice" Text="Experimental - sessão atual, sem nova leitura das fontes." Foreground="#57606a" Margin="0,4"/>
-   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Condição dos arquivos" Width="190" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Tipo de conteúdo" Width="200" Margin="6,0"/><TextBlock Text="Pesquisar caminho" VerticalAlignment="Center"/><TextBox Name="Query" AutomationProperties.Name="Pesquisar caminho" Width="220" Margin="6,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="Export" Content="Exportar ZIP"/></WrapPanel>
+   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Condição dos arquivos" Width="190" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Tipo de conteúdo" Width="200" Margin="6,0"/><TextBlock Text="Pesquisar caminho" VerticalAlignment="Center"/><TextBox Name="Query" AutomationProperties.Name="Pesquisar caminho" Width="220" Margin="6,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="Export" Content="Exportar ZIP"/><Button Name="OpenExport" Content="Abrir pasta exportada" IsEnabled="False"/></WrapPanel>
   </StackPanel>
   <TextBlock Name="Status" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,6" Foreground="#57606a"/>
   <Grid>
@@ -53,7 +53,11 @@ function Show-BcComparisonViewer {
      <TabItem Name="MembersTab" Header="ZIP" Visibility="Collapsed"><Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <DataGrid Name="Members" AutomationProperties.Name="Entradas do ZIP"><DataGrid.Columns><DataGridTextColumn Header="Entrada" Binding="{Binding path}" Width="*"/><DataGridTextColumn Header="Papel" Binding="{Binding roleLabel}" Width="110"/><DataGridTextColumn Header="Condição" Binding="{Binding conditionLabel}" Width="100"/><DataGridTextColumn Header="Bytes A" Binding="{Binding sizeA}" Width="75"/><DataGridTextColumn Header="Bytes B" Binding="{Binding sizeB}" Width="75"/></DataGrid.Columns></DataGrid>
        <TextBox Name="MemberEvidence" Grid.Row="1" AutomationProperties.Name="Evidência da entrada ZIP" IsReadOnly="True" FontFamily="Consolas" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></Grid></TabItem>
-     <TabItem Name="StructureTab" Header="Estrutura XML" Visibility="Collapsed"><TextBox Name="Structure" AutomationProperties.Name="Estrutura XML e comentários" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem><TabItem Header="Evidência JSON"><TextBox Name="Raw" AutomationProperties.Name="Evidência JSON integral" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
+     <TabItem Name="StructureTab" Header="Estrutura XML" Visibility="Collapsed"><TextBox Name="Structure" AutomationProperties.Name="Estrutura XML e comentários" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem><TabItem Name="UuidTab" Header="UUID" Visibility="Collapsed"><DockPanel>
+       <WrapPanel DockPanel.Dock="Top" Margin="0,4"><TextBlock Text="Valor, campo ou posição" VerticalAlignment="Center"/><TextBox Name="UuidQuery" Width="175" Margin="4" AutomationProperties.Name="Pesquisar UUID"/><ComboBox Name="UuidSide" Width="75" Margin="4" AutomationProperties.Name="Lado UUID"/><ComboBox Name="UuidResolution" Width="120" Margin="4" AutomationProperties.Name="Resolução candidata"/><Button Name="UuidApply" Content="Filtrar"/><Button Name="UuidPrev" Content="Anterior"/><Button Name="UuidNext" Content="Próxima"/><TextBlock Name="UuidInfo" VerticalAlignment="Center"/></WrapPanel>
+       <TextBlock DockPanel.Dock="Top" Text="Ocorrências literais candidatas; não são erros nem pareamento de arquivos." TextWrapping="Wrap" Margin="4"/>
+       <DataGrid Name="UuidRows" AutomationProperties.Name="Inventário de UUIDs" IsReadOnly="True"><DataGrid.Columns><DataGridTextColumn Header="Lado" Binding="{Binding side}" Width="48"/><DataGridTextColumn Header="Campo" Binding="{Binding name}" Width="110"/><DataGridTextColumn Header="Valor" Binding="{Binding value}" Width="*"/><DataGridTextColumn Header="Posição" Binding="{Binding position}" Width="125"/><DataGridTextColumn Header="Contexto" Binding="{Binding ownerPosition}" Width="125"/><DataGridTextColumn Header="Resolução" Binding="{Binding resolution}" Width="95"/><DataGridTextColumn Header="Declarações" Binding="{Binding declarationCount}" Width="85"/><DataGridTextColumn Header="Declaração única" Binding="{Binding uniqueDeclarationPosition}" Width="125"/></DataGrid.Columns></DataGrid>
+     </DockPanel></TabItem><TabItem Header="Evidência JSON"><TextBox Name="Raw" AutomationProperties.Name="Evidência JSON integral" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
     </TabControl>
    </DockPanel>
   </Grid>
@@ -63,11 +67,11 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
-    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.'}
+    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcPresentationLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -90,6 +94,21 @@ function Show-BcComparisonViewer {
     $controls.ContentKind.ItemsSource=@(New-BcViewerChoices @('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified'))
     $controls.Mode.ItemsSource=@('Lado a lado','Unificado')
     $controls.Category.SelectedIndex=0;$controls.ContentKind.SelectedIndex=0;$controls.Mode.SelectedIndex=0
+    $controls.UuidSide.ItemsSource=@('Both','A','B')
+    $controls.UuidResolution.ItemsSource=@('All','Unique','Missing','Ambiguous','Empty')
+    $controls.UuidSide.SelectedIndex=0;$controls.UuidResolution.SelectedIndex=0
+    function Update-BcUuidPage {
+        if($null -eq $state.package){$controls.UuidRows.ItemsSource=$null;$controls.UuidInfo.Text='';$state.uuidTotal=0;return}
+        $page=Get-BcUuidEvidencePage -Package $state.package -Query $controls.UuidQuery.Text -Side ([string]$controls.UuidSide.SelectedItem) -Resolution ([string]$controls.UuidResolution.SelectedItem) -Offset $state.uuidOffset -Limit 100
+        $state.uuidTotal=$page.total
+        $controls.UuidRows.ItemsSource=@($page.rows)
+        $controls.UuidInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
+        $controls.UuidPrev.IsEnabled=$state.uuidOffset -gt 0
+        $controls.UuidNext.IsEnabled=($state.uuidOffset+100) -lt $state.uuidTotal
+    }
+    $controls.UuidApply.Add_Click({try{$state.uuidOffset=0;Update-BcUuidPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.UuidPrev.Add_Click({try{$state.uuidOffset=[Math]::Max(0,$state.uuidOffset-100);Update-BcUuidPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.UuidNext.Add_Click({try{if($state.uuidOffset+100 -lt $state.uuidTotal){$state.uuidOffset+=100;Update-BcUuidPage}}catch{$controls.Status.Text=$_.Exception.Message}})
     function Get-BcActiveDiffIndex($section){
         if($controls.FoldContext.IsChecked){
             if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows @($section.rows))}
@@ -242,10 +261,20 @@ function Show-BcComparisonViewer {
             $controls.Export.IsEnabled=$false
             $worker=Start-BcExportWorker -Session $Session -Directory $dest
             $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...' -Owner $window
-            if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | Sessão: '+$Session.id+' | SHA-256: '+$result.sha256}
+            if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | Sessão: '+$Session.id+' | SHA-256: '+$result.sha256;$state.lastExportDirectory=[IO.Path]::GetDirectoryName($result.path);$controls.OpenExport.IsEnabled=$true}
             else{$controls.Status.Text='Exportação não concluída: '+(Get-BcPresentationLabel $result.status)+' | '+$result.diagnostic}
         }catch{$controls.Status.Text=$_.Exception.Message}
         finally{$controls.Export.IsEnabled=$true}
+    })
+    $controls.OpenExport.Add_Click({
+        if($diagnosticOnly -or -not $state.lastExportDirectory){return}
+        try{
+            $dest=Resolve-BcSelectedFolder $state.lastExportDirectory 'Pasta exportada'
+            $check=[CentralBC.Comparator.DestinationPolicy]::Observe($Session.initial.rootA,$Session.initial.rootB,$dest)
+            if($check.Status -cne 'ObservedDisjoint'){throw 'Destino não está mais validado.'}
+            $info=[Diagnostics.ProcessStartInfo]::new();$info.FileName=$dest;$info.UseShellExecute=$true
+            $opened=[Diagnostics.Process]::Start($info);if($opened){$opened.Dispose()}
+        }catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.DiffFind.Add_Click({
         try{
@@ -295,12 +324,15 @@ function Show-BcComparisonViewer {
     $controls.Files.Add_SelectionChanged({
         try{
             $row=$controls.Files.SelectedItem
+            $state.package=$null;$state.uuidOffset=0;$controls.UuidTab.Visibility='Collapsed';Update-BcUuidPage
             $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$controls.Members.ItemsSource=$null;$controls.MemberEvidence.Text='';$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
                 $view=Get-BcPresentationDetail $Session $row.Id
                 $controls.Selected.Text=$row.Path;$controls.Raw.Text=$view.json
                 $controls.Overview.Text=$view.overview.summary
                 $state.noTextDiffMessage=$view.noTextDiffMessage
+                $state.package=$view.detail.package
+                if($state.package.definitionA.inventory -or $state.package.definitionB.inventory){$controls.UuidTab.Visibility='Visible';Update-BcUuidPage}
                 if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure -or $null -ne $view.detail.package.definitionA.inventory -or $null -ne $view.detail.package.definitionB.inventory){$controls.Structure.Text=Format-BcXmlEvidence $view.detail;$controls.StructureTab.Visibility='Visible'}
                 $controls.Members.ItemsSource=@($view.overview.entries|Select-Object *,@{Name='roleLabel';Expression={Get-BcPresentationLabel $_.role}},@{Name='conditionLabel';Expression={Get-BcPresentationLabel $_.condition}})
                 if($null -ne $view.detail.package){$controls.MembersTab.Visibility='Visible'}

@@ -4,6 +4,7 @@ $runtime=Join-Path $PSScriptRoot '../runtime'
 $compilerOptions=Get-BcRuntimeCompilerOptions
 Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 . (Join-Path $runtime 'compare-package.ps1')
+. (Join-Path $runtime 'presentation.ps1')
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 function New-FixtureZip([string]$Path,[object[]]$Entries,[int]$Day=1){
     $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite)
@@ -47,7 +48,7 @@ try{
     New-FixtureZip (Join-Path $a 'definition.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' ('record 1'+[char]10+'record 2')),(Entry 'nested/inside.skye' 'one'),(Entry 'only-a.txt' 'left'))
     New-FixtureZip (Join-Path $b 'definition.zip') @((Entry 'Definition_Synthetic.xml' $xmlB),(Entry 'Editor/History.log' ('record 1'+[char]10+'record 3')),(Entry 'nested/inside.skye' 'two'),(Entry 'only-b.txt' 'right'))
     $r=Compare-Fixture 'definition.zip'
-    Assert-True ($r.status -ceq 'Partial' -and $r.packageCondition -ceq 'InternalContentDifferent') "Definition comparison: $($r.diagnostic)"
+    Assert-True ($r.status -ceq 'Partial' -and $r.memberCoverage -ceq 'VerifiedAllMembers' -and $r.packageCondition -ceq 'InternalContentDifferent') "Definition comparison: $($r.diagnostic)"
     Assert-True ($r.definitionA.status -ceq 'Recognized' -and $r.definitionA.metadata.name -ceq 'Synthetic') 'Shared reader metadata'
     Assert-True ($r.xmlStructure.status -ceq 'Different') 'Structural difference'
     Assert-True ($r.xmlStructure.xmlComments.status -ceq 'ObservedXmlNodes' -and $r.xmlStructure.xmlComments.A.Count -eq 1 -and $r.xmlStructure.xmlComments.A[0].value -ceq 'old' -and $r.xmlStructure.xmlComments.B[0].value -ceq 'new') 'Literal DOM XML comment evidence'
@@ -75,6 +76,15 @@ try{
     New-FixtureZip (Join-Path $b 'mixed-type.zip') @((Entry 'Definition_Synthetic.xml' $mixedB))
     $mixed=Compare-Fixture 'mixed-type.zip'
     Assert-True ($mixed.status -ceq 'ObservedInternalBytes' -and $mixed.xmlStructure.status -ceq 'Different' -and $mixed.definitionA.metadata.modelType -ceq 'api' -and $mixed.definitionB.metadata.modelType -ceq 'process') 'Different model types are valid, not errors'
+    $roundtrip=ConvertFrom-Json (ConvertTo-Json -InputObject $mixed -Depth 100 -Compress)
+    $nodesA=@(Get-BcDefinitionNodesFromEvidence $roundtrip A)
+    $nodesB=@(Get-BcDefinitionNodesFromEvidence $roundtrip B)
+    Assert-True ($mixed.nodeInventoryPolicy -ceq 'AWithOrdinalDeltaB' -and $nodesA.Count -eq $mixed.definitionA.inventory.nodeCount -and $nodesB.Count -eq $mixed.definitionB.inventory.nodeCount) 'Full inventories with compact B delta'
+    $direct=Get-BcDefinitionInventory (Read-BcCapturedXml ([Text.Encoding]::UTF8.GetBytes($mixedB)))
+    $expectedNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($direct,[Threading.CancellationToken]::None)
+    Assert-True ((ConvertTo-Json -InputObject $nodesB -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $expectedNodes -Depth 10 -Compress)) 'B reconstruction exact, no source reread'
+    $uuidPage=Get-BcUuidEvidencePage -Package $roundtrip -Query $uuid -Side B -Resolution Ambiguous -Limit 1
+    Assert-True ($uuidPage.total -eq 3 -and $uuidPage.rows.Count -eq 1 -and $uuidPage.rows[0].side -ceq 'B') 'UUID literal filter and page'
     $invA=$mixed.definitionA.inventory;$invB=$mixed.definitionB.inventory
     Assert-True ($invA.uuidDeclarations.Count -eq 1 -and $invA.uuidReferences.Count -eq 2 -and $invB.uuidDeclarations.Count -eq 2 -and $invB.uuidReferences.Count -eq 1) 'Independent literal UUID inventories'
     Assert-True (@($invA.uuidReferences|Where-Object {$_.resolution -ceq 'Unique' -and $_.value -ceq $uuid}).Count -eq 1 -and @($invA.uuidReferences|Where-Object {$_.resolution -ceq 'Missing'}).Count -eq 1 -and $invB.uuidReferences[0].resolution -ceq 'Ambiguous') 'Reference resolution does not guess or invalidate mixed types'

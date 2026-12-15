@@ -5,6 +5,7 @@ param([ValidateSet('Smoke','Reference','Cardinality60k','DenseDefinitions','Zip5
       [ValidateSet('RAM','TemporaryFile','Both')][string]$Storage='Both',
       [ValidateRange(1,10)][int]$Repetitions=1,
       [ValidateRange(1,8)][int]$MaxWorkers=1,
+      [ValidateRange(1,8589934592)][long]$DiskEvidenceBytes=1073741824,
       [switch]$IncludeExport)
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
@@ -29,6 +30,7 @@ $estimated=[long]2*($spec.zip*$spec.zipBytes+[long]$spec.excel*$spec.excelBytes+
 $temp=[IO.Path]::GetTempPath()
 $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp))
 $required=$estimated+$(if($Profile -cin @('Reference','Cardinality60k','DenseDefinitions','Zip563')){[long]2147483648}else{[long]67108864})
+if($Storage -cne 'RAM'){$required=[Math]::Max($required,$estimated+$DiskEvidenceBytes)}
 if($IncludeExport){$required+=[long]2147483648}
 if($drive.AvailableFreeSpace -lt $required){throw "Synthetic benchmark needs $required free bytes on its temporary drive."}
 $root=Join-Path $temp ('bc-benchmark-'+[guid]::NewGuid().ToString('N'))
@@ -38,7 +40,7 @@ function New-BenchmarkBytes([int]$Length,[int]$Seed){
     [Random]::new($Seed).NextBytes($bytes)
     return ,$bytes
 }
-function New-BenchmarkZip([string]$Path,[byte[]]$Payload,[bool]$Changed=$false){
+function New-BenchmarkZip([string]$Path,[byte[]]$Payload,[bool]$Changed=$false,[int]$Variant=0,[int]$Day=1){
     $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     $archive=$null
     try{
@@ -52,7 +54,8 @@ function New-BenchmarkZip([string]$Path,[byte[]]$Payload,[bool]$Changed=$false){
             $xml=New-Object 'System.Collections.Generic.List[string]'
             $hist=New-Object 'System.Collections.Generic.List[string]'
             $xml.Add($(if($Profile -ceq 'Zip563' -and $Changed){'<Product name="Benchmark" modelType="process" subModelType="other">'}else{'<Product name="Benchmark" modelType="api">'}));$hist.Add('<History>')
-            for($i=1;$i -le 1000;$i++){
+            $items=if($Profile -ceq 'Zip563'){@(80,250,600,1000)[$Variant%4]}else{1000}
+            for($i=1;$i -le $items;$i++){
                 $value=if($Changed -and $i%50 -eq 0){'changed'}else{'original'}
                 if($Profile -ceq 'Zip563'){
                     $id='00000000-0000-0000-0000-{0:D12}' -f $i
@@ -67,7 +70,7 @@ function New-BenchmarkZip([string]$Path,[byte[]]$Payload,[bool]$Changed=$false){
         }
         foreach($name in $entries.Keys){
             $entry=$archive.CreateEntry($name,[IO.Compression.CompressionLevel]::NoCompression)
-            $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,1,0,0,0,[TimeSpan]::Zero)
+            $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$Day,0,0,0,[TimeSpan]::Zero)
             $data=$entry.Open()
             try{$bytes=$entries[$name];$data.Write($bytes,0,$bytes.Length)}finally{$data.Dispose()}
         }
@@ -104,6 +107,21 @@ try{
     $payload[0]=$payload[0] -bxor 1
     New-BenchmarkZip $zipB $payload $true
     $payload=$null
+    $zipVariants=@()
+    if($Profile -ceq 'Zip563'){
+        for($variant=0;$variant -lt 4;$variant++){
+            $original=Join-Path $templates ('v'+$variant+'-original.zip')
+            $changedZip=Join-Path $templates ('v'+$variant+'-changed.zip')
+            $packed=Join-Path $templates ('v'+$variant+'-packaging.zip')
+            $data=New-BenchmarkBytes (@(10000,50000,100000,350000)[$variant]) (590+$variant)
+            New-BenchmarkZip $original $data $false $variant 1
+            New-BenchmarkZip $packed $data $false $variant 2
+            $data[0]=$data[0] -bxor 1
+            New-BenchmarkZip $changedZip $data $true $variant 1
+            $zipVariants+=@{original=$original;changed=$changedZip;packaging=$packed}
+        }
+        $data=$null
+    }
     $excel=Join-Path $templates 'excel.bin';$image=Join-Path $templates 'image.bin';$text=Join-Path $templates 'text.txt'
     [IO.File]::WriteAllBytes($excel,(New-BenchmarkBytes $spec.excelBytes 491))
     [IO.File]::WriteAllBytes($image,(New-BenchmarkBytes $spec.imageBytes 492))
@@ -112,14 +130,22 @@ try{
     for($i=0;$i -lt $spec.zip;$i++){
         $relative=Get-BenchmarkRelative zip $i @('zip')
         $zipPaths.Add($relative)
-        Copy-BenchmarkPair $zipA $relative
+        $source=if($Profile -ceq 'Zip563'){$zipVariants[$i%4].original}else{$zipA}
+        Copy-BenchmarkPair $source $relative
     }
     for($i=0;$i -lt $spec.excel;$i++){Copy-BenchmarkPair $excel (Get-BenchmarkRelative excel $i @('xls','xlsx'))}
     for($i=0;$i -lt $spec.text;$i++){Copy-BenchmarkPair $text (Get-BenchmarkRelative text $i @('skye','css','csv','js','txt'))}
     for($i=0;$i -lt $spec.image;$i++){Copy-BenchmarkPair $image (Get-BenchmarkRelative image $i @('png','jpg','gif','webp','avif','ico'))}
     foreach($dir in @($a,$b)){[void][IO.Directory]::CreateDirectory((Join-Path $dir 'empty'))}
+    $exclusive=0
+    if($Profile -ceq 'Zip563'){
+        foreach($dir in @($a,$b)){
+            [IO.File]::WriteAllText((Join-Path $dir ('only-'+[IO.Path]::GetFileName($dir)+'.skye')),'exclusive')
+            $exclusive++
+        }
+    }
     $physicalFiles=@(Get-ChildItem -LiteralPath $a,$b -File -Recurse -Force)
-    if($physicalFiles.Count -ne 2*$expected){throw 'Fixture file count mismatch.'}
+    if($physicalFiles.Count -ne (2*$expected+$exclusive)){throw 'Fixture file count mismatch.'}
     $physicalBytes=($physicalFiles|Measure-Object -Property Length -Sum).Sum
     $physicalFiles=$null
     $hardware=[ordered]@{os=[Environment]::OSVersion.VersionString;hostVersion=$PSVersionTable.PSVersion.ToString();architecture=$env:PROCESSOR_ARCHITECTURE;
@@ -138,21 +164,31 @@ try{
         $physical=@(Get-PhysicalDisk -ErrorAction Stop|Where-Object {$_.DeviceId -eq [string]$disk.Number})
         if($physical.Count -eq 1){$hardware.diskMediaType=[string]$physical[0].MediaType}
     }catch{}
-    Write-Host ('BC_BENCHMARK_FIXTURE '+(ConvertTo-Json -InputObject ([ordered]@{profile=$Profile;files=2*$expected;sourceBytes=$physicalBytes;hardware=$hardware}) -Depth 5 -Compress))
+    Write-Host ('BC_BENCHMARK_FIXTURE '+(ConvertTo-Json -InputObject ([ordered]@{profile=$Profile;files=(2*$expected+$exclusive);commonPairs=$expected;exclusiveFiles=$exclusive;sourceBytes=$physicalBytes;hardware=$hardware}) -Depth 5 -Compress))
     $samples=New-Object 'System.Collections.Generic.List[object]'
     foreach($percent in @(0,25,100)){
         $changed=[int][Math]::Floor($spec.zip*$percent/100)
+        $actualBytes=$physicalBytes
+        $packagingCount=0
         for($i=0;$i -lt $zipPaths.Count;$i++){
+            $original=$zipA
             $template=if($i -lt $changed){$zipB}else{$zipA}
+            if($Profile -ceq 'Zip563'){
+                $variant=$zipVariants[$i%4];$original=$variant.original
+                $template=$variant.original
+                if($i -lt $changed){
+                    if($i%5 -eq 0){$template=$variant.packaging;$packagingCount++}else{$template=$variant.changed}
+                }
+            }
             [IO.File]::Copy($template,(Join-Path $b $zipPaths[$i]),$true)
+            $actualBytes+=([IO.FileInfo]::new($template)).Length-([IO.FileInfo]::new($original)).Length
         }
-        $actualBytes=($physicalBytes+[long]$changed*(([IO.FileInfo]::new($zipB)).Length-([IO.FileInfo]::new($zipA)).Length))
         for($repeat=1;$repeat -le $Repetitions;$repeat++){
             $modes=if($Storage -ceq 'Both'){if($repeat%2 -eq 1){@('RAM','TemporaryFile')}else{@('TemporaryFile','RAM')}}else{@($Storage)}
             foreach($mode in $modes){
                 Write-Host ('BC_BENCHMARK_START profile='+$Profile+' scenario='+$percent+' mode='+$mode+' repeat='+$repeat)
                 $params=@{A=$a;B=$b;MaxWorkers=$MaxWorkers}
-                if($mode -ceq 'TemporaryFile'){$params.WorkspaceDirectory=$workspace;$params.MaxEvidenceBytes=1073741824}
+                if($mode -ceq 'TemporaryFile'){$params.WorkspaceDirectory=$workspace;$params.MaxEvidenceBytes=$DiskEvidenceBytes}
                 else{$params.MaxEvidenceBytes=268435456}
                 $process=[Diagnostics.Process]::GetCurrentProcess();$process.Refresh()
                 $cpuBefore=$process.TotalProcessorTime.TotalMilliseconds
@@ -162,7 +198,16 @@ try{
                     $timer.Stop();$elapsed=$timer.Elapsed.TotalMilliseconds
                     if($session.status -cne 'ObservedStable'){throw "Benchmark session failed: $($session.status) $($session.diagnostic)"}
                     if([int]$session.counts['Different'] -ne $changed -or [int]$session.counts['Equal'] -ne $expected-$changed -or
-                       $session.final.revalidatedFiles -ne 2*$expected){throw 'Benchmark evidence does not match deterministic expected result.'}
+                       $session.final.revalidatedFiles -ne (2*$expected+$exclusive)){throw 'Benchmark evidence does not match deterministic expected result.'}
+                    if($Profile -ceq 'Zip563'){
+                        if($session.counts['OnlyA'] -ne 1 -or $session.counts['OnlyB'] -ne 1){throw 'Exclusive fixture mismatch.'}
+                        $packagingObserved=0
+                        for($offset=0;$offset -lt $changed;$offset+=100){
+                            $packagePage=Get-BcPresentationPage $session -Category Different -Offset $offset -Limit 100
+                            foreach($entry in $packagePage.rows){if($entry.PackageCondition -ceq 'PackagingOnly'){$packagingObserved++}}
+                        }
+                        if($packagingObserved -ne $packagingCount){throw 'Packaging-only fixture mismatch.'}
+                    }
                     $process.Refresh();$cpu=$process.TotalProcessorTime.TotalMilliseconds-$cpuBefore
                     $working=$process.WorkingSet64;$peak=$process.PeakWorkingSet64
                     $timer.Restart();$page=Get-BcPresentationPage $session -Category Different -Limit 100;$timer.Stop();$filter=$timer.Elapsed.TotalMilliseconds
@@ -183,7 +228,7 @@ try{
                     }
                     $sample=[pscustomobject]@{profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
                         expectedEqual=$expected-$changed;observedEqual=[int]$session.counts['Equal'];observedDifferent=[int]$session.counts['Different'];revalidatedFiles=$session.final.revalidatedFiles;
-                        files=$expected*2;sourceBytes=$actualBytes;elapsedMs=$elapsed;maxWorkersRequested=$MaxWorkers;initialWorkerLimit=$session.initial.initialWorkerLimit;peakInFlight=$session.final.timings.peakInFlight;pairsPerMinute=($expected*60000/[Math]::Max(1,$elapsed));stageTimings=$session.final.timings;cpuMs=$cpu;
+                        files=($expected*2+$exclusive);exclusiveFiles=$exclusive;packagingOnlyPairs=$packagingCount;sourceBytes=$actualBytes;elapsedMs=$elapsed;maxWorkersRequested=$MaxWorkers;initialWorkerLimit=$session.initial.initialWorkerLimit;peakInFlight=$session.final.timings.peakInFlight;peakActiveWorkers=$session.final.timings.peakActiveWorkers;pairsPerMinute=($expected*60000/[Math]::Max(1,$elapsed));stageTimings=$session.final.timings;cpuMs=$cpu;
                         processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;logicalPayloadBytes=$session.logicalPayloadBytes;storageRatio=$($session.payloadBytes/[Math]::Max(1,$session.logicalPayloadBytes));
                         filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;exportMs=$exportMs;exportBytes=$exportBytes}
                     $samples.Add($sample)
@@ -249,7 +294,7 @@ try{
     }finally{if($navigationSession -and $navigationSession.store){$navigationSession.store.Dispose()}}
     [pscustomobject]@{profile=$Profile;synthetic=$true;startupMs=$startup.Elapsed.TotalMilliseconds;hardware=$hardware;moderateTextProjection=$navigation;
         specification=$spec;samples=$samples.ToArray();aggregates=$aggregates;
-        limitations='Synthetic byte fixtures are not codec/Office validation. Process peak is cumulative, not isolated per run; OS cache uncontrolled. Storage/presentation and moderate-text navigation timings do not measure interactive WPF; process startup measurement includes runtime preparation, not rendering. No SQLite candidate measured. Smoke and Cardinality60k are not reference homologation. Cardinality60k has small files and 30000 common pairs; DenseDefinitions has 100 ZIP pairs with 1000 XML items and history records per side. Zip563 has exactly 563 common ZIP pairs, dense synthetic XML, UUID fields and histories; changed template has a different modelType. This is a two-template synthetic load, not a distribution of production ZIP sizes. Physical and logical evidence bytes are reported separately.'}
+        limitations='Synthetic byte fixtures are not codec/Office validation. Process peak is cumulative, not isolated per run; OS cache uncontrolled. Storage/presentation and moderate-text navigation timings do not measure interactive WPF; process startup measurement includes runtime preparation, not rendering. No SQLite candidate measured. Smoke and Cardinality60k are not reference homologation. Cardinality60k has small files and 30000 common pairs; DenseDefinitions has 100 ZIP pairs with 1000 XML items and history records per side. Zip563 has 563 common ZIP pairs and two exclusive files; four synthetic size/density variants, UUID fields, histories, mixed model types, and packaging-only differences. Not a measured production distribution. Physical and logical evidence bytes are reported separately.'}
 }finally{
     if($session -and $session.store){$session.store.Dispose()}
     if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}

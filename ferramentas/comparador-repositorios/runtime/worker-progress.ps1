@@ -75,3 +75,19 @@ function Show-BcWorkerProgress {
     if($state.error){throw $state.error}
     $state.result
 }
+
+# Deliberate copy action only; no clipboard polling or automatic transmission.
+function Show-BcFailureDiagnostic {
+    param([string]$Text)
+    $window=[Windows.Window]::new();$window.Title='Comparação não concluída';$window.Width=800;$window.Height=520
+    $window.MinWidth=500;$window.MinHeight=300;$window.WindowStartupLocation='CenterScreen'
+    $panel=[Windows.Controls.DockPanel]::new();$panel.Margin=[Windows.Thickness]::new(16)
+    $buttons=[Windows.Controls.StackPanel]::new();$buttons.Orientation='Horizontal';$buttons.HorizontalAlignment='Right'
+    [Windows.Controls.DockPanel]::SetDock($buttons,'Bottom')
+    $copy=[Windows.Controls.Button]::new();$copy.Content='Copiar diagnóstico retido';$copy.Padding=[Windows.Thickness]::new(10,5,10,5)
+    $close=[Windows.Controls.Button]::new();$close.Content='Fechar';$close.Margin=[Windows.Thickness]::new(8,0,0,0);$close.IsCancel=$true
+    $box=[Windows.Controls.TextBox]::new();$box.IsReadOnly=$true;$box.Text=$Text;$box.TextWrapping='Wrap';$box.VerticalScrollBarVisibility='Auto'
+    $copy.Add_Click({try{[Windows.Clipboard]::SetText($Text);$copy.Content='Copiado'}catch{$copy.Content='Falha ao copiar; tente novamente'}})
+    [void]$buttons.Children.Add($copy);[void]$buttons.Children.Add($close);[void]$panel.Children.Add($buttons);[void]$panel.Children.Add($box);$window.Content=$panel
+    [void]$window.ShowDialog()
+}

@@ -2,7 +2,20 @@
 // A failed observation permits only one worker; this is not a RAM guarantee.
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
 namespace CentralBC.Comparator {
+    // Scope is one observation. Count executing plan-item bodies, not queued tasks.
+    public sealed class WorkerActivity {
+        private int active,peak;
+        public int Active {get{return Volatile.Read(ref active);}}
+        public int Peak {get{return Volatile.Read(ref peak);}}
+        public void Enter(){
+            int n=Interlocked.Increment(ref active);
+            int old;
+            do{old=Peak;if(n<=old)return;}while(Interlocked.CompareExchange(ref peak,n,old)!=old);
+        }
+        public void Exit(){Interlocked.Decrement(ref active);}
+    }
     public static class WorkerCapacity {
         [StructLayout(LayoutKind.Sequential)]
         private struct MemoryStatus {

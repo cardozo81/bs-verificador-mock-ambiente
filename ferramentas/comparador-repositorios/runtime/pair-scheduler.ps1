@@ -1,18 +1,19 @@
 # Only the observation coordinator owns the pool and the ordered bounded queue.
 # Workers receive trusted functions, immutable inventory/plan inputs and the token.
 function Start-BcPlanItemTask {
-    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token)
+    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token,$Activity)
     $ps=[PowerShell]::Create()
     try{
         $ps.RunspacePool=$Pool
         $command=@'
-param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token)
+param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity)
 $ErrorActionPreference='Stop'
 if(-not (Test-Path Function:\Get-BcPlanItemObservation)){. $engine}
-Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token
+$activity.Enter()
+try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token}finally{$activity.Exit()}
 '@
         [void]$ps.AddScript($command,$false)
-        foreach($arg in @($Engine,$A,$B,$Item,$MaxCaptureBytes,$MaxLines,$MaxCells,$Token)){[void]$ps.AddArgument($arg)}
+        foreach($arg in @($Engine,$A,$B,$Item,$MaxCaptureBytes,$MaxLines,$MaxCells,$Token,$Activity)){[void]$ps.AddArgument($arg)}
         $async=$ps.BeginInvoke()
         [pscustomobject]@{powerShell=$ps;async=$async}
     }catch{$ps.Dispose();throw}

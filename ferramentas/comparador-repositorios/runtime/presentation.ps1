@@ -112,12 +112,65 @@ function Get-BcDiffPresentationPage {
     [pscustomobject]@{total=$Rows.Count;offset=$Offset;limit=$Limit;rows=$page}
 }
 # Presentation only: binary identity and internal member identity are distinct.
+# Reconstruct the B inventory only from verified positional evidence, never from a source.
+function Get-BcDefinitionNodesFromEvidence {
+    param($Package,[ValidateSet('A','B')][string]$Side)
+    if($null -eq $Package){return}
+    $definition=$Package.('definition'+$Side)
+    if($null -eq $definition.inventory -or $definition.inventory.status -cne 'ObservedLiteralInventory'){return}
+    if($Side -ceq 'A' -or $Package.nodeInventoryPolicy -cne 'AWithOrdinalDeltaB'){
+        foreach($node in @($definition.independentNodes|Where-Object {$null -ne $_})){$node}
+        return
+    }
+    $map=[System.Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach($record in @($Package.definitionA.independentNodes|Where-Object {$null -ne $_})){$map.Add($record.position,$record.node)}
+    foreach($delta in @($Package.xmlStructure.differences|Where-Object {$null -ne $_})){
+        if($null -eq $delta.B){[void]$map.Remove($delta.position)}else{$map[$delta.position]=$delta.B}
+    }
+    if($map.Count -ne $definition.inventory.nodeCount){throw 'Inventário B não corresponde à contagem observada.'}
+    [string[]]$keys=@($map.Keys);[Array]::Sort($keys,[StringComparer]::Ordinal)
+    foreach($key in $keys){[pscustomobject]@{position=$key;node=$map[$key]}}
+}
+# Search only captured literal UUID occurrences; not a semantic resolver.
+function Get-BcUuidEvidencePage {
+    param($Package,[string]$Query='',[ValidateSet('Both','A','B')][string]$Side='Both',
+          [ValidateSet('All','Unique','Missing','Ambiguous','Empty')][string]$Resolution='All',
+          [ValidateRange(0,200000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    $rows=New-Object 'System.Collections.Generic.List[object]'
+    $total=0
+    foreach($current in @('A','B')){
+        if($Side -cne 'Both' -and $Side -cne $current){continue}
+        $inv=$Package.('definition'+$current).inventory
+        if($null -eq $inv){continue}
+        foreach($kind in @('uuidDeclarations','uuidReferences')){
+            foreach($item in @($inv.$kind)){
+                if($null -eq $item){continue}
+                if($Resolution -cne 'All' -and $item.resolution -cne $Resolution){continue}
+                if($Query){
+                    $match=$false
+                    foreach($field in @($item.value,$item.name,$item.position,$item.ownerPosition,$item.uniqueDeclarationPosition)){
+                        if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
+                    }
+                    if(-not $match){continue}
+                }
+                if($total -ge $Offset -and $rows.Count -lt $Limit){
+                    $rows.Add([pscustomobject]@{side=$current;kind=$item.kind;name=$item.name;value=$item.value;position=$item.position;ownerPosition=$item.ownerPosition;resolution=$item.resolution;declarationCount=$item.declarationCount;uniqueDeclarationPosition=$item.uniqueDeclarationPosition})
+                }
+                $total++
+            }
+        }
+    }
+    [pscustomobject]@{total=$total;offset=$Offset;rows=$rows.ToArray()}
+}
 function Get-BcNoTextDiffMessage {
     param($Detail)
     if($null -eq $Detail){return 'Selecione um arquivo para consultar a evidência.'}
     if($Detail.package){
-        if($Detail.package.status -cne 'ObservedInternalBytes'){
+        if($Detail.package.memberCoverage -cne 'VerifiedAllMembers' -and $Detail.package.status -cne 'ObservedInternalBytes'){
             return 'Análise interna incompleta. Consulte Resumo e ZIP para as evidências e limitações; ausência de diff não prova igualdade.'
+        }
+        if($Detail.package.packageCondition -ceq 'PackagingOnly' -and $Detail.package.status -ceq 'Partial'){
+            return 'Entradas internas verificadas iguais, mas a análise complementar está incompleta. Consulte Resumo e os diagnósticos; não equivale a uma comparação integral.'
         }
         if($Detail.package.packageCondition -ceq 'PackagingOnly'){
             return 'Somente empacotamento: os ZIPs têm SHA-256 externos distintos, mas as entradas internas verificadas têm os mesmos caminhos, tamanhos e SHA-256. Não há diff textual. O tamanho externo igual não significa bytes idênticos. A causa exata da diferença de empacotamento não foi identificada.'
@@ -126,7 +179,10 @@ function Get-BcNoTextDiffMessage {
             return 'Há diferenças nas entradas internas, mas não há linhas de diff textual disponíveis. Consulte ZIP para arquivos exclusivos, binários ou demais evidências, e Estrutura XML quando disponível.'
         }
     }
-    if($Detail.file.BinaryStatus -ceq 'Equal'){return 'Arquivos com SHA-256 e tamanho iguais. Não há diferença binária observada.'}
+    if($Detail.file.BinaryStatus -ceq 'Equal'){
+        if($Detail.file.ContentKind -ceq 'Zip'){return 'ZIPs com SHA-256 e tamanho iguais. A inspeção interna não foi repetida; não há diferença binária observada.'}
+        return 'Arquivos com SHA-256 e tamanho iguais. Não há diferença binária observada.'
+    }
     if($Detail.file.BinaryStatus -ceq 'Different'){
         return 'Diferença binária observada. Não há linhas de diff textual disponíveis; consulte Resumo e, quando disponível, Estrutura XML.'
     }
@@ -215,6 +271,7 @@ function Get-BcEvidenceOverview {
     if($null -ne $Detail.package){
         $package=$Detail.package
         $lines.Add('ZIP: '+(Get-BcPresentationLabel $package.packageCondition)+' | '+$package.status)
+        $lines.Add('Cobertura dos membros: '+$package.memberCoverage)
         if($package.packageCondition -ceq 'PackagingOnly' -and $package.status -ceq 'ObservedInternalBytes'){
             $lines.Add((Get-BcNoTextDiffMessage $Detail))
         }
@@ -238,7 +295,8 @@ function Get-BcEvidenceOverview {
         foreach($kind in @('Equal','Different','OnlyA','OnlyB')){
             $lines.Add('Entradas internas - '+(Get-BcPresentationLabel $kind)+': '+@($entries|Where-Object {$_.condition -ceq $kind}).Count)
         }
-        if($package.status -cne 'ObservedInternalBytes'){$lines.Add('Contagens internas são observadas, não comprovam cobertura completa.')}
+        if($package.memberCoverage -cne 'VerifiedAllMembers' -and $package.status -cne 'ObservedInternalBytes'){$lines.Add('Contagens internas são observadas, não comprovam cobertura completa.')}
+        elseif($package.status -ceq 'Partial'){$lines.Add('Membros verificados integralmente; análise complementar incompleta.')}
         $lines.Add('Conflitos arquivo/diretório internos: '+@($package.pathConflicts|Where-Object {$null -ne $_}).Count)
         foreach($conflict in @($package.pathConflicts|Where-Object {$null -ne $_}|Select-Object -First 20)){
             $lines.Add($conflict.path+' | A: '+$conflict.kindA+' | B: '+$conflict.kindB)
@@ -468,6 +526,9 @@ function Format-BcXmlEvidence {
                     $lines.Add($item.position+' | '+$item.name+' | '+$item.value+' | '+$item.resolution+' ('+$item.declarationCount+')')
                 }
                 if($items.Count -gt 100){$lines.Add('Resumo dos primeiros 100; JSON contém todas as ocorrências capturadas.')}
+            }
+            if($side -ceq 'B' -and $Detail.package.nodeInventoryPolicy -ceq 'AWithOrdinalDeltaB'){
+                $lines.Add('Inventário B integral reconstruível a partir dos nós A e diferenças posicionais verificadas; JSON contém a representação sem duplicação.')
             }
             if($null -ne $definition.independentNodes){
                 $nodes=@($definition.independentNodes)

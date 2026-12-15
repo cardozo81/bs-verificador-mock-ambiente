@@ -49,11 +49,11 @@ try{
                 [void]$diagnostic.AppendLine(('Evidências: {0}/{1:N1} MiB ({2})' -f $used,($failure.maxEvidenceBytes/1MB),$failure.storageMode))
             }
             [void]$diagnostic.AppendLine('Pares com análise incompleta: '+$failure.incompleteCount)
-            foreach($item in @($failure.incompleteDiagnostics|Select-Object -First 10)){
+            foreach($item in @($failure.incompleteDiagnostics|Where-Object {$null -ne $_})){
                 [void]$diagnostic.AppendLine($item.path+' | '+$item.condition+' | '+$item.diagnostic)
             }
-            if($failure.incompleteCount -gt 10){[void]$diagnostic.AppendLine('Exibidos somente os 10 primeiros diagnósticos; resultado não publicado.')}
-            [void][Windows.MessageBox]::Show($diagnostic.ToString(),'Comparação não concluída')
+            if($failure.diagnosticsTruncated){[void]$diagnostic.AppendLine('Diagnóstico limitado aos primeiros 100 registros retidos; resultado não publicado.')}
+            Show-BcFailureDiagnostic -Text $diagnostic.ToString()
             if($controller.current -and [Windows.MessageBox]::Show('Consultar resultado anterior? Ele não representa a nova tentativa.','Resultado anterior','YesNo','Question') -eq [Windows.MessageBoxResult]::Yes){
                 Show-BcComparisonViewer $controller.current
             }

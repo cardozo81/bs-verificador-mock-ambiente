@@ -2,8 +2,8 @@
 # No persistence, progress UI, source mutation or cross-pair caching.
 . (Join-Path $PSScriptRoot 'compare-package.ps1')
 function New-BcPairStageTimings {
-    return [ordered]@{captureAndShaMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
-        zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
+    return [ordered]@{captureAndShaMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
+        zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
         definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0}
 }
 function Get-BcPlanItemObservation {
@@ -20,6 +20,9 @@ function Get-BcPlanItemObservation {
         $mark=$clock.Elapsed.TotalMilliseconds
         $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
         $stageTimings['captureAndShaMs']+=$clock.Elapsed.TotalMilliseconds-$mark
+        foreach($read in @($captured.Left,$captured.Right)){
+            $stageTimings['sourceStreamReadMs']+=$read.StreamReadMs;$stageTimings['sourceShaMs']+=$read.ShaMs;$stageTimings['sourceCaptureCopyMs']+=$read.CaptureCopyMs
+        }
         if($CancellationToken.IsCancellationRequested){return}
         $mark=$clock.Elapsed.TotalMilliseconds
         try{
@@ -57,6 +60,7 @@ function Get-BcPlanItemObservation {
             $mark=$clock.Elapsed.TotalMilliseconds
             $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),0,$false,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
             $stageTimings['exclusiveReadAndShaMs']+=$clock.Elapsed.TotalMilliseconds-$mark
+            $stageTimings['sourceStreamReadMs']+=$read.StreamReadMs;$stageTimings['sourceShaMs']+=$read.ShaMs
             if($CancellationToken.IsCancellationRequested){return}
             $ok=$read.Status -ceq 'Observed' -and [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($entry,$read.ObservedMetadata)
             $exclusive=[pscustomobject]@{side=$side;path=$entry.RelativePath;contentKind=[CentralBC.Comparator.ContentPolicy]::Kind($entry.RelativePath);status=$(if($ok){'Observed'}else{'Inconclusive'});sha256=$(if($ok){$read.Sha256});size=$(if($ok){$read.Size});diagnostic=$(if(-not $ok){'Exclusive file not stable: '+$read.Diagnostic})}

@@ -76,7 +76,7 @@ function Import-BcVerifiedComparatorRuntime {
     if($bytes.LongLength -ne $manifest.size){throw 'Pinned runtime assembly length mismatch.'}
     # Load exactly the verified bytes, not a subsequently reopened path.
     $assembly=[Reflection.Assembly]::Load($bytes)
-    foreach($typeName in @('ExactText','IndexedEvidenceStore','TemporaryWorkspace','Discovery','PairCoordinator','ZipIntegrity','XmlStructuralObservation','WorkerCapacity','RehashBatch')){
+    foreach($typeName in @('ExactText','IndexedEvidenceStore','TemporaryWorkspace','Discovery','PairCoordinator','ZipIntegrity','XmlStructuralObservation','WorkerCapacity','WorkerActivity','RehashBatch')){
         if($null -eq $assembly.GetType('CentralBC.Comparator.'+$typeName,$false,$false)){throw 'Required runtime type missing.'}
     }
     $probe=[CentralBC.Comparator.ExactText]::Compare('left','right',10,1000)

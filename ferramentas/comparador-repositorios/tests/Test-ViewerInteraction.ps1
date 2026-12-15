@@ -130,6 +130,9 @@ try{
             $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
             $entry=$zip.CreateEntry('same.txt');$entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$day,0,0,0,[TimeSpan]::Zero)
             $data=$entry.Open();try{$data.WriteByte(65)}finally{$data.Dispose()}
+            $entry=$zip.CreateEntry('Definition_Uuid.xml');$entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$day,0,0,0,[TimeSpan]::Zero)
+            $xml=[Text.Encoding]::UTF8.GetBytes('<Product name="Fixture" modelType="api"><UUID>literal</UUID><TargetUUID>literal</TargetUUID><TargetUUID>external</TargetUUID></Product>')
+            $data=$entry.Open();try{$data.Write($xml,0,$xml.Length)}finally{$data.Dispose()}
         }finally{if($zip){$zip.Dispose()}else{$stream.Dispose()}}
         [IO.File]::Delete((Join-Path $dir 'invalid.skye'))
     }
@@ -144,6 +147,10 @@ try{
             Assert-True ($row.SizeA -eq $row.SizeB -and $row.Category -ceq 'Different' -and $row.PackageCondition -ceq 'PackagingOnly') 'Binary difference and packaging distinction'
             $controls.Files.SelectedItem=$row
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
+            Assert-True ($controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
+            $controls.UuidSide.SelectedItem='B';$controls.UuidResolution.SelectedItem='Missing';$controls.UuidQuery.Text='external'
+            $controls.UuidApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.UuidRows.Items.Count -eq 1 -and $controls.UuidRows.Items[0].side -ceq 'B' -and $controls.UuidRows.Items[0].value -ceq 'external') 'UUID filter event uses captured literal evidence'
         }
     }finally{if($zipSession.store){$zipSession.store.Dispose()}}
     Write-Host 'PASS WPF localized labels, filter keys, selection, mode, search, navigation and context; no visual homologation'

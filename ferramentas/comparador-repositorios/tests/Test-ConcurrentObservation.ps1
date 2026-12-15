@@ -38,7 +38,10 @@ try{
         Assert-True ($serial.store.Read($id) -ceq $parallel.store.Read($id)) "Exact ordinal evidence differs at record $id"
     }
     Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.initialWorkerLimit) 'Bounded queue'
-    if($parallel.final.timings.peakInFlight -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}
+    Assert-True ($parallel.final.timings.peakActiveWorkers -ge 1 -and $parallel.final.timings.peakActiveWorkers -le $parallel.final.timings.peakInFlight -and $serial.final.timings.peakActiveWorkers -eq 1) 'Actual executing worker bound'
+    Assert-True ($parallel.final.timings.observedSourceBytes -eq $serial.final.timings.observedSourceBytes -and $parallel.final.timings.revalidatedSourceBytes -eq $parallel.final.timings.observedSourceBytes) 'Observed source bytes and rehash scope'
+    Write-Host "PEAK EXECUTING WORKERS: $($parallel.final.timings.peakActiveWorkers)"
+    if($parallel.final.timings.peakActiveWorkers -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}
     else{Write-Host "ACTUAL IN-FLIGHT WORK: $($parallel.final.timings.peakInFlight)"}
     Assert-True ($parallel.final.timings.rehashWorkerLimit -ge 1 -and $parallel.final.timings.rehashWorkerLimit -le 4 -and $serial.final.timings.rehashWorkerLimit -eq 1) 'Native bounded rehash admission'
     $inv=[CentralBC.Comparator.Discovery]::Inventory($a,100)

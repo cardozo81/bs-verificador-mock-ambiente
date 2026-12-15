@@ -53,6 +53,8 @@ function Invoke-BcRepositoryObservation {
     $stageTimings=New-BcPairStageTimings
     $pool=$null;$linked=$null;$peakInFlight=0;$next=0
     $pending=New-Object 'System.Collections.Generic.Queue[object]'
+    $activity=[CentralBC.Comparator.WorkerActivity]::new()
+    [long]$observedBytes=0
     try{
         if($workerLimit -gt 1){
             $linked=[Threading.CancellationTokenSource]::CreateLinkedTokenSource($CancellationToken,[Threading.CancellationToken]::None)
@@ -66,7 +68,7 @@ function Invoke-BcRepositoryObservation {
                 # in order if memory pressure reduces the permitted queue.
                 $limit=[Math]::Min($workerLimit,[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,$MaxCaptureBytes))
                 while($next -lt $plan.Length -and $pending.Count -lt $limit -and -not $CancellationToken.IsCancellationRequested){
-                    $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token
+                    $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity
                     $pending.Enqueue($task);$next++
                     $peakInFlight=[Math]::Max($peakInFlight,$pending.Count)
                 }
@@ -77,11 +79,12 @@ function Invoke-BcRepositoryObservation {
                 foreach($key in $result.stageTimings.Keys){$stageTimings[$key]+=$result.stageTimings[$key]}
             }else{
                 $peakInFlight=1
-                $result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings
+                $activity.Enter()
+                try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings}finally{$activity.Exit()}
                 if($CancellationToken.IsCancellationRequested){break}
             }
             if($null -eq $result -or $null -eq $result.pair){throw 'Missing observation for planned item.'}
-            foreach($entry in $result.observed){$observed.Add($entry)}
+            foreach($entry in $result.observed){$observed.Add($entry);$observedBytes+=[long]$entry.metadata.Size}
             $pairedObserved+=$result.pairedObserved;$exclusiveObserved+=$result.exclusiveObserved
             $conflictObserved+=$result.conflictObserved;$inconclusive+=$result.inconclusive
             $result.pair
@@ -92,7 +95,7 @@ function Invoke-BcRepositoryObservation {
                 $eta=[TimeSpan]::FromMinutes(($plan.Length-$processed)/[Math]::Max(0.001,$rate))
                 $activeLimit=if($pool){$limit}else{1}
                 $inFlight=$pending.Count
-                Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status ('{0}/{1} itens | {2:N1}/min | estimativa restante {3} | em voo {4} (limite {5})' -f $processed,$plan.Length,$rate,$eta.ToString('hh\:mm\:ss'),$inFlight,$activeLimit) -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
+                Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status ('{0}/{1} itens | {2:N1}/min | estimativa restante {3} | fila {4} (limite {5}) | ativos {6} | {7:N1} MiB observados' -f $processed,$plan.Length,$rate,$eta.ToString('hh\:mm\:ss'),$inFlight,$activeLimit,$activity.Active,($observedBytes/1MB)) -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
                 $lastProgressMs=$clock.ElapsedMilliseconds
             }
         }
@@ -115,6 +118,7 @@ function Invoke-BcRepositoryObservation {
     $contentChanges=New-Object 'System.Collections.Generic.List[object]'
     $checked=0;$lastProgressMs=-1000
     $rehashWorkerLimit=1
+    [long]$revalidatedBytes=0
     # Batches preserve ordinal diagnostics, limit outstanding native work and
     # check cancellation/available RAM before every new batch.
     for($offset=0;$offset -lt $observed.Count;$offset+=128){
@@ -132,10 +136,11 @@ function Invoke-BcRepositoryObservation {
         if($CancellationToken.IsCancellationRequested){break}
         foreach($change in $changes){if($null -ne $change){$contentChanges.Add($change)}}
         $checked+=$size
+        foreach($request in $batch){$revalidatedBytes+=[long]$request.Metadata.Size}
         if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250 -or $checked -eq $observed.Count)){
             $rate=$checked*60000/[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$comparisonEnd)
             $eta=[TimeSpan]::FromMinutes(($observed.Count-$checked)/[Math]::Max(0.001,$rate))
-            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa restante {3} | limite {4}' -f $checked,$observed.Count,$rate,$eta.ToString('hh\:mm\:ss'),$limit) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
+            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa restante {3} | limite {4} | {5:N1} MiB revalidados' -f $checked,$observed.Count,$rate,$eta.ToString('hh\:mm\:ss'),$limit,($revalidatedBytes/1MB)) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
             $lastProgressMs=$clock.ElapsedMilliseconds
         }
     }
@@ -156,7 +161,7 @@ function Invoke-BcRepositoryObservation {
         contractVersion=1;event='Final';status=$status;publishable=$false
         revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedConflictFiles=$conflictObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
-        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
+        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;peakActiveWorkers=$activity.Peak;observedSourceBytes=$observedBytes;revalidatedSourceBytes=$revalidatedBytes;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
         limitation='Experimental observation only. Final observed-file hashes and inventory metadata are separate observations, not an atomic snapshot.'
     }
 }

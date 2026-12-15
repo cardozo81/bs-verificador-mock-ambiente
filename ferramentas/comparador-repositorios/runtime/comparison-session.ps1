@@ -134,6 +134,9 @@ function New-BcComparisonSession {
         if($state.final.timings){
             $state.final.timings|Add-Member -NotePropertyName serializationMs -NotePropertyValue $state.serializationMs
             $state.final.timings|Add-Member -NotePropertyName storeAppendIncludingCompressionMs -NotePropertyValue $state.storeAppendMs
+            $state.final.timings|Add-Member -NotePropertyName storeCompressionMs -NotePropertyValue $store.CompressionMs
+            $state.final.timings|Add-Member -NotePropertyName storePayloadHashMs -NotePropertyValue $store.PayloadHashMs
+            $state.final.timings|Add-Member -NotePropertyName storeStreamWriteMs -NotePropertyValue $store.StreamWriteMs
         }
         # Optional diagnostic view only after complete inventory revalidation.
         # Never retain unstable, cancelled or coverage-incomplete attempts.

@@ -4,6 +4,7 @@ using System.IO;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Diagnostics;
 
 namespace CentralBC.Comparator {
     public sealed class InventoryEntry {
@@ -35,6 +36,9 @@ namespace CentralBC.Comparator {
         public byte[] Bytes { get; internal set; }
         public string CaptureStatus { get; internal set; }
         public InventoryEntry ObservedMetadata { get; internal set; }
+        public double StreamReadMs {get;internal set;}
+        public double ShaMs {get;internal set;}
+        public double CaptureCopyMs {get;internal set;}
     }
     public static class ReadOnlyFiles {
         // Conservative local drive policy for the prototype. UNC, device, ADS,
@@ -100,21 +104,31 @@ namespace CentralBC.Comparator {
                     {
                         byte[] captured=keep?new byte[(int)before.Size.Value]:null;
                         byte[] buffer=new byte[65536];
-                        long total=0; int count;
-                        while((count=file.Read(buffer,0,buffer.Length))>0) {
+                        long total=0,readTicks=0,shaTicks=0,copyTicks=0; int count;
+                        while(true) {
+                            long mark=Stopwatch.GetTimestamp();
+                            count=file.Read(buffer,0,buffer.Length);
+                            readTicks+=Stopwatch.GetTimestamp()-mark;
+                            if(count<=0)break;
                             token.ThrowIfCancellationRequested();
                             total+=count;
                             if(total>before.Size.Value) throw new IOException("File grew during reading.");
+                            mark=Stopwatch.GetTimestamp();
                             sha.TransformBlock(buffer,0,count,buffer,0);
-                            if(keep) Buffer.BlockCopy(buffer,0,captured,(int)(total-count),count);
+                            shaTicks+=Stopwatch.GetTimestamp()-mark;
+                            if(keep){mark=Stopwatch.GetTimestamp();Buffer.BlockCopy(buffer,0,captured,(int)(total-count),count);copyTicks+=Stopwatch.GetTimestamp()-mark;}
                         }
                         token.ThrowIfCancellationRequested();
+                        long finalMark=Stopwatch.GetTimestamp();
                         sha.TransformFinalBlock(new byte[0],0,0);
+                        string digest=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant();
+                        shaTicks+=Stopwatch.GetTimestamp()-finalMark;
+                        double ms=1000.0/Stopwatch.Frequency;
                         InventoryEntry after=lease.Metadata("",false);
                         if(total!=before.Size.Value || file.Length!=total || !ConsistencyComparison.SameMetadata(before,after))
                             throw new IOException("File changed during reading.");
                         return new FileEvidence{Status="Observed",Size=total,
-                            Sha256=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant(),
+                            Sha256=digest,StreamReadMs=readTicks*ms,ShaMs=shaTicks*ms,CaptureCopyMs=copyTicks*ms,
                             Bytes=captured,
                             CaptureStatus=keep?"Captured":capture?"LimitExceeded":"NotRequested", ObservedMetadata=after};
                     }
