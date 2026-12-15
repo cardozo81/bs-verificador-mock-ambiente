@@ -1,7 +1,12 @@
 ﻿# Experimental standalone graphical launcher. Trusted local preparation precedes
 # selection of A/B; no external dependencies, downloads, or automatic exports.
 [CmdletBinding()]
-param([string]$RuntimeManifest,[string]$ExpectedManifestSha256)
+param([string]$RuntimeManifest,[string]$ExpectedManifestSha256,
+    [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes,
+    [ValidateRange(1,1000000)][int]$MaxEntries=100000,
+    [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
+    [ValidateRange(1,1000000)][int]$MaxLines=100000,
+    [ValidateRange(1,16000000)][long]$MaxCells=4000000)
 $ErrorActionPreference='Stop'
 if([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT -or
    [Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'Use Windows PowerShell 5.1 ou PowerShell 7 em STA.'}
@@ -32,9 +37,10 @@ try{
         if(-not $a){break}
         $b=Select-BcFolder 'Selecione o repositório B (depois). Somente leitura.'
         if(-not $b){break}
-        $choice=[Windows.MessageBox]::Show('Usar arquivo temporário em diretório separado? Sim: selecionar workspace. Não: RAM com limite de 64 MiB.','Armazenamento experimental','YesNoCancel','Question')
+        $choice=[Windows.MessageBox]::Show('Usar arquivo temporário em diretório separado? Sim: selecionar workspace (padrão 1 GiB). Não: RAM (padrão 64 MiB). Limites explícitos do comando prevalecem.','Armazenamento experimental','YesNoCancel','Question')
         if($choice -eq [Windows.MessageBoxResult]::Cancel){break}
-        $params=@{Controller=$controller;A=$a;B=$b}
+        $params=@{Controller=$controller;A=$a;B=$b;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;RetainDiagnosticPartial=$true}
+        if($PSBoundParameters.ContainsKey('MaxEvidenceBytes')){$params.MaxEvidenceBytes=$MaxEvidenceBytes}
         if($choice -eq [Windows.MessageBoxResult]::Yes){
             $dest=Select-BcFolder 'Selecione um diretório existente fora de A e B para o workspace.'
             if(-not $dest){break};$params.WorkspaceDirectory=$dest
@@ -43,6 +49,10 @@ try{
         if($attempt.replaced){
             Show-BcComparisonViewer $controller.current
         }else{
+            if($attempt.diagnosticReady){
+                try{Show-BcComparisonViewer $controller.diagnosticSession}
+                finally{Close-BcDiagnosticComparison $controller}
+            }
             $failure=$attempt.attempt
             $diagnostic=[Text.StringBuilder]::new()
             [void]$diagnostic.AppendLine('Tentativa: '+$failure.status)

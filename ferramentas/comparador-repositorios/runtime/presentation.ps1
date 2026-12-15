@@ -4,14 +4,21 @@ function Assert-BcSealedPresentationSession {
     if($null -eq $Session -or $Session.status -cne 'ObservedStable' -or
        $null -eq $Session.store -or -not $Session.store.IsSealed){throw 'Sealed stable session required.'}
 }
+# Diagnostic stores are readable only by presentation; export retains the strict stable assertion.
+function Assert-BcReadablePresentationSession {
+    param($Session)
+    if($null -ne $Session -and $Session.status -ceq 'Partial' -and $Session.diagnosticOnly -eq $true -and
+       $Session.publishable -eq $false -and $null -ne $Session.store -and $Session.store.IsSealed){return}
+    Assert-BcSealedPresentationSession $Session
+}
 function Get-BcPresentationPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Session,[string]$Category,[string]$ContentKind,[string]$Query,
-          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
-    Assert-BcSealedPresentationSession $Session
-    $total=$Session.store.MatchCount($Category,$Query,$ContentKind,$false)
+          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[switch]$IncompleteOnly)
+    Assert-BcReadablePresentationSession $Session
+    $total=$Session.store.MatchCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly)
     [pscustomobject]@{sessionId=$Session.id;total=$total;offset=$Offset;limit=$Limit;
-        rows=@($Session.store.Page($Category,$Query,$ContentKind,$false,$Offset,$Limit))}
+        rows=@($Session.store.Page($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$Offset,$Limit))}
 }
 function Get-BcDisplaySegments {
     param([AllowEmptyString()][string]$Original,[int]$BodyLength,[object[]]$Spans,[string]$Kind)
@@ -60,7 +67,7 @@ function Get-BcDiffPresentationPage {
 }
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
-    Assert-BcSealedPresentationSession $Session
+    Assert-BcReadablePresentationSession $Session
     $json=$Session.store.Read($Id)
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
     $sections=New-Object 'System.Collections.Generic.List[object]'
@@ -82,7 +89,7 @@ function Get-BcPresentationDetail {
 function Get-BcDirectoryPresentationPage {
     param([Parameter(Mandatory)]$Session,[string]$Directory='',
         [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
-    Assert-BcSealedPresentationSession $Session
+    Assert-BcReadablePresentationSession $Session
     $rows=@($Session.store.DirectoryPage($Directory,$Offset,$Limit))
     [pscustomobject]@{sessionId=$Session.id;directory=$Directory;offset=$Offset;limit=$Limit;rows=$rows;total=$Session.store.DirectoryChildCount($Directory);
         counts=$Session.store.DirectoryCounts($Directory)}
@@ -102,7 +109,7 @@ function Get-BcNextDifference {
 function Get-BcFolderPresentationPage {
     param([Parameter(Mandatory)]$Session,[string]$Directory='',
         [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
-    Assert-BcSealedPresentationSession $Session
+    Assert-BcReadablePresentationSession $Session
     [pscustomobject]@{sessionId=$Session.id;directory=$Directory;offset=$Offset;limit=$Limit;
         total=$Session.store.DirectoryFolderCount($Directory);
         rows=@($Session.store.DirectoryFolderPage($Directory,$Offset,$Limit))}
@@ -159,6 +166,30 @@ function Get-BcEvidenceOverview {
         if($package.diagnostic){$lines.Add('Diagnóstico ZIP: '+$package.diagnostic)}
     }
     [pscustomobject]@{summary=($lines.ToArray() -join [Environment]::NewLine);entries=$entries}
+}
+# Human-readable view of confirmed history fields, no guessed prior values.
+function Format-BcEntryEvidence {
+    param([Parameter(Mandatory)]$Entry)
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add('Entrada: '+$Entry.path+' | '+$Entry.condition+' | '+$Entry.role)
+    $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
+    $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
+    $lines.Add('Texto: '+$Entry.textStatus)
+    foreach($side in @('A','B')){
+        $history=$Entry.('history'+$side)
+        if($null -eq $history){continue}
+        $records=@($history.records|Where-Object {$null -ne $_})
+        $lines.Add('Historico '+$side+': '+$history.status+' | Registros: '+$records.Count)
+        if($history.diagnostic){$lines.Add([string]$history.diagnostic)}
+        foreach($record in @($records|Select-Object -First 100)){
+            $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$record.newValue))
+        }
+        if($records.Count -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidencia JSON para todos os campos capturados.')}
+    }
+    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferencas: '+@($Entry.xmlStructure.differences).Count)}
+    $lines.Add('--- Evidencia estruturada da entrada ---')
+    $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
+    $lines.ToArray() -join [Environment]::NewLine
 }
 function Get-BcEntryOverview {
     param([Parameter(Mandatory)]$Entry)

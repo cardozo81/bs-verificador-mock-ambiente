@@ -3,7 +3,7 @@
 # public CLI, process-wide singleton or persistence after process termination.
 . (Join-Path $PSScriptRoot 'comparison-session.ps1')
 function New-BcCurrentComparisonController {
-    [pscustomobject]@{contractVersion=1;current=$null;lastAttempt=$null;busy=$false;disposed=$false}
+    [pscustomobject]@{contractVersion=1;current=$null;diagnosticSession=$null;lastAttempt=$null;busy=$false;disposed=$false}
 }
 function Invoke-BcCurrentComparison {
     [CmdletBinding()]
@@ -18,12 +18,14 @@ function Invoke-BcCurrentComparison {
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
         [ValidateRange(1,16000000)][long]$MaxCells=4000000,
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress
+        [switch]$ShowProgress,
+        [switch]$RetainDiagnosticPartial
     )
     if($Controller.disposed -or $Controller.busy){throw 'Controller unavailable or already running.'}
+    if($null -ne $Controller.diagnosticSession){throw 'Close the diagnostic view before another comparison.'}
     $Controller.busy=$true
     try{
-        $params=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;CancellationToken=$CancellationToken;ShowProgress=[bool]$ShowProgress}
+        $params=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;CancellationToken=$CancellationToken;ShowProgress=[bool]$ShowProgress;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
         foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
             if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
         }
@@ -49,11 +51,14 @@ function Invoke-BcCurrentComparison {
             $previous=$Controller.current
             $Controller.current=$candidate
             if($null -ne $previous -and $null -ne $previous.store){$previous.store.Dispose()}
+        }elseif($RetainDiagnosticPartial -and $candidate.status -ceq 'Partial' -and $candidate.diagnosticOnly -eq $true -and
+            $null -ne $candidate.store -and $candidate.store.IsSealed -and -not $CancellationToken.IsCancellationRequested){
+            $Controller.diagnosticSession=$candidate
         }elseif($null -ne $candidate.store){
             $candidate.store.Dispose()
             $Controller.lastAttempt.status='Cancelled'
         }
-        [pscustomobject]@{attempt=$Controller.lastAttempt;currentId=$(if($Controller.current){$Controller.current.id});replaced=($null -ne $Controller.current -and $Controller.current.id -ceq $candidate.id);publishable=$false}
+        [pscustomobject]@{attempt=$Controller.lastAttempt;currentId=$(if($Controller.current){$Controller.current.id});replaced=($null -ne $Controller.current -and $Controller.current.id -ceq $candidate.id);diagnosticReady=($null -ne $Controller.diagnosticSession);publishable=$false}
     }finally{$Controller.busy=$false}
 }
 function Get-BcCurrentComparisonDirectoryCounts {
@@ -61,11 +66,19 @@ function Get-BcCurrentComparisonDirectoryCounts {
     if($Controller.disposed -or $null -eq $Controller.current){throw 'No current comparison.'}
     $Controller.current.store.DirectoryCounts($Directory)
 }
+function Close-BcDiagnosticComparison {
+    param([Parameter(Mandatory)]$Controller)
+    if($Controller.busy){throw 'Cannot close an active diagnostic comparison.'}
+    if($null -ne $Controller.diagnosticSession){
+        try{if($Controller.diagnosticSession.store){$Controller.diagnosticSession.store.Dispose()}}
+        finally{$Controller.diagnosticSession=$null}
+    }
+}
 function Close-BcCurrentComparisonController {
     param([Parameter(Mandatory)]$Controller)
     if($Controller.busy){throw 'Cannot close an active controller.'}
     if(-not $Controller.disposed){
-        try{if($null -ne $Controller.current -and $null -ne $Controller.current.store){$Controller.current.store.Dispose()}}
+        try{try{Close-BcDiagnosticComparison $Controller}finally{if($null -ne $Controller.current -and $null -ne $Controller.current.store){$Controller.current.store.Dispose()}}}
         finally{$Controller.current=$null;$Controller.lastAttempt=$null;$Controller.disposed=$true}
     }
 }

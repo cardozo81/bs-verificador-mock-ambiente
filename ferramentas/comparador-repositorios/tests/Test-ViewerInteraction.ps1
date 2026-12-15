@@ -33,6 +33,19 @@ try{
         $controls.FoldContext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True (@($controls.Unified.ItemsSource|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Refold context event'
     }
+    [IO.File]::WriteAllText((Join-Path $a 'invalid.skye'),'valid')
+    [IO.File]::WriteAllBytes((Join-Path $b 'invalid.skye'),[byte[]]@(255))
+    $diagnostic=New-BcComparisonSession -A $a -B $b -RetainDiagnosticPartial
+    try{
+        Assert-True ($diagnostic.status -ceq 'Partial' -and $diagnostic.diagnosticOnly) 'Diagnostic fixture'
+        Show-BcComparisonViewer $diagnostic -EngineeringInteractionTest {
+            param($window,$controls)
+            Assert-True (-not $controls.Export.IsEnabled -and -not $controls.CopyLine.IsEnabled -and $controls.SessionNotice.Text.Contains('PARCIAL')) 'Diagnostic warning and action restrictions'
+            $controls.IncompleteOnly.IsChecked=$true
+            $controls.IncompleteOnly.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Incomplete) 'Diagnostic filter event'
+        }
+    }finally{if($diagnostic.store){$diagnostic.store.Dispose()}}
     Write-Host 'PASS WPF selection, mode, search, change navigation and context events; no visual homologation'
 }finally{
     if($session -and $session.store){$session.store.Dispose()}

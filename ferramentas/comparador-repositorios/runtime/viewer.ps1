@@ -6,7 +6,8 @@
 function Show-BcComparisonViewer {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Session,[scriptblock]$EngineeringInteractionTest)
-    Assert-BcSealedPresentationSession $Session
+    Assert-BcReadablePresentationSession $Session
+    $diagnosticOnly=$Session.status -ceq 'Partial'
     if([Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'WPF requires an STA host.'}
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $xaml=@'
@@ -22,15 +23,15 @@ function Show-BcComparisonViewer {
    <TextBlock FontSize="20" FontWeight="SemiBold" Text="Comparador de Repositórios"/>
    <TextBlock Name="Roots" TextWrapping="Wrap" Margin="0,6"/>
    <TextBlock Name="Summary" TextWrapping="Wrap"/>
-   <TextBlock Text="Experimental - sessão atual, sem nova leitura das fontes." Foreground="#57606a" Margin="0,4"/>
-   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" Width="140" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" Width="145" Margin="6,0"/><TextBlock Text="Pesquisar caminho" VerticalAlignment="Center"/><TextBox Name="Query" Width="220" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="Export" Content="Exportar ZIP"/></WrapPanel>
+   <TextBlock Name="SessionNotice" Text="Experimental - sessão atual, sem nova leitura das fontes." Foreground="#57606a" Margin="0,4"/>
+   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" Width="140" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" Width="145" Margin="6,0"/><TextBlock Text="Pesquisar caminho" VerticalAlignment="Center"/><TextBox Name="Query" Width="220" Margin="6,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="Export" Content="Exportar ZIP"/></WrapPanel>
   </StackPanel>
   <TextBlock Name="Status" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,6" Foreground="#57606a"/>
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
    <DockPanel Grid.Column="0">
     <StackPanel DockPanel.Dock="Top"><WrapPanel><Button Name="BrowseRoot" Content="Raiz"/><Button Name="BrowseUp" Content="Subir"/><TextBlock Name="Directory" VerticalAlignment="Center" TextWrapping="Wrap"/></WrapPanel><CheckBox Name="FolderMode" Content="Navegar por diretório" Margin="4"/><TreeView Name="Folders" Height="165" Margin="0,4" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling"/></StackPanel><WrapPanel DockPanel.Dock="Bottom"><Button Name="Previous" Content="Anterior"/><Button Name="Next" Content="Próxima"/><TextBlock Name="PageInfo" VerticalAlignment="Center"/></WrapPanel>
-    <DataGrid Name="Files" SelectionMode="Single"><DataGrid.Columns><DataGridTextColumn Header="Caminho" Binding="{Binding Path}" Width="*"/><DataGridTextColumn Header="Condição" Binding="{Binding Category}" Width="105"/><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="110"/><DataGridTextColumn Header="Bytes A" Binding="{Binding SizeA}" Width="80"/><DataGridTextColumn Header="Bytes B" Binding="{Binding SizeB}" Width="80"/></DataGrid.Columns></DataGrid>
+    <DataGrid Name="Files" SelectionMode="Single"><DataGrid.Columns><DataGridTextColumn Header="Caminho" Binding="{Binding Path}" Width="*"/><DataGridTextColumn Header="Condição" Binding="{Binding Category}" Width="105"/><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="110"/><DataGridCheckBoxColumn Header="Incompleto" Binding="{Binding Incomplete,Mode=OneWay}" Width="85"/><DataGridTextColumn Header="Bytes A" Binding="{Binding SizeA}" Width="80"/><DataGridTextColumn Header="Bytes B" Binding="{Binding SizeB}" Width="80"/></DataGrid.Columns></DataGrid>
    </DockPanel>
    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#d0d7de"/>
    <DockPanel Grid.Column="2" Margin="8,0,0,0">
@@ -60,13 +61,20 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
     $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$_ : $($Session.counts[$_])"}) -join ' | ')
+    if($diagnosticOnly){
+        $window.Title='Central BC - DIAGNOSTICO PARCIAL - nao homologado'
+        $controls.SessionNotice.Text='DIAGNOSTICO PARCIAL: evidencias observadas, comparacao incompleta; nao substitui a sessao valida. Exportacao e copia desabilitadas.'
+        $controls.SessionNotice.Foreground=[Windows.Media.Brushes]::DarkRed
+        $controls.Export.IsEnabled=$false;$controls.CopyLine.IsEnabled=$false
+        $controls.Summary.Text='Pares incompletos: '+$Session.incompleteCount+' | Contagens diagnosticas: '+$controls.Summary.Text
+    }
     $controls.Category.ItemsSource=@('Todos','Different','Equal','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive')
     $controls.ContentKind.ItemsSource=@('Todos','BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified')
     $controls.Mode.ItemsSource=@('Split','Unified')
@@ -115,7 +123,7 @@ function Show-BcComparisonViewer {
         $category=if($controls.Category.SelectedIndex -gt 0){[string]$controls.Category.SelectedItem}else{''}
         $kind=if($controls.ContentKind.SelectedIndex -gt 0){[string]$controls.ContentKind.SelectedItem}else{''}
         $filterEnabled=-not [bool]$controls.FolderMode.IsChecked
-        $controls.Category.IsEnabled=$filterEnabled;$controls.ContentKind.IsEnabled=$filterEnabled;$controls.Query.IsEnabled=$filterEnabled
+        $controls.Category.IsEnabled=$filterEnabled;$controls.ContentKind.IsEnabled=$filterEnabled;$controls.Query.IsEnabled=$filterEnabled;$controls.IncompleteOnly.IsEnabled=$filterEnabled
         if($controls.FolderMode.IsChecked){
             $page=Get-BcDirectoryPresentationPage $Session -Directory $state.directory -Offset $state.offset -Limit $state.limit
             $controls.Directory.Text=if($state.directory){$state.directory}else{'Raiz'}
@@ -125,7 +133,7 @@ function Show-BcComparisonViewer {
             $controls.Next.IsEnabled=($state.offset+$state.limit) -lt $state.total
         }else{
             $controls.Directory.Text='Pesquisa global'
-            $page=Get-BcPresentationPage $Session -Category $category -ContentKind $kind -Query $controls.Query.Text -Offset $state.offset -Limit $state.limit
+            $page=Get-BcPresentationPage $Session -Category $category -ContentKind $kind -Query $controls.Query.Text -Offset $state.offset -Limit $state.limit -IncompleteOnly:([bool]$controls.IncompleteOnly.IsChecked)
             $state.total=$page.total
             $controls.Files.ItemsSource=@($page.rows)
             $controls.PageInfo.Text="$($page.offset) / $($page.total)"
@@ -189,6 +197,7 @@ function Show-BcComparisonViewer {
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.Export.Add_Click({
+        if($diagnosticOnly){return}
         # Explicit destination and warning; never automatic or inside a source.
         try{
             if([Windows.MessageBox]::Show('O ZIP pode conter dados internos. Exportar a sessão atual para um diretório local separado?','Exportação experimental','YesNo','Warning') -ne [Windows.MessageBoxResult]::Yes){return}
@@ -219,6 +228,7 @@ function Show-BcComparisonViewer {
     $controls.DiffQuery.Add_TextChanged({$state.changeIndex=-1})
     $controls.FoldContext.Add_Click({try{$state.diffOffset=0;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.CopyLine.Add_Click({
+        if($diagnosticOnly){return}
         try{
             $active=if($controls.Mode.SelectedIndex -eq 1){$controls.Unified}else{$controls.Split}
             if($null -eq $active.SelectedItem){throw 'Selecione uma linha de evidência.'}
@@ -240,6 +250,7 @@ function Show-BcComparisonViewer {
             if($index -ge 0){Move-BcViewerToOriginal $index}
         }}catch{$controls.Status.Text=$_.Exception.Message}
     })
+    $controls.IncompleteOnly.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Apply.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Previous.Add_Click({try{$state.offset=[Math]::Max(0,$state.offset-$state.limit);Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Next.Add_Click({try{if(($state.offset+$state.limit) -lt $state.total){$state.offset+=$state.limit;Update-BcViewerList}}catch{$controls.Status.Text=$_.Exception.Message}})
@@ -262,7 +273,7 @@ function Show-BcComparisonViewer {
     $controls.Members.Add_SelectionChanged({
         try{
             $entry=$controls.Members.SelectedItem;$controls.MemberEvidence.Text=''
-            if($null -ne $entry){$controls.MemberEvidence.Text=ConvertTo-Json -InputObject (Get-BcEntryOverview $entry) -Depth 100 -WarningAction Stop}
+            if($null -ne $entry){$controls.MemberEvidence.Text=Format-BcEntryEvidence $entry}
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.Sections.Add_SelectionChanged({try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})

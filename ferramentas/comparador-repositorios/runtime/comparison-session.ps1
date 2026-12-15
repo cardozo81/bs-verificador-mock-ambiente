@@ -46,7 +46,8 @@ function New-BcComparisonSession {
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
         [ValidateRange(1,16000000)][long]$MaxCells=4000000,
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress
+        [switch]$ShowProgress,
+        [switch]$RetainDiagnosticPartial
     )
     $ErrorActionPreference='Stop'
     $id=[guid]::NewGuid().ToString('N')
@@ -99,6 +100,21 @@ function New-BcComparisonSession {
             }
         }
         if($null -eq $state.final){throw 'Missing Final event.'}
+        # Optional diagnostic view only after complete inventory revalidation.
+        # Never retain unstable, cancelled or coverage-incomplete attempts.
+        if($RetainDiagnosticPartial -and $state.final.status -ceq 'Partial' -and
+           $null -ne $state.initial -and $state.initial.coverageA -ceq 'Observed' -and $state.initial.coverageB -ceq 'Observed' -and
+           $state.final.revalidationA.Status -ceq 'ObservedStable' -and $state.final.revalidationB.Status -ceq 'ObservedStable' -and
+           $state.final.inconclusivePairs -gt 0 -and $state.incomplete -gt 0 -and
+           -not $CancellationToken.IsCancellationRequested){
+            $store.Seal($state.initial.pairCount)
+            $keep=$true
+            return [pscustomobject]@{contractVersion=1;id=$id;status='Partial';diagnosticOnly=$true;publishable=$false;
+                initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;
+                storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;
+                incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);
+                diagnostic='Diagnostic observation only. Incomplete evidence; not a valid comparison or export.'}
+        }
         if($state.final.status -cne 'ObservedStable'){
             return [pscustomobject]@{contractVersion=1;id=$id;status=$state.final.status;publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic='No complete stable session retained.'}
         }

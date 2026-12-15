@@ -72,7 +72,33 @@ try{
         try{Export-BcComparisonBundle $session $dest|Out-Null}catch{$rejected=$true}
         Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Replaced source identity rejects export before staging'
     }finally{[IO.Directory]::Delete($a);[IO.Directory]::Move($moved,$a)}
-    foreach($name in @('viewer.ps1','iniciar-comparador.ps1','comparison-worker.ps1','worker-progress.ps1')){
+    # A partially analyzed but revalidated inventory may be inspected only in a
+    # separate diagnostic session. It cannot replace or export a stable session.
+    $invalidA=Join-Path $a 'invalid.skye';$invalidB=Join-Path $b 'invalid.skye'
+    [IO.File]::WriteAllText($invalidA,'valid');[IO.File]::WriteAllBytes($invalidB,[byte[]]@(255))
+    $worker=Start-BcComparisonWorker -Controller $controller -A $a -B $b -WorkspaceDirectory $dest -RetainDiagnosticPartial
+    if(-not $worker.async.AsyncWaitHandle.WaitOne(120000)){Stop-BcComparisonWorker $worker;throw 'Diagnostic worker timeout.'}
+    $attempt=Complete-BcComparisonWorker $worker
+    Assert-True (-not $attempt.replaced -and $attempt.diagnosticReady -and $controller.current.id -ceq $session.id) 'Separate diagnostic preserves current valid session'
+    $diagnostic=$controller.diagnosticSession
+    Assert-True ($diagnostic.status -ceq 'Partial' -and $diagnostic.diagnosticOnly -and -not $diagnostic.publishable) 'Explicit diagnostic state'
+    $page=Get-BcPresentationPage $diagnostic -IncompleteOnly
+    Assert-True ($page.total -eq 1 -and $page.rows[0].Path -ceq 'invalid.skye' -and $page.rows[0].Incomplete) 'Filter incomplete evidence'
+    $detail=Get-BcPresentationDetail $diagnostic $page.rows[0].Id
+    Assert-True ($detail.detail.file.TextStatus -ceq 'Inconclusive') 'Diagnostic detail preserves original failure'
+    $good=Get-BcPresentationPage $diagnostic -Query 'source.skye'
+    Assert-True ($good.total -eq 1 -and -not $good.rows[0].Incomplete) 'Other observed evidence inspectable'
+    $rejected=$false
+    try{Export-BcComparisonBundle $diagnostic $dest|Out-Null}catch{$rejected=$true}
+    Assert-True $rejected 'Diagnostic export forbidden'
+    $rejected=$false
+    try{Invoke-BcCurrentComparison -Controller $controller -A $a -B $b|Out-Null}catch{$rejected=$true}
+    Assert-True $rejected 'Diagnostic must close before another attempt'
+    Close-BcDiagnosticComparison $controller
+    Assert-True ($null -eq $controller.diagnosticSession -and $controller.current.id -ceq $session.id -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Diagnostic backing disposed without touching current'
+    $coverage=Invoke-BcCurrentComparison -Controller $controller -A $a -B $b -MaxEntries 1 -RetainDiagnosticPartial
+    Assert-True (-not $coverage.diagnosticReady -and -not $coverage.replaced) 'Incomplete inventory not retained'
+    foreach($name in @('viewer.ps1','iniciar-comparador.ps1','iniciar-comparador-cli.ps1','comparison-worker.ps1','worker-progress.ps1')){
         $tokens=$null;$errors=$null
         [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $runtime $name),[ref]$tokens,[ref]$errors)
         Assert-True ($errors.Count -eq 0) "Parse $name"

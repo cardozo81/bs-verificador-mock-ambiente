@@ -84,7 +84,7 @@ jobs:
       - name: Synthetic persistence equivalence and timing
         run: .\ferramentas\comparador-repositorios\tests\Measure-Persistence.ps1 -Records 6150 -PayloadChars 2048 -Repetitions 3 -IncludeSqlite | ConvertTo-Json -Depth 4
       - name: Synthetic end-to-end repository benchmark smoke
-        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Smoke -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12
+        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Smoke -Storage Both -Repetitions 1 -IncludeExport | ConvertTo-Json -Depth 12
       - name: Opt-in full Reference on hosted runner
         if: github.event_name == 'workflow_dispatch' && inputs.reference_benchmark && matrix.shell == 'pwsh'
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12

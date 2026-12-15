@@ -13,7 +13,7 @@ Os motores são independentes e podem ser executados separadamente ou em conjunt
 
 ## Comparador de Repositórios — candidato experimental (Issue #4)
 
-Disponível exclusivamente nesta branch de implementação, ainda sem homologação. O comparador é um módulo independente, somente leitura sobre A/B, com evidências de integridade, diff textual/estrutural, imagens e ZIPs, interface WPF e exportação offline em desenvolvimento. Consulte a [página da ferramenta](ferramentas/comparador-repositorios/index.html), o [manual experimental](manuais/comparador-repositorios/index.html) e o [estado técnico](ferramentas/comparador-repositorios/estado-tecnico.html). A branch oficial da Auditoria de Mocks permanece main; não usar o comparador com fontes reais antes da liberação.
+Disponível exclusivamente nesta branch de implementação, ainda sem homologação. O comparador é um módulo independente, somente leitura sobre A/B, com evidências de integridade, diff textual/estrutural, imagens e ZIPs, interface WPF e exportação offline em desenvolvimento. Consulte a [página da ferramenta](ferramentas/comparador-repositorios/index.html), o [manual experimental](manuais/comparador-repositorios/index.html) e o [estado técnico](ferramentas/comparador-repositorios/estado-tecnico.html). A branch oficial da Auditoria de Mocks permanece main; não usar o comparador com fontes reais antes da liberação. O candidato inclui CLI interativa autônoma e modo direto com runtime pinado, além de diagnóstico parcial isolado na GUI. Consulte o manual para os comandos e limites.
 
 ## Requisitos
 

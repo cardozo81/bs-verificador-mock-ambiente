@@ -44,6 +44,34 @@ function Import-BcVerifiedComparatorRuntime {
        $manifest.size -lt 1 -or $manifest.size -gt 67108864 -or $manifest.sha256 -cnotmatch '^[0-9a-f]{64}$'){
         throw 'Pinned runtime is incompatible with this host or manifest contract.'
     }
+    # Reject a pinned DLL built for a different checked-out C# source set.
+    # This is compatibility, not authentication of the executing PowerShell scripts.
+    $local=@(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File)
+    $declared=@($manifest.sources)
+    if($local.Count -eq 0 -or $local.Count -ne $declared.Count){throw 'Pinned runtime source set mismatch.'}
+    foreach($source in $local){
+        $match=@($declared|Where-Object {$_.name -ceq $source.Name})
+        if($match.Count -ne 1 -or $match[0].sha256 -cnotmatch '^[0-9a-f]{64}
+    $bytes=Read-BcPinnedRuntimeBytes (Join-Path $directory 'comparator.dll') $manifest.sha256 67108864
+    if($bytes.LongLength -ne $manifest.size){throw 'Pinned runtime assembly length mismatch.'}
+    # Load exactly the verified bytes, not a subsequently reopened path.
+    $assembly=[Reflection.Assembly]::Load($bytes)
+    foreach($typeName in @('ExactText','IndexedEvidenceStore','TemporaryWorkspace','Discovery','PairCoordinator','ZipIntegrity')){
+        if($null -eq $assembly.GetType('CentralBC.Comparator.'+$typeName,$false,$false)){throw 'Required runtime type missing.'}
+    }
+    $probe=[CentralBC.Comparator.ExactText]::Compare('left','right',10,1000)
+    if($probe.Status -cne 'Complete' -or $probe.Rows.Length -ne 2 -or $probe.Rows[0].Text -cne 'left' -or $probe.Rows[1].Text -cne 'right' -or
+       -not [object]::ReferenceEquals([CentralBC.Comparator.ExactText].Assembly,$assembly)){throw 'Pinned runtime functional probe failed. Close this host.'}
+    # In-process provenance only; the observation still identifies the loaded MVID.
+    [AppDomain]::CurrentDomain.SetData(('BC.Comparator.PinnedRuntime.'+$assembly.ManifestModule.ModuleVersionId.ToString()),
+        [string[]]@($ExpectedManifestSha256.ToLowerInvariant(),$manifest.sha256))
+    [pscustomobject]@{status='PreparedVerifiedCandidate';runtimeFiles=@($manifest.sources).Count;
+        hostVersion=$PSVersionTable.PSVersion.ToString();publishable=$false;assemblySha256=$manifest.sha256;
+        manifestSha256=$ExpectedManifestSha256.ToLowerInvariant();moduleVersionId=$assembly.ManifestModule.ModuleVersionId.ToString()}
+}
+){throw 'Pinned runtime source entry mismatch.'}
+        [void](Read-BcPinnedRuntimeBytes $source.FullName $match[0].sha256 67108864)
+    }
     $directory=[IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($ManifestPath))
     $bytes=Read-BcPinnedRuntimeBytes (Join-Path $directory 'comparator.dll') $manifest.sha256 67108864
     if($bytes.LongLength -ne $manifest.size){throw 'Pinned runtime assembly length mismatch.'}
