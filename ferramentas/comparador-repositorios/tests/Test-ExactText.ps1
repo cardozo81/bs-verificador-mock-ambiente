@@ -1,8 +1,8 @@
 $ErrorActionPreference='Stop'
 Add-Type -Path (Join-Path $PSScriptRoot '../runtime/ExactText.cs')
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
-function Assert-Diff([string]$a,[string]$b,[int]$expected=-1){
-    $result=[CentralBC.Comparator.ExactText]::Compare($a,$b,100000,4000000)
+function Assert-Diff([string]$a,[string]$b,[int]$expected=-1,[long]$budget=4000000){
+    $result=[CentralBC.Comparator.ExactText]::Compare($a,$b,100000,$budget)
     Assert-True ($result.Status -ceq 'Complete') ('Diff incomplete: '+$result.Diagnostic)
     $left=New-Object Text.StringBuilder
     $right=New-Object Text.StringBuilder
@@ -37,12 +37,37 @@ Assert-Diff "a`nb`na`nb`n" "b`na`nb`na`n" 2
 $large="same`n"*20000
 Assert-Diff $large ("insert`n"+$large) 1
 Assert-Diff $large ($large.Substring(0,60000)+$large.Substring(60005)) 1
+# Independent insertion/deletion edit-distance oracle for small cases.
+function Get-EditCost([string]$a,[string]$b){
+    $x=[CentralBC.Comparator.ExactText]::Lines($a,1000)
+    $y=[CentralBC.Comparator.ExactText]::Lines($b,1000)
+    $prev=New-Object int[] ($y.Length+1)
+    for($j=0;$j -le $y.Length;$j++){$prev[$j]=$j}
+    for($i=1;$i -le $x.Length;$i++){
+        $next=New-Object int[] ($y.Length+1)
+        $next[0]=$i
+        for($j=1;$j -le $y.Length;$j++){
+            if([string]::Equals($x[$i-1],$y[$j-1],[StringComparison]::Ordinal)){$next[$j]=$prev[$j-1]}
+            else{$next[$j]=1+[Math]::Min($prev[$j],$next[$j-1])}
+        }
+        $prev=$next
+    }
+    return $prev[$y.Length]
+}
+# Widely separated changes force Myers instead of the small LCS matrix.
+$a=-join @(for($i=0;$i -lt 6000;$i++){"line $i"+[char]10})
+$b=$a.Replace("line 10"+[char]10,"new 10"+[char]10).Replace("line 5900"+[char]10,"new 5900"+[char]10)
+Assert-Diff $a $b 4 4000000
+# Non-trivial repeated middle: force the alternate algorithm with a small budget.
+$a="a"+[char]10+("same"+[char]10)*200+"z"+[char]10
+$b="b"+[char]10+("same"+[char]10)*200+"y"+[char]10
+Assert-Diff $a $b 4 2000
 $rng=New-Object Random 414
 $alphabet=@("a","b","A"," ","")
 for($case=0;$case -lt 500;$case++){
     $a=-join @(for($i=0;$i -lt 12;$i++){if($rng.Next(3) -ne 0){$alphabet[$rng.Next($alphabet.Count)]+[char]10}})
     $b=-join @(for($i=0;$i -lt 12;$i++){if($rng.Next(3) -ne 0){$alphabet[$rng.Next($alphabet.Count)]+[char]10}})
-    Assert-Diff $a $b
+    Assert-Diff $a $b (Get-EditCost $a $b)
 }
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
 Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit matrix limit'

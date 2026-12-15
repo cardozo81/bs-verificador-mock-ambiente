@@ -17,30 +17,49 @@ namespace CentralBC.Comparator {
         public bool? BomB { get; internal set; }
         public DiffResult Diff { get; internal set; }
     }
+    // Transient original captures; never serialize this object into a workspace.
+    public sealed class CapturedPair {
+        public PairEvidence Evidence { get; internal set; }
+        public FileEvidence Left { get; internal set; }
+        public FileEvidence Right { get; internal set; }
+    }
     public static class PairCoordinator {
         // No inference of structural/packaging equivalence or file absence here.
         public static PairEvidence CompareFile(InventoryResult a,InventoryResult b,PairItem item,int maxBytes,int maxLines,long maxCells) {
+            return CompareCaptured(CaptureFile(a,b,item,maxBytes),maxBytes,maxLines,maxCells);
+        }
+        public static CapturedPair CaptureFile(InventoryResult a,InventoryResult b,PairItem item,int maxBytes) {
             if(item==null || item.Condition!="PairedFile" || item.A.Length!=1 || item.B.Length!=1 ||
                 !String.Equals(item.A[0].RelativePath,item.B[0].RelativePath,StringComparison.Ordinal))
                 throw new ArgumentException("Exact file pair required.");
             string relative=item.A[0].RelativePath;
-            if(Path.IsPathRooted(relative)) throw new ArgumentException("Relative identity required.");
+            if(Path.IsPathRooted(relative) || Array.Exists(relative.Split('\\'),delegate(string s){return s.Length==0 || s=="." || s=="..";})) throw new ArgumentException("Relative identity required.");
             string pathA=ReadOnlyFiles.LocalPath(Path.Combine(a.Root,relative));
             string pathB=ReadOnlyFiles.LocalPath(Path.Combine(b.Root,relative));
             bool text=ContentPolicy.IsTextCandidate(relative);
             bool zip=ContentPolicy.IsZipCandidate(relative);
-            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text);
-            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text);
+            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip);
+            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip);
             var result=new PairEvidence{RelativePath=relative,Sha256A=left.Sha256,Sha256B=right.Sha256,
                 SizeA=left.Size,SizeB=right.Size,BinaryStatus="Inconclusive",TextStatus="NotEvaluated"};
+            var captured=new CapturedPair{Evidence=result,Left=left,Right=right};
             if(left.Status!="Observed" || right.Status!="Observed") {
                 result.Diagnostic="Read failure. A: "+left.Diagnostic+"; B: "+right.Diagnostic;
-                return result;
+                return captured;
             }
             if(!ConsistencyComparison.SameMetadata(item.A[0],left.ObservedMetadata) || !ConsistencyComparison.SameMetadata(item.B[0],right.ObservedMetadata)) {
-                result.Diagnostic="Metadata differs from initial inventory; pair is inconclusive."; return result;
+                result.Diagnostic="Metadata differs from initial inventory; pair is inconclusive."; return captured;
             }
             result.BinaryStatus=IntegrityComparison.Compare(left,right);
+            return captured;
+        }
+        public static PairEvidence CompareCaptured(CapturedPair captured,int maxBytes,int maxLines,long maxCells) {
+            if(captured==null) throw new ArgumentNullException("captured");
+            PairEvidence result=captured.Evidence;
+            if(result.BinaryStatus=="Inconclusive") return result;
+            FileEvidence left=captured.Left,right=captured.Right;
+            string relative=result.RelativePath;
+            bool zip=ContentPolicy.IsZipCandidate(relative),text=ContentPolicy.IsTextCandidate(relative);
             if(result.BinaryStatus=="Equal") {
                 result.TextStatus="NotEvaluatedIdenticalBytes"; return result;
             }

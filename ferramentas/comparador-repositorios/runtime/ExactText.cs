@@ -87,8 +87,60 @@ namespace CentralBC.Comparator {
         private static DiffResult Partial(string reason) {
             return new DiffResult { Status="Inconclusive", Diagnostic=reason, Rows=new DiffRow[0] };
         }
+        // Compact Myers trace: only the reachable parity diagonals are retained.
+        // Budget includes trace slots and attempted snake comparisons. An exhausted
+        // budget yields no partial script. The caller verifies both reconstructions.
+        private static int At(int[] layer,int d,int k) {
+            if(k < -d || k > d || ((k+d)&1)!=0) return -1;
+            return layer[(k+d)/2];
+        }
+        private static bool Myers(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows) {
+            var trace=new List<int[]>();
+            long used=0;
+            int end=-1;
+            for(int d=0;d<=(long)n+m;d++) {
+                if((long)d+1>budget-used) return false;
+                used+=(long)d+1;
+                int[] layer=new int[d+1];
+                int[] prev=d==0?null:trace[d-1];
+                for(int k=-d;k<=d;k+=2) {
+                    int x;
+                    if(d==0) x=0;
+                    else if(k==-d || (k!=d && At(prev,d-1,k-1)<At(prev,d-1,k+1)))
+                        x=At(prev,d-1,k+1);
+                    else x=At(prev,d-1,k-1)+1;
+                    int y=x-k;
+                    while(x>=0 && y>=0 && x<n && y<m) {
+                        if(++used>budget) return false;
+                        if(!Eq(a[start+x],b[start+y])) break;
+                        x++; y++;
+                    }
+                    layer[(k+d)/2]=x;
+                    if(x==n && y==m) { end=d; break; }
+                }
+                trace.Add(layer);
+                if(end>=0) break;
+            }
+            if(end<0) return false;
+            var reverse=new List<DiffRow>();
+            int ix=n,iy=m;
+            for(int d=end;d>0;d--) {
+                int k=ix-iy;
+                int[] prev=trace[d-1];
+                int pk=(k==-d || (k!=d && At(prev,d-1,k-1)<At(prev,d-1,k+1)))?k+1:k-1;
+                int px=At(prev,d-1,pk),py=px-pk;
+                if(px<0 || py<0 || px>ix || py>iy) return false;
+                while(ix>px && iy>py) { ix--; iy--; reverse.Add(Same(a,start+ix,start+iy)); }
+                if(ix==px && iy==py+1) { iy--; reverse.Add(Add(b,start+iy)); }
+                else if(iy==py && ix==px+1) { ix--; reverse.Add(Del(a,start+ix)); }
+                else return false;
+            }
+            while(ix>0 && iy>0) { ix--; iy--; reverse.Add(Same(a,start+ix,start+iy)); }
+            if(ix!=0 || iy!=0) return false;
+            reverse.Reverse(); rows.AddRange(reverse); return true;
+        }
         // Exact LCS with common prefix/suffix reduction. Bounded matrix; baseline candidate,
-        // not an assertion of scalability. Ties prefer removal. No partial scripts are returned.
+        // with bounded Myers for large divergent regions. No partial scripts are returned.
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells) {
             if (maxCells < 1 || maxCells > 16000000) throw new ArgumentOutOfRangeException("maxCells");
             try {
@@ -98,13 +150,13 @@ namespace CentralBC.Comparator {
                 while(suffix<a.Length-prefix && suffix<b.Length-prefix &&
                       Eq(a[a.Length-1-suffix],b[b.Length-1-suffix])) suffix++;
                 int n=a.Length-prefix-suffix,m=b.Length-prefix-suffix;
-                if(n>0 && m>0 && ((long)n+1)*((long)m+1)>maxCells)
-                    return Partial("Diff matrix limit exceeded.");
                 List<DiffRow> rows=new List<DiffRow>();
                 for(int i=0;i<prefix;i++) rows.Add(Same(a,i,i));
                 if(n==0 || m==0) {
                     for(int i=0;i<n;i++) rows.Add(Del(a,prefix+i));
                     for(int j=0;j<m;j++) rows.Add(Add(b,prefix+j));
+                } else if(((long)n+1)*((long)m+1)>maxCells) {
+                    if(!Myers(a,b,prefix,n,m,maxCells,rows)) return Partial("Diff work/trace limit exceeded.");
                 } else {
                     int[,] lcs=new int[n+1,m+1];
                     for(int i=n-1;i>=0;i--)

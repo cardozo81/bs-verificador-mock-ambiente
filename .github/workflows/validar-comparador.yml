@@ -46,6 +46,12 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Resources.ps1
       - name: Explicit document and CSV formats
         run: .\ferramentas\comparador-repositorios\tests\Test-Formats.ps1
+      - name: Classic ZIP and shared Definition evidence
+        run: .\ferramentas\comparador-repositorios\tests\Test-Packages.ps1
+      - name: Final inventory revalidation
+        run: .\ferramentas\comparador-repositorios\tests\Test-Consistency.ps1
+      - name: Streaming repository observation
+        run: .\ferramentas\comparador-repositorios\tests\Test-Observation.ps1
       - name: Existing definition reader
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Existing mock usage
