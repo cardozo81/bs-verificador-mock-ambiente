@@ -1,0 +1,64 @@
+$ErrorActionPreference='Stop'
+Add-Type -Path (Join-Path $PSScriptRoot '../runtime/ExactText.cs')
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+function Assert-Diff([string]$a,[string]$b,[int]$expected=-1){
+    $result=[CentralBC.Comparator.ExactText]::Compare($a,$b,100000,4000000)
+    Assert-True ($result.Status -ceq 'Complete') ('Diff incomplete: '+$result.Diagnostic)
+    $left=New-Object Text.StringBuilder
+    $right=New-Object Text.StringBuilder
+    $ia=0; $ib=0; $changes=0
+    foreach($r in $result.Rows){
+        if($r.Kind -cne 'Add'){
+            $ia++
+            Assert-True ($r.LineA -eq $ia) 'A line number'
+            [void]$left.Append($r.Text)
+        }else{Assert-True ($null -eq $r.LineA) 'Add has A line'}
+        if($r.Kind -cne 'Remove'){
+            $ib++
+            Assert-True ($r.LineB -eq $ib) 'B line number'
+            [void]$right.Append($r.Text)
+        }else{Assert-True ($null -eq $r.LineB) 'Remove has B line'}
+        if($r.Kind -cne 'Equal'){$changes++}
+    }
+    Assert-True ([string]::Equals($left.ToString(),$a,[StringComparison]::Ordinal)) 'A reconstruction'
+    Assert-True ([string]::Equals($right.ToString(),$b,[StringComparison]::Ordinal)) 'B reconstruction'
+    if($expected -ge 0){Assert-True ($changes -eq $expected) "Expected $expected edits, got $changes"}
+}
+Assert-Diff '' '' 0
+Assert-Diff '' "a`n" 1
+Assert-Diff "a`n" '' 1
+Assert-Diff "a`r`nb`t `nc" "a`nb`t `nc" 2
+Assert-Diff "a`n" 'a' 2
+Assert-Diff "a`r" "a`n" 2
+Assert-Diff "a`n`n" "a`n" 1
+Assert-Diff "a`n" "A`n" 2
+Assert-Diff "same`n" "same`n" 0
+Assert-Diff "a`nb`na`nb`n" "b`na`nb`na`n" 2
+$large="same`n"*20000
+Assert-Diff $large ("insert`n"+$large) 1
+Assert-Diff $large ($large.Substring(0,60000)+$large.Substring(60005)) 1
+$rng=New-Object Random 414
+$alphabet=@("a","b","A"," ","")
+for($case=0;$case -lt 500;$case++){
+    $a=-join @(for($i=0;$i -lt 12;$i++){if($rng.Next(3) -ne 0){$alphabet[$rng.Next($alphabet.Count)]+[char]10}})
+    $b=-join @(for($i=0;$i -lt 12;$i++){if($rng.Next(3) -ne 0){$alphabet[$rng.Next($alphabet.Count)]+[char]10}})
+    Assert-Diff $a $b
+}
+$limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
+Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit matrix limit'
+$limited=[CentralBC.Comparator.ExactText]::Compare("a`nb","a`nb",1,100)
+Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit line limit'
+$original="a$([char]0xE9)`r`n `t"
+foreach($encoding in @((New-Object Text.UTF8Encoding($true,$true)),(New-Object Text.UnicodeEncoding($false,$true,$true)),(New-Object Text.UnicodeEncoding($true,$true,$true)),(New-Object Text.UTF32Encoding($false,$true,$true)),(New-Object Text.UTF32Encoding($true,$true,$true)))){
+    [byte[]]$bytes=$encoding.GetPreamble()+$encoding.GetBytes($original)
+    $decoded=[CentralBC.Comparator.ExactText]::Decode($bytes,1000)
+    Assert-True ($decoded.HasBom -and [string]::Equals($decoded.Text,$original,[StringComparison]::Ordinal)) 'BOM and exact decoded text'
+}
+$decoded=[CentralBC.Comparator.ExactText]::Decode([Text.Encoding]::UTF8.GetBytes($original),1000)
+Assert-True (-not $decoded.HasBom -and $decoded.Text -ceq $original) 'UTF-8 without BOM'
+foreach($bytes in @(@(0xC0,0xAF),@(0xFF,0xFE,0x61),@(0,65))){
+    $blocked=$false
+    try{[void][CentralBC.Comparator.ExactText]::Decode([byte[]]$bytes,1000)}catch{$blocked=$true}
+    Assert-True $blocked 'Invalid/ambiguous input must fail'
+}
+Write-Host 'PASS exact textual diff and encoding candidates'

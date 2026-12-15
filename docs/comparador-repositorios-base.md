@@ -1,0 +1,21 @@
+# Issue #4 — base experimental do Comparador de Repositórios
+
+Estado: início da Onda 01, não disponível para homologação. Baseline de origem c955280ebe91fce58e6adc2cd7896aad73c5fe3c. Somente feat/comparador-repositorios.
+
+## Contratos e isolamento
+
+O leitor compartilhado de Definitions oferece Read-BcDefinitionPackage (aceita Archive já aberto), Copy-BcEntryToMemory, Test-BcInternalPath, Get-BcPackageEntry, Read-BcDefinitionXmlEntry e Read-BcComplementaryBytes. O motor de utilização conserva perfil legado de XML e histórico DefaultValue; endpoints conserva 32 MiB e Product estrito. O comparador não deve aplicar EMC nem regras de utilização. O histórico Editor/History.log é comprovado; a nomenclatura/formato de comentários externos ainda não foi comprovada em amostras reais. Não alterar o leitor até demonstrar necessidade; preferir extensão aditiva para leitura limitada sobre a mesma instância de Archive.
+
+## Experimento executável
+
+runtime/ExactText.cs implementa um candidato nativo .NET de diff por linhas com LCS exata, prefixo/sufixo comuns, comparação ordinal e reconstrução de ambos os lados. Linha inclui terminador CRLF/LF/CR original, sem linha fictícia após terminador final. O resultado Complete significa apenas reconstrução do par textual fornecido, não comparação integral de arquivos/repositórios. Empates determinísticos favorecem remoção na matriz, sem alegação de identidade semântica. Matriz limitada (máximo configurável de 16 milhões de células, cerca de 64 MB apenas para inteiros); limite excedido resulta Inconclusive sem script parcial. O custo quadrático em regiões divergentes torna obrigatório avaliar Myers ou outra alternativa escalável; este código é baseline para medir precisão e desempenho, não decisão definitiva.
+
+Decodificação estrita UTF-8, UTF-16/32 com BOM; UTF-8 sem BOM é política explícita, não prova de codificação. Verifica round-trip dos bytes sem BOM e rejeita controles não suportados. Ainda falta política de declaração XML/codepages autorizadas, diagnóstico de codificação, reconhecimento explícito de .skye e detecção de natureza textual no consumidor. Hash, BOM, representação e texto são dimensões separadas. Não há CLI operacional nem acesso a A/B nesta etapa.
+
+## Políticas a certificar
+
+Identidade ordinal por caminho relativo completo; colisões case-insensitive e diferenças de grafia devem permanecer explícitas até validação da semântica do volume Windows. Ausência só sob cobertura comprovada. Não seguir reparse points, validar ancestrais, rejeitar sobreposição insegura de escrita, tratar concorrência como limitação observável. Capturar hash e diff do mesmo conteúdo. Não declarar snapshot atômico. Arquivos auxiliares segmentados vs SQLite: medir memória, disco e consultas com massa sintética antes da escolha. WPF nativo vs híbrido e provisionamento portátil continuam candidatos, sem dependência externa adotada.
+
+## Validação
+
+Test-ExactText.ps1 contém casos conhecidos e 500 casos pseudoaleatórios de reconstrução, limites e codificações. Rodar em Windows PowerShell 5.1 e 7; regressão do leitor/mocks separada. Nenhum teste de runtime ou benchmark executado na sessão de autoria; não confundir presença de testes com aprovação.
