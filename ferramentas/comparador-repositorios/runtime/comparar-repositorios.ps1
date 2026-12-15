@@ -10,7 +10,7 @@ param(
     [ValidateRange(1,1000000)][int]$MaxEntries=100000,
     [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
     [ValidateRange(1,1000000)][int]$MaxLines=100000,
-    [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,
+    [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
     [ValidateSet('Equal','Different','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive')][string]$Category,
     [ValidateSet('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified')][string]$ContentKind,
     [string]$Query,
@@ -37,14 +37,14 @@ try{
     }
     . (Join-Path $PSScriptRoot 'current-comparison.ps1')
     $controller=New-BcCurrentComparisonController
-    $params=@{Controller=$controller;A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;CancellationToken=$CancellationToken;ShowProgress=(-not $NoProgress)}
+    $params=@{Controller=$controller;A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;PackageLimits=$PackageLimits;CancellationToken=$CancellationToken;ShowProgress=(-not $NoProgress)}
     foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
         if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
     }
     $attempt=Invoke-BcCurrentComparison @params
     if(-not $attempt.replaced){
         $code=if($attempt.attempt.status -ceq 'Cancelled'){3}else{2}
-        return [pscustomobject]@{contractVersion=1;code=$code;status=$attempt.attempt.status;id=$attempt.attempt.id;publishable=$false;diagnostic=$attempt.attempt.diagnostic;incompleteCount=$attempt.attempt.incompleteCount;incompleteDiagnostics=$attempt.attempt.incompleteDiagnostics;diagnosticsTruncated=$attempt.attempt.diagnosticsTruncated;final=$attempt.attempt.final;rows=@()}
+        return [pscustomobject]@{contractVersion=1;code=$code;status=$attempt.attempt.status;id=$attempt.attempt.id;publishable=$false;diagnostic=$attempt.attempt.diagnostic;failureKind=$attempt.attempt.failureKind;failurePath=$attempt.attempt.failurePath;failurePhase=$attempt.attempt.failurePhase;parameters=$attempt.attempt.parameters;payloadBytes=$attempt.attempt.payloadBytes;maxEvidenceBytes=$attempt.attempt.maxEvidenceBytes;storageMode=$attempt.attempt.storageMode;incompleteCount=$attempt.attempt.incompleteCount;incompleteDiagnostics=$attempt.attempt.incompleteDiagnostics;diagnosticsTruncated=$attempt.attempt.diagnosticsTruncated;final=$attempt.attempt.final;rows=@()}
     }
     $session=$controller.current
     $rows=@(Get-BcComparisonSessionPage -Session $session -Category $Category -ContentKind $ContentKind -Query $Query -Offset $Offset -Limit $Limit)

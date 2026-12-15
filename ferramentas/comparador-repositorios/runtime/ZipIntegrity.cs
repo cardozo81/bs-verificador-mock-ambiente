@@ -47,7 +47,8 @@ namespace CentralBC.Comparator {
             Need(end>=0,"ZIP end record unavailable.");
             Need(U16(b,end+4)==0 && U16(b,end+6)==0,"Multi-disk ZIP unsupported.");
             int count=U16(b,end+10);
-            Need(count!=65535 && count==U16(b,end+8) && count<=maxEntries,"ZIP count unsupported or over limit.");
+            Need(count!=65535 && count==U16(b,end+8),"ZIP count unsupported.");
+            Need(count<=maxEntries,"MaxZipEntries: ZIP count over limit. Observed="+count+"; Limit="+maxEntries+".");
             uint centralSize=U32(b,end+12),centralStart=U32(b,end+16);
             Need((long)centralStart+centralSize==end,"Unsupported central directory layout.");
             int pos=(int)centralStart;
@@ -66,7 +67,8 @@ namespace CentralBC.Comparator {
                 Need((attrs&0x400U)==0 && ((attrs>>16)&0xf000U)!=0xa000U,"ZIP link/reparse entry rejected.");
                 Need(compressed!=uint.MaxValue && length!=uint.MaxValue && offset!=uint.MaxValue,"ZIP64 unsupported.");
                 Need(names>0 && (long)pos+46+names+extras+comments<=end,"Truncated central ZIP entry.");
-                Need(length<=maxEntryBytes && total<=maxTotalBytes-length,"ZIP expansion limit exceeded.");
+                Need(length<=maxEntryBytes,"MaxZipEntryBytes: ZIP expansion limit exceeded for member. Observed="+length+"; Limit="+maxEntryBytes+".");
+                Need(total<=maxTotalBytes-length,"MaxZipTotalBytes: ZIP expansion limit exceeded for archive. Observed at least="+(total+length)+"; Limit="+maxTotalBytes+".");
                 total+=length;
                 string name;
                 if((flags&0x800)!=0) name=new UTF8Encoding(false,true).GetString(b,pos+46,names);

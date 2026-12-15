@@ -77,7 +77,8 @@ namespace CentralBC.Comparator {
             bool inventory,Dictionary<string,XmlObservedNode> nodes,List<XmlObservedComment> comments,
             List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token) {
             token.ThrowIfCancellationRequested();
-            if(depth>maxDepth||nodes.Count>=maxNodes)throw new InvalidOperationException("XML structure limit exceeded.");
+            if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
+            if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Limit="+maxNodes+".");
             nodes.Add(path,Record(node));
             if(node.NodeType==XmlNodeType.Comment)comments.Add(new XmlObservedComment{position=path,value=node.Value});
             if(node.NodeType==XmlNodeType.Element) {
@@ -85,7 +86,7 @@ namespace CentralBC.Comparator {
                 if(inventory&&NamedUuid(node.LocalName)&&ScalarElement(node))
                     AddUuid(occurrences,node,path,owner,node.InnerText);
                 foreach(XmlAttribute attr in node.Attributes) {
-                    if(nodes.Count>=maxNodes)throw new InvalidOperationException("XML structure limit exceeded.");
+                    if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Limit="+maxNodes+".");
                     string key=path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
                     nodes.Add(key,Record(attr));summary.attributeCount++;
                     if(inventory&&attr.NamespaceURI!="http://www.w3.org/2000/xmlns/")AddUuid(occurrences,attr,key,path,attr.Value);

@@ -1,6 +1,7 @@
 # One item, same implementation in sequential and concurrent execution.
 # No persistence, progress UI, source mutation or cross-pair caching.
 . (Join-Path $PSScriptRoot 'compare-package.ps1')
+. (Join-Path $PSScriptRoot 'comparator-config.ps1')
 function New-BcPairStageTimings {
     return [ordered]@{captureAndShaMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
         zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
@@ -8,9 +9,10 @@ function New-BcPairStageTimings {
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings)
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{})
     $ErrorActionPreference='Stop'
     if($CancellationToken.IsCancellationRequested){return}
+    if($PackageLimits.Count -eq 0){$PackageLimits=Get-BcPackageLimitDefaults}
     $clock=[Diagnostics.Stopwatch]::StartNew()
     if($null -eq $StageTimings){$stageTimings=New-BcPairStageTimings}
     $observed=New-Object 'System.Collections.Generic.List[object]'
@@ -33,12 +35,12 @@ function Get-BcPlanItemObservation {
         }finally{$stageTimings['fileComparisonMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
         if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
             $mark=$clock.Elapsed.TotalMilliseconds
-            try{$internal=Compare-BcCapturedPackage -Captured $captured -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -StageTimings $stageTimings}
+            try{$internal=Compare-BcCapturedPackage -Captured $captured -MaxCaptureBytes $MaxCaptureBytes -MaxEntries $PackageLimits.MaxZipEntries -MaxEntryBytes $PackageLimits.MaxZipEntryBytes -MaxTotalBytes $PackageLimits.MaxZipTotalBytes -MaxXmlBytes $PackageLimits.MaxXmlBytes -MaxXmlCharacters $PackageLimits.MaxXmlCharacters -MaxXmlNodes $PackageLimits.MaxXmlNodes -MaxHistoryRecords $PackageLimits.MaxHistoryRecords -MaxResultRows $PackageLimits.MaxPackageRows -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -StageTimings $stageTimings}
             finally{$stageTimings['packageTotalMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
         }
         if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath)){
             $mark=$clock.Elapsed.TotalMilliseconds
-            try{$xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes -CancellationToken $CancellationToken}
+            try{$xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes -MaxCharacters $PackageLimits.MaxXmlCharacters -MaxBytes $PackageLimits.MaxXmlBytes -MaxNodes $PackageLimits.MaxXmlNodes -CancellationToken $CancellationToken}
             finally{$stageTimings['standaloneXmlParseAndDiffMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
         }
         if($CancellationToken.IsCancellationRequested){return}

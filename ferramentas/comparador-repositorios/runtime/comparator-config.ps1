@@ -1,9 +1,30 @@
 # Optional literal PSD1, following the existing local config.psd1 convention.
 # Only numeric budgets; no roots, auto-export, execution, or persistent session.
+# Shared validation for direct internal calls and the literal PSD1 resolver.
+function Get-BcPackageLimitDefaults {
+    @{MaxZipEntries=2000;MaxZipEntryBytes=33554432;MaxZipTotalBytes=134217728;MaxXmlBytes=33554432;MaxXmlCharacters=33554432;MaxXmlNodes=100000;MaxHistoryRecords=20000;MaxPackageRows=200000}
+}
+function Get-BcPackageLimitBounds {
+    @{MaxZipEntries=10000;MaxZipEntryBytes=134217728;MaxZipTotalBytes=536870912;MaxXmlBytes=134217728;MaxXmlCharacters=67108864;MaxXmlNodes=500000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
+}
+function Resolve-BcPackageLimits {
+    param([System.Collections.IDictionary]$Overrides=@{})
+    $effective=Get-BcPackageLimitDefaults;$bounds=Get-BcPackageLimitBounds
+    foreach($key in $Overrides.Keys){
+        if(-not $bounds.ContainsKey($key)){throw ('Limite de analise desconhecido: '+$key)}
+        $value=$Overrides[$key]
+        if(($value -isnot [int] -and $value -isnot [long]) -or $value -lt 1 -or $value -gt $bounds[$key]){throw ('Limite invalido: '+$key+' (maximo '+$bounds[$key]+')')}
+        $effective[$key]=[int]$value
+    }
+    if($effective.MaxZipEntryBytes -gt $effective.MaxZipTotalBytes){throw 'MaxZipEntryBytes nao pode exceder MaxZipTotalBytes.'}
+    return $effective
+}
 function Get-BcComparatorLimits {
     param([string]$Path=(Join-Path $PSScriptRoot 'config.psd1'),[System.Collections.IDictionary]$Overrides=@{})
     $limits=@{MaxEntries=100000;MaxCaptureBytes=33554432;MaxLines=100000;MaxCells=4000000;MaxWorkers=4}
     $bounds=@{MaxEntries=1000000;MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592}
+    $packageBounds=Get-BcPackageLimitBounds
+    foreach($key in $packageBounds.Keys){$bounds[$key]=$packageBounds[$key]}
     $config=@{}
     if(Test-Path -LiteralPath $Path){
         if(-not (Test-Path -LiteralPath $Path -PathType Leaf)){throw 'config.psd1 deve ser arquivo literal.'}
@@ -17,5 +38,8 @@ function Get-BcComparatorLimits {
         $limits[$key]=$value
     }
     foreach($key in $bounds.Keys){if($Overrides.Keys -contains $key){$limits[$key]=$Overrides[$key]}}
+    $package=@{}
+    foreach($key in $packageBounds.Keys){if($limits.ContainsKey($key)){$package[$key]=$limits[$key];$limits.Remove($key)}}
+    $limits.PackageLimits=Resolve-BcPackageLimits $package
     $limits
 }

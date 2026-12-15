@@ -112,3 +112,9 @@ Benchmark sintético (PowerShell 5.1 ou 7, checkout da branch candidata, somente
 .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 4 -DiskEvidenceBytes 8589934592 -Repetitions 1
 ```
 Repetir com 3 ou mais amostras quando viável, registrar host, hardware, quota real, tamanho físico/lógico, CPU, RAM, pico ativo, tempos por etapa, e usar IncludeExport em execução específica. Zip563 contém 563 pares comuns e 2 exclusivos, não 1126 arquivos exatos. Matriz hospedada opt-in não substitui o equipamento-alvo; não prometer aceleração. Analisar regressão da quota e tempo após inclusão do inventário A + delta B.
+
+## Diagnóstico de limites no ensaio real
+
+1. Consultar Resumo do ZIP: SHA-256 distinto comprova diferença binária, mesmo com tamanho igual. Verificar condição interna, cobertura de membros e diagnóstico, inclusive quando não há linhas de diff.
+2. Identificar o nome do limite excedido e os valores observados. Copiar config.example.psd1 para config.psd1 apenas se ainda não existir; editar o arquivo local no diretório runtime, preservando outros ajustes. Não substituir configuração já existente.
+3. Aumentar apenas o limite identificado e dentro do máximo documentado, preferir arquivo temporário fora das fontes; se houver pressão de RAM, diminuir MaxWorkers (1 força sequência). MaxEvidenceBytes não aumenta memória de análise; quota de disco requer espaço livre. Exemplo: MaxCaptureBytes = 67108864 para captura de 64 MiB, MaxEvidenceBytes = 2147483648 para quota em disco de 2 GiB, somente se esses limites forem de fato o problema. Não elevar todos simultaneamente. Reexecutar após nova inicialização e comparar evidências. Registrar limites efetivos, tamanho A/B, diagnóstico e memória observada. Não compartilhar dados proprietários sem autorização.

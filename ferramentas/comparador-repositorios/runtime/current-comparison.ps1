@@ -16,7 +16,7 @@ function Invoke-BcCurrentComparison {
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,
+        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
         [switch]$RetainDiagnosticPartial
@@ -25,7 +25,7 @@ function Invoke-BcCurrentComparison {
     if($null -ne $Controller.diagnosticSession){throw 'Close the diagnostic view before another comparison.'}
     $Controller.busy=$true
     try{
-        $params=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;CancellationToken=$CancellationToken;ShowProgress=[bool]$ShowProgress;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
+        $params=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;PackageLimits=$PackageLimits;CancellationToken=$CancellationToken;ShowProgress=[bool]$ShowProgress;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
         foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
             if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
         }
@@ -46,7 +46,7 @@ function Invoke-BcCurrentComparison {
         if($block){
             $candidate=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');status='Inconclusive';store=$null;diagnostic=$block}
         }else{$candidate=New-BcComparisonSession @params}
-        $Controller.lastAttempt=[pscustomobject]@{id=$candidate.id;status=$candidate.status;diagnostic=$candidate.diagnostic;incompleteCount=$candidate.incompleteCount;incompleteDiagnostics=$candidate.incompleteDiagnostics;diagnosticsTruncated=$candidate.diagnosticsTruncated;final=$candidate.final;observedCount=$candidate.observedCount;plannedCount=$candidate.initial.pairCount;payloadBytes=$candidate.payloadBytes;logicalPayloadBytes=$candidate.logicalPayloadBytes;maxEvidenceBytes=$candidate.maxEvidenceBytes;storageMode=$candidate.storageMode}
+        $Controller.lastAttempt=[pscustomobject]@{id=$candidate.id;status=$candidate.status;diagnostic=$candidate.diagnostic;failureKind=$candidate.failureKind;failurePath=$candidate.failurePath;failurePhase=$candidate.failurePhase;parameters=$candidate.initial.parameters;incompleteCount=$candidate.incompleteCount;incompleteDiagnostics=$candidate.incompleteDiagnostics;diagnosticsTruncated=$candidate.diagnosticsTruncated;final=$candidate.final;observedCount=$candidate.observedCount;plannedCount=$candidate.initial.pairCount;payloadBytes=$candidate.payloadBytes;logicalPayloadBytes=$candidate.logicalPayloadBytes;maxEvidenceBytes=$candidate.maxEvidenceBytes;storageMode=$candidate.storageMode}
         if($candidate.status -ceq 'ObservedStable' -and $null -ne $candidate.store -and $candidate.store.IsSealed -and -not $CancellationToken.IsCancellationRequested){
             $previous=$Controller.current
             $Controller.current=$candidate

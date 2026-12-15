@@ -40,6 +40,7 @@ try{
     Assert-True ($next.status -ceq 'ObservedStable' -and $next.id -cne $session.id -and $next.counts['Equal'] -eq 1 -and $session.counts['Different'] -eq 1) 'Fresh comparison, prior evidence not reused'
     $limited=New-BcComparisonSession -A $a -B $b -MaxEvidenceBytes 1
     Assert-True ($limited.status -ceq 'Inconclusive' -and $null -eq $limited.store -and -not $limited.publishable) 'Budget failure never seals'
+    Assert-True ($limited.failureKind -ceq 'EvidenceQuotaExceeded' -and $limited.failurePhase -ceq 'StoreAppend' -and $limited.failurePath) 'Quota failure distinguished from memory and associated with record'
     $partial=New-BcComparisonSession -A $a -B $b -MaxEntries 1
     Assert-True ($partial.status -ceq 'Inconclusive' -and $null -eq $partial.store) 'Partial coverage cannot seal'
     # Unaligned multiline edits are exact whole-line changes, not speculative character pairs.

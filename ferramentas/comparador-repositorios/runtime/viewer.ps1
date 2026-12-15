@@ -337,7 +337,9 @@ function Show-BcComparisonViewer {
                 $controls.Members.ItemsSource=@($view.overview.entries|Select-Object *,@{Name='roleLabel';Expression={Get-BcPresentationLabel $_.role}},@{Name='conditionLabel';Expression={Get-BcPresentationLabel $_.condition}})
                 if($null -ne $view.detail.package){$controls.MembersTab.Visibility='Visible'}
                 $controls.Sections.ItemsSource=@($view.diffSections)
-                if($view.diffSections.Count -gt 0){$controls.Sections.SelectedIndex=0;$controls.EvidenceTabs.SelectedIndex=0}
+                $firstWithRows=-1
+                for($i=0;$i -lt $view.diffSections.Count;$i++){if(@($view.diffSections[$i].rows|Where-Object {$null -ne $_}).Count -gt 0){$firstWithRows=$i;break}}
+                if($firstWithRows -ge 0){$controls.Sections.SelectedIndex=$firstWithRows;$controls.EvidenceTabs.SelectedIndex=0}
                 else{$controls.EvidenceTabs.SelectedItem=$controls.OverviewTab}
             }
             Update-BcViewerDiff

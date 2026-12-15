@@ -3,9 +3,19 @@
     MaxCaptureBytes = 33554432
     MaxLines = 100000
     MaxCells = 4000000
+    # Independent analysis budgets; bytes are binary units (1 MiB = 1048576).
+    # Defaults unchanged; increase only a limit identified in diagnostics.
+    MaxZipEntries = 2000            # maximum 10000 per ZIP
+    MaxZipEntryBytes = 33554432      # maximum 128 MiB per member
+    MaxZipTotalBytes = 134217728     # maximum 512 MiB per ZIP, expanded
+    MaxXmlBytes = 33554432           # maximum 128 MiB per XML/history
+    MaxXmlCharacters = 33554432      # maximum 67108864 characters
+    MaxXmlNodes = 100000             # maximum 500000 structural nodes
+    MaxHistoryRecords = 20000        # maximum 100000 per side
+    MaxPackageRows = 200000          # maximum 1000000 internal diff rows
     # Upper bound, adapted to CPU/free physical RAM. 1 forces sequential.
     MaxWorkers = 4
     # Optional; absent keeps 64 MiB RAM or 1 GiB physical temporary file.
     # TemporaryFile compresses large evidence records losslessly when smaller.
-    # MaxEvidenceBytes = 67108864
+    # MaxEvidenceBytes = 1073741824 # disk mode; RAM requires <= 268435456
 }

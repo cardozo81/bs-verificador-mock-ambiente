@@ -8,13 +8,13 @@ function Get-BcHistoryLiteralAttributes {
     }
 }
 function Get-BcCapturedHistory {
-    param([byte[]]$Bytes,[ValidateRange(1,100000)][int]$MaxRecords=20000)
+    param([byte[]]$Bytes,[ValidateRange(1,100000)][int]$MaxRecords=20000,[int]$MaxBytes=33554432,[int]$MaxCharacters=33554432)
     if($null -eq $Bytes){return [pscustomobject]@{status='Absent';records=@();diagnostic=$null}}
     try{
-        $doc=Read-BcCapturedXml -Bytes $Bytes
+        $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters
         $nodes=$doc.SelectNodes("//*[local-name()='Entry']")
         if($nodes.Count -eq 0){throw 'No Entry records recognized by the existing history vocabulary.'}
-        if($nodes.Count -gt $MaxRecords){throw 'History record limit exceeded.'}
+        if($nodes.Count -gt $MaxRecords){throw ('MaxHistoryRecords: History record limit exceeded. Observed={0}; Limit={1}.' -f $nodes.Count,$MaxRecords)}
         $index=0;$unrecognized=0
         $records=@(foreach($entry in $nodes){
             $index++

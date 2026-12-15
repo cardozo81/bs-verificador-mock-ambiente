@@ -23,13 +23,13 @@ function New-FixtureZip([string]$Path,[object[]]$Entries,[int]$Day=1){
     }finally{if($null -ne $archive){$archive.Dispose()}else{$stream.Dispose()}}
 }
 function Entry([string]$name,[string]$text){[pscustomobject]@{name=$name;text=$text}}
-function Compare-Fixture([string]$name,[int]$limit=1000000){
+function Compare-Fixture([string]$name,[int]$limit=1000000,[int]$captureLimit=1000000,[hashtable]$Extra=@{}){
     $ia=[CentralBC.Comparator.Discovery]::Inventory($a,100)
     $ib=[CentralBC.Comparator.Discovery]::Inventory($b,100)
     $pair=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq $name}
-    $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$pair,1000000)
+    $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$pair,$captureLimit)
     Assert-True ($captured.Evidence.BinaryStatus -ceq 'Different') "Fixture must differ externally: $name"
-    $result=Compare-BcCapturedPackage -Captured $captured -MaxEntryBytes $limit
+    $result=Compare-BcCapturedPackage -Captured $captured -MaxEntryBytes $limit -MaxCaptureBytes $captureLimit @Extra
     return $result
 }
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-packages-'+[guid]::NewGuid().ToString('N'))
@@ -43,6 +43,16 @@ try{
     $r=Compare-Fixture 'generic.zip'
     Assert-True ($r.status -ceq 'ObservedInternalBytes' -and $r.packageCondition -ceq 'PackagingOnly' -and $r.entries.Count -eq 3) "Packaging-only: $($r.diagnostic)"
     Assert-True ($r.definitionA.status -ceq 'NotRecognized') 'Generic ZIP is not an invalid Definition'
+    $limitedCapture=Compare-Fixture 'generic.zip' 1000000 1
+    Assert-True ($limitedCapture.status -ceq 'Inconclusive' -and $limitedCapture.packageCondition -ceq 'NotEstablished' -and $limitedCapture.diagnostic -like '*MaxCaptureBytes*') 'Same-size ZIP hash divergence survives capture limit; no false packaging classification'
+    $limitedEntries=Compare-Fixture 'generic.zip' 1000000 1000000 @{MaxEntries=1}
+    Assert-True ($limitedEntries.status -ceq 'Inconclusive' -and $limitedEntries.diagnostic -like '*MaxZipEntries*') 'ZIP count limit diagnostic'
+    $limitedMember=Compare-Fixture 'generic.zip' 1
+    Assert-True ($limitedMember.status -ceq 'Inconclusive' -and $limitedMember.diagnostic -like '*MaxZipEntryBytes*') 'ZIP member size diagnostic'
+    $limitedTotal=Compare-Fixture 'generic.zip' 1000000 1000000 @{MaxTotalBytes=5}
+    Assert-True ($limitedTotal.status -ceq 'Inconclusive' -and $limitedTotal.diagnostic -like '*MaxZipTotalBytes*') 'ZIP cumulative expansion diagnostic'
+    Assert-True ((Get-BcNoTextDiffMessage ([pscustomobject]@{package=$limitedCapture})) -like '*MaxCaptureBytes*') 'No-diff diagnostic carries actual limit'
+
     $xmlA='<Product name="Synthetic" modelType="api"><n xmlns="urn:a" id="one"> a </n><!--old--><![CDATA[value]]></Product>'
     $xmlB='<Product name="Synthetic" modelType="api"><n xmlns="urn:b" id="one"> b </n><!--new--><![CDATA[other]]></Product>'
     New-FixtureZip (Join-Path $a 'definition.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' ('record 1'+[char]10+'record 2')),(Entry 'nested/inside.skye' 'one'),(Entry 'only-a.txt' 'left'))

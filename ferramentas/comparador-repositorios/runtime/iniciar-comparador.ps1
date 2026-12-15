@@ -43,6 +43,8 @@ try{
             $diagnostic=[Text.StringBuilder]::new()
             [void]$diagnostic.AppendLine('Tentativa: '+$failure.status)
             [void]$diagnostic.AppendLine([string]$failure.diagnostic)
+            if($failure.failureKind){[void]$diagnostic.AppendLine('Categoria técnica: '+$failure.failureKind)}
+            if($failure.parameters){[void]$diagnostic.AppendLine('Limites efetivos: '+(ConvertTo-Json $failure.parameters -Compress -Depth 5))}
             if($null -ne $failure.plannedCount){[void]$diagnostic.AppendLine(('Itens armazenados: {0}/{1}' -f $failure.observedCount,$failure.plannedCount))}
             if($null -ne $failure.maxEvidenceBytes){
                 $used=if($null -ne $failure.payloadBytes){'{0:N1}' -f ($failure.payloadBytes/1MB)}else{'indisponível'}

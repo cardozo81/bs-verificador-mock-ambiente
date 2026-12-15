@@ -44,7 +44,7 @@ function New-BcComparisonSession {
         [string]$WorkspaceDirectory,
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,
+        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
         [switch]$RetainDiagnosticPartial
@@ -54,7 +54,7 @@ function New-BcComparisonSession {
     $store=$null;$backing=$null
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;issues=(New-Object 'System.Collections.Generic.List[object]')}
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -72,7 +72,7 @@ function New-BcComparisonSession {
         }
         $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000,($storageMode -ceq 'TemporaryFile'))
         $backing=$null
-        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -CancellationToken $CancellationToken -ShowProgress:$ShowProgress | ForEach-Object {
+        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
             $observationEvent=$_
             switch -CaseSensitive ($observationEvent.event){
@@ -87,13 +87,15 @@ function New-BcComparisonSession {
                 'Pair' {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
                     $index=Get-BcEvidenceIndexRow $observationEvent
+                    $state.currentPath=$index.path;$state.currentPhase='Serialization'
                     $mark=$clock.Elapsed.TotalMilliseconds
                     $json=ConvertTo-Json -InputObject $observationEvent -Depth 100 -Compress -WarningAction Stop
                     $state.serializationMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     $mark=$clock.Elapsed.TotalMilliseconds
+                    $state.currentPhase='StoreAppend'
                     $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.package.packageCondition)
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
-                    $state.count++
+                    $state.count++;$state.currentPhase='Observation';$state.currentPath=$null
                     if($observationEvent.identity.Condition -ceq 'PairedFile'){
                         $state.pairsProcessed++
                         if($index.category -ceq 'Equal'){$state.equal++}
@@ -162,9 +164,13 @@ function New-BcComparisonSession {
         [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
         $failureMessage=$_.Exception.Message
+        $cause=$_.Exception;$outOfMemory=$false
+        while($null -ne $cause){if($cause -is [OutOfMemoryException]){$outOfMemory=$true;break};$cause=$cause.InnerException}
+        $failureKind=if($outOfMemory){'ProcessMemoryExhausted'}elseif($failureMessage -like '*Evidence byte limit exceeded*'){'EvidenceQuotaExceeded'}elseif($state.currentPhase -ceq 'StoreAppend'){'StorageOrRecordFailure'}else{'ObservationFailure'}
+        if($state.currentPath){$failureMessage=('Phase={0}; Path={1}; {2}' -f $state.currentPhase,$state.currentPath,$failureMessage)}
         $used=$null;$logical=$null
         if($null -ne $store){try{$used=$store.PayloadBytes;$logical=$store.LogicalPayloadBytes}catch{}}
-        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$failureMessage;payloadBytes=$used;logicalPayloadBytes=$logical;maxEvidenceBytes=$MaxEvidenceBytes;storageMode=$storageMode}
+        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$failureMessage;failureKind=$failureKind;failurePath=$state.currentPath;failurePhase=$state.currentPhase;payloadBytes=$used;logicalPayloadBytes=$logical;maxEvidenceBytes=$MaxEvidenceBytes;storageMode=$storageMode}
     }finally{
         if(-not $keep -and $null -ne $store){$store.Dispose()}
         if($null -ne $backing){$backing.Dispose()}

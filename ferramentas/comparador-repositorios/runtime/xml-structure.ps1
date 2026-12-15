@@ -5,8 +5,8 @@ function Get-BcXmlStructure {
     return ,([CentralBC.Comparator.XmlStructuralObservation]::Observe($Document,$MaxNodes,$MaxDepth,$false,[Threading.CancellationToken]::None).Nodes)
 }
 function Get-BcDefinitionInventory {
-    param([Parameter(Mandatory)][Xml.XmlDocument]$Document,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
-    [CentralBC.Comparator.XmlStructuralObservation]::Observe($Document,100000,128,$true,$CancellationToken)
+    param([Parameter(Mandatory)][Xml.XmlDocument]$Document,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    [CentralBC.Comparator.XmlStructuralObservation]::Observe($Document,$MaxNodes,128,$true,$CancellationToken)
 }
 function Compare-BcObservedXmlTrees {
     param($Left,$Right,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
@@ -29,8 +29,9 @@ function Compare-BcXmlStructure {
 # External XML has no archive entry; use the same native reader policy as
 # Read-BcDefinitionXmlEntry, without changing its legacy contract.
 function Read-BcCapturedXml {
-    param([byte[]]$Bytes,[long]$MaxCharacters=33554432)
+    param([byte[]]$Bytes,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432)
     if($null -eq $Bytes){throw 'Original XML capture unavailable.'}
+    if($Bytes.LongLength -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $Bytes.LongLength,$MaxBytes)}
     $stream=[IO.MemoryStream]::new($Bytes,$false)
     $reader=$null
     try{
@@ -50,11 +51,11 @@ function Read-BcCapturedXml {
     }
 }
 function Compare-BcCapturedXml {
-    param([byte[]]$A,[byte[]]$B,[long]$MaxCharacters=33554432,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    param([byte[]]$A,[byte[]]$B,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     try{
-        $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters
-        $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters
-        Compare-BcXmlStructure -A $left -B $right -CancellationToken $CancellationToken
+        $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
+        $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
+        Compare-BcXmlStructure -A $left -B $right -MaxNodes $MaxNodes -CancellationToken $CancellationToken
     }catch{
         [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
     }

@@ -167,13 +167,16 @@ function Get-BcNoTextDiffMessage {
     if($null -eq $Detail){return 'Selecione um arquivo para consultar a evidência.'}
     if($Detail.package){
         if($Detail.package.memberCoverage -cne 'VerifiedAllMembers' -and $Detail.package.status -cne 'ObservedInternalBytes'){
-            return 'Análise interna incompleta. Consulte Resumo e ZIP para as evidências e limitações; ausência de diff não prova igualdade.'
+            return ('Análise interna incompleta. Ausência de diff não prova igualdade. Consulte Resumo e ZIP. Diagnóstico: '+$Detail.package.diagnostic)
         }
         if($Detail.package.packageCondition -ceq 'PackagingOnly' -and $Detail.package.status -ceq 'Partial'){
             return 'Entradas internas verificadas iguais, mas a análise complementar está incompleta. Consulte Resumo e os diagnósticos; não equivale a uma comparação integral.'
         }
         if($Detail.package.packageCondition -ceq 'PackagingOnly'){
             return 'Somente empacotamento: os ZIPs têm SHA-256 externos distintos, mas as entradas internas verificadas têm os mesmos caminhos, tamanhos e SHA-256. Não há diff textual. O tamanho externo igual não significa bytes idênticos. A causa exata da diferença de empacotamento não foi identificada.'
+        }
+        if($Detail.package.status -ceq 'Partial'){
+            return ('Membros ZIP verificados, mas análise complementar incompleta. Diagnóstico: '+$Detail.package.diagnostic)
         }
         if($Detail.package.packageCondition -ceq 'InternalContentDifferent'){
             return 'Há diferenças nas entradas internas, mas não há linhas de diff textual disponíveis. Consulte ZIP para arquivos exclusivos, binários ou demais evidências, e Estrutura XML quando disponível.'

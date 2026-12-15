@@ -56,6 +56,13 @@ try{
     Assert-True ([IO.File]::Exists($export.path)) 'Parallel evidence exported and verified'
     [IO.File]::Delete($export.path)
     $serial.store.Dispose();$serial=$null;$parallel.store.Dispose();$parallel=$null
+    $configPath=Join-Path $root 'limits.psd1'
+    [IO.File]::WriteAllText($configPath,'@{ MaxZipEntries = 9; MaxXmlNodes = 150000; MaxWorkers = 2 }')
+    $resolved=Get-BcComparatorLimits -Path $configPath -Overrides @{MaxWorkers=1}
+    Assert-True ($resolved.MaxWorkers -eq 1 -and $resolved.PackageLimits.MaxZipEntries -eq 9 -and $resolved.PackageLimits.MaxXmlNodes -eq 150000) 'PSD1 numeric bounds and precedence'
+    $configured=New-BcComparisonSession -A $a -B $b -MaxWorkers 2 -PackageLimits $resolved.PackageLimits
+    try{Assert-True ($configured.status -ceq 'ObservedStable' -and $configured.initial.parameters.packageLimits.MaxZipEntries -eq 9 -and $configured.initial.parameters.workerMemoryBasisBytes -gt 33554432) 'Effective configured limits propagated and admission scaled'}
+    finally{if($configured.store){$configured.store.Dispose()}}
     $limited=New-BcComparisonSession -A $a -B $b -MaxWorkers 4 -WorkspaceDirectory $workspace -MaxEvidenceBytes 1
     Assert-True ($limited.status -ceq 'Inconclusive' -and $null -eq $limited.store) 'Quota failure drains tasks and discards store'
     $cts=[Threading.CancellationTokenSource]::new()
