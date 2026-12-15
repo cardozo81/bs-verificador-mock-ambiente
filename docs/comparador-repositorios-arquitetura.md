@@ -48,3 +48,33 @@ Não pedir homologação operacional de protótipos. Não declarar ausência abs
 ## Cobertura explícita de formatos
 
 Inventário e correspondência abrangem todos os arquivos, sem allowlist de extensão. XLS e XLSX (Excel) e PDF entram explicitamente no rol obrigatório: presença, tamanho, SHA-256 e igualdade binária para pares. XLSX não é Definition, ainda que seja um contêiner ZIP. CSV recebe os mesmos critérios e diff textual literal, preservando delimitadores, aspas, quebras, espaços e codificação. Nenhum desses resultados certifica validade de formato ou equivalência semântica de células, fórmulas, estilos, registros, páginas, texto extraído ou imagem. Comparações especializadas de Excel/PDF e alinhamento semântico de registros CSV não foram autorizados nesta etapa; requerem escopo e avaliação de dependências próprios. Test-Formats.ps1 usa fixtures sintéticas de roteamento, não documentos reais válidos.
+
+## Documentação integrada — critério obrigatório de entrega
+
+A documentação acompanha as ondas, e a entrega operacional só é considerada completa quando a implementação efetiva estiver refletida em Markdown e nas páginas HTML da Central BC. Não publicar instruções executáveis, parâmetros, telas, resultados ou dependências ainda não implementados como disponíveis. O código e os testes efetivamente executados são fontes de verdade; registrar limitações e separar propostas de recursos certificados.
+
+| Local previsto (reutilizar estrutura existente) | Conteúdo e finalidade |
+|---|---|
+| README.md | Visão geral das ferramentas, requisitos por ferramenta, início rápido validado, links para manual e documentação técnica. Preservar instruções dos mocks e distinguir branch de desenvolvimento da versão oficial. |
+| docs/ e contrato técnico Markdown do comparador | Arquitetura, responsabilidades dos submotores, reutilização, contratos versionados, correspondência, integridade, algoritmos, estabilidade, cobertura, formatos, limites e diagnóstico; GRT, dependências, segurança, decisões e resultados de testes/benchmarks. |
+| manuais/comparador-repositorios/index.html e referencias.md | Manual de uso incorporado à coleção existente de manuais, acessível na navegação comum; premissas, preparação, seleção A/B, execução GUI/CLI, análise e interpretação, exportação, nova comparação, diagnóstico e limitações. |
+| ferramentas/comparador-repositorios/index.html | Página operacional com acesso ao lançador/comandos realmente disponíveis, requisitos e links contextuais para manual, instalação e configuração. Não duplicar o manual integral. |
+| portal/catalogo.js e navegação comum | Registrar ferramenta e manual com IDs estáveis e relações; usar central.css e central.js existentes, navegação por teclado, contraste, links locais e recursos de clipboard já disponíveis. |
+| instalacao/index.html | Instalação e atualização local, pacote portátil, GRT automático, uso offline, recuperação, proteção de configurações, relatórios e dependências locais no git pull. |
+| configuracoes/index.html e modelos PSD1 | Parâmetros efetivamente suportados, pares opcionais, caminhos, defaults, unidades, intervalos, precedência, exemplos e custo dos limites. Não exigir configuração de mocks para o comparador. |
+| glossario/termos.js e glossario/index.html | Integrar termos novos e siglas ao glossário existente, sem criar catálogo paralelo. |
+| docs/ (matriz e roteiro de homologação) | Rastreabilidade requisito → implementação → testes → documentação; resultados e SHA certificado, roteiro de atualização local, validação e uso. |
+
+### Conteúdo mínimo do manual HTML
+
+- Finalidade e premissas: somente leitura de dois diretórios locais A/B, sem Git/histórico de commits como requisito, sem merge automático, uma comparação vigente, nova execução sem reaproveitar evidências anteriores.
+- Preparação e execução: instalação/atualização pelos procedimentos da Central BC, requisitos reais, seleção de A/B, comandos copiáveis validados e parâmetros, progressos do GRT, comparação, cancelamento e comportamento em falhas. Usar caminhos e dados sintéticos.
+- Interpretação: árvore, filtros, pesquisa, contagens, caminhos relativos, presença/ausência, conflitos, ambiguidades de caixa, igualdade/diferença, tamanho e SHA-256, cobertura parcial, instabilidade e limites. Explicar que diferenças não significam automaticamente erro e que ausência só se afirma com cobertura suficiente.
+- Diff: orientação A → B, linhas originais, adições/remoções, destaque intralinha, contexto, modos split/unified, navegação, cópia, BOM, codificação e quebras de linha. Explicar o que cada formato suporta: .skye na raiz e demais textos inclusive CSV, XML/ZIP/Definitions, Excel XLS/XLSX, PDF, imagens e demais binários. Não atribuir análise semântica onde há somente integridade binária.
+- Definitions: nome físico vs lógico, XML original vs estrutural, histórico integral do comparador (distinto do filtro DefaultValue dos mocks), comentários e complementares, empacotamento vs conteúdo interno, sem semântica inventada para formato não comprovado.
+- Exportação voluntária, evidências offline, sensibilidade dos dados, limites de SHA-256 e da ausência de snapshot atômico; reexecutar depois de ajustes manuais externos.
+- Diagnóstico e solução de problemas: acessos, arquivos instáveis, links/reparse points, falhas de recursos técnicos, rede, arquitetura, limites, codificação e cobertura; diferenciar conclusivo, parcial e inconclusivo. Não orientar contorno de controles corporativos.
+
+### Gate documental das ondas
+
+Onda 01: registrar arquitetura, decisões, inventário de reutilização e pendências, sem anunciar protótipos como operacionais. Onda 02: atualizar contratos, regras, formatos, parâmetros, códigos e evidências junto aos motores implementados. Onda 03: entregar manual HTML, página da ferramenta e integração no catálogo, README, instalação, configuração, glossário e referências, com exemplos sintéticos reproduzíveis. Onda 04: conferir a documentação contra o HEAD candidato, executar exemplos e comandos, testar links/âncoras, navegação offline e visualização no navegador conforme os testes existentes, e reconciliar textos, estados, parâmetros/defaults, limites e recursos realmente disponíveis. A documentação é condição de liberação e aceite da Issue #4, não um trabalho opcional após homologação. Não alterar motores de mocks nem sobrescrever manuais/relatórios existentes para adequar a documentação do comparador.
