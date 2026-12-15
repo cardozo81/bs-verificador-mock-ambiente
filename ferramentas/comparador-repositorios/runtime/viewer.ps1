@@ -127,7 +127,7 @@ function Show-BcComparisonViewer {
     function Update-BcWorkbookPage {
         $source=$controls.WorkbookSource.SelectedItem
         if($null -eq $source){$controls.WorkbookRows.ItemsSource=$null;$controls.WorkbookInfo.Text='';$state.workbookTotal=0;return}
-        $page=Get-BcWorkbookPage -Evidence $source.evidence -Sheet ([string]$controls.WorkbookSheet.SelectedValue) -Query $controls.WorkbookQuery.Text -Offset $state.workbookOffset -Condition ([string]$controls.WorkbookCondition.SelectedValue)
+        $page=Get-BcWorkbookPage -Evidence $source.evidence -Sheet ([string]$controls.WorkbookSheet.SelectedValue) -Query $controls.WorkbookQuery.Text -Offset $state.workbookOffset -Condition ([string]$controls.WorkbookCondition.SelectedItem.Key)
         $state.workbookTotal=$page.total;$controls.WorkbookRows.ItemsSource=@($page.rows)
         $controls.WorkbookInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
         $controls.WorkbookPrev.IsEnabled=$state.workbookOffset -gt 0;$controls.WorkbookNext.IsEnabled=$state.workbookOffset+100 -lt $page.total
