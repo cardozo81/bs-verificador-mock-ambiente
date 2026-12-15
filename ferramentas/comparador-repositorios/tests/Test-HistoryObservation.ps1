@@ -63,7 +63,22 @@ foreach($xml in $fixtures){
     $old=Get-LegacyCapturedHistory -Bytes $bytes
     $new=Get-BcCapturedHistory -Bytes $bytes
     Assert-True ($old.status -cin @('ObservedKnownFields','PartialKnownFields')) 'Oracle fixture coverage'
-    Assert-True ((ConvertTo-Json $old -Depth 20 -Compress) -ceq (ConvertTo-Json $new -Depth 20 -Compress)) ('Exact history evidence equivalence: '+$xml)
+    $oldJson=ConvertTo-Json -InputObject $old -Depth 20 -Compress
+    $newJson=ConvertTo-Json -InputObject $new -Depth 20 -Compress
+    if($oldJson -cne $newJson){
+        # Synthetic inputs only. Keep exact equality gate and log both representations.
+        Write-Host ('HISTORY_ORACLE_JSON '+$oldJson)
+        Write-Host ('HISTORY_NATIVE_JSON '+$newJson)
+        $at=0
+        while($at -lt [Math]::Min($oldJson.Length,$newJson.Length) -and $oldJson[$at] -ceq $newJson[$at]){$at++}
+        throw ('Exact history evidence equivalence failed at JSON offset {0}; host {1}; fixture {2}' -f $at,$PSVersionTable.PSVersion,$xml)
+    }
+    if($xml -like '*xmlns:h=*'){
+        Assert-True ($new.status -ceq 'PartialKnownFields' -and $new.records.Count -eq 2) 'Ambiguous Node not inferred'
+        $first=$new.records[0];$second=$new.records[1]
+        Assert-True (@($first.attributes|Where-Object {$_.name -ceq 'x:other' -and $_.namespaceUri -ceq 'urn:x' -and $_.value -ceq 'literal'}).Count -eq 1) 'Qualified attribute retained literally'
+        Assert-True ($second.status -ceq 'UnrecognizedShape' -and $null -eq $second.nodeName -and $null -eq $second.nodeType -and $null -eq $second.parentName -and $second.nodeAttributes.Count -eq 0 -and $second.parentAttributes.Count -eq 0) 'Ambiguous child has absent scalars and empty attribute lists'
+    }
 }
 $bytes=[Text.Encoding]::UTF8.GetBytes('<History><Entry Prop="p"><Node/></Entry><Entry Prop="q"><Node/></Entry></History>')
 $limited=Get-BcCapturedHistory $bytes -MaxRecords 1

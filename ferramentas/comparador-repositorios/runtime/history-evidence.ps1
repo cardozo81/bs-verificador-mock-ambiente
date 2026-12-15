@@ -8,7 +8,7 @@ function Get-BcCapturedHistory {
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters
-        [CentralBC.Comparator.HistoryObservation]::Observe($doc,$MaxRecords,$CancellationToken)
+        return ,([CentralBC.Comparator.HistoryObservation]::Observe($doc,$MaxRecords,$CancellationToken))
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $cause=$_.Exception
