@@ -28,6 +28,11 @@ namespace CentralBC.Comparator {
         private readonly Dictionary<string,int> counts=new Dictionary<string,int>(StringComparer.Ordinal);
         private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
         private bool sealedStore,disposed,faulted;
+        private long expectedLength;
+        // Length is derived from successful appends, not from an untrusted backing stream.
+        private void VerifyLength() {
+            if(stream.Length!=expectedLength) throw new IOException("Evidence stream length mismatch.");
+        }
         public IndexedEvidenceStore(Stream backing,long maxBytes,int maxRecords) {
             if(backing==null||!backing.CanRead||!backing.CanWrite||!backing.CanSeek||backing.Length!=0)
                 throw new ArgumentException("Fresh empty seekable stream required.");
@@ -55,11 +60,13 @@ namespace CentralBC.Comparator {
                     throw new ArgumentException("Index identity, category and payload required.");
                 if(rows.Count>=maxRecords) throw new IOException("Evidence record limit exceeded.");
                 int length=Utf8.GetByteCount(json);
-                long offset=stream.Length;
+                VerifyLength();
+                long offset=expectedLength;
                 if(length>maxBytes-offset) throw new IOException("Evidence byte limit exceeded.");
                 byte[] bytes=Utf8.GetBytes(json);
                 byte[] hash;using(var sha=SHA256.Create())hash=sha.ComputeHash(bytes);
                 stream.Position=offset;stream.Write(bytes,0,bytes.Length);
+                expectedLength=offset+length;
                 rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
                     Category=category,ContentKind=contentKind,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash});
                 int count;counts.TryGetValue(category,out count);counts[category]=count+1;
@@ -68,7 +75,7 @@ namespace CentralBC.Comparator {
         public void Seal(int expectedCount) {
             Check(false);
             if(expectedCount!=rows.Count) { faulted=true;throw new IOException("Evidence count mismatch."); }
-            try { stream.Flush();sealedStore=true; } catch { faulted=true;throw; }
+            try { stream.Flush();VerifyLength();sealedStore=true; } catch { faulted=true;throw; }
         }
         public Dictionary<string,int> Counts() {
             Check(true);return new Dictionary<string,int>(counts,StringComparer.Ordinal);
@@ -176,19 +183,22 @@ namespace CentralBC.Comparator {
         public string Read(int id) {
             Check(true);
             if(id<1||id>rows.Count) throw new ArgumentOutOfRangeException("id");
-            var row=rows[id-1];
-            byte[] bytes=new byte[row.Length];stream.Position=row.Offset;
-            int read=0;
-            while(read<bytes.Length) {
-                int n=stream.Read(bytes,read,bytes.Length-read);
-                if(n<=0) { faulted=true;throw new IOException("Incomplete evidence stream."); }
-                read+=n;
-            }
-            byte[] actual;using(var sha=SHA256.Create())actual=sha.ComputeHash(bytes);
-            int difference=0;
-            for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.PayloadHash[i];
-            if(difference!=0){faulted=true;throw new IOException("Evidence payload hash mismatch.");}
-            try{return Utf8.GetString(bytes);}catch(DecoderFallbackException){faulted=true;throw;}
+            try {
+                VerifyLength();
+                var row=rows[id-1];
+                byte[] bytes=new byte[row.Length];stream.Position=row.Offset;
+                int read=0;
+                while(read<bytes.Length) {
+                    int n=stream.Read(bytes,read,bytes.Length-read);
+                    if(n<=0) throw new IOException("Incomplete evidence stream.");
+                    read+=n;
+                }
+                byte[] actual;using(var sha=SHA256.Create())actual=sha.ComputeHash(bytes);
+                int difference=0;
+                for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.PayloadHash[i];
+                if(difference!=0)throw new IOException("Evidence payload hash mismatch.");
+                return Utf8.GetString(bytes);
+            } catch { faulted=true;throw; }
         }
         public void Dispose() {
             if(disposed)return;

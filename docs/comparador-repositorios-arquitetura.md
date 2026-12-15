@@ -254,3 +254,22 @@ Gate de entrada confirmado: 49543594074 completed/success nos três checks, HEAD
 - Test-ViewerInteraction exercita handlers de seleção, modo, pesquisa, contexto e navegação em controles WPF reais, com sessão sintética, via callback interno de engenharia fornecido pelo teste; launcher não expõe callback a entrada do usuário. Não abre diálogo modal nem escreve clipboard na automação; teste de eventos não substitui renderização, acessibilidade, screenshots, fluidez ou homologação visual.
 - Testes adversariais acrescentam hard link externo observado pelo mesmo identificador e mudança da contagem de links, e recusa de junction no destino de exportação. Preservam arquivos A/B. Não reivindicar cobertura completa de ataques concorrentes.
 - Matriz de aceite, manual HTML e estado técnico reconciliados. Pendências: gate, métricas SQLite e decisão de persistência, Reference efetivamente executado, variantes reais proprietárias, distribuição integral autenticada e homologação interativa/visual. Não liberar uso produtivo.
+
+## Decisão de persistência operacional e integridade do backing
+
+Evidência de entrada: CI [49544676215](https://github.com/cardozo81/bs-verificador-mock-ambiente/actions/runs/49544676215), HEAD 5058a55a7c1722aa7c5494ce8fe9e8f7cb7c5b2f, três checks concluídos com sucesso. Logs originais dos jobs 152542682162 e 152542682499: 6.150 registros, 2.048 caracteres de payload, três repetições por modo e host, SQLite 3.53.4.
+
+| Host | Modo | Gravação mediana (ms) | Filtro e leitura mediana (ms) | Arquivo (bytes) |
+|---|---|---:|---:|---:|
+| Windows PowerShell 5.1 | RAM | 112,7968 | 20,4384 | — |
+| Windows PowerShell 5.1 | SegmentFile | 123,9863 | 18,8767 | 12.890.400 |
+| Windows PowerShell 5.1 | SQLiteSystem | 504,7296 | 34,1461 | 25.378.816 |
+| PowerShell 7 | RAM | 106,2967 | 5,6506 | — |
+| PowerShell 7 | SegmentFile | 97,2398 | 4,5995 | 12.890.400 |
+| PowerShell 7 | SQLiteSystem | 438,6679 | 8,8588 | 25.378.816 |
+
+SQLite ocupou 96,88% mais disco; a mediana de gravação foi 4,07× e 4,51× a do SegmentFile, respectivamente. A dispersão é relevante (gravação SQLite 5.1 de 268,9069 a 2.417,2201 ms). Medidas incluem o contrato experimental ASCII; synchronous=FULL e Flush não têm garantias equivalentes de durabilidade. Pico de processo cumulativo, cache não controlado, memória nativa não isolada. Smoke passou; Reference foi ignorado nesse push, não homologado. Não extrapolar para hardware-alvo ou concluir atendimento de metas.
+
+Decisão: manter RAM e arquivo segmentado como os únicos backings do runtime operacional candidato, com índice em RAM e descarte ao fim da sessão. SQLite permanece exclusivamente em tests, sem DLL externa, dependência de produto ou requisito de provisionamento. Reavaliar somente mediante gargalo comprovado no Reference, benefício mensurável e equivalência do contrato Unicode, integridade, VFS, isolamento e limpeza. Mantêm-se limites operacionais atuais, sujeitos à certificação de capacidade. Não houve alteração no gerenciador de recursos nem nos motores existentes.
+
+Endurecimento do IndexedEvidenceStore: comprimento esperado derivado de appends bem-sucedidos, conferido antes de append, no seal e antes da leitura; comprimento divergente, erro de seek/read/hash ou decodificação invalida o store. ID inválido é erro de consulta, não corrupção. SHA-256 continua por registro; não é verificação antecipada de todos os registros, autenticação ou garantia de durabilidade física. Novas fixtures RAM e SegmentFile verificam Unicode literal, truncamento, extensão, backing fechado, mutação pré-seal/pré-append e recuperação de consulta com ID inválido. Gate de saída deve confirmar essas novas fixtures nos dois hosts.
