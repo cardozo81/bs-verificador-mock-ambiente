@@ -1,6 +1,8 @@
 ﻿# Native WPF candidate. Read-only, same-process sealed session, no source reads.
 . (Join-Path $PSScriptRoot 'presentation.ps1')
 . (Join-Path $PSScriptRoot 'bundle-export.ps1')
+. (Join-Path $PSScriptRoot 'comparison-worker.ps1')
+. (Join-Path $PSScriptRoot 'worker-progress.ps1')
 function Show-BcComparisonViewer {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Session)
@@ -10,6 +12,8 @@ function Show-BcComparisonViewer {
     $xaml=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Central BC - Comparador experimental" Width="1200" Height="780" MinWidth="800" MinHeight="540" Background="#ffffff" Foreground="#1f2328" FontFamily="Segoe UI" FontSize="13">
  <Window.Resources>
+  <ItemsPanelTemplate x:Key="DiffSegmentsPanel"><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+  <DataTemplate x:Key="DiffSegmentTemplate"><TextBlock Text="{Binding text}" FontFamily="Consolas"><TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers><DataTrigger Binding="{Binding tone}" Value="Remove"><Setter Property="Background" Value="#ffb6b6"/></DataTrigger><DataTrigger Binding="{Binding tone}" Value="Add"><Setter Property="Background" Value="#aceebb"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock></DataTemplate>
   <Style TargetType="Button"><Setter Property="Padding" Value="10,5"/><Setter Property="Margin" Value="4"/><Setter Property="Background" Value="#f6f8fa"/><Setter Property="BorderBrush" Value="#d0d7de"/></Style>
   <Style TargetType="DataGrid"><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/><Setter Property="CanUserSortColumns" Value="False"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="EnableColumnVirtualization" Value="True"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HeadersVisibility" Value="Column"/></Style>
  </Window.Resources>
@@ -25,7 +29,7 @@ function Show-BcComparisonViewer {
   <Grid>
    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
    <DockPanel Grid.Column="0">
-    <StackPanel DockPanel.Dock="Top"><WrapPanel><Button Name="BrowseRoot" Content="Raiz"/><Button Name="BrowseUp" Content="Subir"/><TextBlock Name="Directory" VerticalAlignment="Center" TextWrapping="Wrap"/></WrapPanel><CheckBox Name="FolderMode" Content="Navegar por diretório" Margin="4"/></StackPanel><WrapPanel DockPanel.Dock="Bottom"><Button Name="Previous" Content="Anterior"/><Button Name="Next" Content="Próxima"/><TextBlock Name="PageInfo" VerticalAlignment="Center"/></WrapPanel>
+    <StackPanel DockPanel.Dock="Top"><WrapPanel><Button Name="BrowseRoot" Content="Raiz"/><Button Name="BrowseUp" Content="Subir"/><TextBlock Name="Directory" VerticalAlignment="Center" TextWrapping="Wrap"/></WrapPanel><CheckBox Name="FolderMode" Content="Navegar por diretório" Margin="4"/><TreeView Name="Folders" Height="165" Margin="0,4" VirtualizingStackPanel.IsVirtualizing="True" VirtualizingStackPanel.VirtualizationMode="Recycling"/></StackPanel><WrapPanel DockPanel.Dock="Bottom"><Button Name="Previous" Content="Anterior"/><Button Name="Next" Content="Próxima"/><TextBlock Name="PageInfo" VerticalAlignment="Center"/></WrapPanel>
     <DataGrid Name="Files" SelectionMode="Single"><DataGrid.Columns><DataGridTextColumn Header="Caminho" Binding="{Binding Path}" Width="*"/><DataGridTextColumn Header="Condição" Binding="{Binding Category}" Width="105"/><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="110"/></DataGrid.Columns></DataGrid>
    </DockPanel>
    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#d0d7de"/>
@@ -36,12 +40,16 @@ function Show-BcComparisonViewer {
      <TabItem Header="Diff"><Grid>
        <DataGrid Name="Split">
         <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding kind}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger><DataTrigger Binding="{Binding kind}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
-        <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTextColumn Header="Antes" Binding="{Binding textA}" Width="*"/><DataGridTextColumn Header="EOL" Binding="{Binding endingA}" Width="50"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTextColumn Header="Depois" Binding="{Binding textB}" Width="*"/><DataGridTextColumn Header="EOL" Binding="{Binding endingB}" Width="50"/></DataGrid.Columns>
+        <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTemplateColumn Header="Antes" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsA}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingA}" Width="50"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTemplateColumn Header="Depois" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segmentsB}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding endingB}" Width="50"/></DataGrid.Columns>
        </DataGrid>
        <DataGrid Name="Unified" Visibility="Collapsed">
         <DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding kind}" Value="Remove"><Setter Property="Background" Value="#ffebe9"/></DataTrigger><DataTrigger Binding="{Binding kind}" Value="Add"><Setter Property="Background" Value="#dafbe1"/></DataTrigger></Style.Triggers></Style></DataGrid.RowStyle>
-        <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTextColumn Header="Tipo" Binding="{Binding kind}" Width="75"/><DataGridTextColumn Header="Texto" Binding="{Binding text}" Width="*"/><DataGridTextColumn Header="EOL" Binding="{Binding ending}" Width="50"/></DataGrid.Columns>
+        <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTextColumn Header="Tipo" Binding="{Binding kind}" Width="75"/><DataGridTemplateColumn Header="Texto" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segments}" ItemsPanel="{StaticResource DiffSegmentsPanel}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding ending}" Width="50"/></DataGrid.Columns>
        </DataGrid></Grid></TabItem>
+     <TabItem Header="Resumo"><TextBox Name="Overview" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
+     <TabItem Name="MembersTab" Header="ZIP" Visibility="Collapsed"><Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+       <DataGrid Name="Members"><DataGrid.Columns><DataGridTextColumn Header="Entrada" Binding="{Binding path}" Width="*"/><DataGridTextColumn Header="Papel" Binding="{Binding role}" Width="110"/><DataGridTextColumn Header="Condição" Binding="{Binding condition}" Width="100"/><DataGridTextColumn Header="Bytes A" Binding="{Binding sizeA}" Width="75"/><DataGridTextColumn Header="Bytes B" Binding="{Binding sizeB}" Width="75"/></DataGrid.Columns></DataGrid>
+       <TextBox Name="MemberEvidence" Grid.Row="1" IsReadOnly="True" FontFamily="Consolas" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></Grid></TabItem>
      <TabItem Header="Evidência JSON"><TextBox Name="Raw" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
     </TabControl>
    </DockPanel>
@@ -52,7 +60,7 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
@@ -99,6 +107,50 @@ function Show-BcComparisonViewer {
         }
         $controls.Previous.IsEnabled=$state.offset -gt 0
     }
+    function New-BcTreeFolder([string]$Directory,[string]$Label){
+        $node=[Windows.Controls.TreeViewItem]::new()
+        $node.Header=$Label;$node.Tag=[pscustomobject]@{kind='Folder';directory=$Directory;loaded=$false}
+        $placeholder=[Windows.Controls.TreeViewItem]::new();$placeholder.Header='...';$placeholder.IsEnabled=$false
+        [void]$node.Items.Add($placeholder)
+        $node.Add_Expanded({
+            param($sender,$eventArgs)
+            if(-not [object]::ReferenceEquals($eventArgs.OriginalSource,$sender) -or $sender.Tag.loaded){return}
+            try{
+                $sender.Items.Clear()
+                Add-BcTreeFolderPage $sender 0
+                $sender.Tag.loaded=$true
+            }catch{$controls.Status.Text=$_.Exception.Message}
+        })
+        $node
+    }
+    function Add-BcTreeFolderPage($Parent,[int]$Offset){
+        $page=Get-BcFolderPresentationPage $Session -Directory $Parent.Tag.directory -Offset $Offset -Limit 100
+        foreach($row in $page.rows){
+            $last=$row.Path.LastIndexOf([char]92)
+            $label=$row.Path.Substring($last+1)
+            [void]$Parent.Items.Add((New-BcTreeFolder $row.Path $label))
+        }
+        $next=$Offset+$page.rows.Count
+        if($next -lt $page.total){
+            $more=[Windows.Controls.TreeViewItem]::new()
+            $more.Header='Carregar mais...';$more.Tag=[pscustomobject]@{kind='More';parent=$Parent;offset=$next}
+            [void]$Parent.Items.Add($more)
+        }
+    }
+    $controls.Folders.Add_SelectedItemChanged({
+        try{
+            $node=$controls.Folders.SelectedItem
+            if($null -eq $node -or $null -eq $node.Tag){return}
+            if($node.Tag.kind -ceq 'More'){
+                $parent=$node.Tag.parent;$offset=$node.Tag.offset
+                Add-BcTreeFolderPage $parent $offset
+                $parent.Items.Remove($node);return
+            }
+            if($node.Tag.kind -ceq 'Folder'){
+                $state.directory=$node.Tag.directory;$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList
+            }
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
     $controls.FolderMode.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.BrowseRoot.Add_Click({try{$state.directory='';$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.BrowseUp.Add_Click({try{$index=$state.directory.LastIndexOf([char]92);$state.directory=if($index -ge 0){$state.directory.Substring(0,$index)}else{''};$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
@@ -122,8 +174,10 @@ function Show-BcComparisonViewer {
                 $dest=$dialog.SelectedPath
             }finally{$dialog.Dispose()}
             $controls.Export.IsEnabled=$false
-            $result=Export-BcComparisonBundle $Session $dest
-            $controls.Status.Text='ZIP exportado: '+$result.path+' | SHA-256: '+$result.sha256
+            $worker=Start-BcExportWorker -Session $Session -Directory $dest
+            $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...' -Owner $window
+            if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | SHA-256: '+$result.sha256}
+            else{$controls.Status.Text='Exportação não concluída: '+$result.status+' | '+$result.diagnostic}
         }catch{$controls.Status.Text=$_.Exception.Message}
         finally{$controls.Export.IsEnabled=$true}
     })
@@ -145,14 +199,23 @@ function Show-BcComparisonViewer {
     $controls.Files.Add_SelectionChanged({
         try{
             $row=$controls.Files.SelectedItem
-            $state.diffOffset=0;$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text=''
+            $state.diffOffset=0;$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$controls.Members.ItemsSource=$null;$controls.MemberEvidence.Text='';$controls.MembersTab.Visibility='Collapsed'
             if($null -ne $row){
                 $view=Get-BcPresentationDetail $Session $row.Id
                 $controls.Selected.Text=$row.Path;$controls.Raw.Text=$view.json
+                $controls.Overview.Text=$view.overview.summary
+                $controls.Members.ItemsSource=@($view.overview.entries)
+                if($null -ne $view.detail.package){$controls.MembersTab.Visibility='Visible'}
                 $controls.Sections.ItemsSource=@($view.diffSections)
                 if($view.diffSections.Count -gt 0){$controls.Sections.SelectedIndex=0}
             }
             Update-BcViewerDiff
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.Members.Add_SelectionChanged({
+        try{
+            $entry=$controls.Members.SelectedItem;$controls.MemberEvidence.Text=''
+            if($null -ne $entry){$controls.MemberEvidence.Text=ConvertTo-Json -InputObject (Get-BcEntryOverview $entry) -Depth 100 -WarningAction Stop}
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.Sections.Add_SelectionChanged({try{$state.diffOffset=0;$state.changeIndex=-1;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
@@ -162,6 +225,9 @@ function Show-BcComparisonViewer {
         if($controls.Mode.SelectedIndex -eq 1){$controls.Split.Visibility='Collapsed';$controls.Unified.Visibility='Visible'}
         else{$controls.Split.Visibility='Visible';$controls.Unified.Visibility='Collapsed'}
     })
+    $rootNode=New-BcTreeFolder '' 'Raiz'
+    [void]$controls.Folders.Items.Add($rootNode)
+    $rootNode.IsExpanded=$true
     Update-BcViewerList
     [void]$window.ShowDialog()
 }

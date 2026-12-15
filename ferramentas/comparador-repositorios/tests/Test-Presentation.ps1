@@ -25,6 +25,8 @@ try{
     $diff=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Limit 1
     $next=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Offset 1 -Limit 1
     Assert-True ($diff.total -eq 2 -and $diff.rows[0].original -ceq $left -and $diff.rows[0].ending -ceq 'CRLF' -and $next.rows[0].original -ceq $right -and $next.rows[0].ending -ceq 'LF') 'Exact original and terminator'
+    Assert-True ((@($diff.rows[0].segments|ForEach-Object {$_.text}) -join '') -ceq $diff.rows[0].text -and @($diff.rows[0].segments|Where-Object {$_.changed}).Count -gt 0) 'Official spans reconstruct body without new diff'
+    Assert-True ($view.overview.summary.Contains($view.detail.file.Sha256A) -and $view.overview.summary.Contains($view.detail.file.Sha256B)) 'Summary retains both hashes'
     [IO.File]::WriteAllText((Join-Path $b '=danger.skye'),'new source')
     $memory=[IO.MemoryStream]::new()
     $built=Export-BcComparisonBundleToStream $session $memory -PageSize 1

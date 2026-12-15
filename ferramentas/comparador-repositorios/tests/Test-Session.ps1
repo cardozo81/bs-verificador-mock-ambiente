@@ -40,6 +40,11 @@ try{
     Assert-True ($limited.status -ceq 'Inconclusive' -and $null -eq $limited.store -and -not $limited.publishable) 'Budget failure never seals'
     $partial=New-BcComparisonSession -A $a -B $b -MaxEntries 1
     Assert-True ($partial.status -ceq 'Inconclusive' -and $null -eq $partial.store) 'Partial coverage cannot seal'
+    $invalidA=Join-Path $a 'invalid.skye';$invalidB=Join-Path $b 'invalid.skye'
+    [IO.File]::WriteAllText($invalidA,'valid');[IO.File]::WriteAllBytes($invalidB,[byte[]]@(255))
+    $invalid=New-BcComparisonSession -A $a -B $b
+    Assert-True ($invalid.status -ceq 'Partial' -and $null -eq $invalid.store -and $invalid.incompleteCount -eq 1 -and $invalid.incompleteDiagnostics[0].path -ceq 'invalid.skye' -and $invalid.incompleteDiagnostics[0].text -ceq 'Inconclusive') 'Partial diagnostic without publishing a partial session'
+    [IO.File]::Delete($invalidA);[IO.File]::Delete($invalidB)
     $cts=[System.Threading.CancellationTokenSource]::new()
     try{
         $cts.Cancel()

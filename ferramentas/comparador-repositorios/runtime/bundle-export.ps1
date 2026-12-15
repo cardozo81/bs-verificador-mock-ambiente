@@ -30,17 +30,12 @@ function Add-BcBundleEntry {
     }
 }
 function Format-BcBundleDiffText($Row){
-    $value=[string]$Row.text
-    $sb=[Text.StringBuilder]::new();$position=0
-    foreach($span in @($Row.spans|Where-Object {$null -ne $_})){
-        $start=[Math]::Min($value.Length,[int]$span.Start)
-        $end=[Math]::Min([long]$value.Length,[long]$span.Start+[long]$span.Length)
-        if($start -lt $position -or $end -lt $start -or $start -lt 0){throw 'Invalid official span.'}
-        [void]$sb.Append((ConvertTo-BcHtmlText ($value.Substring($position,$start-$position))))
-        if($end -gt $start){[void]$sb.Append('<mark>'+(ConvertTo-BcHtmlText ($value.Substring($start,[int]($end-$start))))+'</mark>')}
-        $position=[int]$end
+    $sb=[Text.StringBuilder]::new()
+    foreach($segment in @($Row.segments)){
+        $safe=ConvertTo-BcHtmlText $segment.text
+        if($segment.changed){[void]$sb.Append('<mark>'+$safe+'</mark>')}
+        else{[void]$sb.Append($safe)}
     }
-    [void]$sb.Append((ConvertTo-BcHtmlText ($value.Substring($position))))
     [void]$sb.Append(' <small>['+(ConvertTo-BcHtmlText $Row.ending)+']</small>')
     $sb.ToString()
 }
@@ -67,7 +62,8 @@ function Export-BcComparisonBundleToStream {
         [ValidateRange(1,8589934592)][long]$MaxUncompressedBytes=1073741824,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,500)][int]$PageSize=100,
-        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None)
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
+        [switch]$ShowProgress)
     $ErrorActionPreference='Stop'
     Assert-BcSealedPresentationSession $Session
     if(-not $Destination.CanWrite -or -not $Destination.CanSeek -or $Destination.Length -ne 0 -or $Destination.Position -ne 0){throw 'Fresh empty writable seekable stream required.'}
@@ -85,6 +81,7 @@ function Export-BcComparisonBundleToStream {
         [void]$index.Append('<p>A: '+(ConvertTo-BcHtmlText $Session.initial.rootA)+'</p><p>B: '+(ConvertTo-BcHtmlText $Session.initial.rootB)+'</p>')
         [void]$index.Append('<p>Sessão: '+(ConvertTo-BcHtmlText $Session.id)+' | '+$total+' registros</p><p><a href="manifest.json">Manifesto</a> · <a href="inventory.csv">Inventário CSV</a></p><ul>')
         for($offset=0;$offset -lt $total;$offset+=$PageSize){
+            if($ShowProgress){Write-Progress -Id 9 -Activity 'Construindo pacote offline' -Status "$offset / $total registros" -PercentComplete ([int](100*$offset/[Math]::Max(1,$total)))}
             $page=Get-BcPresentationPage $Session -Offset $offset -Limit $PageSize
             $pageNumber=[int]($offset/$PageSize)+1
             [void]$index.Append('<li><a href="list-'+$pageNumber+'.html">Registros '+($offset+1)+'–'+($offset+$page.rows.Count)+'</a></li>')
@@ -139,6 +136,7 @@ function Export-BcComparisonBundleToStream {
         $Destination.Flush();$CancellationToken.ThrowIfCancellationRequested();$completed=$true
         [pscustomobject]@{status='BuiltExperimental';publishable=$false;sessionId=$Session.id;entries=$state.count;bytes=$Destination.Length;uncompressedBytes=$state.bytes}
     }finally{
+        if($ShowProgress){Write-Progress -Id 9 -Activity 'Construindo pacote offline' -Completed}
         try{if($null -ne $archive){$archive.Dispose()}}
         finally{if(-not $completed){$Destination.SetLength(0);$Destination.Position=0}}
     }
@@ -151,7 +149,8 @@ function Test-BcComparisonBundleStream {
     param([Parameter(Mandatory)][IO.Stream]$Stream,[Parameter(Mandatory)][string]$SessionId,
         [ValidateRange(1,8589934592)][long]$MaxUncompressedBytes=1073741824,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None)
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
+        [switch]$ShowProgress)
     $ErrorActionPreference='Stop'
     if(-not $Stream.CanRead -or -not $Stream.CanSeek){throw 'Readable seekable bundle required.'}
     $archive=$null
@@ -188,7 +187,9 @@ function Test-BcComparisonBundleStream {
            $manifest.publishable -ne $false -or @($manifest.components).Count -ne $index.Count-1){throw 'Bundle manifest contract mismatch.'}
         $seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $buffer=New-Object byte[] 65536
+        $verifiedCount=0
         foreach($component in $manifest.components){
+            if($ShowProgress){Write-Progress -Id 9 -Activity 'Verificando componentes' -Status "$verifiedCount / $($manifest.components.Count)" -PercentComplete ([int](100*$verifiedCount/[Math]::Max(1,$manifest.components.Count)))}
             $CancellationToken.ThrowIfCancellationRequested()
             if($component.path -ceq 'manifest.json' -or -not $index.ContainsKey($component.path) -or -not $seen.Add($component.path) -or
                $component.sha256 -cnotmatch '^[0-9a-f]{64}$'){throw 'Invalid manifest component.'}
@@ -206,9 +207,10 @@ function Test-BcComparisonBundleStream {
                 $hash=[BitConverter]::ToString($sha.Hash).Replace('-','').ToLowerInvariant()
                 if($read -ne $entry.Length -or $hash -cne $component.sha256){throw 'Bundle member integrity mismatch.'}
             }finally{$sha.Dispose();$data.Dispose()}
+            $verifiedCount++
         }
         [pscustomobject]@{status='VerifiedExperimental';sessionId=$SessionId;entries=$index.Count;uncompressedBytes=$total}
-    }finally{if($null -ne $archive){$archive.Dispose()};$Stream.Position=0}
+    }finally{if($ShowProgress){Write-Progress -Id 9 -Activity 'Verificando componentes' -Completed};if($null -ne $archive){$archive.Dispose()};$Stream.Position=0}
 }
 function Export-BcComparisonBundle {
     [CmdletBinding()]
@@ -216,18 +218,20 @@ function Export-BcComparisonBundle {
         [ValidateRange(1,8589934592)][long]$MaxUncompressedBytes=1073741824,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,500)][int]$PageSize=100,
-        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None)
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
+        [switch]$ShowProgress)
     $ErrorActionPreference='Stop'
     Assert-BcSealedPresentationSession $Session
     $CancellationToken.ThrowIfCancellationRequested()
     if([string]::IsNullOrWhiteSpace($Session.initial.rootIdentityA) -or [string]::IsNullOrWhiteSpace($Session.initial.rootIdentityB)){throw 'Source identities required for protected export.'}
     $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
     try{
-        $built=Export-BcComparisonBundleToStream $Session $staging -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -PageSize $PageSize -CancellationToken $CancellationToken
-        $verified=Test-BcComparisonBundleStream $staging $Session.id -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -CancellationToken $CancellationToken
+        $built=Export-BcComparisonBundleToStream $Session $staging -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -PageSize $PageSize -CancellationToken $CancellationToken -ShowProgress:$ShowProgress
+        $verified=Test-BcComparisonBundleStream $staging $Session.id -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -CancellationToken $CancellationToken -ShowProgress:$ShowProgress
+        if($ShowProgress){Write-Progress -Id 9 -Activity 'Publicando ZIP verificado' -Status 'Copiando, revalidando e renomeando arquivo' -PercentComplete -1}
         $published=[CentralBC.Comparator.TemporaryWorkspace]::PublishVerified($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,
             $Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,$CancellationToken)
         [pscustomobject]@{status='ExportedExperimental';publishable=$false;sessionId=$Session.id;path=$published.Path;size=$published.Size;
             sha256=$published.Sha256;entries=$verified.entries;uncompressedBytes=$verified.uncompressedBytes}
-    }finally{$staging.Dispose()}
+    }finally{if($ShowProgress){Write-Progress -Id 9 -Activity 'Publicando ZIP verificado' -Completed};$staging.Dispose()}
 }

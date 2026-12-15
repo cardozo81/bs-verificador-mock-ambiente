@@ -28,7 +28,7 @@ function Invoke-BcCurrentComparison {
             if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
         }
         $candidate=New-BcComparisonSession @params
-        $Controller.lastAttempt=[pscustomobject]@{id=$candidate.id;status=$candidate.status;diagnostic=$candidate.diagnostic}
+        $Controller.lastAttempt=[pscustomobject]@{id=$candidate.id;status=$candidate.status;diagnostic=$candidate.diagnostic;incompleteCount=$candidate.incompleteCount;incompleteDiagnostics=$candidate.incompleteDiagnostics;diagnosticsTruncated=$candidate.diagnosticsTruncated;final=$candidate.final}
         if($candidate.status -ceq 'ObservedStable' -and $null -ne $candidate.store -and $candidate.store.IsSealed -and -not $CancellationToken.IsCancellationRequested){
             $previous=$Controller.current
             $Controller.current=$candidate

@@ -16,6 +16,7 @@ function Invoke-BcRepositoryObservation {
     )
     $ErrorActionPreference='Stop'
     $start=[DateTime]::UtcNow
+    $clock=[Diagnostics.Stopwatch]::StartNew()
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow};return
     }
@@ -26,7 +27,9 @@ function Invoke-BcRepositoryObservation {
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow};return
     }
+    $inventoryMs=$clock.Elapsed.TotalMilliseconds
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
+    $pairingEnd=$clock.Elapsed.TotalMilliseconds
     [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=1;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells};coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
@@ -83,6 +86,7 @@ function Invoke-BcRepositoryObservation {
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
     }
+    $comparisonEnd=$clock.Elapsed.TotalMilliseconds
     # Rehash every successfully observed paired or exclusive file.
     $contentChanges=New-Object 'System.Collections.Generic.List[object]'
     $checked=0
@@ -101,15 +105,18 @@ function Invoke-BcRepositoryObservation {
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
     }
+    $rehashEnd=$clock.Elapsed.TotalMilliseconds
     $fa=[CentralBC.Comparator.Discovery]::Inventory($ia.Root,$MaxEntries,$CancellationToken)
     $fb=[CentralBC.Comparator.Discovery]::Inventory($ib.Root,$MaxEntries,$CancellationToken)
     $ra=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ia,$fa)
     $rb=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ib,$fb)
+    $finalEnd=$clock.Elapsed.TotalMilliseconds
     $status=if($CancellationToken.IsCancellationRequested){'Cancelled'}elseif($ra.Status -ne 'ObservedStable' -or $rb.Status -ne 'ObservedStable' -or $contentChanges.Count -gt 0){'Inconclusive'}elseif($inconclusive -gt 0){'Partial'}else{'ObservedStable'}
     [pscustomobject]@{
         contractVersion=1;event='Final';status=$status;publishable=$false
         revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
+        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd}
         limitation='Experimental observation only. Final observed-file hashes and inventory metadata are sequential observations, not an atomic snapshot.'
     }
 }

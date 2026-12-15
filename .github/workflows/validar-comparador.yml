@@ -69,6 +69,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'WPF construction failed' }
       - name: Synthetic persistence equivalence and timing
         run: .\ferramentas\comparador-repositorios\tests\Measure-Persistence.ps1 -Records 6150 -PayloadChars 2048 -Repetitions 3 | ConvertTo-Json -Depth 4
+      - name: Synthetic end-to-end repository benchmark smoke
+        run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Smoke -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12
       - name: Existing definition reader
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Existing mock usage

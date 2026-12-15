@@ -26,7 +26,11 @@ try{
     Assert-True ($folder.rows.Count -eq 1 -and $folder.rows[0].Path -ceq 'nested\source.skye') 'Directory children'
     $view=Get-BcPresentationDetail $session $folder.rows[0].Id
     Assert-True ((Get-BcNextDifference -Rows $view.diffSections[0].rows) -eq 0 -and (Get-BcNextDifference -Rows $view.diffSections[0].rows -Index 1 -Previous) -eq 0) 'Change navigation'
-    $export=Export-BcComparisonBundle $session $dest
+    $tree=Get-BcFolderPresentationPage $session -Limit 1
+    Assert-True ($tree.total -eq 1 -and $tree.rows[0].Path -ceq 'nested') 'Lazy tree folder-only page'
+    $worker=Start-BcExportWorker -Session $session -Directory $dest
+    if(-not $worker.async.AsyncWaitHandle.WaitOne(120000)){Stop-BcComparisonWorker $worker;throw 'Export worker timeout.'}
+    $export=Complete-BcComparisonWorker $worker
     Assert-True ($export.status -ceq 'ExportedExperimental' -and [IO.File]::Exists($export.path) -and $export.sha256 -ceq (Get-FileHash -LiteralPath $export.path).Hash.ToLowerInvariant()) 'Physical export and hash'
     $file=[IO.File]::OpenRead($export.path)
     $verified=Test-BcComparisonBundleStream $file $session.id
@@ -45,8 +49,21 @@ try{
         try{Export-BcComparisonBundle $session $dest -CancellationToken $cts.Token|Out-Null}catch{$rejected=$true}
         Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Cancelled export leaves no final file'
     }finally{$cts.Dispose()}
+    $source=[Threading.CancellationTokenSource]::new();$source.Cancel()
+    $worker=Start-BcExportWorker -Session $session -Directory $dest -CancellationSource $source
+    if(-not $worker.async.AsyncWaitHandle.WaitOne(120000)){Stop-BcComparisonWorker $worker;throw 'Cancelled worker timeout.'}
+    $cancelled=Complete-BcComparisonWorker $worker
+    Assert-True ($cancelled.status -ceq 'Cancelled' -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Pre-cancelled export worker leaves no final file'
     Assert-True ((Get-FileHash -LiteralPath $fa).Hash -ceq $hashA -and (Get-FileHash -LiteralPath $fb).Hash -ceq $hashB) 'Sources unchanged'
-    foreach($name in @('viewer.ps1','iniciar-comparador.ps1','comparison-worker.ps1')){
+    $moved=Join-Path $root 'A-original'
+    [IO.Directory]::Move($a,$moved)
+    [void][IO.Directory]::CreateDirectory($a)
+    try{
+        $rejected=$false
+        try{Export-BcComparisonBundle $session $dest|Out-Null}catch{$rejected=$true}
+        Assert-True ($rejected -and @(Get-ChildItem -LiteralPath $dest -Force).Count -eq 2) 'Replaced source identity rejects export before staging'
+    }finally{[IO.Directory]::Delete($a);[IO.Directory]::Move($moved,$a)}
+    foreach($name in @('viewer.ps1','iniciar-comparador.ps1','comparison-worker.ps1','worker-progress.ps1')){
         $tokens=$null;$errors=$null
         [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $runtime $name),[ref]$tokens,[ref]$errors)
         Assert-True ($errors.Count -eq 0) "Parse $name"

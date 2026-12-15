@@ -42,7 +42,7 @@ function New-BcComparisonSession {
     $id=[guid]::NewGuid().ToString('N')
     $store=$null;$backing=$null
     $storageMode='RAM'
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0}
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;issues=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -73,7 +73,12 @@ function New-BcComparisonSession {
                     $json=ConvertTo-Json -InputObject $observationEvent -Depth 100 -Compress -WarningAction Stop
                     $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json)
                     $state.count++
-                    if($index.incomplete){$state.incomplete++}
+                    if($index.incomplete){
+                        $state.incomplete++
+                        if($state.issues.Count -lt 100){
+                            $state.issues.Add([pscustomobject]@{path=$index.path;condition=$observationEvent.identity.Condition;binary=$observationEvent.file.BinaryStatus;text=$observationEvent.file.TextStatus;inline=$observationEvent.file.Diff.InlineStatus;package=$observationEvent.package.status;xml=$observationEvent.xmlStructure.status;exclusive=$observationEvent.exclusiveFile.status;diagnostic=@($observationEvent.file.Diagnostic,$observationEvent.file.Diff.InlineDiagnostic,$observationEvent.package.diagnostic,$observationEvent.xmlStructure.diagnostic,$observationEvent.exclusiveFile.diagnostic | Where-Object {$_}) -join '; '})
+                        }
+                    }
                 }
                 'Final' {
                     if($null -ne $state.final){throw 'Duplicate Final event.'}
@@ -84,14 +89,14 @@ function New-BcComparisonSession {
         }
         if($null -eq $state.final){throw 'Missing Final event.'}
         if($state.final.status -cne 'ObservedStable'){
-            return [pscustomobject]@{contractVersion=1;id=$id;status=$state.final.status;publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;diagnostic='No complete stable session retained.'}
+            return [pscustomobject]@{contractVersion=1;id=$id;status=$state.final.status;publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic='No complete stable session retained.'}
         }
         if($null -eq $state.initial -or $state.incomplete -ne 0 -or $CancellationToken.IsCancellationRequested){throw 'Session cannot be sealed.'}
         $store.Seal($state.initial.pairCount)
         $keep=$true
         [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;payloadBytes=$store.PayloadBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
-        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;diagnostic=$_.Exception.Message}
+        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$_.Exception.Message}
     }finally{
         if(-not $keep -and $null -ne $store){$store.Dispose()}
         if($null -ne $backing){$backing.Dispose()}

@@ -15,7 +15,7 @@ $literal=$assignment.Right.Find({param($node) $node -is [System.Management.Autom
 if($null -eq $literal -or -not $literal.Value.StartsWith('<Window')){throw 'Static XAML literal missing'}
 $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($literal.Value))
 try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
-foreach($name in @('Files','Split','Unified','Export','BrowseRoot','FolderMode','ChangeNext','Raw')){
+foreach($name in @('Files','Split','Unified','Export','BrowseRoot','FolderMode','ChangeNext','Raw','Folders','Overview','Members','MemberEvidence','MembersTab')){
     if($null -eq $window.FindName($name)){throw "Missing native control $name"}
 }
 $window.Close()

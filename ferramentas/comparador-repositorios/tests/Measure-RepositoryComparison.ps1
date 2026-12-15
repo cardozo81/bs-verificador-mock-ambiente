@@ -1,0 +1,168 @@
+# Synthetic fixtures only, generated in a new owned temporary directory.
+# Reference profile is opt-in and requires substantial local disk and time.
+[CmdletBinding()]
+param([ValidateSet('Smoke','Reference')][string]$Profile='Smoke',
+      [ValidateSet('RAM','TemporaryFile','Both')][string]$Storage='Both',
+      [ValidateRange(1,10)][int]$Repetitions=1,
+      [switch]$IncludeExport)
+$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../runtime'
+$startup=[Diagnostics.Stopwatch]::StartNew()
+& (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
+. (Join-Path $runtime 'comparison-session.ps1')
+. (Join-Path $runtime 'bundle-export.ps1')
+$startup.Stop()
+$spec=if($Profile -ceq 'Reference'){
+    @{zip=650;excel=500;text=2000;image=3000;zipBytes=5000000;excelBytes=1500000;textBytes=100000;imageBytes=500000}
+}else{
+    @{zip=4;excel=3;text=5;image=6;zipBytes=20000;excelBytes=8000;textBytes=2000;imageBytes=4000}
+}
+$expected=$spec.zip+$spec.excel+$spec.text+$spec.image
+$estimated=[long]2*($spec.zip*$spec.zipBytes+[long]$spec.excel*$spec.excelBytes+[long]$spec.text*$spec.textBytes+[long]$spec.image*$spec.imageBytes)
+$temp=[IO.Path]::GetTempPath()
+$drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($temp))
+$required=$estimated+$(if($Profile -ceq 'Reference'){[long]2147483648}else{[long]67108864})
+if($drive.AvailableFreeSpace -lt $required){throw "Synthetic benchmark needs $required free bytes on its temporary drive."}
+$root=Join-Path $temp ('bc-benchmark-'+[guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($root)
+function New-BenchmarkBytes([int]$Length,[int]$Seed){
+    $bytes=New-Object byte[] $Length
+    [Random]::new($Seed).NextBytes($bytes)
+    return ,$bytes
+}
+function New-BenchmarkZip([string]$Path,[byte[]]$Payload){
+    $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $archive=$null
+    try{
+        $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+        $entries=[ordered]@{
+            'Definition_Benchmark.xml'=[Text.Encoding]::UTF8.GetBytes('<Product name="Benchmark" modelType="api"><Item id="fixture"/></Product>')
+            'Editor/History.log'=[Text.Encoding]::UTF8.GetBytes('<History><Entry Prop="DefaultValue" User="fixture" NewStr="1"><Node Name="Item" Type="Attribute"/></Entry></History>')
+            'resources/data.bin'=$Payload
+        }
+        foreach($name in $entries.Keys){
+            $entry=$archive.CreateEntry($name,[IO.Compression.CompressionLevel]::NoCompression)
+            $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,1,0,0,0,[TimeSpan]::Zero)
+            $data=$entry.Open()
+            try{$bytes=$entries[$name];$data.Write($bytes,0,$bytes.Length)}finally{$data.Dispose()}
+        }
+    }finally{if($archive){$archive.Dispose()}else{$stream.Dispose()}}
+}
+function Get-BenchmarkRelative([string]$Group,[int]$Index,[string[]]$Extensions){
+    $extension=$Extensions[$Index%$Extensions.Count]
+    if($Group -ceq 'text' -and $Index -eq 0){return 'root.skye'}
+    # Repeated basenames across distinct branches; ordinal relative identity.
+    $folder='{0}\layer\branch-{1:D4}\items' -f $Group,[int][Math]::Floor($Index/10)
+    $name='file-{0:D2}.{1}' -f ($Index%10),$extension
+    $folder+'\'+$name
+}
+function Copy-BenchmarkPair([string]$Template,[string]$Relative){
+    foreach($dir in @($a,$b)){
+        $target=Join-Path $dir $Relative
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+        [IO.File]::Copy($Template,$target,$false)
+    }
+}
+function Get-NearRank([double[]]$Values,[double]$Quantile){
+    $sorted=@($Values|Sort-Object)
+    if($sorted.Count -eq 0){return $null}
+    $sorted[[Math]::Max(0,[int][Math]::Ceiling($sorted.Count*$Quantile)-1)]
+}
+$session=$null
+try{
+    $a=Join-Path $root 'A';$b=Join-Path $root 'B';$workspace=Join-Path $root 'workspace'
+    $templates=Join-Path $root 'templates'
+    foreach($dir in @($a,$b,$workspace,$templates)){[void][IO.Directory]::CreateDirectory($dir)}
+    $payload=New-BenchmarkBytes $spec.zipBytes 490
+    $zipA=Join-Path $templates 'original.zip';$zipB=Join-Path $templates 'changed.zip'
+    New-BenchmarkZip $zipA $payload
+    $payload[0]=$payload[0] -bxor 1
+    New-BenchmarkZip $zipB $payload
+    $payload=$null
+    $excel=Join-Path $templates 'excel.bin';$image=Join-Path $templates 'image.bin';$text=Join-Path $templates 'text.txt'
+    [IO.File]::WriteAllBytes($excel,(New-BenchmarkBytes $spec.excelBytes 491))
+    [IO.File]::WriteAllBytes($image,(New-BenchmarkBytes $spec.imageBytes 492))
+    [IO.File]::WriteAllText($text,('x'*$spec.textBytes),[Text.UTF8Encoding]::new($false))
+    $zipPaths=New-Object 'System.Collections.Generic.List[string]'
+    for($i=0;$i -lt $spec.zip;$i++){
+        $relative=Get-BenchmarkRelative zip $i @('zip')
+        $zipPaths.Add($relative)
+        Copy-BenchmarkPair $zipA $relative
+    }
+    for($i=0;$i -lt $spec.excel;$i++){Copy-BenchmarkPair $excel (Get-BenchmarkRelative excel $i @('xls','xlsx'))}
+    for($i=0;$i -lt $spec.text;$i++){Copy-BenchmarkPair $text (Get-BenchmarkRelative text $i @('skye','css','csv','js','txt'))}
+    for($i=0;$i -lt $spec.image;$i++){Copy-BenchmarkPair $image (Get-BenchmarkRelative image $i @('png','jpg','gif','webp','avif','ico'))}
+    foreach($dir in @($a,$b)){[void][IO.Directory]::CreateDirectory((Join-Path $dir 'empty'))}
+    $physicalFiles=@(Get-ChildItem -LiteralPath $a,$b -File -Recurse -Force)
+    if($physicalFiles.Count -ne 2*$expected){throw 'Fixture file count mismatch.'}
+    $physicalBytes=($physicalFiles|Measure-Object -Property Length -Sum).Sum
+    $physicalFiles=$null
+    $hardware=[ordered]@{os=[Environment]::OSVersion.VersionString;hostVersion=$PSVersionTable.PSVersion.ToString();architecture=$env:PROCESSOR_ARCHITECTURE;
+        logicalProcessors=[Environment]::ProcessorCount;driveType=$drive.DriveType.ToString();physicalRamBytes=$null;processorName=$null;
+        diskModelNotEstablished=$true}
+    try{
+        $hardware.physicalRamBytes=(Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).TotalPhysicalMemory
+        $hardware.processorName=@(Get-CimInstance Win32_Processor -ErrorAction Stop|ForEach-Object {$_.Name}) -join '; '
+    }catch{}
+    $samples=New-Object 'System.Collections.Generic.List[object]'
+    foreach($percent in @(0,25,100)){
+        $changed=[int][Math]::Floor($spec.zip*$percent/100)
+        for($i=0;$i -lt $zipPaths.Count;$i++){
+            $template=if($i -lt $changed){$zipB}else{$zipA}
+            [IO.File]::Copy($template,(Join-Path $b $zipPaths[$i]),$true)
+        }
+        $actualBytes=($physicalBytes+[long]$changed*(([IO.FileInfo]::new($zipB)).Length-([IO.FileInfo]::new($zipA)).Length))
+        for($repeat=1;$repeat -le $Repetitions;$repeat++){
+            $modes=if($Storage -ceq 'Both'){if($repeat%2 -eq 1){@('RAM','TemporaryFile')}else{@('TemporaryFile','RAM')}}else{@($Storage)}
+            foreach($mode in $modes){
+                $params=@{A=$a;B=$b}
+                if($mode -ceq 'TemporaryFile'){$params.WorkspaceDirectory=$workspace;$params.MaxEvidenceBytes=1073741824}
+                else{$params.MaxEvidenceBytes=268435456}
+                $process=[Diagnostics.Process]::GetCurrentProcess();$process.Refresh()
+                $cpuBefore=$process.TotalProcessorTime.TotalMilliseconds
+                $timer=[Diagnostics.Stopwatch]::StartNew()
+                try{
+                    $session=New-BcComparisonSession @params
+                    $timer.Stop();$elapsed=$timer.Elapsed.TotalMilliseconds
+                    if($session.status -cne 'ObservedStable'){throw "Benchmark session failed: $($session.status) $($session.diagnostic)"}
+                    if([int]$session.counts['Different'] -ne $changed -or [int]$session.counts['Equal'] -ne $expected-$changed -or
+                       $session.final.revalidatedFiles -ne 2*$expected){throw 'Benchmark evidence does not match deterministic expected result.'}
+                    $process.Refresh();$cpu=$process.TotalProcessorTime.TotalMilliseconds-$cpuBefore
+                    $working=$process.WorkingSet64;$peak=$process.PeakWorkingSet64
+                    $timer.Restart();$page=Get-BcPresentationPage $session -Category Different -Limit 100;$timer.Stop();$filter=$timer.Elapsed.TotalMilliseconds
+                    if($page.total -ne $changed){throw 'Filtered count mismatch.'}
+                    $timer.Restart();$folders=Get-BcFolderPresentationPage $session -Limit 100;$timer.Stop();$expand=$timer.Elapsed.TotalMilliseconds
+                    if($folders.total -ne 5){throw "Root folder count mismatch: $($folders.total)"}
+                    $timer.Restart()
+                    $row=if($page.rows.Count){$page.rows[0]}else{$equalPage=Get-BcPresentationPage $session -Category Equal -Limit 1;$equalPage.rows[0]}
+                    $view=Get-BcPresentationDetail $session $row.Id
+                    $timer.Stop();$detail=$timer.Elapsed.TotalMilliseconds
+                    $exportMs=$null;$exportBytes=$null
+                    if($IncludeExport){
+                        $timer.Restart();$export=Export-BcComparisonBundle $session $workspace;$timer.Stop()
+                        $exportMs=$timer.Elapsed.TotalMilliseconds;$exportBytes=$export.size
+                        # Only the exact generated benchmark export is removed.
+                        [IO.File]::Delete($export.path)
+                    }
+                    $samples.Add([pscustomobject]@{profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
+                        files=$expected*2;sourceBytes=$actualBytes;elapsedMs=$elapsed;stageTimings=$session.final.timings;cpuMs=$cpu;
+                        processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;
+                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;exportMs=$exportMs;exportBytes=$exportBytes})
+                }finally{if($session -and $session.store){$session.store.Dispose()};$session=$null}
+            }
+        }
+    }
+    $aggregates=@(foreach($group in @($samples|Group-Object zipDifferencePercent,mode)){
+        $rows=@($group.Group)
+        [pscustomobject]@{scenario=$rows[0].zipDifferencePercent;mode=$rows[0].mode;samples=$rows.Count;
+            elapsedP50Ms=Get-NearRank @($rows.elapsedMs) 0.50;elapsedP95Ms=Get-NearRank @($rows.elapsedMs) 0.95;
+            filterP50Ms=Get-NearRank @($rows.filterMs) 0.50;filterP95Ms=Get-NearRank @($rows.filterMs) 0.95;
+            treeP50Ms=Get-NearRank @($rows.treePageMs) 0.50;treeP95Ms=Get-NearRank @($rows.treePageMs) 0.95}
+    })
+    [pscustomobject]@{profile=$Profile;synthetic=$true;startupMs=$startup.Elapsed.TotalMilliseconds;hardware=$hardware;
+        specification=$spec;samples=$samples.ToArray();aggregates=$aggregates;
+        limitations='Synthetic byte fixtures are not codec/Office validation. Process peak is cumulative, not isolated per run; OS cache uncontrolled. Storage/presentation timings do not measure interactive WPF. No SQLite candidate measured. Smoke is not reference homologation.'}
+}finally{
+    if($session -and $session.store){$session.store.Dispose()}
+    if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}
+}

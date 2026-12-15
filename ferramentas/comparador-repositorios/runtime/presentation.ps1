@@ -1,4 +1,4 @@
-# Read-only projections of the official evidence store. No source access.
+﻿# Read-only projections of the official evidence store. No source access.
 function Assert-BcSealedPresentationSession {
     param($Session)
     if($null -eq $Session -or $Session.status -cne 'ObservedStable' -or
@@ -13,6 +13,28 @@ function Get-BcPresentationPage {
     [pscustomobject]@{sessionId=$Session.id;total=$total;offset=$Offset;limit=$Limit;
         rows=@($Session.store.Page($Category,$Query,$ContentKind,$false,$Offset,$Limit))}
 }
+function Get-BcDisplaySegments {
+    param([AllowEmptyString()][string]$Original,[int]$BodyLength,[object[]]$Spans,[string]$Kind)
+    if($BodyLength -lt 0 -or $BodyLength -gt $Original.Length){throw 'Invalid body length.'}
+    $position=0;$previousEnd=0
+    foreach($span in @($Spans|Where-Object {$null -ne $_})){
+        $start=[long]$span.Start;$end=$start+[long]$span.Length
+        if($start -lt $previousEnd -or $end -lt $start -or $end -gt $Original.Length){throw 'Invalid official span.'}
+        $previousEnd=$end
+        $visibleStart=[int][Math]::Min([long]$BodyLength,$start)
+        $visibleEnd=[int][Math]::Min([long]$BodyLength,$end)
+        if($visibleStart -gt $position){
+            [pscustomobject]@{text=$Original.Substring($position,$visibleStart-$position);changed=$false;tone='Equal'}
+        }
+        if($visibleEnd -gt $visibleStart){
+            [pscustomobject]@{text=$Original.Substring($visibleStart,$visibleEnd-$visibleStart);changed=$true;tone=$Kind}
+        }
+        $position=$visibleEnd
+    }
+    if($position -lt $BodyLength){
+        [pscustomobject]@{text=$Original.Substring($position,$BodyLength-$position);changed=$false;tone='Equal'}
+    }
+}
 function Get-BcDiffPresentationPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
@@ -26,11 +48,13 @@ function Get-BcDiffPresentationPage {
         elseif($value.EndsWith([string][char]10)){$ending='LF';$length--}
         elseif($value.EndsWith([string][char]13)){$ending='CR';$length--}
         $body=$value.Substring(0,$length)
+        $spans=@($row.ChangedSpans|Where-Object {$null -ne $_})
+        $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $length -Spans $spans -Kind $row.Kind)
         [pscustomobject]@{index=$i;kind=$row.Kind;lineA=$row.LineA;lineB=$row.LineB;
             text=$body;ending=$ending;original=$value;
             textA=$(if($row.Kind -cne 'Add'){$body});textB=$(if($row.Kind -cne 'Remove'){$body});
             endingA=$(if($row.Kind -cne 'Add'){$ending});endingB=$(if($row.Kind -cne 'Remove'){$ending});
-            spans=@($row.ChangedSpans|Where-Object {$null -ne $_});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
+            spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cne 'Add'){$segments});segmentsB=@(if($row.Kind -cne 'Remove'){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
     })
     [pscustomobject]@{total=$Rows.Count;offset=$Offset;limit=$Limit;rows=$page}
 }
@@ -50,7 +74,8 @@ function Get-BcPresentationDetail {
             $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;rows=@($entry.diff.rows)})
         }
     }
-    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray()}
+    $overview=Get-BcEvidenceOverview $detail
+    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview}
 }
 
 
@@ -71,4 +96,61 @@ function Get-BcNextDifference {
         for($i=$Index+1;$i -lt $Rows.Count;$i++){if($Rows[$i].Kind -cne 'Equal'){return $i}}
     }
     return -1
+}
+
+
+function Get-BcFolderPresentationPage {
+    param([Parameter(Mandatory)]$Session,[string]$Directory='',
+        [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    Assert-BcSealedPresentationSession $Session
+    [pscustomobject]@{sessionId=$Session.id;directory=$Directory;offset=$Offset;limit=$Limit;
+        total=$Session.store.DirectoryFolderCount($Directory);
+        rows=@($Session.store.DirectoryFolderPage($Directory,$Offset,$Limit))}
+}
+function Get-BcEvidenceOverview {
+    param([Parameter(Mandatory)]$Detail)
+    $lines=New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add('Condição: '+$Detail.identity.Condition)
+    if($null -ne $Detail.file){
+        $file=$Detail.file
+        $lines.Add('Caminho físico: '+$file.RelativePath)
+        $lines.Add('Binário: '+$file.BinaryStatus+' | Conteúdo: '+$file.ContentKind+' | Texto: '+$file.TextStatus)
+        $lines.Add('A bytes: '+$file.SizeA+' | SHA-256: '+$file.Sha256A)
+        $lines.Add('B bytes: '+$file.SizeB+' | SHA-256: '+$file.Sha256B)
+        if($file.EncodingA -or $file.EncodingB){
+            $lines.Add('Codificação A: '+$file.EncodingA+' | BOM: '+$file.BomA)
+            $lines.Add('Codificação B: '+$file.EncodingB+' | BOM: '+$file.BomB)
+        }
+        if($file.Diagnostic){$lines.Add('Diagnóstico: '+$file.Diagnostic)}
+    }
+    if($null -ne $Detail.exclusiveFile){
+        $f=$Detail.exclusiveFile
+        $lines.Add('Lado exclusivo: '+$f.side+' | '+$f.path+' | '+$f.status)
+        $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256)
+    }
+    if($null -ne $Detail.xmlStructure){
+        $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+@($Detail.xmlStructure.differences).Count)
+    }
+    $entries=@()
+    if($null -ne $Detail.package){
+        $package=$Detail.package
+        $lines.Add('ZIP: '+$package.packageCondition+' | '+$package.status)
+        foreach($side in @('A','B')){
+            $definition=$package.('definition'+$side)
+            if($null -ne $definition){
+                $lines.Add('Definition '+$side+': '+$definition.status+' | Nome lógico: '+$definition.metadata.name+' | XML: '+$definition.entry)
+                if($definition.diagnostic){$lines.Add('Diagnóstico '+$side+': '+$definition.diagnostic)}
+            }
+        }
+        if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças: '+@($package.xmlStructure.differences).Count)}
+        $entries=@($package.entries|Where-Object {$null -ne $_})
+        $lines.Add('Entradas ZIP: '+$entries.Count)
+        if($package.diagnostic){$lines.Add('Diagnóstico ZIP: '+$package.diagnostic)}
+    }
+    [pscustomobject]@{summary=($lines.ToArray() -join [Environment]::NewLine);entries=$entries}
+}
+function Get-BcEntryOverview {
+    param([Parameter(Mandatory)]$Entry)
+    $Entry|Select-Object path,role,contentKind,condition,sizeA,sizeB,sha256A,sha256B,textStatus,
+        xmlStructure,historyA,historyB
 }
