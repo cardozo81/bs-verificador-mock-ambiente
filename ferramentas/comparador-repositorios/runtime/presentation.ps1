@@ -428,12 +428,18 @@ function Get-BcSplitIndex {
 function Get-BcSplitPresentationPage {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
-          [ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+          [ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,
+          [AllowEmptyCollection()][object[]]$ProjectedRows,[int]$ProjectedStart=0)
     $end=[Math]::Min($Index.Count,$Offset+$Limit)
+    $reuse=$PSBoundParameters.ContainsKey('ProjectedRows')
+    if($reuse -and $end -gt $Offset){
+        $first=$Index[$Offset].start;$last=$Index[$end-1]
+        if($ProjectedStart -ne $first -or $ProjectedRows.Count -ne ($last.start+$last.count-$first)){throw 'Invalid shared diff projection range.'}
+    }
     $page=@(for($i=$Offset;$i -lt $end;$i++){
         $item=$Index[$i]
         if($item.kind -ceq 'Aligned'){
-            $pair=(Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 2).rows
+            $pair=if($reuse){$ProjectedRows[($item.start-$ProjectedStart)..($item.start-$ProjectedStart+1)]}else{(Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 2).rows}
             $a=@($pair|Where-Object {$_.kind -ceq 'Remove'})[0]
             $b=@($pair|Where-Object {$_.kind -ceq 'Add'})[0]
             [pscustomobject]@{kind='Aligned';index=$item.start;lineA=$a.lineA;lineB=$b.lineB;
@@ -441,7 +447,11 @@ function Get-BcSplitPresentationPage {
                 segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
                 toneA='Remove';toneB='Add'}
         }else{
-            $row=(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]
+            $row=if($reuse -and $item.kind -ceq 'Row'){
+                $source=$ProjectedRows[$item.start-$ProjectedStart]
+                if($source.index -ne $item.start){throw 'Shared diff row identity mismatch.'}
+                $source.PSObject.Copy()
+            }else{(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]}
             $row|Add-Member -NotePropertyName toneA -NotePropertyValue $(if($row.kind -ceq 'Remove'){'Remove'}else{'Equal'})
             $row|Add-Member -NotePropertyName toneB -NotePropertyValue $(if($row.kind -ceq 'Add'){'Add'}else{'Equal'})
             $row

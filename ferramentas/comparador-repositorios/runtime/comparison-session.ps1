@@ -11,7 +11,7 @@ function New-BcComparisonSession {
         [string]$WorkspaceDirectory,
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
+        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
         [switch]$RetainDiagnosticPartial
@@ -39,7 +39,7 @@ function New-BcComparisonSession {
         }
         $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000,($storageMode -ceq 'TemporaryFile'))
         $backing=$null
-        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs | ForEach-Object {
+        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs:($SerializationMode -ceq 'Workers') | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
             $observationEvent=$_
             switch -CaseSensitive ($observationEvent.event){
@@ -53,6 +53,10 @@ function New-BcComparisonSession {
                 }
                 'Pair' {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
+                    if($SerializationMode -ceq 'Coordinator'){
+                        $state.currentPath=(Get-BcEvidenceIndexRow $observationEvent).path;$state.currentPhase='Serialization'
+                        $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken
+                    }
                     $index=$observationEvent.index
                     if($null -eq $index -or [string]::IsNullOrEmpty($observationEvent.json)){throw 'Missing serialized pair transport.'}
                     $state.currentPath=$index.path
@@ -102,7 +106,7 @@ function New-BcComparisonSession {
         if($null -eq $state.final){throw 'Missing Final event.'}
         if($state.final.timings){
             $state.final.timings|Add-Member -NotePropertyName serializationMs -NotePropertyValue $state.serializationMs
-            $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue 'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'
+            $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue $(if($SerializationMode -ceq 'Workers'){'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'}else{'CoordinatorElapsed; one ordered store consumer'})
             $state.final.timings|Add-Member -NotePropertyName storeAppendIncludingCompressionMs -NotePropertyValue $state.storeAppendMs
             $state.final.timings|Add-Member -NotePropertyName storeCompressionMs -NotePropertyValue $store.CompressionMs
             $state.final.timings|Add-Member -NotePropertyName storePayloadHashMs -NotePropertyValue $store.PayloadHashMs

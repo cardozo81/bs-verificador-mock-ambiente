@@ -5,6 +5,7 @@ param([ValidateSet('Smoke','Reference','Cardinality60k','DenseDefinitions','Zip5
       [ValidateSet('RAM','TemporaryFile','Both')][string]$Storage='Both',
       [ValidateRange(1,10)][int]$Repetitions=1,
       [ValidateRange(1,8)][int]$MaxWorkers=1,
+      [ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',
       [ValidateRange(1,8589934592)][long]$DiskEvidenceBytes=1073741824,
       [ValidateSet(0,25,100)][int[]]$DifferencePercent=@(0,25,100),
       [ValidateRange(1,8589934592)][long]$ExportBudgetBytes=1073741824,
@@ -189,7 +190,7 @@ try{
             $modes=if($Storage -ceq 'Both'){if($repeat%2 -eq 1){@('RAM','TemporaryFile')}else{@('TemporaryFile','RAM')}}else{@($Storage)}
             foreach($mode in $modes){
                 Write-Host ('BC_BENCHMARK_START profile='+$Profile+' scenario='+$percent+' mode='+$mode+' repeat='+$repeat)
-                $params=@{A=$a;B=$b;MaxWorkers=$MaxWorkers}
+                $params=@{A=$a;B=$b;MaxWorkers=$MaxWorkers;SerializationMode=$SerializationMode}
                 if($mode -ceq 'TemporaryFile'){$params.WorkspaceDirectory=$workspace;$params.MaxEvidenceBytes=$DiskEvidenceBytes}
                 else{$params.MaxEvidenceBytes=268435456}
                 $process=[Diagnostics.Process]::GetCurrentProcess();$process.Refresh()
@@ -221,10 +222,10 @@ try{
                     $view=Get-BcPresentationDetail $session $row.Id
                     $timer.Stop();$detail=$timer.Elapsed.TotalMilliseconds
                     $timer.Restart();$overview=Get-BcDirectoryPresentationPage $session -Limit 100;$timer.Stop();$summaryMs=$timer.Elapsed.TotalMilliseconds
-                    $exportMs=$null;$exportBytes=$null
+                    $exportMs=$null;$exportBytes=$null;$exportStages=$null;$exportExpandedBytes=$null;$exportEntries=$null
                     if($IncludeExport){
                         $timer.Restart();$export=Export-BcComparisonBundle $session $workspace -MaxUncompressedBytes $ExportBudgetBytes;$timer.Stop()
-                        $exportMs=$timer.Elapsed.TotalMilliseconds;$exportBytes=$export.size
+                        $exportMs=$timer.Elapsed.TotalMilliseconds;$exportBytes=$export.size;$exportStages=$export.timings;$exportExpandedBytes=$export.uncompressedBytes;$exportEntries=$export.entries
                         # Only the exact generated benchmark export is removed.
                         [IO.File]::Delete($export.path)
                     }
@@ -232,7 +233,7 @@ try{
                         expectedEqual=$expected-$changed;observedEqual=[int]$session.counts['Equal'];observedDifferent=[int]$session.counts['Different'];revalidatedFiles=$session.final.revalidatedFiles;
                         files=($expected*2+$exclusive);exclusiveFiles=$exclusive;packagingOnlyPairs=$packagingCount;sourceBytes=$actualBytes;elapsedMs=$elapsed;maxWorkersRequested=$MaxWorkers;initialWorkerLimit=$session.initial.initialWorkerLimit;peakInFlight=$session.final.timings.peakInFlight;peakActiveWorkers=$session.final.timings.peakActiveWorkers;pairsPerMinute=($expected*60000/[Math]::Max(1,$elapsed));stageTimings=$session.final.timings;cpuMs=$cpu;
                         processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;logicalPayloadBytes=$session.logicalPayloadBytes;storageRatio=$($session.payloadBytes/[Math]::Max(1,$session.logicalPayloadBytes));
-                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;exportMs=$exportMs;exportBytes=$exportBytes}
+                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;serializationMode=$SerializationMode;exportMs=$exportMs;exportBytes=$exportBytes;exportStages=$exportStages;exportExpandedBytes=$exportExpandedBytes;exportEntries=$exportEntries}
                     $samples.Add($sample)
                 }finally{if($session -and $session.store){$session.store.Dispose()};$session=$null}
                 if(@(Get-ChildItem -LiteralPath $workspace -Force).Count -ne 0){throw 'Benchmark workspace was not fully discarded.'}

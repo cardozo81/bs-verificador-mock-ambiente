@@ -134,3 +134,7 @@ Se a sessão possui volume lógico elevado, configurar MaxExportBytes e MaxExpor
 .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -MaxWorkers 4 -DifferencePercent 100 -IncludeExport -ExportBudgetBytes 4294967296
 ```
 O verificador offline usa as mesmas quotas do PSD1 salvo argumentos explícitos MaxUncompressedBytes e MaxEntries. Registrar tempo, SHA-256, contagem, tamanho expandido e memória; validar navegação offline e cancelamento. Resultado histórico da onda 5: 46,18/42,82 s (5.1/7) sem exportação em runner, uma amostra por combinação. A comparação prática com os originais permanece imprescindível.
+
+## Onda 7 — política de execução e medição de exportação
+
+Use SerializationMode='Coordinator' (padrão) inicialmente; compare com 'Workers' somente se houver necessidade de medir no mesmo equipamento, mesmas entradas, limites e versões. Os modos não alteram conteúdo ou classificação. O benchmark registra a política e o tempo de exportação separado em construção, verificação e publicação, além de bytes físicos/expandidos e entradas. Na onda 6 a exportação densa PS7 levou 479,84 s; não confundir com os 57,99 s da comparação. Se a exportação não couber no orçamento, elevar apenas o limite indicado e verificar espaço livre. Não desativar verificação nem usar redução de evidência como otimização.

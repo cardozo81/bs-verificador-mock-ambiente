@@ -153,3 +153,5 @@ Limites por ZIP, membro, expansão, XML, histórico e linhas internas são confi
 O comparador usa projeção nativa do histórico e reutiliza bytes verificados do XML principal no leitor compartilhado, sem filtros negociais nem cache entre execuções. A nova medição de desempenho é direcionada ao histórico, gargalo identificado na matriz Zip563. A certificação prática continua condicionada aos gates e ao roteiro de homologação.
 
 Serialização das evidências ocorre nos workers limitados, mantendo o JSON e a ordem de gravação. MaxExportBytes e MaxExportEntries configuram a capacidade expandida de exportação e verificação, independentemente de MaxEvidenceBytes. Benchmark denso da onda 5 (563 pares): 46,18 s em 5.1, 42,82 s em 7, em runner hospedado; não é SLA. Consulte roteiro e manual para homologação.
+
+O padrão de serialização é `SerializationMode = 'Coordinator'`; `'Workers'` é uma alternativa mensurável, pois o benchmark da onda 6 não demonstrou ganho frente à onda 5. A exportação registra tempos separados de construção, verificação e publicação, mantendo evidências integrais e integridade.

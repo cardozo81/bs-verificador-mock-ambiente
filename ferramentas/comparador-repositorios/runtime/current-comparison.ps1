@@ -16,7 +16,7 @@ function Invoke-BcCurrentComparison {
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
+        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
         [switch]$RetainDiagnosticPartial
@@ -25,7 +25,7 @@ function Invoke-BcCurrentComparison {
     if($null -ne $Controller.diagnosticSession){throw 'Close the diagnostic view before another comparison.'}
     $Controller.busy=$true
     try{
-        $params=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;PackageLimits=$PackageLimits;CancellationToken=$CancellationToken;ShowProgress=[bool]$ShowProgress;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
+        $params=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;SerializationMode=$SerializationMode;PackageLimits=$PackageLimits;CancellationToken=$CancellationToken;ShowProgress=[bool]$ShowProgress;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
         foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
             if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
         }

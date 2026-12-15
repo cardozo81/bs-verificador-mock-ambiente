@@ -21,7 +21,7 @@ function Resolve-BcPackageLimits {
 }
 function Get-BcComparatorLimits {
     param([string]$Path=(Join-Path $PSScriptRoot 'config.psd1'),[System.Collections.IDictionary]$Overrides=@{})
-    $limits=@{MaxEntries=100000;MaxCaptureBytes=33554432;MaxLines=100000;MaxCells=4000000;MaxWorkers=4}
+    $limits=@{MaxEntries=100000;MaxCaptureBytes=33554432;MaxLines=100000;MaxCells=4000000;MaxWorkers=4;SerializationMode='Coordinator'}
     $bounds=@{MaxEntries=1000000;MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592;MaxExportBytes=[long]8589934592;MaxExportEntries=1000000}
     $packageBounds=Get-BcPackageLimitBounds
     foreach($key in $packageBounds.Keys){$bounds[$key]=$packageBounds[$key]}
@@ -30,6 +30,15 @@ function Get-BcComparatorLimits {
         if(-not (Test-Path -LiteralPath $Path -PathType Leaf)){throw 'config.psd1 deve ser arquivo literal.'}
         $config=Import-PowerShellDataFile -LiteralPath $Path -ErrorAction Stop
         if($config -isnot [hashtable]){throw 'Configuracao deve ser tabela PSD1.'}
+    }
+    # Serialization placement is an execution policy, not an evidence transformation.
+    if($config.ContainsKey('SerializationMode')){
+        if($config.SerializationMode -isnot [string] -or $config.SerializationMode -cnotin @('Coordinator','Workers')){throw 'SerializationMode invalido: use Coordinator ou Workers.'}
+        $limits.SerializationMode=$config.SerializationMode;$config.Remove('SerializationMode')
+    }
+    if($Overrides.Keys -contains 'SerializationMode'){
+        if($Overrides.SerializationMode -isnot [string] -or $Overrides.SerializationMode -cnotin @('Coordinator','Workers')){throw 'SerializationMode invalido.'}
+        $limits.SerializationMode=$Overrides.SerializationMode
     }
     foreach($key in $config.Keys){
         if(-not $bounds.ContainsKey($key)){throw ('Configuracao desconhecida: '+$key)}

@@ -17,10 +17,10 @@ function ConvertTo-BcCsvField([AllowNull()][object]$Value){
 function Add-BcBundleEntry {
     param($Archive,$State,[string]$Name,[string]$Text,[switch]$Manifest)
     $State.token.ThrowIfCancellationRequested()
+    $length=$State.encoding.GetByteCount($Text)
+    if($State.count -ge $State.maxEntries){throw ('MaxExportEntries: export entry limit exceeded. Count={0}; Limit={1}; Next={2}.' -f $State.count,$State.maxEntries,$Name)}
+    if($length -gt ($State.maxBytes-$State.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry={3}.' -f $State.bytes,$length,$State.maxBytes,$Name)}
     $bytes=$State.encoding.GetBytes($Text)
-    if($State.count -ge $State.maxEntries -or $bytes.LongLength -gt ($State.maxBytes-$State.bytes)){
-        throw 'Export entry or uncompressed byte budget exceeded.'
-    }
     $entry=$Archive.CreateEntry($Name,[IO.Compression.CompressionLevel]::Optimal)
     $stream=$entry.Open()
     try{
@@ -126,13 +126,14 @@ function Export-BcComparisonBundleToStream {
                     $splitIndex=@(Get-BcSplitIndex -Rows $section.rows)
                     for($diffOffset=0;$diffOffset -lt $splitIndex.Count;$diffOffset+=$PageSize){
                         $CancellationToken.ThrowIfCancellationRequested()
-                        $splitPage=Get-BcSplitPresentationPage -Rows $section.rows -Index $splitIndex -Offset $diffOffset -Limit $PageSize
                         $first=$splitIndex[$diffOffset].start
                         $last=$splitIndex[[Math]::Min($splitIndex.Count,$diffOffset+$PageSize)-1]
                         $end=$last.start+$last.count
                         $originalRows=@(for($j=$first;$j -lt $end;$j+=500){
                             (Get-BcDiffPresentationPage -Rows $section.rows -Offset $j -Limit ([Math]::Min(500,$end-$j))).rows
                         })
+                        # Both views consume the same bounded projection of the official rows.
+                        $splitPage=Get-BcSplitPresentationPage -Rows $section.rows -Index $splitIndex -Offset $diffOffset -Limit $PageSize -ProjectedRows $originalRows -ProjectedStart $first
                         $diffPage=[pscustomobject]@{rows=$originalRows}
                         $number=[int]($diffOffset/$PageSize)+1
                         $name='diff-'+$id+'-'+$section.id+'-'+$number+'.html'
@@ -271,16 +272,21 @@ function Export-BcComparisonBundle {
     $ErrorActionPreference='Stop'
     Assert-BcSealedPresentationSession $Session
     $CancellationToken.ThrowIfCancellationRequested()
+    $minimumEntries=2L*$Session.store.Count+[long][Math]::Ceiling($Session.store.Count/[double]$PageSize)+3
+    if($minimumEntries -gt $MaxEntries){throw ('MaxExportEntries: minimum required={0}; Limit={1}. Diff pages may require additional entries.' -f $minimumEntries,$MaxEntries)}
     if($Session.store.LogicalPayloadBytes -gt $MaxUncompressedBytes){throw ('MaxExportBytes: evidencias JSON sozinhas excedem o limite expandido. Observado={0}; Limite={1}. HTML e CSV exigem capacidade adicional.' -f $Session.store.LogicalPayloadBytes,$MaxUncompressedBytes)}
     if([string]::IsNullOrWhiteSpace($Session.initial.rootIdentityA) -or [string]::IsNullOrWhiteSpace($Session.initial.rootIdentityB)){throw 'Source identities required for protected export.'}
     $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
     try{
+        $phaseClock=[Diagnostics.Stopwatch]::StartNew()
         $built=Export-BcComparisonBundleToStream $Session $staging -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -PageSize $PageSize -CancellationToken $CancellationToken -ShowProgress:$ShowProgress
+        $buildMs=$phaseClock.Elapsed.TotalMilliseconds;$phaseClock.Restart()
         $verified=Test-BcComparisonBundleStream $staging $Session.id -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -CancellationToken $CancellationToken -ShowProgress:$ShowProgress
+        $verifyMs=$phaseClock.Elapsed.TotalMilliseconds;$phaseClock.Restart()
         if($ShowProgress){Write-Progress -Id 9 -Activity 'Publicando ZIP verificado' -Status 'Copiando, revalidando e renomeando arquivo' -PercentComplete -1}
         $published=[CentralBC.Comparator.TemporaryWorkspace]::PublishVerified($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,
             $Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,$CancellationToken)
         [pscustomobject]@{status='ExportedExperimental';publishable=$false;sessionId=$Session.id;path=$published.Path;size=$published.Size;
-            sha256=$published.Sha256;entries=$verified.entries;uncompressedBytes=$verified.uncompressedBytes}
+            sha256=$published.Sha256;entries=$verified.entries;uncompressedBytes=$verified.uncompressedBytes;timings=[pscustomobject]@{buildMs=$buildMs;verifyMs=$verifyMs;publishMs=$phaseClock.Elapsed.TotalMilliseconds}}
     }finally{if($ShowProgress){Write-Progress -Id 9 -Activity 'Publicando ZIP verificado' -Completed};$staging.Dispose()}
 }

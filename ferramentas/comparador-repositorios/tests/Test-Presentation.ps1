@@ -106,6 +106,14 @@ try{
     $splitIndex=@(Get-BcSplitIndex -Rows $alignedRows)
     Assert-True ($splitIndex.Count -eq 1 -and $splitIndex[0].kind -ceq 'Aligned' -and $splitIndex[0].count -eq 2) 'Reciprocal official alignment only'
     $split=Get-BcSplitPresentationPage -Rows $alignedRows -Index $splitIndex -Limit 1
+    $unified=Get-BcDiffPresentationPage -Rows $alignedRows -Limit 2
+    $cachedSplit=Get-BcSplitPresentationPage -Rows $alignedRows -Index $splitIndex -Limit 1 -ProjectedRows $unified.rows -ProjectedStart 0
+    Assert-True ((New-BcBundleDiffHtml $unified $split) -ceq (New-BcBundleDiffHtml $unified $cachedSplit)) 'Shared aligned projection renders byte-identical HTML'
+    $legacySingles=Get-BcSplitPresentationPage -Rows $contextRows -Index @(Get-BcSplitIndex -Rows $contextRows) -Offset 1 -Limit 3
+    $singleProjection=Get-BcDiffPresentationPage -Rows $contextRows -Offset 1 -Limit 3
+    $sharedSingles=Get-BcSplitPresentationPage -Rows $contextRows -Index @(Get-BcSplitIndex -Rows $contextRows) -Offset 1 -Limit 3 -ProjectedRows $singleProjection.rows -ProjectedStart 1
+    Assert-True ((New-BcBundleDiffHtml $singleProjection $legacySingles) -ceq (New-BcBundleDiffHtml $singleProjection $sharedSingles)) 'Shared ordinary projection renders byte-identical HTML at nonzero offset'
+    Assert-True ($null -eq $singleProjection.rows[0].PSObject.Properties['toneA']) 'Unified projection remains unmodified'
     Assert-True ($split.rows[0].lineA -eq 1 -and $split.rows[0].lineB -eq 1 -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side A) -ceq $left -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side B) -ceq $right) 'Split preserves both literal sides'
     Assert-True ((Get-BcProjectedDifference -Rows $alignedRows -Index $splitIndex) -eq 0 -and (Get-BcProjectedDifference -Rows $alignedRows -Index $splitIndex -OriginalIndex 0) -eq -1) 'Split navigation does not revisit same aligned pair'
     $single=(Get-BcSplitPresentationPage -Rows @($alignedRows[0]) -Index @([pscustomobject]@{kind='Row';start=0;count=1})).rows[0]

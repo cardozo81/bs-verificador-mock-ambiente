@@ -15,6 +15,8 @@
     MaxPackageRows = 200000          # maximum 1000000 internal diff rows
     # Upper bound, adapted to CPU/free physical RAM. 1 forces sequential.
     MaxWorkers = 4
+    # Coordinator is the conservative default. Workers is an optional measured alternative.
+    SerializationMode = 'Coordinator'
     # Independent budget for all exported JSON/HTML/CSV, after expansion.
     MaxExportBytes = 1073741824    # 1 GiB default, up to 8 GiB
     MaxExportEntries = 100000     # up to 1000000 generated ZIP entries
