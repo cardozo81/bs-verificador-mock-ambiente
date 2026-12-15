@@ -26,6 +26,16 @@ try{
     Assert-True ($left.Size -eq $right.Size -and $left.Sha256 -cne $right.Sha256) 'Same size different content'
     Assert-True ($left.Sha256 -ceq (Get-FileHash -LiteralPath $fileA).Hash.ToLowerInvariant()) 'Independent hash'
     Assert-True ($left.Bytes.Length -eq 2 -and $left.Bytes[0] -eq 97 -and $left.Bytes[1] -eq 10) 'Captured original'
+    Assert-True (-not [string]::IsNullOrWhiteSpace($left.ObservedMetadata.PhysicalIdentity) -and $left.ObservedMetadata.PhysicalIdentity -ceq @($inventory.Entries|Where-Object {$_.RelativePath -ceq 'source.skye'})[0].PhysicalIdentity) 'Inventory and read share a handle identity'
+    Assert-True (-not [string]::IsNullOrWhiteSpace($inventory.RootIdentity)) 'Root identity observed'
+    $junction=Join-Path $a 'junction'
+    try{
+        [void](New-Item -ItemType Junction -Path $junction -Target $b -ErrorAction Stop)
+        $blockedInventory=[CentralBC.Comparator.Discovery]::Inventory($a,100)
+        Assert-True ($blockedInventory.Status -ceq 'Partial' -and @($blockedInventory.Entries|Where-Object {$_.RelativePath -like 'junction*'}).Count -eq 0) 'Junction not followed'
+        $blockedRead=[CentralBC.Comparator.ReadOnlyFiles]::Read((Join-Path $junction 'source.skye'),100,$true)
+        Assert-True ($blockedRead.Status -ceq 'Inconclusive' -and $null -eq $blockedRead.Bytes) 'Handle rejects reparse ancestor'
+    }finally{if(Test-Path -LiteralPath $junction){[IO.Directory]::Delete($junction)}}
     $limited=[CentralBC.Comparator.ReadOnlyFiles]::Read($fileA,1,$true)
     Assert-True ($limited.Status -ceq 'Observed' -and $limited.CaptureStatus -ceq 'LimitExceeded' -and $null -eq $limited.Bytes -and $limited.Sha256 -ceq $left.Sha256) 'Hash despite capture limit'
     Assert-True ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate('foo.SKYE')) 'Explicit .skye policy'

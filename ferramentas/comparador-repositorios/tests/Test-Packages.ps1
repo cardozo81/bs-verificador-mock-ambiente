@@ -45,12 +45,23 @@ try{
     New-FixtureZip (Join-Path $a 'definition.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' ('record 1'+[char]10+'record 2')),(Entry 'nested/inside.skye' 'one'),(Entry 'only-a.txt' 'left'))
     New-FixtureZip (Join-Path $b 'definition.zip') @((Entry 'Definition_Synthetic.xml' $xmlB),(Entry 'Editor/History.log' ('record 1'+[char]10+'record 3')),(Entry 'nested/inside.skye' 'two'),(Entry 'only-b.txt' 'right'))
     $r=Compare-Fixture 'definition.zip'
-    Assert-True ($r.status -ceq 'ObservedInternalBytes' -and $r.packageCondition -ceq 'InternalContentDifferent') "Definition comparison: $($r.diagnostic)"
+    Assert-True ($r.status -ceq 'Partial' -and $r.packageCondition -ceq 'InternalContentDifferent') "Definition comparison: $($r.diagnostic)"
     Assert-True ($r.definitionA.status -ceq 'Recognized' -and $r.definitionA.metadata.name -ceq 'Synthetic') 'Shared reader metadata'
     Assert-True ($r.xmlStructure.status -ceq 'Different') 'Structural difference'
     Assert-True (@($r.entries|Where-Object {$_.path -ceq 'Editor/History.log' -and $_.role -ceq 'HistoryRaw' -and $_.textStatus -ceq 'Different'}).Count -eq 1) 'Full raw history diff'
     Assert-True (@($r.entries|Where-Object {$_.path -ceq 'nested/inside.skye' -and $_.textStatus -ceq 'Different'}).Count -eq 1) 'Internal skye diff'
     Assert-True (@($r.entries|Where-Object {$_.condition -ceq 'OnlyA'}).Count -eq 1 -and @($r.entries|Where-Object {$_.condition -ceq 'OnlyB'}).Count -eq 1) 'Complete internal coverage'
+    $raw=@($r.entries|Where-Object {$_.role -ceq 'HistoryRaw'})[0]
+    Assert-True ($raw.historyA.status -ceq 'Inconclusive' -and $raw.historyB.status -ceq 'Inconclusive') 'Unknown history remains raw, not invented'
+    $histA='<History><Entry Prop="DefaultValue" User="u" Timestamp="2024-01-01T10:00:00Z" NewStr=""><Node Name="Control" Type="Attribute"><Parent Name="Synthetic"/></Node></Entry><Entry Prop="Other" User="v" NewStr="A" Unknown="literal"><Node Name="Other" Type="Attribute"/></Entry></History>'
+    $histB=$histA.Replace('NewStr="A"','NewStr="B"')
+    New-FixtureZip (Join-Path $a 'history.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histA))
+    New-FixtureZip (Join-Path $b 'history.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histB))
+    $h=Compare-Fixture 'history.zip'
+    $hist=@($h.entries|Where-Object {$_.role -ceq 'HistoryRaw'})[0]
+    Assert-True ($hist.historyA.status -ceq 'ObservedKnownFields' -and $hist.historyA.records.Count -eq 2) 'All known Entry records, no mock filter'
+    Assert-True ($hist.historyA.records[0].newValue -ceq '' -and $hist.historyA.records[1].property -ceq 'Other' -and $hist.historyB.records[1].newValue -ceq 'B') 'Empty literal and independent properties'
+    Assert-True (@($hist.historyA.records[1].attributes|Where-Object {$_.name -ceq 'Unknown' -and $_.value -ceq 'literal'}).Count -eq 1) 'Unknown attributes retained without invented semantics'
     $r=Compare-Fixture 'definition.zip' 5
     Assert-True ($r.status -ceq 'Inconclusive' -and $r.packageCondition -ceq 'NotEstablished') 'Expansion bound'
     foreach($case in @('duplicate','traversal','case','conflict')){

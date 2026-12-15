@@ -2,6 +2,7 @@
 # Existing reader retains its original contracts and remains the only Definition parser.
 . (Join-Path $PSScriptRoot '../../../compartilhado/definitions/leitor-definition.ps1')
 . (Join-Path $PSScriptRoot 'xml-structure.ps1')
+. (Join-Path $PSScriptRoot 'history-evidence.ps1')
 
 function Open-BcComparisonPackage {
     param([byte[]]$Bytes,[int]$MaxEntries,[int]$MaxEntryBytes,[long]$MaxTotalBytes)
@@ -93,7 +94,7 @@ function Compare-BcCapturedPackage {
         $remaining=$MaxResultRows
         $different=$false;$analysisIncomplete=$false
         foreach($key in $ordered){
-            $x=$null;$y=$null;$text=$null
+            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null
             if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes}
             if($right.index.ContainsKey($key)){$y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes}
             $condition=if($null -eq $x){'OnlyB'}elseif($null -eq $y){'OnlyA'}elseif($x.size -eq $y.size -and $x.sha256 -ceq $y.sha256){'Equal'}else{'Different'}
@@ -119,7 +120,12 @@ function Compare-BcCapturedPackage {
                 }
             }
             $role=if($key -ceq 'Editor/History.log'){'HistoryRaw'}elseif($key -match '^Definition_[^/\\]+\.xml$'){'MainXmlCandidate'}else{'Entry'}
-            $rows.Add([pscustomobject]@{path=$key;role=$role;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text})
+            if($role -ceq 'HistoryRaw'){
+                $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes})
+                $historyB=Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes})
+                if($historyA.status -cin @('PartialKnownFields','Inconclusive') -or $historyB.status -cin @('PartialKnownFields','Inconclusive')){$analysisIncomplete=$true}
+            }
+            $rows.Add([pscustomobject]@{path=$key;role=$role;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});textStatus=$textStatus;diff=$text;historyA=$historyA;historyB=$historyB})
         }
         $result.entries=$rows.ToArray()
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}

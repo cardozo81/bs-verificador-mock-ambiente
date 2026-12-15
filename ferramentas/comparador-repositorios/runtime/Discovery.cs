@@ -16,12 +16,15 @@ namespace CentralBC.Comparator {
             List<InventoryEntry> entries=new List<InventoryEntry>();
             List<InventoryDiagnostic> errors=new List<InventoryDiagnostic>();
             Stack<string> pending=new Stack<string>();
+            string rootIdentity=null;
             pending.Push(root);
             while(pending.Count>0) {
                 string folder=pending.Pop();
                 string relative=String.Equals(folder,root,StringComparison.Ordinal)?"":Relative(prefix,folder);
                 try {
-                    if ((ReadOnlyFiles.NoReparse(folder)&FileAttributes.Directory)==0) throw new IOException("Not a directory.");
+                    using(var folderLease=WindowsPathLease.Open(folder,true,false)) {
+                    InventoryEntry folderBefore=folderLease.Metadata(relative,true);
+                    if(relative.Length==0) rootIdentity=folderBefore.PhysicalIdentity;
                     // Enumerate incrementally; on partial enumeration an error covers this subtree.
                     foreach(string child in Directory.EnumerateFileSystemEntries(folder)) {
                         if(entries.Count>=maxEntries) {
@@ -33,7 +36,8 @@ namespace CentralBC.Comparator {
                         try {
                             if(!String.Equals(ReadOnlyFiles.LocalPath(child),child,StringComparison.Ordinal))
                                 throw new IOException("Non-canonical entry path.");
-                            FileAttributes attrs=ReadOnlyFiles.NoReparse(child);
+                            FileAttributes attrs=File.GetAttributes(child);
+                            if((attrs&FileAttributes.ReparsePoint)!=0) throw new IOException("Reparse point rejected: "+child);
                             InventoryEntry entry=ReadOnlyFiles.Inspect(child,rel,attrs);
                             entries.Add(entry);
                             if(entry.Kind=="Directory") pending.Push(child);
@@ -41,6 +45,9 @@ namespace CentralBC.Comparator {
                             if(!ReadOnlyFiles.Expected(ex)) throw;
                             errors.Add(new InventoryDiagnostic{RelativePath=rel,Message=ex.Message});
                         }
+                    }
+                    if(!ConsistencyComparison.SameMetadata(folderBefore,folderLease.Metadata(relative,true)))
+                        throw new IOException("Directory metadata changed during enumeration.");
                     }
                 } catch(Exception ex) {
                     if(!ReadOnlyFiles.Expected(ex)) throw;
@@ -55,7 +62,7 @@ namespace CentralBC.Comparator {
                     errors.Add(new InventoryDiagnostic{RelativePath=entry.RelativePath,Message="Case-insensitive collision with "+previous});
                 else seen.Add(entry.RelativePath,entry.RelativePath);
             }
-            return new InventoryResult{Root=root,Status=errors.Count==0?"Observed":"Partial",Entries=entries.ToArray(),Diagnostics=errors.ToArray()};
+            return new InventoryResult{Root=root,RootIdentity=rootIdentity,Status=errors.Count==0?"Observed":"Partial",Entries=entries.ToArray(),Diagnostics=errors.ToArray()};
         }
     }
 }

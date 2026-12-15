@@ -41,5 +41,13 @@ try{
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $xml=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'data.xml'})[0]
     Assert-True ($xml.xmlStructure.status -ceq 'Inconclusive' -and $events[-1].status -ceq 'Partial') 'External DTD blocked'
+    $cancel=[System.Threading.CancellationTokenSource]::new()
+    try{
+        $events=@(Invoke-BcRepositoryObservation $a $b -CancellationToken $cancel.Token | ForEach-Object {
+            if($_.event -ceq 'Pair'){$cancel.Cancel()}
+            $_
+        })
+        Assert-True ($events[-1].status -ceq 'Cancelled' -and -not $events[-1].publishable -and @($events|Where-Object {$_.event -ceq 'Pair'}).Count -eq 1) 'Cancel between pair observations'
+    }finally{$cancel.Dispose()}
     Write-Host 'PASS provisional streaming observation and final revalidation'
 }finally{if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}}

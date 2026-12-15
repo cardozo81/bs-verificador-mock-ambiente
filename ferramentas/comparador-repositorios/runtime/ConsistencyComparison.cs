@@ -16,6 +16,7 @@ namespace CentralBC.Comparator {
             var previous=new Dictionary<string,InventoryEntry>(StringComparer.Ordinal);
             foreach(var entry in initial.Entries) previous.Add(entry.RelativePath,entry);
             var changed=new List<string>();
+            if(!String.Equals(initial.RootIdentity,final.RootIdentity,StringComparison.Ordinal)) changed.Add("");
             foreach(var entry in final.Entries) {
                 InventoryEntry before;
                 if(!previous.TryGetValue(entry.RelativePath,out before) || !SameMetadata(before,entry))
@@ -30,7 +31,8 @@ namespace CentralBC.Comparator {
         }
         public static bool SameMetadata(InventoryEntry a,InventoryEntry b) {
             return a!=null && b!=null && a.Kind==b.Kind && a.Size==b.Size && a.Attributes==b.Attributes &&
-                a.LastWriteUtc==b.LastWriteUtc && a.CreationUtc==b.CreationUtc;
+                a.LastWriteUtc==b.LastWriteUtc && a.CreationUtc==b.CreationUtc &&
+                String.Equals(a.PhysicalIdentity,b.PhysicalIdentity,StringComparison.Ordinal) && a.LinkCount==b.LinkCount;
         }
     }
 }

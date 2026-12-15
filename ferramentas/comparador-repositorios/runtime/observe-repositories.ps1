@@ -10,17 +10,25 @@ function Invoke-BcRepositoryObservation {
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
         [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000
+        [ValidateRange(1,16000000)][long]$MaxCells=4000000,
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
+        [switch]$ShowProgress
     )
     $ErrorActionPreference='Stop'
     $start=[DateTime]::UtcNow
+    if($CancellationToken.IsCancellationRequested){
+        [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow};return
+    }
     $ia=[CentralBC.Comparator.Discovery]::Inventory($A,$MaxEntries)
     $ib=[CentralBC.Comparator.Discovery]::Inventory($B,$MaxEntries)
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;startedUtc=$start;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
+    $processed=0
     foreach($item in $plan){
+        if($CancellationToken.IsCancellationRequested){break}
+        if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Status "$processed / $($plan.Length)" -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))}
         $evidence=$null;$internal=$null;$xml=$null
         if($item.Condition -ceq 'PairedFile'){
             $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes)
@@ -41,11 +49,17 @@ function Invoke-BcRepositoryObservation {
                ($null -ne $evidence.Diff -and $evidence.Diff.InlineStatus -cne 'Complete')){$inconclusive++}
         }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
         [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml}
+        $processed++
+    }
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Completed}
+    if($CancellationToken.IsCancellationRequested){
+        [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
     }
     # Rehash all successfully observed pairs, even equal ones; retain only
     # hash/metadata references, not original buffers or diff rows.
     $contentChanges=New-Object 'System.Collections.Generic.List[object]'
     foreach($entry in $observed){
+        if($CancellationToken.IsCancellationRequested){break}
         foreach($side in @('A','B')){
             $inventory=if($side -ceq 'A'){$ia}else{$ib}
             $expected=if($side -ceq 'A'){$entry.metadataA}else{$entry.metadataB}
@@ -56,11 +70,14 @@ function Invoke-BcRepositoryObservation {
             }
         }
     }
+    if($CancellationToken.IsCancellationRequested){
+        [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
+    }
     $fa=[CentralBC.Comparator.Discovery]::Inventory($ia.Root,$MaxEntries)
     $fb=[CentralBC.Comparator.Discovery]::Inventory($ib.Root,$MaxEntries)
     $ra=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ia,$fa)
     $rb=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ib,$fb)
-    $status=if($ra.Status -ne 'ObservedStable' -or $rb.Status -ne 'ObservedStable' -or $contentChanges.Count -gt 0){'Inconclusive'}elseif($inconclusive -gt 0){'Partial'}else{'ObservedStable'}
+    $status=if($CancellationToken.IsCancellationRequested){'Cancelled'}elseif($ra.Status -ne 'ObservedStable' -or $rb.Status -ne 'ObservedStable' -or $contentChanges.Count -gt 0){'Inconclusive'}elseif($inconclusive -gt 0){'Partial'}else{'ObservedStable'}
     [pscustomobject]@{
         contractVersion=1;event='Final';status=$status;publishable=$false
         revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$observed.Count;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive

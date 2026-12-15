@@ -12,6 +12,8 @@ namespace CentralBC.Comparator {
         public DateTime LastWriteUtc { get; internal set; }
         public DateTime CreationUtc { get; internal set; }
         public FileAttributes Attributes { get; internal set; }
+        public string PhysicalIdentity { get; internal set; }
+        public uint LinkCount { get; internal set; }
     }
     public sealed class InventoryDiagnostic {
         public string RelativePath { get; internal set; }
@@ -19,6 +21,7 @@ namespace CentralBC.Comparator {
     }
     public sealed class InventoryResult {
         public string Root { get; internal set; }
+        public string RootIdentity { get; internal set; }
         public string Status { get; internal set; }
         public InventoryEntry[] Entries { get; internal set; }
         public InventoryDiagnostic[] Diagnostics { get; internal set; }
@@ -34,8 +37,8 @@ namespace CentralBC.Comparator {
     }
     public static class ReadOnlyFiles {
         // Conservative local drive policy for the prototype. UNC, device, ADS,
-        // and relative paths are not accepted. Aliases and malicious races still
-        // require handle-based validation before a production writer is enabled.
+        // and relative paths are not accepted. Native handle checks reject resolved aliases;
+        // residual races still require certification before a production writer is enabled.
         public static string LocalPath(string path) {
             if (Environment.OSVersion.Platform != PlatformID.Win32NT)
                 throw new PlatformNotSupportedException("Windows prototype.");
@@ -65,32 +68,15 @@ namespace CentralBC.Comparator {
                 throw new ArgumentException("Non-local or unsupported drive.");
             return full.Length==root.Length ? root : full.TrimEnd('\\');
         }
-        internal static FileAttributes NoReparse(string full) {
-            string root=Path.GetPathRoot(full);
-            FileAttributes attrs=File.GetAttributes(root);
-            if ((attrs & FileAttributes.ReparsePoint)!=0) throw new IOException("Reparse root.");
-            string current=root;
-            foreach (string s in full.Substring(root.Length).Split('\\')) {
-                if (s.Length==0) continue;
-                current=Path.Combine(current,s);
-                attrs=File.GetAttributes(current);
-                if ((attrs & FileAttributes.ReparsePoint)!=0) throw new IOException("Reparse point rejected: "+current);
-            }
-            return attrs;
-        }
         internal static bool Expected(Exception e) {
             return e is IOException || e is UnauthorizedAccessException ||
                 e is ArgumentException || e is NotSupportedException ||
                 e is System.Security.SecurityException;
         }
         internal static InventoryEntry Inspect(string path,string relative,FileAttributes attrs) {
-            bool dir=(attrs & FileAttributes.Directory)!=0;
-            FileSystemInfo info=dir ? (FileSystemInfo)new DirectoryInfo(path) : new FileInfo(path);
-            info.Refresh();
-            if (!info.Exists || info.Attributes!=attrs) throw new IOException("Metadata changed during inspection.");
-            return new InventoryEntry { RelativePath=relative, Kind=dir?"Directory":"File",
-                Size=dir?(long?)null:((FileInfo)info).Length, Attributes=attrs,
-                LastWriteUtc=info.LastWriteTimeUtc, CreationUtc=info.CreationTimeUtc };
+            bool directory=(attrs & FileAttributes.Directory)!=0;
+            using(var lease=WindowsPathLease.Open(path,directory,false))
+                return lease.Metadata(relative,directory);
         }
         // SHA-256 is computed on exactly the bytes optionally captured for analysis.
         // FileShare.Read rejects concurrent opens for write/delete on Windows;
@@ -99,10 +85,10 @@ namespace CentralBC.Comparator {
             if(maxCaptureBytes<0 || maxCaptureBytes>134217728) throw new ArgumentOutOfRangeException("maxCaptureBytes");
             try {
                 string full=LocalPath(path);
-                InventoryEntry before=Inspect(full,"",NoReparse(full));
-                if(before.Kind!="File") throw new IOException("Not a regular file.");
-                using(FileStream file=new FileStream(full,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan))
+                using(var lease=WindowsPathLease.Open(full,false,true))
                 using(SHA256 sha=SHA256.Create()) {
+                    InventoryEntry before=lease.Metadata("",false);
+                    using(FileStream file=new FileStream(lease.Leaf,FileAccess.Read,65536,false)) {
                     if(file.Length!=before.Size.Value) throw new IOException("Size changed before reading.");
                     bool keep=capture && file.Length<=maxCaptureBytes;
                     using(MemoryStream memory=keep?new MemoryStream():null) {
@@ -115,13 +101,14 @@ namespace CentralBC.Comparator {
                             if(keep) memory.Write(buffer,0,count);
                         }
                         sha.TransformFinalBlock(new byte[0],0,0);
-                        InventoryEntry after=Inspect(full,"",NoReparse(full));
+                        InventoryEntry after=lease.Metadata("",false);
                         if(total!=before.Size.Value || file.Length!=total || !ConsistencyComparison.SameMetadata(before,after))
                             throw new IOException("File changed during reading.");
                         return new FileEvidence{Status="Observed",Size=total,
                             Sha256=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant(),
                             Bytes=keep?memory.ToArray():null,
                             CaptureStatus=keep?"Captured":capture?"LimitExceeded":"NotRequested", ObservedMetadata=after};
+                    }
                     }
                 }
             } catch(Exception ex) {
