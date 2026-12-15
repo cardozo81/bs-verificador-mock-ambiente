@@ -19,6 +19,8 @@
     SerializationMode = 'Coordinator'
     # Independent budget for all exported JSON/HTML/CSV, after expansion.
     MaxExportBytes = 1073741824    # 1 GiB default, up to 8 GiB
+    # Dense Zip563 CI needed ~1.19 GiB expanded despite ~54 MiB compressed.
+    # For a similarly dense voluntary export, 4294967296 (4 GiB) is a tested budget, not a requirement for comparison.
     MaxExportEntries = 100000     # up to 1000000 generated ZIP entries
     # Optional; absent keeps 64 MiB RAM or 1 GiB physical temporary file.
     # TemporaryFile compresses large evidence records losslessly when smaller.

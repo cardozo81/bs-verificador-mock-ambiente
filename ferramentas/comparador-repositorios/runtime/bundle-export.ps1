@@ -48,20 +48,38 @@ function New-BcBundleDiffHtml($Page,$SplitPage){
     $split=[Text.StringBuilder]::new();$unified=[Text.StringBuilder]::new()
     [void]$split.Append('<table><thead><tr><th class="num">A</th><th>Conteúdo A</th><th class="num">B</th><th>Conteúdo B</th></tr></thead><tbody>')
     [void]$unified.Append('<table><thead><tr><th class="num">A</th><th class="num">B</th><th>Alteração</th></tr></thead><tbody>')
-    foreach($row in $SplitPage.rows){
-        $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
-        $left=if($row.kind -cne 'Add'){'<pre>'+(Format-BcBundleDiffText ([pscustomobject]@{segments=$row.segmentsA;ending=$row.endingA}))+'</pre>'}else{''}
-        $right=if($row.kind -cne 'Remove'){'<pre>'+(Format-BcBundleDiffText ([pscustomobject]@{segments=$row.segmentsB;ending=$row.endingB}))+'</pre>'}else{''}
-        $lc=if($row.toneA -ceq 'Remove'){'remove'}else{''};$rc=if($row.toneB -ceq 'Add'){'add'}else{''}
-        $attr=if($row.kind -ceq 'Aligned'){' data-alignment="official"'}else{''}
-        [void]$split.Append('<tr'+$attr+'><td>'+$a+'</td><td class="'+$lc+'">'+$left+'</td><td>'+$b+'</td><td class="'+$rc+'">'+$right+'</td></tr>')
-    }
+    # The official projection is bounded to this page; render each original row once.
+    # Index identity is ordinal and does not depend on text or line-number uniqueness.
+    $rendered=[System.Collections.Generic.Dictionary[int,string]]::new()
+    $kinds=[System.Collections.Generic.Dictionary[int,string]]::new()
     foreach($row in $Page.rows){
+        $i=[int]$row.index
         $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
         $text=Format-BcBundleDiffText $row
         $class=switch -CaseSensitive ($row.kind){'Remove'{'remove'} 'Add'{'add'} 'Equal'{''} default{throw 'Unknown official diff row.'}}
         $symbol=switch -CaseSensitive ($row.kind){'Remove'{'-'} 'Add'{'+'} default{' '}}
+        $rendered.Add($i,$text);$kinds.Add($i,[string]$row.kind)
         [void]$unified.Append('<tr class="'+$class+'"><td>'+$a+'</td><td>'+$b+'</td><td><pre>'+$symbol+' '+$text+'</pre></td></tr>')
+    }
+    foreach($row in $SplitPage.rows){
+        $i=[int]$row.index
+        if(-not $rendered.ContainsKey($i)){throw 'Missing official diff projection row.'}
+        $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
+        $left='';$right=''
+        if($row.kind -ceq 'Aligned'){
+            $j=$i+1
+            if(-not $rendered.ContainsKey($j)){throw 'Missing official aligned projection row.'}
+            if($kinds[$i] -ceq 'Remove' -and $kinds[$j] -ceq 'Add'){$left='<pre>'+$rendered[$i]+'</pre>';$right='<pre>'+$rendered[$j]+'</pre>'}
+            elseif($kinds[$i] -ceq 'Add' -and $kinds[$j] -ceq 'Remove'){$left='<pre>'+$rendered[$j]+'</pre>';$right='<pre>'+$rendered[$i]+'</pre>'}
+            else{throw 'Invalid official aligned projection kinds.'}
+        }else{
+            if($kinds[$i] -cne $row.kind){throw 'Invalid official split projection kind.'}
+            if($row.kind -cne 'Add'){$left='<pre>'+$rendered[$i]+'</pre>'}
+            if($row.kind -cne 'Remove'){$right='<pre>'+$rendered[$i]+'</pre>'}
+        }
+        $lc=if($row.toneA -ceq 'Remove'){'remove'}else{''};$rc=if($row.toneB -ceq 'Add'){'add'}else{''}
+        $attr=if($row.kind -ceq 'Aligned'){' data-alignment="official"'}else{''}
+        [void]$split.Append('<tr'+$attr+'><td>'+$a+'</td><td class="'+$lc+'">'+$left+'</td><td>'+$b+'</td><td class="'+$rc+'">'+$right+'</td></tr>')
     }
     '<details open><summary>Lado a lado (split)</summary>'+$split.ToString()+'</tbody></table></details><details><summary>Unificado (unified)</summary>'+$unified.ToString()+'</tbody></table></details>'
 }
@@ -86,6 +104,8 @@ function Export-BcComparisonBundleToStream {
         $total=$Session.store.Count
         $index=[Text.StringBuilder]::new();$csv=[Text.StringBuilder]::new()
         [void]$csv.AppendLine('"id","path","alternatePath","category","contentKind","sizeA","sizeB","sha256A","sha256B"')
+        $csvBytes=[long]$state.encoding.GetByteCount($csv.ToString())
+        $newlineBytes=$state.encoding.GetByteCount([Environment]::NewLine)
         [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém os binários originais.</p>')
         [void]$index.Append('<p>A: '+(ConvertTo-BcHtmlText $Session.initial.rootA)+'</p><p>B: '+(ConvertTo-BcHtmlText $Session.initial.rootB)+'</p>')
         [void]$index.Append('<p>Sessão: '+(ConvertTo-BcHtmlText $Session.id)+' | '+$total+' registros</p><p><a href="manifest.json">Manifesto</a> · <a href="inventory.csv">Inventário CSV</a></p><ul>')
@@ -111,7 +131,9 @@ function Export-BcComparisonBundleToStream {
                 }
                 $fields=@($id,$row.Path,$row.AlternatePath,$row.Category,$row.ContentKind,$sizeA,$sizeB,$hashA,$hashB)
                 $csvLine=(@(foreach($field in $fields){ConvertTo-BcCsvField $field}) -join ',')
-                if($csv.Length+$csvLine.Length+2 -gt $MaxUncompressedBytes){throw 'CSV budget exceeded.'}
+                $nextCsvBytes=[long]$state.encoding.GetByteCount($csvLine)+$newlineBytes
+                if(($csvBytes+$nextCsvBytes) -gt ($state.maxBytes-$state.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry=inventory.csv.' -f ($state.bytes+$csvBytes),$nextCsvBytes,$state.maxBytes)}
+                $csvBytes+=$nextCsvBytes
                 [void]$csv.AppendLine($csvLine)
                 [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td></tr>')
                 Add-BcBundleEntry $archive $state ('pair-'+$id+'.json') $view.json

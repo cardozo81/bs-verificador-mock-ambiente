@@ -5,6 +5,28 @@ if($prepared.status -cne 'PreparedExperimental'){throw 'Runtime preparation'}
 . (Join-Path $runtime 'comparison-session.ps1')
 . (Join-Path $runtime 'bundle-export.ps1')
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+# Independent pre-optimization assembly of both HTML views.
+function New-BcLegacyBundleDiffHtmlForTest($Page,$SplitPage){
+    $split=[Text.StringBuilder]::new();$unified=[Text.StringBuilder]::new()
+    [void]$split.Append('<table><thead><tr><th class="num">A</th><th>Conteúdo A</th><th class="num">B</th><th>Conteúdo B</th></tr></thead><tbody>')
+    [void]$unified.Append('<table><thead><tr><th class="num">A</th><th class="num">B</th><th>Alteração</th></tr></thead><tbody>')
+    foreach($row in $SplitPage.rows){
+        $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
+        $left=if($row.kind -cne 'Add'){'<pre>'+(Format-BcBundleDiffText ([pscustomobject]@{segments=$row.segmentsA;ending=$row.endingA}))+'</pre>'}else{''}
+        $right=if($row.kind -cne 'Remove'){'<pre>'+(Format-BcBundleDiffText ([pscustomobject]@{segments=$row.segmentsB;ending=$row.endingB}))+'</pre>'}else{''}
+        $lc=if($row.toneA -ceq 'Remove'){'remove'}else{''};$rc=if($row.toneB -ceq 'Add'){'add'}else{''}
+        $attr=if($row.kind -ceq 'Aligned'){' data-alignment="official"'}else{''}
+        [void]$split.Append('<tr'+$attr+'><td>'+$a+'</td><td class="'+$lc+'">'+$left+'</td><td>'+$b+'</td><td class="'+$rc+'">'+$right+'</td></tr>')
+    }
+    foreach($row in $Page.rows){
+        $a=ConvertTo-BcHtmlText $row.lineA;$b=ConvertTo-BcHtmlText $row.lineB
+        $text=Format-BcBundleDiffText $row
+        $class=switch -CaseSensitive ($row.kind){'Remove'{'remove'} 'Add'{'add'} 'Equal'{''} default{throw 'Unknown official diff row.'}}
+        $symbol=switch -CaseSensitive ($row.kind){'Remove'{'-'} 'Add'{'+'} default{' '}}
+        [void]$unified.Append('<tr class="'+$class+'"><td>'+$a+'</td><td>'+$b+'</td><td><pre>'+$symbol+' '+$text+'</pre></td></tr>')
+    }
+    '<details open><summary>Lado a lado (split)</summary>'+$split.ToString()+'</tbody></table></details><details><summary>Unificado (unified)</summary>'+$unified.ToString()+'</tbody></table></details>'
+}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-present-'+[guid]::NewGuid().ToString('N'))
 $session=$null;$memory=$null;$archive=$null
 try{
@@ -113,6 +135,23 @@ try{
     $singleProjection=Get-BcDiffPresentationPage -Rows $contextRows -Offset 1 -Limit 3
     $sharedSingles=Get-BcSplitPresentationPage -Rows $contextRows -Index @(Get-BcSplitIndex -Rows $contextRows) -Offset 1 -Limit 3 -ProjectedRows $singleProjection.rows -ProjectedStart 1
     Assert-True ((New-BcBundleDiffHtml $singleProjection $legacySingles) -ceq (New-BcBundleDiffHtml $singleProjection $sharedSingles)) 'Shared ordinary projection renders byte-identical HTML at nonzero offset'
+    Assert-True ((New-BcBundleDiffHtml $unified $cachedSplit) -ceq (New-BcLegacyBundleDiffHtmlForTest $unified $split)) 'Aligned HTML identical to pre-optimization renderer'
+    Assert-True ((New-BcBundleDiffHtml $singleProjection $sharedSingles) -ceq (New-BcLegacyBundleDiffHtmlForTest $singleProjection $legacySingles)) 'Equal rows at nonzero offset identical to legacy renderer'
+    $reverseRows=@($alignedRows[1],$alignedRows[0])
+    $reverseIndex=@(Get-BcSplitIndex -Rows $reverseRows)
+    Assert-True ($reverseIndex.Count -eq 1 -and $reverseIndex[0].kind -ceq 'Aligned') 'Both official alignment orders supported'
+    $reverseUnified=Get-BcDiffPresentationPage -Rows $reverseRows
+    $reverseSplit=Get-BcSplitPresentationPage -Rows $reverseRows -Index $reverseIndex
+    Assert-True ((New-BcBundleDiffHtml $reverseUnified $reverseSplit) -ceq (New-BcLegacyBundleDiffHtmlForTest $reverseUnified $reverseSplit)) 'Reverse alignment preserves independent left and right evidence'
+    $mixedRows=@(
+        [pscustomobject]@{Kind='Equal';Text="&<é>`r";LineA=1;LineB=1;ChangedSpans=@()}
+        [pscustomobject]@{Kind='Remove';Text="old`r`n";LineA=2;LineB=$null;ChangedSpans=@()}
+        [pscustomobject]@{Kind='Add';Text="new`n";LineA=$null;LineB=2;ChangedSpans=@()}
+        [pscustomobject]@{Kind='Equal';Text='';LineA=3;LineB=3;ChangedSpans=@()}
+    )
+    $mixedUnified=Get-BcDiffPresentationPage -Rows $mixedRows
+    $mixedSplit=Get-BcSplitPresentationPage -Rows $mixedRows -Index @(Get-BcSplitIndex -Rows $mixedRows)
+    Assert-True ((New-BcBundleDiffHtml $mixedUnified $mixedSplit) -ceq (New-BcLegacyBundleDiffHtmlForTest $mixedUnified $mixedSplit)) 'Unaligned additions/removals, escaping, CR/LF/CRLF and empty body identical'
     Assert-True ($null -eq $singleProjection.rows[0].PSObject.Properties['toneA']) 'Unified projection remains unmodified'
     Assert-True ($split.rows[0].lineA -eq 1 -and $split.rows[0].lineB -eq 1 -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side A) -ceq $left -and (Get-BcSplitCapturedLineForCopy $split.rows[0] -Side B) -ceq $right) 'Split preserves both literal sides'
     Assert-True ((Get-BcProjectedDifference -Rows $alignedRows -Index $splitIndex) -eq 0 -and (Get-BcProjectedDifference -Rows $alignedRows -Index $splitIndex -OriginalIndex 0) -eq -1) 'Split navigation does not revisit same aligned pair'
