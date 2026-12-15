@@ -19,19 +19,25 @@ function Invoke-BcRepositoryObservation {
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow};return
     }
-    $ia=[CentralBC.Comparator.Discovery]::Inventory($A,$MaxEntries)
-    $ib=[CentralBC.Comparator.Discovery]::Inventory($B,$MaxEntries)
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Inventariando A e B' -Status 'Inventario inicial' -PercentComplete -1}
+    $ia=[CentralBC.Comparator.Discovery]::Inventory($A,$MaxEntries,$CancellationToken)
+    $ib=[CentralBC.Comparator.Discovery]::Inventory($B,$MaxEntries,$CancellationToken)
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Inventariando A e B' -Completed}
+    if($CancellationToken.IsCancellationRequested){
+        [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow};return
+    }
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;startedUtc=$start;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
-    $processed=0
+    $processed=0;$pairedObserved=0;$exclusiveObserved=0
     foreach($item in $plan){
         if($CancellationToken.IsCancellationRequested){break}
         if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Status "$processed / $($plan.Length)" -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))}
-        $evidence=$null;$internal=$null;$xml=$null
+        $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null
         if($item.Condition -ceq 'PairedFile'){
-            $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes)
+            $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
+            if($CancellationToken.IsCancellationRequested){break}
             $evidence=[CentralBC.Comparator.PairCoordinator]::CompareCaptured($captured,$MaxCaptureBytes,$MaxLines,$MaxCells)
             if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
                 $internal=Compare-BcCapturedPackage -Captured $captured -MaxLines $MaxLines -MaxCells $MaxCells
@@ -40,48 +46,64 @@ function Invoke-BcRepositoryObservation {
                 $xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes
             }
             if($evidence.BinaryStatus -cne 'Inconclusive'){
-                $observed.Add([pscustomobject]@{path=$evidence.RelativePath;A=$evidence.Sha256A;B=$evidence.Sha256B;metadataA=$item.A[0];metadataB=$item.B[0]})
+                $observed.Add([pscustomobject]@{path=$evidence.RelativePath;side='A';sha256=$evidence.Sha256A;metadata=$item.A[0]})
+                $observed.Add([pscustomobject]@{path=$evidence.RelativePath;side='B';sha256=$evidence.Sha256B;metadata=$item.B[0]})
+                $pairedObserved++
             }
             $captured=$null
             if($evidence.BinaryStatus -ceq 'Inconclusive' -or $evidence.TextStatus -ceq 'Inconclusive' -or
                ($null -ne $internal -and $internal.status -cne 'ObservedInternalBytes') -or
                ($null -ne $xml -and $xml.status -ceq 'Inconclusive') -or
                ($null -ne $evidence.Diff -and $evidence.Diff.InlineStatus -cne 'Complete')){$inconclusive++}
+        }elseif($item.Condition -cin @('OnlyA','OnlyB')){
+            $side=if($item.Condition -ceq 'OnlyA'){'A'}else{'B'}
+            $inventory=if($side -ceq 'A'){$ia}else{$ib}
+            $entry=if($side -ceq 'A'){$item.A[0]}else{$item.B[0]}
+            if($entry.Kind -ceq 'File'){
+                $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),0,$false,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
+                if($CancellationToken.IsCancellationRequested){break}
+                $ok=$read.Status -ceq 'Observed' -and [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($entry,$read.ObservedMetadata)
+                $exclusive=[pscustomobject]@{side=$side;path=$entry.RelativePath;status=$(if($ok){'Observed'}else{'Inconclusive'});sha256=$(if($ok){$read.Sha256});size=$(if($ok){$read.Size});diagnostic=$(if(-not $ok){'Exclusive file not stable: '+$read.Diagnostic})}
+                if($ok){
+                    $observed.Add([pscustomobject]@{path=$entry.RelativePath;side=$side;sha256=$read.Sha256;metadata=$entry})
+                    $exclusiveObserved++
+                }else{$inconclusive++}
+            }
         }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
-        [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml}
+        [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive}
         $processed++
     }
     if($ShowProgress){Write-Progress -Id 4 -Activity 'Comparando pares' -Completed}
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
     }
-    # Rehash all successfully observed pairs, even equal ones; retain only
-    # hash/metadata references, not original buffers or diff rows.
+    # Rehash every successfully observed paired or exclusive file.
     $contentChanges=New-Object 'System.Collections.Generic.List[object]'
+    $checked=0
     foreach($entry in $observed){
         if($CancellationToken.IsCancellationRequested){break}
-        foreach($side in @('A','B')){
-            $inventory=if($side -ceq 'A'){$ia}else{$ib}
-            $expected=if($side -ceq 'A'){$entry.metadataA}else{$entry.metadataB}
-            $fresh=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.path),0,$false)
-            if($fresh.Status -cne 'Observed' -or $fresh.Sha256 -cne $entry.$side -or
-               -not [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($expected,$fresh.ObservedMetadata)){
-                $contentChanges.Add([pscustomobject]@{side=$side;path=$entry.path;status=$fresh.Status;diagnostic=$fresh.Diagnostic;expectedSha256=$entry.$side;observedSha256=$fresh.Sha256})
-            }
+        if($ShowProgress){Write-Progress -Id 4 -Activity 'Revalidando conteudo' -Status "$checked / $($observed.Count)" -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))}
+        $inventory=if($entry.side -ceq 'A'){$ia}else{$ib}
+        $fresh=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.path),0,$false,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
+        if($fresh.Status -cne 'Observed' -or $fresh.Sha256 -cne $entry.sha256 -or
+           -not [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($entry.metadata,$fresh.ObservedMetadata)){
+            $contentChanges.Add([pscustomobject]@{side=$entry.side;path=$entry.path;status=$fresh.Status;diagnostic=$fresh.Diagnostic;expectedSha256=$entry.sha256;observedSha256=$fresh.Sha256})
         }
+        $checked++
     }
+    if($ShowProgress){Write-Progress -Id 4 -Activity 'Revalidando conteudo' -Completed}
     if($CancellationToken.IsCancellationRequested){
         [pscustomobject]@{contractVersion=1;event='Final';status='Cancelled';publishable=$false;finishedUtc=[DateTime]::UtcNow;processedPairs=$processed};return
     }
-    $fa=[CentralBC.Comparator.Discovery]::Inventory($ia.Root,$MaxEntries)
-    $fb=[CentralBC.Comparator.Discovery]::Inventory($ib.Root,$MaxEntries)
+    $fa=[CentralBC.Comparator.Discovery]::Inventory($ia.Root,$MaxEntries,$CancellationToken)
+    $fb=[CentralBC.Comparator.Discovery]::Inventory($ib.Root,$MaxEntries,$CancellationToken)
     $ra=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ia,$fa)
     $rb=[CentralBC.Comparator.ConsistencyComparison]::Revalidate($ib,$fb)
     $status=if($CancellationToken.IsCancellationRequested){'Cancelled'}elseif($ra.Status -ne 'ObservedStable' -or $rb.Status -ne 'ObservedStable' -or $contentChanges.Count -gt 0){'Inconclusive'}elseif($inconclusive -gt 0){'Partial'}else{'ObservedStable'}
     [pscustomobject]@{
         contractVersion=1;event='Final';status=$status;publishable=$false
-        revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$observed.Count;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
+        revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
-        limitation='Experimental observation only. Final paired-content hashes and inventory metadata are sequential observations, not an atomic snapshot; exclusive files are not rehashed.'
+        limitation='Experimental observation only. Final observed-file hashes and inventory metadata are sequential observations, not an atomic snapshot.'
     }
 }

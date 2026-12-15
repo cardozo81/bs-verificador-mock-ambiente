@@ -1,0 +1,97 @@
+// Experimental run-scoped store; no paths, database provider or network.
+// Caller supplies a fresh readable/writable/seekable stream. No reopen/cache.
+using System;
+using System.IO;
+using System.Text;
+using System.Collections.Generic;
+namespace CentralBC.Comparator {
+    public sealed class EvidenceIndexRow {
+        public int Id { get; internal set; }
+        public string Path { get; internal set; }
+        public string AlternatePath { get; internal set; }
+        public string Category { get; internal set; }
+        public bool Incomplete { get; internal set; }
+        internal long Offset;
+        internal int Length;
+    }
+    public sealed class IndexedEvidenceStore : IDisposable {
+        private readonly Stream stream;
+        private readonly long maxBytes;
+        private readonly int maxRecords;
+        private readonly List<EvidenceIndexRow> rows=new List<EvidenceIndexRow>();
+        private readonly Dictionary<string,int> counts=new Dictionary<string,int>(StringComparer.Ordinal);
+        private static readonly UTF8Encoding Utf8=new UTF8Encoding(false,true);
+        private bool sealedStore,disposed,faulted;
+        public IndexedEvidenceStore(Stream backing,long maxBytes,int maxRecords) {
+            if(backing==null||!backing.CanRead||!backing.CanWrite||!backing.CanSeek||backing.Length!=0)
+                throw new ArgumentException("Fresh empty seekable stream required.");
+            if(maxBytes<1||maxRecords<1||maxRecords>1000000) throw new ArgumentOutOfRangeException("limits");
+            stream=backing;this.maxBytes=maxBytes;this.maxRecords=maxRecords;
+        }
+        private void Check(bool read) {
+            if(disposed) throw new ObjectDisposedException("IndexedEvidenceStore");
+            if(faulted) throw new InvalidOperationException("Store faulted.");
+            if(read!=sealedStore) throw new InvalidOperationException(read?"Evidence not sealed.":"Evidence already sealed.");
+        }
+        public int Count { get { return rows.Count; } }
+        public long PayloadBytes { get { return stream.Length; } }
+        public bool IsSealed { get { return sealedStore&&!disposed&&!faulted; } }
+        public void Append(string path,string alternatePath,string category,bool incomplete,string json) {
+            Check(false);
+            try {
+                if(String.IsNullOrEmpty(path)||String.IsNullOrEmpty(category)||String.IsNullOrEmpty(json))
+                    throw new ArgumentException("Index identity, category and payload required.");
+                if(rows.Count>=maxRecords) throw new IOException("Evidence record limit exceeded.");
+                int length=Utf8.GetByteCount(json);
+                long offset=stream.Length;
+                if(length>maxBytes-offset) throw new IOException("Evidence byte limit exceeded.");
+                byte[] bytes=Utf8.GetBytes(json);
+                stream.Position=offset;stream.Write(bytes,0,bytes.Length);
+                rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
+                    Category=category,Incomplete=incomplete,Offset=offset,Length=length});
+                int count;counts.TryGetValue(category,out count);counts[category]=count+1;
+            } catch { faulted=true;throw; }
+        }
+        public void Seal(int expectedCount) {
+            Check(false);
+            if(expectedCount!=rows.Count) { faulted=true;throw new IOException("Evidence count mismatch."); }
+            try { stream.Flush();sealedStore=true; } catch { faulted=true;throw; }
+        }
+        public Dictionary<string,int> Counts() {
+            Check(true);return new Dictionary<string,int>(counts,StringComparer.Ordinal);
+        }
+        // Search is display-only case-insensitive substring; comparison identity stays ordinal.
+        // Offset is applied after filtering, no materialization of all matching payloads.
+        public EvidenceIndexRow[] Page(string category,string query,bool incompleteOnly,int offset,int limit) {
+            Check(true);
+            if(offset<0||limit<1||limit>500) throw new ArgumentOutOfRangeException("page");
+            var found=new List<EvidenceIndexRow>();
+            foreach(var row in rows) {
+                if(!String.IsNullOrEmpty(category)&&!String.Equals(category,row.Category,StringComparison.Ordinal)) continue;
+                if(incompleteOnly&&!row.Incomplete) continue;
+                if(!String.IsNullOrEmpty(query)&&row.Path.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0&&
+                   (row.AlternatePath==null||row.AlternatePath.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)) continue;
+                if(offset>0) { offset--;continue; }
+                found.Add(row);if(found.Count==limit) break;
+            }
+            return found.ToArray();
+        }
+        public string Read(int id) {
+            Check(true);
+            if(id<1||id>rows.Count) throw new ArgumentOutOfRangeException("id");
+            var row=rows[id-1];
+            byte[] bytes=new byte[row.Length];stream.Position=row.Offset;
+            int read=0;
+            while(read<bytes.Length) {
+                int n=stream.Read(bytes,read,bytes.Length-read);
+                if(n<=0) { faulted=true;throw new IOException("Incomplete evidence stream."); }
+                read+=n;
+            }
+            return Utf8.GetString(bytes);
+        }
+        public void Dispose() {
+            if(disposed)return;
+            disposed=true;rows.Clear();counts.Clear();stream.Dispose();
+        }
+    }
+}

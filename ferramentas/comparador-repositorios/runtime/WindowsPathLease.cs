@@ -97,6 +97,18 @@ namespace CentralBC.Comparator {
             }
             return last;
         }
+        internal string[] AncestorIdentities {
+            get { return identities.ToArray(); }
+        }
+        internal bool ContainsIdentity(string identity) {
+            return identities.Contains(identity);
+        }
+        internal void RequireAncestor(string path,string identity) {
+            for(int i=0;i<paths.Count;i++)
+                if(String.Equals(paths[i],path,StringComparison.OrdinalIgnoreCase) &&
+                   String.Equals(identities[i],identity,StringComparison.Ordinal)) return;
+            throw new IOException("Expected source root identity not present in the validated handle chain.");
+        }
         internal InventoryEntry Metadata(string relative,bool directory) {
             NativeInfo info=Check(directory);
             long size=((long)info.SizeHigh<<32)|info.SizeLow;

@@ -1,6 +1,7 @@
 // Provisional orchestration; never a published repository result.
 using System;
 using System.IO;
+using System.Threading;
 namespace CentralBC.Comparator {
     public sealed class PairEvidence {
         public string RelativePath { get; internal set; }
@@ -30,6 +31,9 @@ namespace CentralBC.Comparator {
             return CompareCaptured(CaptureFile(a,b,item,maxBytes),maxBytes,maxLines,maxCells);
         }
         public static CapturedPair CaptureFile(InventoryResult a,InventoryResult b,PairItem item,int maxBytes) {
+            return CaptureFile(a,b,item,maxBytes,CancellationToken.None);
+        }
+        public static CapturedPair CaptureFile(InventoryResult a,InventoryResult b,PairItem item,int maxBytes,CancellationToken token) {
             if(item==null || item.Condition!="PairedFile" || item.A.Length!=1 || item.B.Length!=1 ||
                 !String.Equals(item.A[0].RelativePath,item.B[0].RelativePath,StringComparison.Ordinal))
                 throw new ArgumentException("Exact file pair required.");
@@ -39,8 +43,8 @@ namespace CentralBC.Comparator {
             string pathB=ReadOnlyFiles.LocalPath(Path.Combine(b.Root,relative));
             bool text=ContentPolicy.IsTextCandidate(relative)||ContentPolicy.IsExtensionlessCandidate(relative);
             bool zip=ContentPolicy.IsZipCandidate(relative);
-            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip);
-            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip);
+            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip,a.Root,a.RootIdentity,token);
+            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip,b.Root,b.RootIdentity,token);
             var result=new PairEvidence{RelativePath=relative,Sha256A=left.Sha256,Sha256B=right.Sha256,
                 SizeA=left.Size,SizeB=right.Size,BinaryStatus="Inconclusive",TextStatus="NotEvaluated"};
             var captured=new CapturedPair{Evidence=result,Left=left,Right=right};

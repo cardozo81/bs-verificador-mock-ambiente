@@ -1,0 +1,87 @@
+# Internal experimental read-only session. Requires comparator types preloaded.
+# Real repositories use bounded RAM only. No file-backed writer or public CLI.
+. (Join-Path $PSScriptRoot 'observe-repositories.ps1')
+function Get-BcEvidenceIndexRow {
+    param($Pair)
+    $a=@($Pair.identity.A);$b=@($Pair.identity.B)
+    $path=if($a.Count){$a[0].RelativePath}else{$b[0].RelativePath}
+    $other=if($a.Count -and $b.Count -and $a[0].RelativePath -cne $b[0].RelativePath){$b[0].RelativePath}else{$null}
+    $category=switch -CaseSensitive ($Pair.identity.Condition){
+        'PairedFile' {$Pair.file.BinaryStatus}
+        'PairedDirectory' {'Directory'}
+        'AmbiguousPath' {'Inconclusive'}
+        'InconclusiveCoverage' {'Inconclusive'}
+        default {$Pair.identity.Condition}
+    }
+    $incomplete=$category -ceq 'Inconclusive' -or
+        ($null -ne $Pair.file -and ($Pair.file.TextStatus -ceq 'Inconclusive' -or ($null -ne $Pair.file.Diff -and $Pair.file.Diff.InlineStatus -cne 'Complete'))) -or
+        ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
+        ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
+        ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed')
+    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;incomplete=[bool]$incomplete}
+}
+function New-BcComparisonSession {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$A,
+        [Parameter(Mandatory)][string]$B,
+        [ValidateRange(1,1000000)][int]$MaxEntries=100000,
+        [ValidateRange(1,268435456)][long]$MaxEvidenceBytes=67108864,
+        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
+        [ValidateRange(1,1000000)][int]$MaxLines=100000,
+        [ValidateRange(1,16000000)][long]$MaxCells=4000000,
+        [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
+        [switch]$ShowProgress
+    )
+    $ErrorActionPreference='Stop'
+    $id=[guid]::NewGuid().ToString('N')
+    $store=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),$MaxEvidenceBytes,1000000)
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0}
+    $keep=$false
+    try{
+        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -ShowProgress:$ShowProgress | ForEach-Object {
+            switch -CaseSensitive ($_.event){
+                'Initial' {
+                    if($null -ne $state.initial -or $null -ne $state.final){throw 'Unexpected Initial event.'}
+                    $state.initial=$_
+                }
+                'Pair' {
+                    if($null -eq $state.initial -or $null -ne $state.final -or -not $_.provisional){throw 'Unexpected Pair event.'}
+                    $index=Get-BcEvidenceIndexRow $_
+                    $json=ConvertTo-Json -InputObject $_ -Depth 100 -Compress -WarningAction Stop
+                    $store.Append($index.path,$index.alternatePath,$index.category,$index.incomplete,$json)
+                    $state.count++
+                    if($index.incomplete){$state.incomplete++}
+                }
+                'Final' {
+                    if($null -ne $state.final){throw 'Duplicate Final event.'}
+                    $state.final=$_
+                }
+                default {throw 'Unknown observation event.'}
+            }
+        }
+        if($null -eq $state.final){throw 'Missing Final event.'}
+        if($state.final.status -cne 'ObservedStable'){
+            return [pscustomobject]@{contractVersion=1;id=$id;status=$state.final.status;publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;diagnostic='No complete stable session retained.'}
+        }
+        if($null -eq $state.initial -or $state.incomplete -ne 0 -or $CancellationToken.IsCancellationRequested){throw 'Session cannot be sealed.'}
+        $store.Seal($state.initial.pairCount)
+        $keep=$true
+        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;diagnostic='Experimental in-process session only; dispose when finished.'}
+    }catch{
+        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;diagnostic=$_.Exception.Message}
+    }finally{
+        if(-not $keep){$store.Dispose()}
+    }
+}
+function Get-BcComparisonSessionPage {
+    param([Parameter(Mandatory)]$Session,[string]$Category,[string]$Query,[switch]$IncompleteOnly,
+          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    if($Session.status -cne 'ObservedStable' -or $null -eq $Session.store -or -not $Session.store.IsSealed){throw 'No sealed session.'}
+    $Session.store.Page($Category,$Query,[bool]$IncompleteOnly,$Offset,$Limit)
+}
+function Get-BcComparisonSessionDetail {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
+    if($Session.status -cne 'ObservedStable' -or $null -eq $Session.store -or -not $Session.store.IsSealed){throw 'No sealed session.'}
+    $Session.store.Read($Id)
+}

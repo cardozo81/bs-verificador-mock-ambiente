@@ -52,6 +52,10 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Consistency.ps1
       - name: Streaming repository observation
         run: .\ferramentas\comparador-repositorios\tests\Test-Observation.ps1
+      - name: Destination policy and bounded evidence session
+        run: .\ferramentas\comparador-repositorios\tests\Test-Session.ps1
+      - name: Synthetic persistence equivalence and timing
+        run: .\ferramentas\comparador-repositorios\tests\Measure-Persistence.ps1 -Records 6150 -PayloadChars 2048 -Repetitions 3 | ConvertTo-Json -Depth 4
       - name: Existing definition reader
         run: .\ferramentas\verificador-mock\tests\Test-Definitions.ps1
       - name: Existing mock usage

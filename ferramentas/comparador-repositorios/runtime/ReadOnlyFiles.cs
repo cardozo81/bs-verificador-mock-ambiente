@@ -3,6 +3,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Security.Cryptography;
+using System.Threading;
 
 namespace CentralBC.Comparator {
     public sealed class InventoryEntry {
@@ -82,11 +83,16 @@ namespace CentralBC.Comparator {
         // FileShare.Read rejects concurrent opens for write/delete on Windows;
         // the observations do not guarantee an atomic snapshot of the repositories.
         public static FileEvidence Read(string path,int maxCaptureBytes,bool capture) {
+            return Read(path,maxCaptureBytes,capture,null,null,CancellationToken.None);
+        }
+        public static FileEvidence Read(string path,int maxCaptureBytes,bool capture,string root,string rootIdentity,CancellationToken token) {
             if(maxCaptureBytes<0 || maxCaptureBytes>134217728) throw new ArgumentOutOfRangeException("maxCaptureBytes");
             try {
+                token.ThrowIfCancellationRequested();
                 string full=LocalPath(path);
                 using(var lease=WindowsPathLease.Open(full,false,true))
                 using(SHA256 sha=SHA256.Create()) {
+                    if(root!=null) lease.RequireAncestor(root,rootIdentity);
                     InventoryEntry before=lease.Metadata("",false);
                     using(FileStream file=new FileStream(lease.Leaf,FileAccess.Read,65536,false)) {
                     if(file.Length!=before.Size.Value) throw new IOException("Size changed before reading.");
@@ -95,11 +101,13 @@ namespace CentralBC.Comparator {
                         byte[] buffer=new byte[65536];
                         long total=0; int count;
                         while((count=file.Read(buffer,0,buffer.Length))>0) {
+                            token.ThrowIfCancellationRequested();
                             total+=count;
                             if(total>before.Size.Value) throw new IOException("File grew during reading.");
                             sha.TransformBlock(buffer,0,count,buffer,0);
                             if(keep) memory.Write(buffer,0,count);
                         }
+                        token.ThrowIfCancellationRequested();
                         sha.TransformFinalBlock(new byte[0],0,0);
                         InventoryEntry after=lease.Metadata("",false);
                         if(total!=before.Size.Value || file.Length!=total || !ConsistencyComparison.SameMetadata(before,after))
@@ -111,6 +119,8 @@ namespace CentralBC.Comparator {
                     }
                     }
                 }
+            } catch(OperationCanceledException) {
+                return new FileEvidence{Status="Cancelled",CaptureStatus="Unavailable"};
             } catch(Exception ex) {
                 if(!Expected(ex)) throw;
                 return new FileEvidence{Status="Inconclusive",Diagnostic=ex.Message,CaptureStatus="Unavailable"};

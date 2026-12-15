@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Comparador de Repositórios — Estado técnico</title></head>
+<body><main><h1>Comparador de Repositórios — Estado técnico</h1>
+<p><strong>Experimental — não liberado para uso operacional.</strong> Este documento acompanha os contratos técnicos da Issue #4; não é manual de uso nem ponto de inicialização.</p>
+<h2>Evidências e isolamento</h2><p>Inventário por caminho relativo, SHA-256, tamanhos, diff textual, XML e ZIP utilizam leitura local. Arquivos exclusivos observados também recebem hash e revalidação. Alterações e cobertura incompleta impedem afirmar estabilidade. Revalidação sequencial não é snapshot atômico.</p>
+<p>Validação por handles e pré-verificação de destinos não constituem autorização de escrita. A/B não são modificados. Comentários técnicos têm leitura autorizada; o reconhecimento especializado de formatos proprietários depende de comprovação estrutural.</p>
+<h2>Sessão experimental</h2><p>O adaptador interno mantém evidências em RAM por execução, com limite padrão de 64 MiB de payload, índice pesquisável e consulta paginada. Não reutiliza dados de comparações anteriores. Falha, cancelamento ou cobertura parcial não selam a sessão. O resultado permanece não publicável.</p>
+<p>Cancelamento cooperativo entre entradas, blocos de leitura e pares; operações individuais de diff e descompressão ainda podem demorar. O progresso não estima tempo de conclusão.</p>
+<h2>Viabilidade técnica</h2><p>Experimento sintético compara RAM e arquivo temporário segmentado. SQLite, armazenamento operacional em disco, CLI pública, interface gráfica, provisionamento de dependências, exportação e homologação ainda não estão liberados.</p>
+<p><a href="../../docs/comparador-repositorios-arquitetura.md">Contrato técnico Markdown</a></p></main></body></html>
