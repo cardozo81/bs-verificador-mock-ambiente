@@ -325,7 +325,7 @@ try{
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
             Assert-True ($controls.WorkbookTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.EvidenceTabs.SelectedItem -eq $controls.WorkbookTab) "Excel preview automatically visible: $($controls.Status.Text)"
-            Assert-True ($controls.WorkbookCategory.SelectedValue -ceq 'Content') 'Excel defaults to content and pending interpretation'
+            Assert-True ($controls.WorkbookCategory.SelectedValue -ceq 'Content') 'Excel defaults to confirmed content; pending count separately visible'
             $controls.WorkbookSheet.SelectedIndex=1;$controls.WorkbookQuery.Text='A1'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 1 -and $controls.WorkbookRows.Items[0].A -ceq '1' -and $controls.WorkbookRows.Items[0].B -ceq '2') 'Excel WPF cell filter and values'
@@ -336,7 +336,13 @@ try{
             $controls.WorkbookQuery.Text='not-found'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 0) 'Excel WPF no stale rows'
-            $controls.WorkbookCategory.SelectedValue='All'
+            $controls.WorkbookQuery.Text='B1'
+            $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.WorkbookRows.Items.Count -eq 1 -and @($controls.WorkbookRows.Items[0].formulaSegmentsA|Where-Object {$_.changed}).Count -gt 0) 'WPF content formula has exact inline segments'
+            $controls.WorkbookRows.SelectedIndex=0
+            Assert-True $controls.WorkbookCellEvidence.IsEnabled 'Selected cell exposes technical evidence action'
+            $controls.WorkbookCellEvidence.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.WorkbookCategory.SelectedValue -ceq 'All' -and $controls.WorkbookSearchMode.SelectedValue -ceq 'Address' -and $controls.WorkbookQuery.Text -ceq 'B1') 'Cell evidence uses exact sheet/address and full technical category'
             $controls.WorkbookQuery.Text='B1'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $formula=@($controls.WorkbookRows.Items|Where-Object {$_.property -ceq 'Formula'})[0]
@@ -355,9 +361,13 @@ try{
                 Assert-True ($pages.Count -eq $raw.workbook.rows.Count -and $pages.Count -gt 1) 'Every workbook difference has its own page at PageSize 1'
                 $html=(@(foreach($page in $pages){$reader=[IO.StreamReader]::new($page.Open());try{$reader.ReadToEnd()}finally{$reader.Dispose()}}) -join '')
                 Assert-True ($html.Contains([Net.WebUtility]::HtmlEncode($expectedA)) -and $html.Contains([Net.WebUtility]::HtmlEncode($expectedB))) 'Exported HTML uses exactly WPF formula presentation'
+                $contentPages=@($archive.Entries|Where-Object {$_.FullName -cmatch ('^workbook-content-'+$id+'-1-[0-9]+\.html$')})
+                Assert-True ($contentPages.Count -eq $raw.workbook.contentRows.Count -and $contentPages.Count -ge 2) 'Every projected cell has an export page at PageSize 1'
+                $contentHtml=(@(foreach($page in $contentPages){$reader=[IO.StreamReader]::new($page.Open());try{$reader.ReadToEnd()}finally{$reader.Dispose()}}) -join '')
+                Assert-True ($contentHtml.Contains('<mark>') -and $contentHtml.Contains('Origem: Expressão literal armazenada')) 'Content export shows captured inline marks and expression origin'
                 $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.html').Open())
                 try{$indexHtml=$reader.ReadToEnd()}finally{$reader.Dispose()}
-                foreach($page in $pages){Assert-True ($indexHtml.Contains('href="'+$page.FullName+'"')) 'All workbook pages reachable'}
+                foreach($page in @($pages)+@($contentPages)){Assert-True ($indexHtml.Contains('href="'+$page.FullName+'"')) 'All workbook pages reachable'}
                 $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.json').Open())
                 try{$json=ConvertFrom-Json ($reader.ReadToEnd())}finally{$reader.Dispose()}
                 $exported=@($json.workbook.rows|Where-Object {$_.cell -ceq 'B1' -and $_.property -ceq 'Formula'})[0]

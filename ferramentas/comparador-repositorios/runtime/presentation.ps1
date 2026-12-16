@@ -692,13 +692,20 @@ function Format-BcWorkbookSide($Row,[string]$Side){
             if($Row.property -cne 'Value'){$lines+=('Campo comparado: '+$(if($null -eq $raw){'[ausente]'}else{[string]$raw}))}
             return ($lines -join [Environment]::NewLine)
         }
-        if($null -eq $raw){return '[ausente]'};return [string]$raw
+        if($null -eq $raw){return '[ausente]'}
+        if($Row.contentLabel){
+            $value=if([string]::IsNullOrEmpty([string]$raw)){'[vazio]'}else{[string]$raw}
+            if($Row.contentTypeA -cne $Row.contentTypeB){$value+=[Environment]::NewLine+'Tipo lógico: '+$Row.('contentType'+$Side)}
+            return $value
+        };return [string]$raw
     }
     $expr=if($ctx.kind -ceq 'BIFF8Tokens'){
         if($ctx.decodedExpression){'='+$ctx.decodedExpression+' [expressão derivada dos tokens; não é o texto original]'}
         else{'[expressão não reconstruída]'}
     }
-        elseif([string]::IsNullOrEmpty($ctx.expression)){'[sem expressão própria; ver atributos do grupo]'}
+        elseif([string]::IsNullOrEmpty($ctx.expression)){
+            if($Row.contentLabel -and $ctx.decodedExpression){'='+$ctx.decodedExpression+' [derivada da âncora]'}else{'[sem expressão própria; ver atributos do grupo]'}
+        }
         else{'='+$ctx.expression}
     $cache=if(-not $ctx.hasCache){'[não armazenado]'}elseif([string]::IsNullOrEmpty($ctx.cache)){'[vazio]'}else{[string]$ctx.cache}
     $lines=@(('Fórmula: '+$expr),('Valor em cache (sem recálculo): '+$cache))
@@ -709,7 +716,7 @@ function Format-BcWorkbookSide($Row,[string]$Side){
     }
     if($ctx.cacheKind){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
     if($ctx.kind -cin @('OOXMLExpression','OOXMLArrayMember')){
-        if($ctx.decodedExpression){$lines+=('Expressão derivada da âncora (não é o texto original): ='+$ctx.decodedExpression)}
+        if($ctx.decodedExpression -and -not ($Row.contentLabel -and -not $ctx.expression)){$lines+=('Expressão derivada da âncora (não é o texto original): ='+$ctx.decodedExpression)}
         if($ctx.formulaType){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
         if($null -ne $ctx.sharedIndex -and [string]$ctx.sharedIndex -cne ''){$lines+=('Grupo compartilhado (si): '+$ctx.sharedIndex)}
         if($ctx.range){$lines+=('Intervalo declarado (ref): '+$ctx.range)}
@@ -738,26 +745,42 @@ function Get-BcWorkbookTechnicalCategory([string]$Property){
     if($Property -cin @('Comment','CommentAuthor','ThreadedCommentsXml')){return 'Comments'}
     return 'Internal'
 }
-function Get-BcWorkbookCategoryChoices($Evidence){
+function Get-BcWorkbookCategoryChoices($Evidence,[string]$Sheet=''){
     $definitions=@(
-        @{Key='Content';Label='Alterações de conteúdo + pendências'},@{Key='Values';Label='Valores'},@{Key='Formulas';Label='Fórmulas e referências'},@{Key='Cache';Label='Resultados em cache'},@{Key='Pending';Label='Pendências de interpretação'},
+        @{Key='Content';Label='Alterações de conteúdo'},@{Key='Values';Label='Valores'},@{Key='Formulas';Label='Fórmulas e referências'},@{Key='Cache';Label='Resultados em cache'},@{Key='Pending';Label='Pendências de interpretação'},
         @{Key='Style';Label='Formatação e estilos'},@{Key='Structure';Label='Estrutura da planilha'},@{Key='Comments';Label='Comentários'},@{Key='Internal';Label='Registros internos do Excel'},@{Key='All';Label='Todas as diferenças técnicas'}
     )
     $counts=@{}
     foreach($choice in $definitions){$counts[$choice.Key]=0}
-    foreach($row in $Evidence.rows){if($null -eq $row){continue};$counts['All']++;$counts[(Get-BcWorkbookTechnicalCategory $row.property)]++}
+    foreach($row in $Evidence.rows){if($null -eq $row -or ($Sheet -and $row.sheet -cne $Sheet)){continue};$counts['All']++;$counts[(Get-BcWorkbookTechnicalCategory $row.property)]++}
     foreach($row in $Evidence.contentRows){
-        if($null -eq $row){continue}
+        if($null -eq $row -or ($Sheet -and $row.sheet -cne $Sheet)){continue}
         foreach($category in $row.categories){$counts[$category]++}
-        if($row.categories -ccontains 'Pending' -and $row.categories -cnotcontains 'Content'){$counts['Content']++}
     }
     foreach($choice in $definitions){
-        if($choice.Key -cin @('Content','Values','Formulas','Cache','Pending') -and $Evidence.contentStatus -cne 'Observed'){[pscustomobject]@{Key=$choice.Key;Label=$choice.Label+' (indisponível)'};continue}
-        [pscustomobject]@{Key=$choice.Key;Label=$choice.Label+' ('+$counts[$choice.Key]+')'}
+        if($choice.Key -cin @('Content','Values','Formulas','Cache','Pending') -and $Evidence.contentStatus -cne 'Observed'){[pscustomobject]@{Key=$choice.Key;Label=$choice.Label+' (indisponível)';Count=$null};continue}
+        [pscustomobject]@{Key=$choice.Key;Label=$choice.Label+' ('+$counts[$choice.Key]+')';Count=$counts[$choice.Key]}
     }
 }
+function Get-BcWorkbookFormulaDisplay($Row,[string]$Side,[string]$Display){
+    $segments=@();$details=$Display
+    if($Row.inline.status -ceq 'Complete'){
+        $expr=[string]$Row.$Side
+        if($expr){
+            $segments=@([pscustomobject]@{text='Fórmula: =';changed=$false;tone='Equal'})+@(Get-BcDisplaySegments -Original $expr -BodyLength $expr.Length -Spans $Row.inline.$Side -Kind $(if($Side -ceq 'A'){'Remove'}else{'Add'}))
+            $ctx=$Row.('formula'+$Side)
+            $origin=if($ctx.kind -ceq 'BIFF8Tokens'){'Derivada dos tokens BIFF'}elseif(-not $ctx.expression -and $ctx.decodedExpression){'Derivada da âncora compartilhada'}else{'Expressão literal armazenada'}
+            $lineEnd=$Display.IndexOf([Environment]::NewLine,[StringComparison]::Ordinal)
+            $details='Origem: '+$origin
+            if($lineEnd -ge 0){$details+=$Display.Substring($lineEnd)}
+        }
+    }elseif($Row.inline.status -ceq 'Limited'){$details+=[Environment]::NewLine+'Realce intralinha indisponível; expressão integral preservada.'}
+    [pscustomobject]@{segments=$segments;details=$details}
+}
 function ConvertTo-BcWorkbookDisplayRow($row){
-    [pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=$(if($row.contentLabel){$row.contentLabel}else{Get-BcWorkbookPropertyLabel $row.property});condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=(Format-BcWorkbookSide $row A);displayB=(Format-BcWorkbookSide $row B);categories=$row.categories}
+    $a=Format-BcWorkbookSide $row A;$b=Format-BcWorkbookSide $row B
+    $fa=Get-BcWorkbookFormulaDisplay $row A $a;$fb=Get-BcWorkbookFormulaDisplay $row B $b
+    [pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=$(if($row.contentLabel){$row.contentLabel}else{Get-BcWorkbookPropertyLabel $row.property});condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=$a;displayB=$b;formulaSegmentsA=$fa.segments;formulaSegmentsB=$fb.segments;displayDetailA=$fa.details;displayDetailB=$fb.details;categories=$row.categories}
 }
 function Get-BcWorkbookPage {
     param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[ValidateSet('','Different','OnlyA','OnlyB','Inconclusive')][string]$Condition='',[ValidateSet('All','Content','Values','Formulas','Cache','Pending','Style','Structure','Comments','Internal')][string]$Category='All',[switch]$ExactCell)
@@ -776,7 +799,7 @@ function Get-BcWorkbookPage {
     }
     foreach($row in $source){
         if($null -eq $row){continue}
-        if($projected){if($row.categories -cnotcontains $Category -and -not ($Category -ceq 'Content' -and $row.categories -ccontains 'Pending')){continue}}
+        if($projected){if($row.categories -cnotcontains $Category){continue}}
         elseif($Category -cne 'All' -and (Get-BcWorkbookTechnicalCategory $row.property) -cne $Category){continue}
         if($Sheet -and $row.sheet -cne $Sheet){continue}
         if($Condition -and $row.condition -cne $Condition){continue}

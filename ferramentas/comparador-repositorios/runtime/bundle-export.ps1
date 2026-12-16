@@ -34,6 +34,18 @@ function Add-BcBundleEntry {
         $State.files.Add([pscustomobject]@{path=$Name;size=$bytes.LongLength;sha256=[CentralBC.Comparator.ZipIntegrity]::Sha256($bytes)})
     }
 }
+function Format-BcBundleWorkbookSide($Row,[string]$Side){
+    $segments=@($Row.('formulaSegments'+$Side))
+    $details=ConvertTo-BcHtmlText $Row.('displayDetail'+$Side)
+    if(-not $segments.Count){return $details}
+    $sb=[Text.StringBuilder]::new()
+    foreach($segment in $segments){
+        $safe=ConvertTo-BcHtmlText $segment.text
+        if($segment.changed){[void]$sb.Append('<mark>'+$safe+'</mark>')}else{[void]$sb.Append($safe)}
+    }
+    [void]$sb.Append([Environment]::NewLine+$details)
+    $sb.ToString()
+}
 function Format-BcBundleDiffText($Row){
     $sb=[Text.StringBuilder]::new()
     foreach($segment in @($Row.segments)){
@@ -178,26 +190,37 @@ function Export-BcComparisonBundleToStream {
                     $bookNumber++
                     $bookTotal=@($book.evidence.rows|Where-Object {$null -ne $_}).Count
                     if($book.evidence.contentStatus -ceq 'Observed'){
-                        $contentTotal=$book.evidence.contentRows.Count
-                        [void]$body.Append('<h2>Conteúdo, cache e pendências - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>Células distintas: '+$contentTotal+'. Consulte também a evidência técnica integral.</p><ul>')
-                        for($co=0;$co -lt $contentTotal;$co+=$PageSize){
+                        $groups=[ordered]@{Content=[Collections.Generic.List[object]]::new();Cache=[Collections.Generic.List[object]]::new();Pending=[Collections.Generic.List[object]]::new()}
+                        foreach($cr in $book.evidence.contentRows){
                             $CancellationToken.ThrowIfCancellationRequested()
-                            $number=[int]($co/$PageSize)+1
-                            $name='workbook-content-'+$id+'-'+$bookNumber+'-'+$number+'.html'
-                            [void]$body.Append('<li><a href="'+$name+'">Células '+($co+1)+'–'+[Math]::Min($contentTotal,$co+$PageSize)+'</a></li>')
-                            $part=[Text.StringBuilder]::new()
-                            [void]$part.Append('<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav><table><thead><tr><th>Planilha</th><th>Célula</th><th>Alteração / pendência</th><th>A</th><th>B</th><th>Condição</th></tr></thead><tbody>')
-                            for($ci=$co;$ci -lt [Math]::Min($contentTotal,$co+$PageSize);$ci++){
-                                $CancellationToken.ThrowIfCancellationRequested()
-                                $wr=ConvertTo-BcWorkbookDisplayRow $book.evidence.contentRows[$ci]
-                                [void]$part.Append('<tr>')
-                                foreach($field in @($wr.sheet,$wr.cell,$wr.propertyLabel,$wr.displayA,$wr.displayB,$wr.conditionLabel)){[void]$part.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
-                                [void]$part.Append('</tr>')
-                            }
-                            [void]$part.Append('</tbody></table>')
-                            Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($book.label+' · Conteúdo '+$number) ($part.ToString()))
+                            $group=if($cr.categories -ccontains 'Content'){'Content'}elseif($cr.categories -ccontains 'Pending'){'Pending'}else{'Cache'}
+                            $groups[$group].Add($cr)
                         }
-                        [void]$body.Append('</ul>')
+                        $labels=@{Content='Alterações de conteúdo';Cache='Resultados em cache sem alteração de conteúdo';Pending='Pendências de interpretação'}
+                        $number=0
+                        [void]$body.Append('<h2>Conteúdo Excel - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>Cada célula aparece em um grupo principal; alterações de cache e pendências simultâneas permanecem no rótulo ou contexto. Evidência técnica integral abaixo.</p>')
+                        foreach($key in $groups.Keys){
+                            $group=$groups[$key];$label=$labels[$key]
+                            [void]$body.Append('<h3>'+(ConvertTo-BcHtmlText $label)+' ('+$group.Count+')</h3><ul>')
+                            for($co=0;$co -lt $group.Count;$co+=$PageSize){
+                                $CancellationToken.ThrowIfCancellationRequested();$number++
+                                $name='workbook-content-'+$id+'-'+$bookNumber+'-'+$number+'.html'
+                                [void]$body.Append('<li><a href="'+$name+'">Células '+($co+1)+'–'+[Math]::Min($group.Count,$co+$PageSize)+'</a></li>')
+                                $part=[Text.StringBuilder]::new()
+                                [void]$part.Append('<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav><table><thead><tr><th>Planilha</th><th>Célula</th><th>Alteração / pendência</th><th>A</th><th>B</th><th>Condição</th></tr></thead><tbody>')
+                                for($ci=$co;$ci -lt [Math]::Min($group.Count,$co+$PageSize);$ci++){
+                                    $CancellationToken.ThrowIfCancellationRequested()
+                                    $wr=ConvertTo-BcWorkbookDisplayRow $group[$ci]
+                                    [void]$part.Append('<tr>')
+                                    foreach($field in @($wr.sheet,$wr.cell,$wr.propertyLabel)){[void]$part.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
+                                    foreach($side in @('A','B')){[void]$part.Append('<td><pre>'+(Format-BcBundleWorkbookSide $wr $side)+'</pre></td>')}
+                                    [void]$part.Append('<td><pre>'+(ConvertTo-BcHtmlText $wr.conditionLabel)+'</pre></td></tr>')
+                                }
+                                [void]$part.Append('</tbody></table>')
+                                Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($book.label+' · '+$label+' '+$number) ($part.ToString()))
+                            }
+                            [void]$body.Append('</ul>')
+                        }
                     }else{[void]$body.Append('<p>Projeção de conteúdo não estabelecida: '+(ConvertTo-BcHtmlText $book.evidence.contentDiagnostic)+'</p>')}
                     [void]$body.Append('<h2>Planilhas - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>'+(ConvertTo-BcHtmlText ($book.evidence.status+' - '+$book.evidence.diagnostic))+' | '+$bookTotal+' diferenças</p><ul>')
                     for($bookOffset=0;$bookOffset -lt $bookTotal;$bookOffset+=$PageSize){

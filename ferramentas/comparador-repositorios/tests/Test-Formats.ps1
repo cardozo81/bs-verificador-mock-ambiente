@@ -282,16 +282,31 @@ try{
     $escaped=[Security.SecurityElement]::Escape($complex)
     $complexGroup=$sharedA.Replace('$A$1+A2',$escaped)
     $complexExplicit='<c r="C1"><f>'+$escaped+'</f><v>2</v></c><c r="D1"><f>'+[Security.SecurityElement]::Escape($derived)+'</f><v>3</v></c>'
+    # 140 cells with style reference changes and no content changes.
+    $noise=[Text.StringBuilder]::new()
+    for($i=0;$i -lt 140;$i++){
+        $address=([char](65+[int][Math]::Floor($i/26))).ToString()+([char](65+($i%26))).ToString()+'1'
+        [void]$noise.Append('<c r="'+$address+'" t="n" s="0"><v>7</v></c>')
+    }
+    $complexGroup+='<c r="E1"><v>1</v></c>'+$noise.ToString()
+    $complexExplicit+='<c r="E1"><v>1</v></c>'+$noise.ToString()
     $ca=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $complexGroup
     $cb=New-StyledWorkbook 'FFFFFFFF' 'old' '12' 'A1' $complexExplicit
     $content=Compare-BcCapturedWorkbook -Path 'content.xlsx' -A $ca -B $cb -Limits $limits -CancellationToken $token
     Assert-True ($content.contentStatus -ceq 'Observed' -and (Get-BcWorkbookPage -Evidence $content -Category Content).total -eq 0 -and $content.rows.Count -gt 0) ('Shared versus explicit formula is representation only; style evidence retained: '+$content.contentDiagnostic)
-    $modified=$complexExplicit.Replace('-2)</f><v>3','-3)</f><v>3')
-    $cc=New-StyledWorkbook 'FFFFFFFF' 'new' '12' 'A1' $modified
+    $modified=$complexExplicit.Replace('-2)</f><v>3','-3)</f><v>3').Replace('<c r="E1"><v>1</v></c>','<c r="E1"><v>2</v></c>')
+    $cc=New-StyledWorkbook 'FFFFFFFF' 'old' '12' 'A1' $modified
     $content=Compare-BcCapturedWorkbook -Path 'content.xlsx' -A $ca -B $cc -Limits $limits -CancellationToken $token
     $page=Get-BcWorkbookPage -Evidence $content -Category Content
-    Assert-True ($content.contentStatus -ceq 'Observed' -and $page.total -eq 3 -and (Get-BcWorkbookPage -Evidence $content -Category Formulas -Query 'D1' -ExactCell).total -eq 1) 'Two literal cells and one formula change isolated from style'
-    Assert-True ((Get-BcWorkbookPage -Evidence $content -Category Formulas).rows[0].displayA.Contains('=IF(B1="A1"')) 'Complete derived expression remains visible'
+    Assert-True ($content.contentStatus -ceq 'Observed' -and $page.total -eq 2 -and (Get-BcWorkbookPage -Evidence $content -Category Formulas -Query 'D1' -ExactCell).total -eq 1 -and (Get-BcWorkbookPage -Evidence $content -Category Values -Query 'E1' -ExactCell).total -eq 1 -and $content.rows.Count -gt 140) 'Exactly two content changes isolated from over 140 technical differences'
+    $display=(Get-BcWorkbookPage -Evidence $content -Category Formulas).rows[0]
+    Assert-True ($display.displayA.Contains('=IF(B1="A1"') -and $display.displayA.Contains('derivada da âncora')) 'Complete derived expression and origin remain visible'
+    Assert-True (($display.formulaSegmentsA.text -join '') -ceq ('Fórmula: ='+$derived) -and @($display.formulaSegmentsA|Where-Object {$_.changed -and $_.text -ceq '2'}).Count -eq 1 -and @($display.formulaSegmentsB|Where-Object {$_.changed -and $_.text -ceq '3'}).Count -eq 1) 'Official inline spans preserve complete expression and highlight changed digits'
+    $counts=@(Get-BcWorkbookCategoryChoices $content 'S')
+    Assert-True (@($counts|Where-Object {$_.Key -ceq 'Content'})[0].Count -eq 2 -and @($counts|Where-Object {$_.Key -ceq 'Style'})[0].Count -gt 140 -and @(Get-BcWorkbookCategoryChoices $content 'Other'|Where-Object {$_.Key -ceq 'Content'})[0].Count -eq 0) 'Category counts reflect selected sheet'
+    $projected=@($content.contentRows|Where-Object {$_.cell -ceq 'D1'})[0]
+    $roundtrip=ConvertFrom-Json (ConvertTo-Json $projected -Depth 12)
+    Assert-True (((ConvertTo-BcWorkbookDisplayRow $roundtrip).formulaSegmentsA.text -join '') -ceq ($display.formulaSegmentsA.text -join '')) 'Inline evidence survives JSON roundtrip'
     Assert-True ((Get-BcWorkbookPage -Evidence $group -Category Cache).total -eq 1 -and (Get-BcWorkbookPage -Evidence $group -Category Content).total -eq 0) 'Cache-only change is not content'
     $textMapA=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     $textMapB=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
@@ -300,6 +315,7 @@ try{
     Assert-True ((Get-BcWorkbookContentProjection $textMapA $textMapB 100 $token).Count -eq 0) 'Text storage representation does not become a content change'
     $unsupported=$sharedA.Replace('$A$1+A2','SUM(Table1[Value])')
     $groupUnsupported=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $unsupported) -Limits $limits -CancellationToken $token
+    Assert-True ((Get-BcWorkbookPage -Evidence $groupUnsupported -Category Content -Query 'D1' -ExactCell).total -eq 0 -and (Get-BcWorkbookPage -Evidence $groupUnsupported -Category Pending -Query 'D1' -ExactCell).total -eq 1) 'Unknown follower separated from confirmed content without silently dropping pending evidence'
     $badRow=@($groupUnsupported.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaGroupStatus'})[0]
     Assert-True ($badRow.B -ceq 'UnsupportedExpressionOrBounds' -and $null -eq $badRow.formulaB.decodedExpression) 'Unsupported shared grammar remains literal'
     $previewUnsupported=Format-BcWorkbookSide (ConvertFrom-Json (ConvertTo-Json $badRow -Depth 8)) B
