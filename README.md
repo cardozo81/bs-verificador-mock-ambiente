@@ -1,6 +1,10 @@
-# Central de Padrões Técnicos BC
+# Central de Engenharia e Qualidade BC
 
-A Central BC reúne documentação técnica e ferramentas locais para trabalhar com exportações do Business Canvas (Skye). A análise é estática, não modifica as fontes e não executa serviços, fórmulas ou código encontrado nos arquivos.
+**Central BC** — Plataforma modular de apoio à engenharia e à garantia da qualidade técnica das soluções desenvolvidas no Business Canvas (Skye), fundamentada em análises determinísticas, padrões técnicos e evidências verificáveis.
+
+**Objetivo:** Promover a qualidade, a conformidade, a consistência e a integridade dos artefatos e configurações ao longo do desenvolvimento, homologação, promoção entre ambientes e implantação em produção, identificando divergências, desvios e riscos antes de afetarem o cliente final.
+
+A Central BC reúne documentação técnica, padrões e ferramentas modulares de análise, auditoria, comparação e validação determinística de artefatos e configurações do Business Canvas. É independente de clientes e segmentos empresariais. Os motores não dependem de inteligência artificial; as análises são estáticas, preservam as fontes e não executam serviços, fórmulas ou código encontrado nos arquivos. Os limites de cobertura e as evidências devem ser explícitos; a ferramenta não substitui homologação funcional.
 
 | Ferramenta | Finalidade |
 |---|---|
@@ -17,18 +21,18 @@ Windows, Windows PowerShell 5.1 ou PowerShell 7+, Git e navegador. O uso normal 
 No PowerShell, obtenha uma cópia autorizada do repositório:
 
 ```powershell
-git clone https://github.com/cardozo81/bs-verificador-mock-ambiente.git
-Set-Location .\bs-verificador-mock-ambiente
+git clone https://github.com/cardozo81/central-bc.git
+Set-Location .\central-bc
 Invoke-Item .\index.html
 ```
 
-Nos checkouts que incluem o menu, execute `.\iniciar.cmd` para abrir o portal ou selecionar uma ferramenta. A execução direta também está documentada. Para auditoria, prepare o inventário local a partir de configuracoes/ambientes.example.psd1, sem sobrescrever configurações existentes. O comparador seleciona os diretórios A/B diretamente; sua configuração de limites é opcional.
+Execute `.\iniciar.cmd` para abrir o portal ou selecionar uma ferramenta. A execução direta também está documentada. Para auditoria, prepare o inventário local a partir de configuracoes/ambientes.example.psd1, sem sobrescrever configurações existentes. O comparador seleciona os diretórios A/B diretamente; sua configuração de limites é opcional.
 
 A branch `main` é a referência de instalação e atualização. Utilize as ferramentas disponíveis na versão instalada. Para validar uma versão ainda não integrada, consulte as instruções na issue correspondente. A homologação técnica não constitui autorização de uso em produção.
 
 ## Documentação
 
-Abra o portal local com `Invoke-Item .\index.html` ou pelo menu, quando disponível. Os links abaixo apontam para os arquivos; use o navegador local para a navegação interativa.
+Abra o portal local com `Invoke-Item .\index.html` ou pelo menu. Os links abaixo apontam para os arquivos; use o navegador local para a navegação interativa.
 
 | Recurso | Conteúdo |
 |---|---|
@@ -43,7 +47,7 @@ Abra o portal local com `Invoke-Item .\index.html` ou pelo menu, quando disponí
 
 ## Atualização
 
-Faça backup das configurações e relatórios locais, confira git status e atualize a `main` com fast-forward. Não descarte alterações locais nem substitua os PSD1 efetivos pelos modelos. Siga o [procedimento de instalação e atualização](instalacao/index.html).
+Faça backup externo das configurações, relatórios e demais arquivos locais e confira `git status`. Se a instalação existente ainda utiliza o endereço remoto anterior, confira `git remote -v` e, somente após confirmar que o novo endereço corresponde ao mesmo repositório, execute `git remote set-url origin https://github.com/cardozo81/central-bc.git`, confira novamente o remoto e execute `git fetch origin`. Não é necessário clonar novamente nem renomear a pasta local. Atualize a `main` com `git pull --ff-only origin main` somente com a árvore em condição segura. Não descarte alterações locais nem substitua os PSD1 efetivos pelos modelos. Siga o [procedimento de instalação e atualização](instalacao/index.html).
 
 ## Desenvolvimento e segurança
 

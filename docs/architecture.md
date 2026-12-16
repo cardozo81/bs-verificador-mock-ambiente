@@ -1,6 +1,6 @@
 # Arquitetura da Central BC
 
-A central é um monorepo local e offline. O portal é independente da auditoria. A entrada legada continua disponível, com JSON e saída no runtime original; a nova entrada usa inventário PSD1 e saída própria.
+A Central BC (Central de Engenharia e Qualidade BC) é uma plataforma modular de apoio à engenharia e à garantia da qualidade técnica de soluções Business Canvas (Skye). A central é um monorepo local e offline. O portal é independente da auditoria. A entrada legada continua disponível, com JSON e saída no runtime original; a nova entrada usa inventário PSD1 e saída própria.
 
 - `index.html` e `portal/`: catálogo e navegação, CSS derivado dos tokens V2, JS local.
 - `manuais/utilizacao-mocks/`: padrão técnico e diagramas representativos.
