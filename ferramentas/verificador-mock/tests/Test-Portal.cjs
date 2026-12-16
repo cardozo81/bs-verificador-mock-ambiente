@@ -39,7 +39,20 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(await page.locator('pre[data-copy-label="Copiar atualização protegida da branch atual"]').textContent(),/git merge --ff-only/);
   assert.match(await page.locator('main').textContent(),/git pull --ff-only origin main/);
   assert.match(await page.locator('main').textContent(),/git ls-files/);
-  assert.equal(await page.locator('pre[data-copy]').filter({hasText:'if (-not (Test-Path -LiteralPath'}).count(),2);
+  // Identify the two creation commands by their purpose, not by a guard
+  // that is also present in the protected update command.
+  for(const [label,model] of [
+    ['Copiar criação segura do inventário','ambientes.example.psd1'],
+    ['Copiar criação segura da configuração da ferramenta','config.example.psd1']
+  ]){
+    const command=page.locator('pre[data-copy-label="'+label+'"]');
+    assert.equal(await command.count(),1);
+    const value=await command.textContent();
+    assert(value.startsWith('if (-not (Test-Path -LiteralPath'));
+    assert(value.includes(model));
+    assert(value.includes('Copy-Item -LiteralPath'));
+    assert.equal(await page.getByRole('button',{name:label,exact:true}).count(),1);
+  }
   await page.locator('#nav').getByText('Utilização de mocks',{exact:true}).click();
   await page.waitForURL('**/manuais/utilizacao-mocks/index.html');
   const expectedCopy="%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')";
