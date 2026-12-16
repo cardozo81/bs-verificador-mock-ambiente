@@ -160,8 +160,8 @@ try {
     Assert-Equal $inv[1].MockClassification 'Critico' 'Critical configuration dominates unknown comment'
     Assert-Equal $inv[4].MockClassification 'NaoAplicavel' 'Conventional invoker is not a mock'
     Assert-Equal $inv[0].CommentCheck.evidenceState 'Unknown' 'Unknown evidence explicitly transported'
-    Assert-Equal (Get-MockInvokerSeverity @('Aderente','DesvioLeve')) 'DesvioLeve' 'Minor comment or configuration is retained'
-    Assert-Equal (Get-MockInvokerSeverity @('Indeterminado','Critico')) 'Critico' 'Critical dominates indeterminate'
+    Assert-Equal (Get-BcMockSeverity @('Aderente','DesvioLeve')) 'DesvioLeve' 'Minor comment or configuration is retained'
+    Assert-Equal (Get-BcMockSeverity @('Indeterminado','Critico')) 'Critico' 'Critical dominates indeterminate'
     $counts=Get-ResultCounts @((Get-ZipAnalysis $f 'Mock'))
     Assert-Equal ($counts.HttpInvokerCommentUnknown+$counts.HttpInvokerCommentNotApplicable+$counts.HttpInvokerCommentCritical+$counts.HttpInvokerCommentMinor+$counts.HttpInvokerCommentAdherent) $counts.HttpInvokers 'D22 comment counts reconcile'
     Assert-Equal ($counts.HttpInvokerMockUnknown+$counts.HttpInvokerMockNotApplicable+$counts.HttpInvokerMockCritical+$counts.HttpInvokerMockMinor+$counts.HttpInvokerMockAdherent) $counts.HttpInvokers 'Overall classification counts reconcile'
@@ -185,6 +185,11 @@ try {
     }
     Assert-Equal (Get-BcMockCommentCheck -EvidenceState Missing).classification 'DesvioLeve' 'Proven absent comment'
     Assert-Equal (Get-BcMockCommentCheck -EvidenceState Unknown).classification 'Indeterminado' 'Unknown is not absence'
+    $conventionalComment=Get-BcMockCommentCheck -Text '{"x":1,}' -EvidenceState Present -Applicable $false
+    Assert-Equal $conventionalComment.classification 'NaoAplicavel' 'Conventional content is not penalized'
+    Assert-Equal $conventionalComment.original '{"x":1,}' 'Conventional original remains available'
+    Assert-Equal $conventionalComment.evidenceState 'Present' 'Evidence independent from applicability'
+    Assert-Equal $conventionalComment.invalidCount 0 'Conventional content not audited'
     $minorReasons=@()
     $inverted=$url.Replace("'ALL'","'01'").Replace("'1'","'ALL'")
     $errors=@(Get-HttpInvokerCriticalConfigurationReasons $inverted 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))

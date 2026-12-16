@@ -22,6 +22,13 @@ try {
     $result=Invoke-MockEndpointAudit -EnvironmentName SYNTHETIC -Directories @($definitions)
     Assert-EndpointTest ($result.counts.endpointsFound -eq 8) ('Expected eight endpoints: '+($result | ConvertTo-Json -Depth 12 -Compress))
     Assert-EndpointTest ($result.counts.adherentEndpoints -eq 7) 'Expected seven adherent endpoints'
+    Assert-EndpointTest ($result.counts.commentUnknown -eq 8 -and $result.counts.mockUnknown -eq 7 -and $result.counts.mockCritical -eq 1) 'Unknown comments independent from configuration severity'
+    Assert-EndpointTest (($result.counts.commentCritical+$result.counts.commentMinor+$result.counts.commentUnknown+$result.counts.commentAdherent+$result.counts.commentNotApplicable) -eq $result.counts.endpointsFound) 'Comment counts reconcile'
+    Assert-EndpointTest (($result.counts.mockCritical+$result.counts.mockMinor+$result.counts.mockUnknown+$result.counts.mockAdherent+$result.counts.mockNotApplicable) -eq $result.counts.endpointsFound) 'Overall mock counts reconcile'
+    $epCheck=$result.folders | ForEach-Object {$_.definitions} | ForEach-Object {$_.endpoints} | Select-Object -First 1
+    Assert-EndpointTest ($epCheck.comment.evidenceState -eq 'Unknown' -and $null -eq $epCheck.comment.original) 'Never infer comment from responseBody'
+    $verified=Get-BcMockCommentCheck -Text "codstatus 200 {`"x`":1}" -EvidenceState Present
+    Assert-EndpointTest ($verified.classification -eq 'Aderente') 'Shared classifier accepts independent JSON block'
     Assert-EndpointTest ($result.counts.criticalEndpoints -eq 1) 'Expected one critical endpoint'
     Assert-EndpointTest ($result.counts.minorFindings -eq 1 -and $result.counts.criticalFindings -eq 1) 'Preserve independent findings'
     New-EndpointFixture (Join-Path $outside 'outside.zip') '<Product name="MockOutside" modelType="generic"/>'
@@ -155,6 +162,7 @@ try {
     New-EndpointFixture $conventional '<Product name="Conventional" modelType="api"><ProductPolicyAttribute name="Operation" type="RESTEndpoint"><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/operation</Info></ProductBackendInfo><ProductBackendInfo name="Skye.restEndpoint.responseBody"><Info>mock</Info></ProductBackendInfo></ProductPolicyAttribute></Product>'
     $ordinary=Get-EndpointDefinitionResult $conventional 'Mock'
     Assert-EndpointTest ($ordinary.purpose -eq 'ApiConvencional' -and $ordinary.classification -eq 'NaoAplicavel' -and $ordinary.evidence.Count -eq 0 -and $ordinary.findings.Count -eq 0 -and $ordinary.endpoints[0].classification -eq 'NaoAplicavel') 'Conventional API is not mock compliant or noncompliant'
+    Assert-EndpointTest ($ordinary.endpoints[0].commentClassification -eq 'NaoAplicavel' -and $ordinary.endpoints[0].comment.evidenceState -eq 'Unknown') 'Conventional attribute not penalized; evidence independently unknown'
     Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.classification -eq 'Critico' -and $propertyResult.endpoints[0].pathCheck.classification -eq 'Critico') 'Independent name and path severities'
     # Purpose matrix in a separate root, including repeated endpoint names.
     $purposeRoot=Join-Path $temporary 'purpose-matrix\definitions\API'

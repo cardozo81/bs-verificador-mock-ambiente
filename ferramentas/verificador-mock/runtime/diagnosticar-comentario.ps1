@@ -24,10 +24,11 @@ function Get-StructuralPath([Xml.XmlElement]$Element){
     }
     '/'+($parts -join '/')
 }
-function Get-DirectInvokerOwner([Xml.XmlElement]$Element){
+function Get-DirectAttributeOwner([Xml.XmlElement]$Element){
     $cursor=$Element
     while($null -ne $cursor -and $cursor.NodeType -eq [Xml.XmlNodeType]::Element){
         if($cursor.LocalName -eq 'ProductPolicyAttribute'){
+            if($cursor.GetAttribute('type') -ieq 'RESTEndpoint'){return (Get-StructuralPath $cursor)}
             if($cursor.GetAttribute('type') -ine 'ServiceDelegate'){return ''}
             $delegates=@($cursor.SelectNodes("./*[local-name()='ProductBackendInfo']") | Where-Object {$_.GetAttribute('name') -ieq 'Skye.ServiceDelegate'})
             if($delegates.Count -eq 1){
@@ -57,7 +58,9 @@ function Find-MarkerInDocument([Xml.XmlDocument]$Document,[string]$Entry,[bool]$
         $element=if($node -is [Xml.XmlAttribute]){$node.OwnerElement}else{$node.ParentNode}
         if($element -isnot [Xml.XmlElement]){continue}
         $field=if($node -is [Xml.XmlAttribute]){$node.LocalName}else{''}
-        $owner=Get-DirectInvokerOwner $element
+        $owner=Get-DirectAttributeOwner $element
+        $ownerType=''
+        if($owner){$ownerNode=$Document.SelectSingleNode($owner);if($ownerNode){$ownerType=if($ownerNode.GetAttribute('type') -ieq 'RESTEndpoint'){'RESTEndpoint'}else{'HTTPInvoker'}}}
         $backendProperty=''
         $cursor=$element
         while($null -ne $cursor -and $cursor.NodeType -eq [Xml.XmlNodeType]::Element){
@@ -69,7 +72,7 @@ function Find-MarkerInDocument([Xml.XmlDocument]$Document,[string]$Entry,[bool]$
             if($cursor.LocalName -eq 'ProductPolicyAttribute'){break}
             $cursor=$cursor.ParentNode
         }
-        [pscustomobject]@{entry=$Entry;kind=[string]$node.NodeType;path=(Get-StructuralPath $element);field=$field;ownerPath=$owner;backendProperty=$backendProperty;history=$History;occurrences=$count}
+        [pscustomobject]@{entry=$Entry;kind=[string]$node.NodeType;path=(Get-StructuralPath $element);field=$field;ownerPath=$owner;ownerType=$ownerType;backendProperty=$backendProperty;history=$History;occurrences=$count}
     }
 }
 function Read-ControlledExport([string]$Path){
@@ -107,7 +110,7 @@ function Read-ControlledExport([string]$Path){
                     try{
                         $reader=New-Object IO.StreamReader($buffer,(New-Object Text.UTF8Encoding($false,$true)),$true)
                         try{$count=Get-MarkerOccurrences $reader.ReadToEnd()}finally{$reader.Dispose()}
-                        if($count -gt 0){$findings.Add([pscustomobject]@{entry=$entry.FullName;kind='Text';path='';field='';ownerPath='';backendProperty='';history=$history;occurrences=$count})}
+                        if($count -gt 0){$findings.Add([pscustomobject]@{entry=$entry.FullName;kind='Text';path='';field='';ownerPath='';ownerType='';backendProperty='';history=$history;occurrences=$count})}
                     }finally{$buffer.Dispose()}
                 }
                 $scanned++
