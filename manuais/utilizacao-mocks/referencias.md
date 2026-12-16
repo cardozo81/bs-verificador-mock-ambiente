@@ -21,3 +21,7 @@ A legenda distingue termos nativos, identificadores substituíveis e nomes descr
 Os exemplos didáticos usam endpoint_simulado (rota mockada) e endpoint_destino (nome da variável no YAML de properties associada ao destino real), alinhados às legendas. O comando original permanece intacto.
 
 Esclarecimento do responsável: o argumento entre colchetes no segundo SkyeConfigurationProperty é o nome da variável definida no arquivo YAML de properties; não é a URL nem o valor da variável. A composição com Basic ocorre sobre os valores resolvidos. Não foi fornecida a estrutura integral do YAML; não inventar chaves de agrupamento, valores ou caminhos de arquivo.
+
+## Padrão técnico aprovado
+
+A seção [Padrão aprovado do manual](index.html#padrao-aprovado) e as [regras de negócio](../../docs/business-rules.md#padrão-técnico-aprovado--evolução-da-auditoria-de-mocks) consolidam D07, D10 e D22 da revisão de 15/12/2026: inteiros lexicais não negativos, ALL literal, ordem do IF e comentários com múltiplos blocos JSON/JSONC e valores Skye reconhecidos. Os exemplos de configuração operacional anteriores permanecem orientativos, sem acrescentar critérios de auditoria. Não afirmar suporte automático antes de implementação e certificação; estrutura de armazenamento de comentários e variantes Skye precisam de evidência.

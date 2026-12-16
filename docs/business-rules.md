@@ -2,6 +2,8 @@
 
 Este documento descreve o comportamento observado em `ferramentas/verificador-mock/runtime/motores/utilizacao/motor.ps1`. Em caso de divergência, o código executado é a fonte de verdade e esta documentação deve ser atualizada junto da mudança.
 
+O [padrão técnico aprovado](#padrão-técnico-aprovado--evolução-da-auditoria-de-mocks) está separado das regras executáveis abaixo; não constitui evidência de implementação ou homologação.
+
 ## Ambiente e seleção dos arquivos
 
 A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida o grupo definitions do ambiente selecionado, e aceita descoberta recursiva explícita via -Discovery Recursiva. As regras negociais permanecem; a Fase 3 corrige a identidade estrutural.
@@ -116,3 +118,77 @@ A nomenclatura ilustrativa `<identificador_mock><nome_produto>` representa um pr
 ### Cobertura residual
 
 API sem RESTEndpoint reconhecido não comprova finalidade convencional: permanece Indeterminada se não declarada, com status SemDados. Tipo não API conhecido e identidade conhecida recebem NaoAplicavel, salvo EMC-007 crítico independente. Nome RESTEndpoint ausente e servicePath ausente, vazio, em branco ou ambíguo produzem diagnóstico EMC-008 por ocorrência, sem duplicar achados negociais. Para mock declarado, a ausência/vazio de rota continua crítica; a ambiguidade não autoriza selecionar valor. Valores originais não são normalizados.
+
+## Padrão técnico aprovado — evolução da auditoria de mocks
+
+**Distinção de escopo:** esta seção estabelece o padrão de configuração aprovado (requisitos D01, D02, D03, D07, D10, D22 e D25). As seções anteriores descrevem as verificações executáveis da versão instalada. As regras novas ainda não estão integralmente implementadas; não interpretar os resultados atuais como certificação deste padrão.
+
+### Identificadores configuráveis e aplicabilidade
+
+`attributeName` identifica o atributo de controle; `mockIdentifier` identifica a nomenclatura de mock. São independentes, literais, configuráveis e podem diferir. `Mock` nos exemplos é ilustrativo, não constante de negócio. Para aderência, comparar ordinalmente com capitalização exata; para detectar presença e graduar severidade, comparar ordinalmente sem distinguir capitalização. Identificador presente com posição, composição ou capitalização inadequada: leve; ausência quando obrigatório: crítico; não obrigatório: não aplicável; evidência insuficiente: indeterminado. Não confundir ausência de atributo com inatividade nem modificar a regra vigente de ativação ou de histórico.
+
+API convencional sem identificador no nome lógico nem evidências internas, com cobertura suficiente, permanece não aplicável. EMC-001 permanece um único crítico por Definition de nome conhecido sem identificador, quando presente (mesmo com capitalização divergente) em algum nome RESTEndpoint ou servicePath. Preservar todas as evidências e não aplicar automaticamente regras de mock declarado aos demais endpoints convencionais. ZIP, comentários, responseBody e propriedades alheias não são evidências de finalidade. Identidade insuficiente mantém diagnóstico de cobertura; EMC-007 e EMC-008 permanecem independentes.
+
+### Nomenclatura de endpoints (D01–D03)
+
+| Requisito | Aderência | Desvio leve | Crítico |
+|---|---|---|---|
+| D01 / EMC-002 | Nome lógico XML começa exatamente por `mockIdentifier` e possui complemento livre | Identificador presente, mas capitalização, posição ou composição inadequada (inclusive identificador sozinho) | EMC-001 se nome conhecido sem identificador e evidências internas |
+| D02 / EMC-003 e 004 | RESTEndpoint de mock declarado começa exatamente pelo nome lógico completo da Definition, com operação adicional e identificador na capitalização correta | Identificador presente, mas composição, posição ou capitalização inadequada | Nome conhecido sem identificador |
+| D03 / EMC-005 e 006 | Service path de mock declarado idêntico literalmente ao nome RESTEndpoint após remover exclusivamente uma barra inicial opcional, com identificador correto | Identificador presente, mas divergência de nome, composição ou capitalização | Identificador ausente, rota ausente ou vazia |
+
+Nome ausente ou estrutura ambígua: diagnóstico indeterminado quando não há erro comprovado. Achados de nome e rota são independentes. Não normalizar espaços nem outros caracteres; não exigir barra inicial ou lista fixa de produtos. Com `mockIdentifier = 'Mock'`: `MockLife` / `MockLifeConsultarCliente` / `/MockLifeConsultarCliente` são aderentes; `mockLife`, `Mock`, `LifeMock`, `MockTravelConsultarCliente` em MockLife e `/MockLifeConsultarPagamento` são leves nos respectivos contextos; `ConsultarCliente` sem identificador é crítico em mock declarado. `MockLifeConsultarCliente` sem barra é aderente na validação de correspondência. Uma API `Life` sem evidência não é penalizada.
+
+### Default value e IF (D07 e D10)
+
+Default value aceita somente vazio (inativo), literal `ALL` ou inteiro não negativo representado exclusivamente por dígitos ASCII de 0 a 9 (validação lexical `\A[0-9]+\z`). Exemplos válidos: 0, 1, 100, 00, 01, 001. Inválidos: +1, -0, -1, 2.5, 1.0, 1,5, 1e2, 1+2, 1-2, 1*2, 1/2, all, espaços e dígitos não ASCII. Não converter para número nem aparar; zeros à esquerda permanecem distintos. O conteúdo não vazio continua contando como ativo, mesmo inválido; preservar resolução estrutural, histórico e diagnóstico vigente de default inválido.
+
+IF de HTTPInvoker relacionado deve manter toda a estrutura obrigatória vigente e conter exatamente uma condição ALL literal e uma condição inteira lexical válida. ALL OR 0, ALL OR 01, ALL OR 100: aderentes. 0 OR ALL e 01 OR ALL: leves somente se todos os demais elementos forem válidos. ALL OR ALL, 1 OR 2, all OR 1, ALL OR +1, ALL OR -0, ALL OR 2.5, ALL OR 1e2: críticos. Capitalização dos identificadores segue a regra transversal; não relaxar ALL ou demais elementos nativos. Mock direto localhost permanece crítico. HTTPInvoker convencional não exige IF de mock. Não cruzar default value e condição individual, nem exigir condição 0 para ALL ou reset para 0 na auditoria.
+
+### Comentários de HTTPInvokers (D22)
+
+Aplicável a todo HTTPInvoker relacionado a mock, ativo ou inativo. Comentário é texto livre; avaliar todos os blocos JSON pretendidos, não o comentário integral. Aceitar texto descritivo, códigos HTTP, títulos, separadores, crases/fences Markdown, objetos, arrays e estruturas aninhadas, JSON multilinha, JSONC e expressões Skye reconhecidas em valores. Não exigir cenário de erro, códigos ou rótulos fixos.
+
+| Evidência | Classificação |
+|---|---|
+| Pelo menos um bloco válido, todos os identificados válidos | Aderente |
+| Comentário ausente, vazio, só whitespace ou sem JSON | Desvio leve |
+| Ao menos um bloco comprovadamente inválido, inclusive junto de válidos | Crítico |
+| Evidência estrutural insuficiente ou bloco indeterminado sem erro comprovado | Indeterminado |
+| HTTPInvoker convencional | Não aplicável |
+
+Exemplo aderente (dois blocos independentes):
+
+```text
+codstatus 200
+{"nome": "Cliente"}
+
+codstatus 500
+{"erro": "Cliente"}
+```
+
+Também é válido um único bloco multilinha precedido de `codstatus 500`, inclusive entre crases ou em fence JSONC. Se o segundo bloco acima for `{"erro": "Cliente",}`, o resultado é crítico, mesmo com o primeiro válido.
+
+A associação do comentário deve ser comprovada estruturalmente, preferencialmente por UUID/identidade da ocorrência, sem inventar caminho XML. Não confundir chaves de texto livre com JSON inválido. Examinar todos os candidatos, preservar comentário original e, quando viável, informar totais identificados/válidos/inválidos/indeterminados, bloco e motivo. Não penalizar lacuna de extração como erro sintático.
+
+### JSONC, Skye e Response Body (D25; regra compartilhável com D22)
+
+Response Body permanece conteúdo integral, informativo e não obrigatório em JSON. Preservar classificações JSON, JSON inválido/indeterminado, XML, XML inválido, texto, vazio e ausente. Texto livre externo a blocos é tolerado somente no D22. JSON inválido no Response Body não constitui por si só erro crítico EMC.
+
+Aceitar comentários de linha `//` e bloco `/* ... */` sem confundir strings (por exemplo `"https://localhost/api"`, `"texto // conteúdo"`, `"texto /* conteúdo */"`). Respeitar aspas, escapes, delimitadores textuais e aninhamento. Não remover comentários indiscriminadamente por regex. Aceitar expressões Skye reconhecidas exclusivamente nos valores das propriedades JSON, sem executá-las; preservar conteúdo original mesmo se houver representação temporária.
+
+```jsonc
+{
+  // Identificação do cliente
+  "nome": "Cliente",
+  /* Identificador */
+  "id": %{variavelSkye},
+  "ativo": true
+}
+```
+
+`{"id":"%{variavel}"}` e `{"id":%{variavel}}` (sintaxe reconhecida) são válidos. `{"id":%{variavel},}`, `{"id" %{variavel}}`, `{"id":%{variavel} "ativo":true}` e `{"id":%{variavel},"ativo":tru}` são inválidos. Vírgula excedente/ausente, dois-pontos ausentes, chaves/colchetes não fechados, strings/literais malformados e comentário de bloco não encerrado permanecem erros. Variantes Skye sem evidência suficiente: indeterminado se não houver erro estrutural comprovado. A tolerância jamais mascara erro estrutural.
+
+### Limites e apresentação
+
+Precedência: crítico > indeterminado > leve > aderente; não aplicável é separado. Manter achados independentes, originais, indicadores, filtros e detalhes coerentes. Não exigir validação de nome/local de brick, correspondência entre default e IF, cruzamento de RESTEndpoints entre motores, Service Action, igualdade de HTTP Method, APIDiscoveryProduct, Store in DB, Response Code 200, JSON obrigatório no Response Body, comparação com resposta real, identificação textual de sucesso/erro, Authorization type ou categoria Generic. Não alterar historyMaxMiB nem o Comparador de Repositórios. A auditoria continua estática e não substitui homologação funcional.

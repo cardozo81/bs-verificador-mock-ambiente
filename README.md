@@ -45,6 +45,8 @@ Abra o portal local com `Invoke-Item .\index.html` ou pelo menu. Os links abaixo
 | [Manual do comparador](manuais/comparador-repositorios/index.html) | Operação, formatos, filtros, exportação e limites. |
 | [Glossário](glossario/index.html) | Terminologia técnica. |
 
+Os manuais de utilização e de configuração de endpoints distinguem o padrão técnico aprovado das verificações efetivamente disponíveis na versão instalada. Consulte as [regras aprovadas](docs/business-rules.md#padrão-técnico-aprovado--evolução-da-auditoria-de-mocks); a documentação do padrão não certifica a implementação automática.
+
 ## Atualização
 
 Faça backup externo das configurações, relatórios e demais arquivos locais e confira `git status`. Se a instalação existente ainda utiliza o endereço remoto anterior, confira `git remote -v` e, somente após confirmar que o novo endereço corresponde ao mesmo repositório, execute `git remote set-url origin https://github.com/cardozo81/central-bc.git`, confira novamente o remoto e execute `git fetch origin`. Não é necessário clonar novamente nem renomear a pasta local. Atualize a `main` com `git pull --ff-only origin main` somente com a árvore em condição segura. Não descarte alterações locais nem substitua os PSD1 efetivos pelos modelos. Siga o [procedimento de instalação e atualização](instalacao/index.html).

@@ -228,7 +228,7 @@ window.BC_TERMOS = [
     "id": "mockidentifier",
     "nome": "mockIdentifier",
     "resumo": "Identificador literal de nomenclatura.",
-    "detalhe": "Identificador literal, sem distinção de maiúsculas, com padrão mock. Configurado no PSD1 da ferramenta, independentemente de attributeName.",
+    "detalhe": "Identificador literal, sem distinção de maiúsculas, com padrão mock. Configurado no PSD1 da ferramenta, independentemente de attributeName. No padrão aprovado, aderência exige capitalização exata e presença para severidade é verificada sem distinção de maiúsculas; implementação integral pendente.",
     "link": "manuais/configuracao-endpoints-mock/index.html#nomenclatura"
   },
   {
@@ -447,5 +447,19 @@ window.BC_TERMOS = [
     "resumo": "Campos técnicos capturados de um endereço de planilha.",
     "detalhe": "A visão de conteúdo separa valores e fórmulas de cache, estilo, estrutura e registros internos, sem eliminar a evidência oficial.",
     "link": "manuais/comparador-repositorios/index.html#formatos"
+  },
+  {
+    "id": "jsonc",
+    "nome": "JSONC",
+    "resumo": "JSON com comentários de linha ou bloco.",
+    "detalhe": "O padrão aprovado permite // e /* ... */ fora de strings, sem tolerar erros estruturais como vírgula excedente. A implementação automática integral ainda está pendente.",
+    "link": "manuais/configuracao-endpoints-mock/index.html#response-body-jsonc"
+  },
+  {
+    "id": "comentario-httpinvoker",
+    "nome": "Comentário de HTTPInvoker",
+    "resumo": "Texto livre que pode documentar respostas simuladas.",
+    "detalhe": "No padrão aprovado, invokers relacionados a mock devem possuir pelo menos um bloco JSON válido; qualquer bloco comprovadamente inválido é crítico. Não se exige código HTTP ou descrição fixa.",
+    "link": "manuais/utilizacao-mocks/index.html#comentarios-json"
   }
 ];
