@@ -1,4 +1,4 @@
-> **Estado:** estudo histórico. A implementação incremental está na issue #1; consulte docs/architecture.md e README.md para estado atual. Decisão posterior: o novo inventário de ambientes e parâmetros específicos usa PSD1 com contrabarras literais, não JSON. JSON permanece somente no modo legado.
+> **Estado:** estudo histórico. Decisão superveniente de 16/12/2026: o relatório oficial e única saída HTML da Auditoria de Mocks é o layout redesenhado. Referências à V2 neste estudo registram a proposta original e não definem a saída vigente. A implementação incremental está na issue #1; consulte docs/architecture.md e README.md para estado atual. Decisão posterior: o novo inventário de ambientes e parâmetros específicos usa PSD1 com contrabarras literais, não JSON. JSON permanece somente no modo legado.
 
 # Estudo de viabilidade — Central de padrões BC
 
