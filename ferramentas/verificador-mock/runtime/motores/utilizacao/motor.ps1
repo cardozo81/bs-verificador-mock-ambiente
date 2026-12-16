@@ -436,7 +436,8 @@ function Get-HttpInvokers {
         [System.Xml.XmlNode]$ProductRoot,
         [string]$ProductName,
         [string]$AttributeName,
-        [AllowEmptyString()][string]$MockIdentifier='Mock'
+        [AllowEmptyString()][string]$MockIdentifier='Mock',
+        $CommentIndex
     )
 
     $patternText = '(?<![\p{L}\p{N}_])' +
@@ -521,7 +522,7 @@ function Get-HttpInvokers {
             -not $serviceContainsMock -and
             $criticalReasons.Count -eq 0
 
-        $commentCheck=Get-BcAttributeCommentCheck -Attribute $attributeNode -Applicable ($relatedToAttribute -or $directMockConfigurationError -or $identifierUnknown)
+        $commentCheck=Get-BcAttributeCommentCheck -Attribute $attributeNode -CommentIndex $CommentIndex -Applicable ($relatedToAttribute -or $directMockConfigurationError -or $identifierUnknown)
         $configurationClassification=if($criticalReasons.Count -gt 0){'Critico'}elseif($identifierUnknown){'Indeterminado'}elseif($minorReasons.Count -gt 0){'DesvioLeve'}elseif($relatedToAttribute){'Aderente'}else{'NaoAplicavel'}
         $httpInvokers.Add([pscustomobject]@{
             Id = $attributeNode.GetAttribute('name')
@@ -559,6 +560,7 @@ function New-ZipResult {
         AttributeFound = $false
         AttributeNameStatus = 'NaoAplicavel'
         AttributeNameFound = ''
+        AttributeComment = $null
         AttributeInputType = ''
         AttributeInputTypeStatus = 'NaoAplicavel'
         DefaultValue = ''
@@ -634,6 +636,7 @@ function Get-ZipAnalysis {
         if ([string]::IsNullOrWhiteSpace($productName)) { throw 'Nome da Definition ausente ou vazio.' }
 
         $result.DefinitionRead = $true
+        $commentIndex=New-BcDefinitionCommentIndex -Archive $archive -Document $definitionDocument
         $result.AttributeLocationErrors = @(
             Get-AttributeLocationErrors `
                 -DefinitionDocument $definitionDocument `
@@ -646,7 +649,7 @@ function Get-ZipAnalysis {
                 -DefinitionDocument $definitionDocument `
                 -ProductRoot $root `
                 -ProductName $productName `
-                -AttributeName $AttributeName -MockIdentifier $MockIdentifier
+                -AttributeName $AttributeName -MockIdentifier $MockIdentifier -CommentIndex $commentIndex
         )
         $nameComparer = [StringComparer]::OrdinalIgnoreCase
         $matches = New-Object 'System.Collections.Generic.List[System.Xml.XmlNode]'
@@ -668,6 +671,7 @@ function Get-ZipAnalysis {
 
         $result.AttributeFound = $true
         $result.AttributeNameFound = $matches[0].GetAttribute('name')
+        $result.AttributeComment=Get-BcAttributeCommentCheck -Attribute $matches[0] -CommentIndex $commentIndex -Applicable $false
         $result.AttributeNameStatus = if ([string]::Equals($result.AttributeNameFound,$AttributeName,[StringComparison]::Ordinal)) { 'Aderente' } else { 'DesvioLeve' }
         # InputType is a direct child of the control attribute, not an XML attribute.
         # Preserve its literal value; do not infer it from UUID or the data type.

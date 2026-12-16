@@ -157,6 +157,7 @@ function New-MockUsagePayload {
                 found = $result.AttributeFound
                 attributeNameStatus = $result.AttributeNameStatus
                 attributeNameFound = $result.AttributeNameFound
+                attributeComment = $result.AttributeComment
                 inputType = $result.AttributeInputType
                 inputTypeStatus = $result.AttributeInputTypeStatus
                 status = Get-StatusText $result

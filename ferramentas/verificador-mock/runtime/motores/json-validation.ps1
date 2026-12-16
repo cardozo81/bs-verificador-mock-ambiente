@@ -167,11 +167,15 @@ function Get-BcMockCommentCheck {
     $result
 }
 
-# Single structural boundary for both attribute types. No guessed XML paths.
-# Replace Unknown only after the exact ownership/storage schema is demonstrated.
+# Association is structural; this adapter only applies the shared mock policy.
 function Get-BcAttributeCommentCheck {
-    param([Parameter(Mandatory)][Xml.XmlElement]$Attribute,[bool]$Applicable=$true)
-    Get-BcMockCommentCheck -EvidenceState Unknown -Applicable $Applicable
+    param([Parameter(Mandatory)][Xml.XmlElement]$Attribute,[bool]$Applicable=$true,$CommentIndex)
+    $evidence=Get-BcDefinitionAttributeComment -Attribute $Attribute -CommentIndex $CommentIndex
+    $check=Get-BcMockCommentCheck -Text $evidence.original -EvidenceState $evidence.state -Applicable $Applicable
+    if($evidence.state -ne 'Present'){$check.original=$null}
+    $check['source']=$evidence.source
+    $check['evidenceReason']=$evidence.reason
+    return $check
 }
 function Get-BcMockSeverity {
     param([string[]]$Checks)

@@ -54,8 +54,10 @@ function Get-EndpointProperty {
 function Get-EndpointDefinitionResult {
     param([string]$Path,[string]$Identifier)
     $result = [ordered]@{ zip=$Path; zipName=[IO.Path]::GetFileName($Path); name=''; modelType=''; eligible=$false; purpose='Indeterminada'; mockDeclared=$false; evidence=@(); read=$false; status='ForaEscopo'; classification='Indeterminado'; nameCheck=$null; findings=@(); endpoints=@(); error=''; warnings=@() }
+    $archive=$null
     try {
-        $package = Read-BcDefinitionPackage -Path $Path
+        $archive=[IO.Compression.ZipFile]::OpenRead($Path)
+        $package = Read-BcDefinitionPackage -Path $Path -Archive $archive
         if ($package.diagnostics.status -ne 'Read') {
             $message = $package.diagnostics.errors -join '; '
             if ($message -like '*byte limit*') { $message = 'Definition exceeds 32 MiB safety limit.' }
@@ -94,6 +96,7 @@ function Get-EndpointDefinitionResult {
         } elseif ($hasIdentifier) { $result.purpose='MockDeclarado'; $result.nameCheck = Get-EndpointNameCheck $result.name $Identifier 'EMC-001' 'EMC-002' }
         else { $result.nameCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$result.name;guidance=''} }
         if ($result.nameCheck.rule) { $result.findings += $result.nameCheck }
+        $commentIndex=New-BcDefinitionCommentIndex -Archive $archive -Document $package.document
         $endpointIndex=0
         foreach ($attribute in @($root.SelectNodes('.//ProductPolicyAttribute') | Where-Object { $_.GetAttribute('type') -ieq 'RESTEndpoint' })) {
             $endpointIndex++
@@ -129,7 +132,7 @@ function Get-EndpointDefinitionResult {
             $configurationClassification=Get-EndpointSeverity $checks
             # Only this attribute's evidence makes its comment applicable. Never spread EMC-001 to conventional siblings.
             $commentApplicable=$hasIdentifier -or $nameHasMock -or $pathHasMock -or $identityMissing -or $configurationClassification -eq 'Indeterminado'
-            $commentCheck=Get-BcAttributeCommentCheck -Attribute $attribute -Applicable $commentApplicable
+            $commentCheck=Get-BcAttributeCommentCheck -Attribute $attribute -CommentIndex $commentIndex -Applicable $commentApplicable
             $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; endpointIndex=$endpointIndex; mockRulesApplicable=$hasIdentifier; classification=$configurationClassification; configurationClassification=$configurationClassification; commentClassification=$commentCheck.classification; comment=$commentCheck; mockClassification=(Get-BcMockSeverity @($configurationClassification,$commentCheck.classification)); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
         }
         if (-not $identityMissing -and -not $hasIdentifier) {
@@ -151,6 +154,8 @@ function Get-EndpointDefinitionResult {
         $result.error=$_.Exception.Message
         $result.warnings += 'EMC-008: structural read failed.'
         if ($result.classification -ne 'Critico' -and -not @($result.findings | Where-Object { $_.classification -eq 'Critico' }).Count) { $result.classification='Indeterminado' } else { $result.classification='Critico' }
+    } finally {
+        if($null -ne $archive){$archive.Dispose()}
     }
     $result
 }
