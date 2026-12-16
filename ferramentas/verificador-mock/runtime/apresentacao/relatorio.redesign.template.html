@@ -221,6 +221,17 @@ function viewer(label,text){const tx=text==null?'':String(text),ls=tx.split('\n'
  const more=h('button',{class:'btn',onclick:()=>{lim+=500;draw()}},'Mostrar mais linhas');
  box.append(h('div',{class:'tb'},h('b',{},label),h('input',{type:'search','aria-label':'Pesquisar em '+label,placeholder:'Pesquisar',oninput:e=>{q=e.target.value;draw()}}),h('button',{class:'btn',onclick:e=>{const b=e.target;const ok=()=>{b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar conteúdo integral',1200)};const fallback=()=>{const a=document.createElement('textarea');a.value=tx;a.style.position='fixed';a.style.opacity='0';box.append(a);a.select();let copied=false;try{copied=document.execCommand('copy')}catch{}a.remove();b.focus();if(copied)ok();else b.textContent='Não foi possível copiar'};navigator.clipboard?navigator.clipboard.writeText(tx).then(ok,fallback):fallback()}},'Copiar conteúdo integral'),cnt,more),pre);draw();return box}
 function dl(pairs){return h('dl',{},pairs.filter(p=>p[1]!==undefined).flatMap(([a,b])=>[h('dt',{},a),h('dd',{},b===''||b==null?'—':b)]))}
+function suggestionSection(items){
+ if(D.suggestionError||!Array.isArray(items)||!items.length)return null;
+ const section=h('section',{},h('h4',{},'Sugestões de adequação'));
+ for(const s of items){
+  const box=h('div',{class:'iss'},h('b',{},s.field),h('div',{class:'sm'},s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística'),h('p',{},s.guidance));
+  if(s.state!=='Indeterminado'&&typeof s.value==='string')box.append(viewer('Valor sugerido · copiar para o BC',s.value));
+  section.append(box);
+ }
+ section.append(h('p',{class:'sm'},'Sugestões automáticas: exigem validação técnica humana antes da aplicação no BC. Aderência sintática não garante funcionamento. A classificação original permanece.'));
+ return section;
+}
 function drawer(d,k,trg){lastF=trg||document.activeElement;const w=$('#dw'),o=d.o,t=T[d.tool==='u'?'u':'e'],sec=[];
  const head=h('header',{},h('div',{},h('div',{class:'sm'},t.name+' · '+d.name+' · '+d.dir),h('b',{id:'dwt'},k?k.n:d.name+' (Definition)'),h('div',{},k?[badge(k.cfg,'Configuração'),' ',badge(k.com,'Comentário'),' ',d.tool==='e'?badge(k.mk,'Mock geral'):'']:'')),h('button',{class:'btn',id:'dx',onclick:closeD},'Fechar (Esc)'));
  if(!k){sec.push(h('section',{},h('h4',{},'Identificação da Definition'),dl([['Nome',d.name],['Tipo (model type)',o.modelType],['ZIP',o.zip],...(d.tool==='e'?[['Finalidade',PUR[o.purpose]||o.purpose],['Classificação (motor)',badge(o.classification)],['Elegível',o.eligible?'Sim':'Não'],['Status',o.status]]:[['Status operacional do mock',o.status],['Erro de leitura',o.error||undefined]])]))); 
@@ -235,6 +246,7 @@ function drawer(d,k,trg){lastF=trg||document.activeElement;const w=$('#dw'),o=d.
    c.blocks.length?h('div',{},h('h4',{},'Blocos identificados (posição do bloco no comentário, não a posição do erro de sintaxe)'),c.blocks.map(b=>h('div',{class:'iss'},badge(b.classification),' Bloco '+b.index+' · deslocamento '+b.offset+' · tamanho '+b.length+' — '+b.reason))):'',
    c.original!=null?h('div',{style:'margin-top:8px'},viewer('Comentário original',c.original)):''));
   sec.push(h('section',{},h('h4',{},k.bodyL),viewer(k.bodyL,k.body)))}
+ const suggestion=suggestionSection(k?k.o.suggestions:o.suggestions);if(suggestion)sec.push(suggestion);
  w.replaceChildren(head,...sec);w.classList.add('open');w.setAttribute('aria-hidden','false');$('#scrim').classList.add('open');$('#main').inert=true;$('#nav').inert=true;$('#dx').focus()}
 function closeD(){$('#dw').classList.remove('open');$('#dw').setAttribute('aria-hidden','true');$('#scrim').classList.remove('open');$('#main').inert=false;$('#nav').inert=false;if(lastF&&lastF.focus)lastF.focus()}
 $('#scrim').addEventListener('click',closeD);

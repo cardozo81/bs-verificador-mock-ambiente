@@ -222,6 +222,15 @@ try {
         $compositionConfig=@{attributeName=$config.attributeName; mockIdentifier=$config.mockIdentifier}
         $result=Invoke-MockAuditComposition -Scope $Scope -EnvironmentName $selectedEnvironment.Name -Roots $roots -UsageDirectories @($uniqueDirectories) -Config $compositionConfig -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Discovery $Discovery -StartedAt $runStartedAt -HistoryMaxMiB $HistoryMaxMiB
     }
+    # Uma única camada consultiva para os dois HTMLs; falha não invalida a auditoria.
+    try {
+        . (Join-Path $scriptDirectory 'remediacao.ps1')
+        $suggestionIdentifier = if ($Scope -eq 'Utilizacao') { [string]$usageIdentifier } else { [string]$config.mockIdentifier }
+        Add-BcMockSuggestions -Payload $result -MockIdentifier $suggestionIdentifier
+    } catch {
+        Write-Warning ('Sugestões de adequação indisponíveis: '+$_.Exception.Message)
+        $result['suggestionError']='Não foi possível concluir a geração de sugestões. Consulte a orientação original do motor.'
+    }
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
     $html = New-HtmlReport -Payload $result -ManualHref $manualHref
