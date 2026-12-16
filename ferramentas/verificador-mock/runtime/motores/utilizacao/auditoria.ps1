@@ -138,7 +138,10 @@ function New-MockUsagePayload {
                     critical = $invoker.CriticalConfigurationError
                     reasons = @($invoker.CriticalConfigurationReasons)
                     minorReasons = @($invoker.MinorConfigurationReasons)
+                    configurationClassification = $invoker.ConfigurationClassification
                     commentClassification = $invoker.CommentClassification
+                    comment = $invoker.CommentCheck
+                    mockClassification = $invoker.MockClassification
                     identifierUnknown = $invoker.IdentifierUnknown
                     service = $invoker.ServiceText
                     serviceMarked = Get-ServiceTextHtml -ServiceText $invoker.ServiceText -HighlightEmptyRawValue $invoker.CriticalConfigurationError

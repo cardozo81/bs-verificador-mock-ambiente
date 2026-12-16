@@ -155,6 +155,35 @@ try {
         Assert-Equal $comment.invalidCount $case.invalid 'D22 invalid blocks'
         Assert-Equal $comment.original $case.text 'D22 literal original'
     }
+    Assert-Equal $inv[0].MockClassification 'Indeterminado' 'Unknown comment prevents overall adherence'
+    Assert-Equal $inv[1].MockClassification 'Critico' 'Critical configuration dominates unknown comment'
+    Assert-Equal $inv[4].MockClassification 'NaoAplicavel' 'Conventional invoker is not a mock'
+    Assert-Equal $inv[0].CommentCheck.evidenceState 'Unknown' 'Unknown evidence explicitly transported'
+    Assert-Equal (Get-MockInvokerSeverity @('Aderente','DesvioLeve')) 'DesvioLeve' 'Minor comment or configuration is retained'
+    Assert-Equal (Get-MockInvokerSeverity @('Indeterminado','Critico')) 'Critico' 'Critical dominates indeterminate'
+    $counts=Get-ResultCounts @((Get-ZipAnalysis $f 'Mock'))
+    Assert-Equal ($counts.HttpInvokerCommentUnknown+$counts.HttpInvokerCommentNotApplicable+$counts.HttpInvokerCommentCritical+$counts.HttpInvokerCommentMinor+$counts.HttpInvokerCommentAdherent) $counts.HttpInvokers 'D22 comment counts reconcile'
+    Assert-Equal ($counts.HttpInvokerMockUnknown+$counts.HttpInvokerMockNotApplicable+$counts.HttpInvokerMockCritical+$counts.HttpInvokerMockMinor+$counts.HttpInvokerMockAdherent) $counts.HttpInvokers 'Overall classification counts reconcile'
+    $fence=[string][char]96+[char]96+[char]96
+    $cases=@(
+        @{text=($fence+"jsonc"+[char]10+"codstatus 500"+[char]10+'{"x":1,/*ok*/"y":2}'+[char]10+$fence);state='Aderente';valid=1;invalid=0;unknown=0},
+        @{text=($fence+"json"+[char]10+'[tru]'+[char]10+$fence);state='Critico';valid=0;invalid=1;unknown=0},
+        @{text=($fence+"json"+[char]10+'{"x":1'+[char]10+$fence+[char]10+$fence+"json"+[char]10+'{"y":2}'+[char]10+$fence);state='Critico';valid=1;invalid=1;unknown=0},
+        @{text='{"x":%{unknown syntax},} {"y":1}';state='Critico';valid=1;invalid=1;unknown=0},
+        @{text='{"x":%{unknown syntax}} {"y":1}';state='Indeterminado';valid=1;invalid=0;unknown=1},
+        @{text='texto [rotulo] {observacao} e {"url":"https://host/a","x":"[]{}"}';state='Aderente';valid=1;invalid=0;unknown=0}
+    )
+    foreach($case in $cases){
+        $check=Get-BcMockCommentCheck -Text $case.text -EvidenceState Present
+        Assert-Equal $check.classification $case.state 'D22 independent candidate classification'
+        Assert-Equal $check.validCount $case.valid 'D22 independent valid candidates'
+        Assert-Equal $check.invalidCount $case.invalid 'D22 independent invalid candidates'
+        Assert-Equal $check.unknownCount $case.unknown 'D22 independent unknown candidates'
+        Assert-Equal $check.blockCount ($check.validCount+$check.invalidCount+$check.unknownCount) 'D22 block count reconciles'
+        foreach($block in $check.blocks){Assert-True ($block.offset -ge 0 -and $block.length -gt 0 -and $block.offset+$block.length -le $case.text.Length) 'D22 offsets point to original'}
+    }
+    Assert-Equal (Get-BcMockCommentCheck -EvidenceState Missing).classification 'DesvioLeve' 'Proven absent comment'
+    Assert-Equal (Get-BcMockCommentCheck -EvidenceState Unknown).classification 'Indeterminado' 'Unknown is not absence'
     $minorReasons=@()
     $inverted=$url.Replace("'ALL'","'01'").Replace("'1'","'ALL'")
     $errors=@(Get-HttpInvokerCriticalConfigurationReasons $inverted 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))
@@ -239,7 +268,7 @@ try {
         $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
         foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus','AttributeNameStatus','AttributeNameFound')){$currentResult.PSObject.Properties.Remove($property)}
         # Explicitly project only approved additive fields; preserve historical equality for all others.
-        foreach($invoker in $currentResult.HttpInvokers){$invoker.PSObject.Properties.Remove('MinorConfigurationReasons');$invoker.PSObject.Properties.Remove('CommentClassification');$invoker.PSObject.Properties.Remove('IdentifierUnknown')}
+        foreach($invoker in $currentResult.HttpInvokers){$invoker.PSObject.Properties.Remove('MinorConfigurationReasons');$invoker.PSObject.Properties.Remove('CommentClassification');$invoker.PSObject.Properties.Remove('IdentifierUnknown');$invoker.PSObject.Properties.Remove('ConfigurationClassification');$invoker.PSObject.Properties.Remove('CommentCheck');$invoker.PSObject.Properties.Remove('MockClassification')}
         foreach($invoker in $baselineResult.HttpInvokers){
             $invoker.CriticalConfigurationReasons=@($invoker.CriticalConfigurationReasons | ForEach-Object { $_.Replace('um número maior ou igual a 0.','um inteiro não negativo (dígitos de 0 a 9).').Replace('Service inicia com localhost e contém "mock", indicando mock direto sem roteamento pelo attributeName.',"Service inicia com localhost e contém o identificador 'Mock', indicando mock direto sem roteamento pelo attributeName.").Replace("O endpoint local após /apis/ deve conter 'mock'.","O endpoint local após /apis/ deve conter 'Mock'.") })
         }

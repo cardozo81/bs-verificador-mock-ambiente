@@ -430,6 +430,15 @@ function Get-HistoryAudit {
     }
 }
 
+# Consolidate the applicable checks without turning unknown evidence into adherence.
+function Get-MockInvokerSeverity {
+    param([string[]]$Checks)
+    foreach($level in @('Critico','Indeterminado','DesvioLeve','Aderente')){
+        if($Checks -contains $level){return $level}
+    }
+    'NaoAplicavel'
+}
+
 function Get-HttpInvokers {
     param(
         [System.Xml.XmlDocument]$DefinitionDocument,
@@ -521,6 +530,8 @@ function Get-HttpInvokers {
             -not $serviceContainsMock -and
             $criticalReasons.Count -eq 0
 
+        $commentCheck=Get-BcMockCommentCheck -EvidenceState Unknown -Applicable ($relatedToAttribute -or $directMockConfigurationError -or $identifierUnknown)
+        $configurationClassification=if($criticalReasons.Count -gt 0){'Critico'}elseif($identifierUnknown){'Indeterminado'}elseif($minorReasons.Count -gt 0){'DesvioLeve'}elseif($relatedToAttribute){'Aderente'}else{'NaoAplicavel'}
         $httpInvokers.Add([pscustomobject]@{
             Id = $attributeNode.GetAttribute('name')
             BrickName = $brickName
@@ -534,7 +545,10 @@ function Get-HttpInvokers {
             CriticalConfigurationReasons = $criticalReasons
             MinorConfigurationReasons = @($minorReasons)
             IdentifierUnknown = $identifierUnknown
-            CommentClassification = (Get-BcMockCommentCheck -EvidenceState Unknown -Applicable ($relatedToAttribute -or $directMockConfigurationError -or $identifierUnknown)).classification
+            ConfigurationClassification = $configurationClassification
+            CommentClassification = $commentCheck.classification
+            CommentCheck = $commentCheck
+            MockClassification = Get-MockInvokerSeverity @($configurationClassification,$commentCheck.classification)
         })
     }
 
@@ -798,6 +812,15 @@ function Get-ResultCounts {
         HttpInvokerMinorConfigurationErrors = @($httpInvokers | Where-Object { -not $_.CriticalConfigurationError -and @($_.MinorConfigurationReasons).Count -gt 0 }).Count
         HttpInvokerIdentifierUnknown = @($httpInvokers | Where-Object { $_.IdentifierUnknown }).Count
         HttpInvokerCommentUnknown = @($httpInvokers | Where-Object { $_.CommentClassification -eq 'Indeterminado' }).Count
+        HttpInvokerCommentCritical = @($httpInvokers | Where-Object { $_.CommentClassification -eq 'Critico' }).Count
+        HttpInvokerCommentMinor = @($httpInvokers | Where-Object { $_.CommentClassification -eq 'DesvioLeve' }).Count
+        HttpInvokerCommentAdherent = @($httpInvokers | Where-Object { $_.CommentClassification -eq 'Aderente' }).Count
+        HttpInvokerCommentNotApplicable = @($httpInvokers | Where-Object { $_.CommentClassification -eq 'NaoAplicavel' }).Count
+        HttpInvokerMockCritical = @($httpInvokers | Where-Object { $_.MockClassification -eq 'Critico' }).Count
+        HttpInvokerMockUnknown = @($httpInvokers | Where-Object { $_.MockClassification -eq 'Indeterminado' }).Count
+        HttpInvokerMockMinor = @($httpInvokers | Where-Object { $_.MockClassification -eq 'DesvioLeve' }).Count
+        HttpInvokerMockAdherent = @($httpInvokers | Where-Object { $_.MockClassification -eq 'Aderente' }).Count
+        HttpInvokerMockNotApplicable = @($httpInvokers | Where-Object { $_.MockClassification -eq 'NaoAplicavel' }).Count
         AttributeLocationsOutsideRoot = $attributeLocationsOutsideRoot
     }
 }

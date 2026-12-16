@@ -71,7 +71,7 @@
         <label><span class="label">Diretório</span><select id="dir"><option value="">Todos os diretórios</option></select></label>
         <label><span class="label">Status do mock / leitura</span><select id="status"><option value="">Todos os status</option><option>Mock ativo</option><option>Mock inativo</option><option>Sem atributo</option><option>Erro de leitura</option></select></label>
         <label><span class="label">Achados da Definition</span><select id="usage-findings"><option value="">Todos</option><option value="critical">Somente erros críticos</option><option value="review">Erros e pontos a revisar</option><option value="inputType">Input type crítico</option><option value="inputUnknown">Input type não identificado</option></select></label>
-        <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="minor">Desvio leve de configuração</option><option value="commentUnknown">Comentário indeterminado</option><option value="identifierUnknown">Identificador indeterminado</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
+        <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="minor">Desvio leve de configuração</option><option value="commentCritical">Comentário crítico</option><option value="commentMinor">Comentário com desvio leve</option><option value="commentAdherent">Comentário aderente</option><option value="commentUnknown">Comentário indeterminado</option><option value="commentNotApplicable">Comentário não aplicável</option><option value="identifierUnknown">Identificador indeterminado</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
       </div>
       <div class="filter-foot">
         <label><input id="location" type="checkbox"> Atributo fora da brick root</label>
@@ -252,7 +252,11 @@ function invokerRows(c) {return [
 function problemRows(c) {return [
   ['HTTPInvokers críticos',c.HttpInvokerCriticalConfigurationErrors,'danger'],
   ['HTTPInvokers com desvio leve',c.HttpInvokerMinorConfigurationErrors??0,'warn'],
+  ['Comentários críticos',c.HttpInvokerCommentCritical??0,'danger'],
+  ['Comentários com desvio leve',c.HttpInvokerCommentMinor??0,'warn'],
   ['Comentários indeterminados',c.HttpInvokerCommentUnknown??0],
+  ['Comentários aderentes',c.HttpInvokerCommentAdherent??0,'good'],
+  ['Comentários não aplicáveis',c.HttpInvokerCommentNotApplicable??0],
   ['Identificador indeterminado',c.HttpInvokerIdentifierUnknown??0],
   ['Atributo fora da brick root',c.AttributeLocationsOutsideRoot,'danger'],
   ['Capitalização do atributo',c.AttributeNameMinor??0,'warn'],
@@ -347,14 +351,40 @@ function displayValue(d) {
   if(d.value==='') return el('em','muted','[UNDEFINED]');
   return el(d.invalidValue?'mark':'code','',d.visibleValue);
 }
+function usageSeverityLabel(value){return ({Critico:'Crítico',Indeterminado:'Indeterminado',DesvioLeve:'Desvio leve',Aderente:'Aderente',NaoAplicavel:'Não aplicável'})[value]||'Não informado';}
+function usageSeverityClass(value){return ({Critico:'danger',DesvioLeve:'warn',Aderente:'good'})[value]||'';}
+function buildCommentDetail(i){
+  const c=i.comment, classification=i.commentClassification;
+  if(!classification)return null;
+  const box=el('div','wide');
+  box.append(el('span','label','Comentário do HTTPInvoker'),pill(usageSeverityLabel(classification),usageSeverityClass(classification)));
+  if(!c){if(classification==='Indeterminado')box.append(el('p','note','Estrutura de armazenamento não comprovada; não é evidência de comentário ausente ou inválido.'));return box;}
+  if(c.evidenceState==='Unknown'){
+    box.append(el('p','note','Estrutura de armazenamento não comprovada; não é evidência de comentário ausente ou inválido.'));
+    return box;
+  }
+  if(c.guidance)box.append(el('p','note',c.guidance));
+  if(c.evidenceState==='Present'||c.evidenceState==='Missing'){
+    box.append(el('p','note','Blocos: '+count(c.blockCount)+' · válidos: '+count(c.validCount)+' · inválidos: '+count(c.invalidCount)+' · indeterminados: '+count(c.unknownCount)));
+    for(const b of c.blocks||[]){
+      box.append(el('p','note','Bloco '+b.index+' · '+usageSeverityLabel(b.classification)+' · '+b.reason));
+    }
+    if(c.evidenceState==='Present'&&typeof c.original==='string'){
+      const original=append(el('details','service'),el('summary','','Consultar comentário original'),el('pre','',c.original));
+      box.append(original);
+    }
+  }
+  return box;
+}
 function buildInvoker(i) {
   const critical=i.critical||i.directMock;
-  const row=el('article','invoker'+(critical?' critical':i.localCompliant?' local':''));
+  const overallCritical=critical||i.commentClassification==='Critico';
+  const row=el('article','invoker'+(overallCritical?' critical':i.localCompliant?' local':''));
   const minor=!critical&&(i.minorReasons||[]).length>0;
   const endpoint=i.directMock?'Mock direto crítico':i.localCompliant?'Endpoint local aderente':'—';
   const head=el('div','inv-head');
   head.append(detail('ID do HTTPInvoker',el('code','',i.id)),detail('Brick',el('code','',i.brick)),detail('Relação com o atributo',pill(yes(i.related))),detail('Endpoint local',i.directMock?issueTag(endpoint,'danger','Mock direto crítico',[...i.reasons,helpText('direto')].join('\n')):pill(endpoint,i.localCompliant?'good':'')));
-  row.append(append(el('div','section-head'),el('h3','','HTTPInvoker'),pill(critical?'Com erro crítico':minor?'Desvio leve':'Sem erro crítico',critical?'danger':minor?'warn':'')),head);
+  row.append(append(el('div','section-head'),el('h3','','HTTPInvoker'),pill(critical?'Configuração crítica':minor?'Configuração com desvio leve':i.configurationClassification==='Indeterminado'?'Configuração indeterminada':'Sem erro crítico de configuração',critical?'danger':minor?'warn':'')),head);
   const links=el('div','help-links');
   if(i.directMock) links.append(helpLink('direto','Corrigir mock direto'));
   else if(i.critical) links.append(helpLink('if','Revisar condição IF'));
@@ -368,7 +398,9 @@ function buildInvoker(i) {
   }
   if(minor) row.append(detail('Service',issueTag('Desvio leve na configuração','warn','Service · desvio leve',(i.minorReasons||[]).join('\n'))));
   if(i.identifierUnknown) row.append(detail('Identificador de mock',el('p','note','Indeterminado — configuração de mockIdentifier inválida.'),true));
-  if(i.commentClassification==='Indeterminado') row.append(detail('Comentário do HTTPInvoker',el('p','note','Indeterminado — estrutura de armazenamento não comprovada; não é evidência de comentário ausente ou inválido.'),true));
+  if(i.mockClassification) row.append(detail('Classificação geral de mock',pill(usageSeverityLabel(i.mockClassification),usageSeverityClass(i.mockClassification)),true));
+  const commentDetail=buildCommentDetail(i);
+  if(commentDetail)row.append(commentDetail);
   if(i.service==='') service.append(el('p','note','Service vazio.'));
   // Apenas o HTML produzido pelo helper existente, que codifica todos os dados
   // e insere exclusivamente a marcação de whitespace e rawValue vazio.
@@ -384,6 +416,7 @@ function buildDefinition(d, folderIndex, group) {
   const node=el('details','definition'); node.id='def-'+(++sequence);
   const badges=el('div','badges');
   if(d.attributeNameStatus==='DesvioLeve') badges.append(pill('Capitalização do atributo','warn'));
+  if((d.counts.HttpInvokerCommentCritical??0)>0)badges.append(pill(count(d.counts.HttpInvokerCommentCritical)+' comentários críticos','danger'));
   if(d.counts.HttpInvokerCriticalConfigurationErrors>0) badges.append(pill(count(d.counts.HttpInvokerCriticalConfigurationErrors)+' críticos','danger'));
   if(d.locationErrors.length>0) badges.append(pill('Fora da raiz','danger'));
   if(d.inputTypeStatus==='Critico') badges.append(pill('Input type crítico','danger'));
@@ -468,10 +501,14 @@ $('dir-total').textContent=count(data.folders.length)+' diretórios';
 if(data.folders.length===0) $('dirs').append(el('p','empty','Nenhum diretório analisado.'));
 function matchesInvoker(i,filter) {
   switch(filter) {
-    case 'critical':return i.critical||i.directMock;
-    case 'noncritical':return !i.critical&&!i.directMock;
+    case 'critical':return i.critical||i.directMock||i.commentClassification==='Critico';
+    case 'noncritical':return !i.critical&&!i.directMock&&i.commentClassification!=='Critico';
     case 'minor':return !i.critical&&!i.directMock&&(i.minorReasons||[]).length>0;
     case 'commentUnknown':return i.commentClassification==='Indeterminado';
+    case 'commentCritical':return i.commentClassification==='Critico';
+    case 'commentMinor':return i.commentClassification==='DesvioLeve';
+    case 'commentAdherent':return i.commentClassification==='Aderente';
+    case 'commentNotApplicable':return i.commentClassification==='NaoAplicavel';
     case 'identifierUnknown':return !!i.identifierUnknown;
     case 'local':return i.localCompliant;
     case 'direct':return i.directMock;
@@ -481,10 +518,10 @@ function matchesInvoker(i,filter) {
   }
 }
 function matchesUsageFinding(d,filter) {
-  const critical=d.inputTypeStatus==='Critico'||d.locationErrors.length>0||d.counts.HttpInvokerCriticalConfigurationErrors>0;
+  const critical=d.inputTypeStatus==='Critico'||d.locationErrors.length>0||d.counts.HttpInvokerCriticalConfigurationErrors>0||(d.counts.HttpInvokerCommentCritical??0)>0;
   switch(filter) {
     case 'critical': return critical;
-    case 'review': return critical||d.attributeNameStatus==='DesvioLeve'||(d.counts.HttpInvokerIdentifierUnknown??0)>0||(d.counts.HttpInvokerMinorConfigurationErrors??0)>0||(d.counts.HttpInvokerCommentUnknown??0)>0||d.inputTypeStatus==='Indeterminado'||d.invalidValue||d.whitespace||d.counts.HistoryWarnings>0||!!d.error;
+    case 'review': return critical||d.attributeNameStatus==='DesvioLeve'||(d.counts.HttpInvokerIdentifierUnknown??0)>0||(d.counts.HttpInvokerMinorConfigurationErrors??0)>0||(d.counts.HttpInvokerCommentUnknown??0)>0||(d.counts.HttpInvokerCommentMinor??0)>0||d.inputTypeStatus==='Indeterminado'||d.invalidValue||d.whitespace||d.counts.HistoryWarnings>0||!!d.error;
     case 'inputType': return d.inputTypeStatus==='Critico';
     case 'inputUnknown': return d.inputTypeStatus==='Indeterminado';
     default: return true;

@@ -100,28 +100,59 @@ function Get-BcJsonCandidateEnd {
 # Unknown source is NOT equivalent to a missing comment.
 function Get-BcMockCommentCheck {
     param([AllowNull()][AllowEmptyString()][string]$Text,[ValidateSet('Unknown','Missing','Present')][string]$EvidenceState='Unknown',[bool]$Applicable=$true)
-    $result=[ordered]@{classification='Indeterminado';original=$Text;blockCount=0;validCount=0;invalidCount=0;unknownCount=0;blocks=@();guidance='Estrutura de armazenamento do comentario nao comprovada.'}
-    if(-not $Applicable){$result.classification='NaoAplicavel';$result.guidance='';return $result}
-    if($EvidenceState -eq 'Unknown'){return $result}
+    $result=[ordered]@{classification='Indeterminado';evidenceState=$EvidenceState;original=$Text;blockCount=0;validCount=0;invalidCount=0;unknownCount=0;blocks=@();guidance='Estrutura de armazenamento do comentario nao comprovada.'}
+    if(-not $Applicable){$result.classification='NaoAplicavel';$result.evidenceState='NaoAplicavel';$result.original=$null;$result.guidance='';return $result}
+    if($EvidenceState -eq 'Unknown'){$result.original=$null;return $result}
     if($EvidenceState -eq 'Missing' -or [string]::IsNullOrWhiteSpace($Text)){
         $result.classification='DesvioLeve';$result.guidance='Comentario ausente ou vazio.';return $result
     }
+    # Fence boundaries separate independently marked blocks, not prose inside a fence.
+    # In a json/jsonc fence, a line beginning with a container is explicit JSON intent.
+    $regions=New-Object 'System.Collections.Generic.List[object]'
+    $fencePattern=[regex]::new('(?m)^[ \t]*(?<fence>`{3,}|~{3,})(?<info>[^\r\n]*)\r?(?:\n|\z)',[Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $regionStart=0; $openFence=''; $explicit=$false
+    foreach($fence in $fencePattern.Matches($Text)){
+        $delimiter=$fence.Groups['fence'].Value
+        $info=$fence.Groups['info'].Value.Trim()
+        if(-not $openFence){
+            $regions.Add(@{start=$regionStart;end=$fence.Index;explicit=$false})
+            $openFence=$delimiter; $explicit=$info -match '^(json|jsonc)(?:[ \t]|$)'
+            $regionStart=$fence.Index+$fence.Length
+        } elseif($delimiter[0] -eq $openFence[0] -and $delimiter.Length -ge $openFence.Length -and -not $info){
+            $regions.Add(@{start=$regionStart;end=$fence.Index;explicit=$explicit})
+            $openFence=''; $explicit=$false; $regionStart=$fence.Index+$fence.Length
+        }
+    }
+    $regions.Add(@{start=$regionStart;end=$Text.Length;explicit=$explicit})
     # Require structural signs of intended JSON. Arbitrary braces in prose are not automatically errors.
     # Explicit object keys, empty structures, comments inside objects and recognizable array values are candidates.
     $candidate=[regex]::new('\G(?:\{[ \t\r\n]*(?:"|\}|//|/\*|[A-Za-z_][A-Za-z0-9_]*[ \t]*:[ \t]*(?:"|[0-9]|\{|\[|true\b|false\b|null\b))|\[[ \t\r\n]*(?:"|\]|\{|\[|-?[0-9]|true\b|false\b|null\b|//|/\*))',[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
     $blocks=New-Object 'System.Collections.Generic.List[object]'
-    for($i=0;$i -lt $Text.Length;$i++){
-        if($Text[$i] -ne '{' -and $Text[$i] -ne '['){continue}
-        try{$m=$candidate.Match($Text,$i)}catch{$result.unknownCount++;break}
-        if(-not $m.Success -or $m.Index -ne $i){continue}
-        $end=Get-BcJsonCandidateEnd -Text $Text -Start $i
-        $raw=$Text.Substring($i,$end.end-$i)
-        $format=Get-BcJsonFormat $raw
-        if($format -eq 'JSON'){$result.validCount++;$status='Aderente';$reason='JSON valido.'}
-        elseif($format -eq 'JSONInvalido' -and -not $end.uncertain){$result.invalidCount++;$status='Critico';$reason='Erro de sintaxe JSON.'}
-        else{$result.unknownCount++;$status='Indeterminado';$reason='Limite estrutural ou expressao Skye nao comprovados.'}
-        $blocks.Add([ordered]@{index=$blocks.Count+1;offset=$i;length=$raw.Length;classification=$status;reason=$reason})
-        $i=$end.end-1
+    foreach($region in $regions){
+        if($region.end -le $region.start){continue}
+        $segment=$Text.Substring($region.start,$region.end-$region.start)
+        for($i=0;$i -lt $segment.Length;$i++){
+            if($segment[$i] -ne '{' -and $segment[$i] -ne '['){continue}
+            try{$m=$candidate.Match($segment,$i)}catch{
+                $result.unknownCount++
+                $blocks.Add([ordered]@{index=$blocks.Count+1;offset=$region.start+$i;length=$segment.Length-$i;classification='Indeterminado';reason='Limite de reconhecimento do candidato.'})
+                break
+            }
+            $markedIntent=$false
+            if($region.explicit){
+                $lineStart=if($i -gt 0){$segment.LastIndexOf([char]10,$i-1)+1}else{0}
+                $markedIntent=$segment.Substring($lineStart,$i-$lineStart) -cmatch '\A[ \t]*\z'
+            }
+            if((-not $m.Success -or $m.Index -ne $i) -and -not $markedIntent){continue}
+            $end=Get-BcJsonCandidateEnd -Text $segment -Start $i
+            $raw=$segment.Substring($i,$end.end-$i)
+            $format=Get-BcJsonFormat $raw
+            if($format -eq 'JSON'){$result.validCount++;$status='Aderente';$reason='JSON valido.'}
+            elseif($format -eq 'JSONInvalido' -and -not $end.uncertain){$result.invalidCount++;$status='Critico';$reason='Erro de sintaxe JSON.'}
+            else{$result.unknownCount++;$status='Indeterminado';$reason='Limite estrutural ou expressao Skye nao comprovados.'}
+            $blocks.Add([ordered]@{index=$blocks.Count+1;offset=$region.start+$i;length=$raw.Length;classification=$status;reason=$reason})
+            $i=$end.end-1
+        }
     }
     $result.blocks=$blocks.ToArray();$result.blockCount=$blocks.Count
     if($result.invalidCount -gt 0){$result.classification='Critico';$result.guidance='Ao menos um bloco JSON comprovadamente invalido.'}
