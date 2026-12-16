@@ -537,9 +537,9 @@ function Get-BcWorkbookContentSide($Map,$Field){
     }
     [pscustomobject]@{kind=$kind;known=$known;expression=$expression;type=$type;value=$value;hasCache=$hasCache;cache=$cache;cacheType=$cacheType;formula=$formula;literal=$literal}
 }
-# Reuse the one official exact-text engine for confirmed expression changes.
+# Reuse the one official exact-text engine for confirmed expression and literal value changes.
 # Work is bounded per row and per workbook; highlight failure never hides the expression.
-function Get-BcWorkbookFormulaInline([string]$A,[string]$B,[ref]$Budget,[Threading.CancellationToken]$Token){
+function Get-BcWorkbookContentInline([string]$A,[string]$B,[ref]$Budget,[Threading.CancellationToken]$Token){
     $unavailable=[pscustomobject]@{status='Limited';A=@();B=@()}
     $cost=([long]$A.Length+1)*([long]$B.Length+1)
     if($A.Length -gt 2048 -or $B.Length -gt 2048 -or $cost -gt 65536 -or $cost -gt $Budget.Value -or $A.IndexOfAny([char[]]@([char]13,[char]10)) -ge 0 -or $B.IndexOfAny([char[]]@([char]13,[char]10)) -ge 0){return $unavailable}
@@ -589,10 +589,14 @@ function Get-BcWorkbookContentProjection($Left,$Right,[int]$Limit,[Threading.Can
         if($rows.Count -ge $Limit){throw 'MaxPackageRows: content projection budget exceeded.'}
         $rawA=if($a.kind -ceq 'Formula'){if($property -ceq 'Value'){$a.cache}else{$a.expression}}elseif($a){$a.value}
         $rawB=if($b.kind -ceq 'Formula'){if($property -ceq 'Value'){$b.cache}else{$b.expression}}elseif($b){$b.value}
-        $inline=$null
-        if($a.kind -ceq 'Formula' -and $b.kind -ceq 'Formula' -and -not $unknown -and $a.expression -cne $b.expression){$inline=Get-BcWorkbookFormulaInline $a.expression $b.expression ([ref]$inlineBudget) $Token}
+        $inline=$null;$inlineKind=$null
+        if($a.kind -ceq 'Formula' -and $b.kind -ceq 'Formula' -and -not $unknown -and $a.expression -cne $b.expression){
+            $inlineKind='Formula';$inline=Get-BcWorkbookContentInline $a.expression $b.expression ([ref]$inlineBudget) $Token
+        }elseif($a.kind -ceq 'Value' -and $b.kind -ceq 'Value' -and -not [string]::IsNullOrEmpty([string]$a.value) -and -not [string]::IsNullOrEmpty([string]$b.value) -and -not [string]::Equals($a.value,$b.value,[StringComparison]::Ordinal)){
+            $inlineKind='Value';$inline=Get-BcWorkbookContentInline $a.value $b.value ([ref]$inlineBudget) $Token
+        }
         $condition=if($null -eq $a){'OnlyB'}elseif($null -eq $b){'OnlyA'}elseif($cats.Contains('Content') -or $cats.Contains('Cache')){'Different'}else{'Inconclusive'}
-        $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$property;contentLabel=$label;categories=$cats.ToArray();condition=$condition;A=$rawA;B=$rawB;formulaA=$a.formula;formulaB=$b.formula;literalA=$(if($b.kind -ceq 'Formula' -and $a.kind -ceq 'Value'){$a.literal});literalB=$(if($a.kind -ceq 'Formula' -and $b.kind -ceq 'Value'){$b.literal});contentTypeA=$a.type;contentTypeB=$b.type;inline=$inline})
+        $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$property;contentLabel=$label;categories=$cats.ToArray();condition=$condition;A=$rawA;B=$rawB;formulaA=$a.formula;formulaB=$b.formula;literalA=$(if($b.kind -ceq 'Formula' -and $a.kind -ceq 'Value'){$a.literal});literalB=$(if($a.kind -ceq 'Formula' -and $b.kind -ceq 'Value'){$b.literal});contentTypeA=$a.type;contentTypeB=$b.type;inlineKind=$inlineKind;inline=$inline})
     }
     return ,$rows.ToArray()
 }

@@ -711,18 +711,18 @@ function Format-BcWorkbookSide($Row,[string]$Side){
     $lines=@(('Fórmula: '+$expr),('Valor em cache (sem recálculo): '+$cache))
     if($ctx.kind -ceq 'BIFF8Tokens'){
         $lines+=('Tokens BIFF (hex): '+$ctx.expression)
-        if($ctx.groupAnchor){$lines+=('Âncora BIFF: '+$ctx.groupAnchor+' | Grupo: '+$ctx.formulaType+' | Intervalo: '+$ctx.range)}
-        if($ctx.groupStatus){$lines+=('Cobertura do grupo: '+$ctx.groupStatus)}
+        if(-not [string]::IsNullOrEmpty([string]$ctx.groupAnchor)){$lines+=('Âncora BIFF: '+$ctx.groupAnchor+' | Grupo: '+$ctx.formulaType+' | Intervalo: '+$ctx.range)}
+        if(-not [string]::IsNullOrEmpty([string]$ctx.groupStatus)){$lines+=('Cobertura do grupo: '+$ctx.groupStatus)}
     }
-    if($ctx.cacheKind){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
+    if(-not [string]::IsNullOrEmpty([string]$ctx.cacheKind)){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
     if($ctx.kind -cin @('OOXMLExpression','OOXMLArrayMember')){
         if($ctx.decodedExpression -and -not ($Row.contentLabel -and -not $ctx.expression)){$lines+=('Expressão derivada da âncora (não é o texto original): ='+$ctx.decodedExpression)}
-        if($ctx.formulaType){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
+        if(-not [string]::IsNullOrEmpty([string]$ctx.formulaType)){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
         if($null -ne $ctx.sharedIndex -and [string]$ctx.sharedIndex -cne ''){$lines+=('Grupo compartilhado (si): '+$ctx.sharedIndex)}
-        if($ctx.range){$lines+=('Intervalo declarado (ref): '+$ctx.range)}
-        if($ctx.groupAnchor){$lines+=('Âncora do grupo: '+$ctx.groupAnchor)}
-        if($ctx.groupStatus){
-            $groupLabel=switch -CaseSensitive ($ctx.groupStatus){
+        if(-not [string]::IsNullOrEmpty([string]$ctx.range)){$lines+=('Intervalo declarado (ref): '+$ctx.range)}
+        if(-not [string]::IsNullOrEmpty([string]$ctx.groupAnchor)){$lines+=('Âncora do grupo: '+$ctx.groupAnchor)}
+        if(-not [string]::IsNullOrEmpty([string]$ctx.groupStatus)){
+            $groupLabel=switch -CaseSensitive ([string]$ctx.groupStatus){
                 'ObservedAnchor' {'Âncora observada'}
                 'ObservedArrayAnchor' {'Âncora matricial observada'}
                 'ObservedArrayMember' {'Célula armazenada da matriz; sem fórmula própria'}
@@ -762,9 +762,15 @@ function Get-BcWorkbookCategoryChoices($Evidence,[string]$Sheet=''){
         [pscustomobject]@{Key=$choice.Key;Label=$choice.Label+' ('+$counts[$choice.Key]+')';Count=$counts[$choice.Key]}
     }
 }
-function Get-BcWorkbookFormulaDisplay($Row,[string]$Side,[string]$Display){
+function Get-BcWorkbookContentDisplay($Row,[string]$Side,[string]$Display){
     $segments=@();$details=$Display
-    if($Row.inline.status -ceq 'Complete'){
+    if($Row.inline.status -ceq 'Complete' -and $Row.inlineKind -ceq 'Value'){
+        $value=[string]$Row.$Side
+        if($value.Length){
+            $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $value.Length -Spans $Row.inline.$Side -Kind $(if($Side -ceq 'A'){'Remove'}else{'Add'}))
+            $details=if($Row.contentTypeA -cne $Row.contentTypeB){'Tipo lógico: '+$Row.('contentType'+$Side)}else{''}
+        }
+    }elseif($Row.inline.status -ceq 'Complete'){
         $expr=[string]$Row.$Side
         if($expr){
             $segments=@([pscustomobject]@{text='Fórmula: =';changed=$false;tone='Equal'})+@(Get-BcDisplaySegments -Original $expr -BodyLength $expr.Length -Spans $Row.inline.$Side -Kind $(if($Side -ceq 'A'){'Remove'}else{'Add'}))
@@ -774,12 +780,12 @@ function Get-BcWorkbookFormulaDisplay($Row,[string]$Side,[string]$Display){
             $details='Origem: '+$origin
             if($lineEnd -ge 0){$details+=$Display.Substring($lineEnd)}
         }
-    }elseif($Row.inline.status -ceq 'Limited'){$details+=[Environment]::NewLine+'Realce intralinha indisponível; expressão integral preservada.'}
+    }elseif($Row.inline.status -ceq 'Limited'){$details+=[Environment]::NewLine+$(if($Row.inlineKind -ceq 'Value'){'Realce intralinha indisponível; valor integral preservado.'}else{'Realce intralinha indisponível; expressão integral preservada.'})}
     [pscustomobject]@{segments=$segments;details=$details}
 }
 function ConvertTo-BcWorkbookDisplayRow($row){
     $a=Format-BcWorkbookSide $row A;$b=Format-BcWorkbookSide $row B
-    $fa=Get-BcWorkbookFormulaDisplay $row A $a;$fb=Get-BcWorkbookFormulaDisplay $row B $b
+    $fa=Get-BcWorkbookContentDisplay $row A $a;$fb=Get-BcWorkbookContentDisplay $row B $b
     [pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=$(if($row.contentLabel){$row.contentLabel}else{Get-BcWorkbookPropertyLabel $row.property});condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=$a;displayB=$b;formulaSegmentsA=$fa.segments;formulaSegmentsB=$fb.segments;displayDetailA=$fa.details;displayDetailB=$fb.details;categories=$row.categories}
 }
 function Get-BcWorkbookPage {

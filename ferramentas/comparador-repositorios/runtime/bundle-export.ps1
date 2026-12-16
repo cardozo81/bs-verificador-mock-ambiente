@@ -43,7 +43,7 @@ function Format-BcBundleWorkbookSide($Row,[string]$Side){
         $safe=ConvertTo-BcHtmlText $segment.text
         if($segment.changed){[void]$sb.Append('<mark>'+$safe+'</mark>')}else{[void]$sb.Append($safe)}
     }
-    [void]$sb.Append([Environment]::NewLine+$details)
+    if(-not [string]::IsNullOrEmpty([string]$details)){[void]$sb.Append([Environment]::NewLine+$details)}
     $sb.ToString()
 }
 function Format-BcBundleDiffText($Row){

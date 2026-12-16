@@ -329,6 +329,7 @@ try{
             $controls.WorkbookSheet.SelectedIndex=1;$controls.WorkbookQuery.Text='A1'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 1 -and $controls.WorkbookRows.Items[0].A -ceq '1' -and $controls.WorkbookRows.Items[0].B -ceq '2') 'Excel WPF cell filter and values'
+            Assert-True (@($controls.WorkbookRows.Items[0].formulaSegmentsA|Where-Object {$_.changed -and $_.text -ceq '1' -and $_.tone -ceq 'Remove'}).Count -eq 1 -and @($controls.WorkbookRows.Items[0].formulaSegmentsB|Where-Object {$_.changed -and $_.text -ceq '2' -and $_.tone -ceq 'Add'}).Count -eq 1) 'Excel WPF literal value has exact highlight on both sides'
             $controls.WorkbookCondition.SelectedValue='OnlyA'
             Assert-True ($controls.WorkbookRows.Items.Count -eq 0) 'Excel condition filter excludes Different'
             $controls.WorkbookCondition.SelectedValue='Different'
@@ -365,6 +366,8 @@ try{
                 Assert-True ($contentPages.Count -eq $raw.workbook.contentRows.Count -and $contentPages.Count -ge 2) 'Every projected cell has an export page at PageSize 1'
                 $contentHtml=(@(foreach($page in $contentPages){$reader=[IO.StreamReader]::new($page.Open());try{$reader.ReadToEnd()}finally{$reader.Dispose()}}) -join '')
                 Assert-True ($contentHtml.Contains('<mark>') -and $contentHtml.Contains([Net.WebUtility]::HtmlEncode('Origem: Expressão literal armazenada'))) 'Content export shows captured inline marks and expression origin'
+                $valuePageHtml=@(foreach($page in $contentPages){$reader=[IO.StreamReader]::new($page.Open());try{$pageHtml=$reader.ReadToEnd();if($pageHtml.Contains('<pre>A1</pre>')){$pageHtml}}finally{$reader.Dispose()}})
+                Assert-True ($valuePageHtml.Count -eq 1 -and $valuePageHtml[0].Contains('<pre><mark>1</mark></pre>') -and $valuePageHtml[0].Contains('<pre><mark>2</mark></pre>')) 'Excel HTML literal value marks match WPF'
                 $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.html').Open())
                 try{$indexHtml=$reader.ReadToEnd()}finally{$reader.Dispose()}
                 foreach($page in @($pages)+@($contentPages)){Assert-True ($indexHtml.Contains('href="'+$page.FullName+'"')) 'All workbook pages reachable'}

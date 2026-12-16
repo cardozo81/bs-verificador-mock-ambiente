@@ -313,6 +313,21 @@ try{
     foreach($map in @($textMapA,$textMapB)){Add-BcWorkbookField $map 'S' 'A1' 'Cell' 'present' 100;Add-BcWorkbookField $map 'S' 'A1' 'Value' 'same' 100}
     Add-BcWorkbookField $textMapA 'S' 'A1' 'Type' 's' 100;Add-BcWorkbookField $textMapB 'S' 'A1' 'Type' 'inlineStr' 100
     Assert-True ((Get-BcWorkbookContentProjection $textMapA $textMapB 100 $token).Count -eq 0) 'Text storage representation does not become a content change'
+    # Synthetic identifier: same prefix, only the final character changes.
+    $textMapA.Clear();$textMapB.Clear()
+    foreach($map in @($textMapA,$textMapB)){Add-BcWorkbookField $map 'S' 'A1' 'Cell' 'present' 100;Add-BcWorkbookField $map 'S' 'A1' 'Type' 's' 100}
+    Add-BcWorkbookField $textMapA 'S' 'A1' 'Value' 'SYN-0007' 100
+    Add-BcWorkbookField $textMapB 'S' 'A1' 'Value' 'SYN-0009' 100
+    $valueRows=Get-BcWorkbookContentProjection $textMapA $textMapB 100 $token
+    $valueRow=ConvertTo-BcWorkbookDisplayRow (ConvertFrom-Json (ConvertTo-Json $valueRows[0] -Depth 12))
+    Assert-True ($valueRows.Count -eq 1 -and $valueRows[0].inlineKind -ceq 'Value' -and $valueRows[0].inline.status -ceq 'Complete') 'Literal value change captures official inline evidence'
+    Assert-True (($valueRow.formulaSegmentsA.text -join '') -ceq 'SYN-0007' -and ($valueRow.formulaSegmentsB.text -join '') -ceq 'SYN-0009' -and @($valueRow.formulaSegmentsA|Where-Object {$_.changed -and $_.text -ceq '7' -and $_.tone -ceq 'Remove'}).Count -eq 1 -and @($valueRow.formulaSegmentsB|Where-Object {$_.changed -and $_.text -ceq '9' -and $_.tone -ceq 'Add'}).Count -eq 1 -and [string]::IsNullOrEmpty($valueRow.displayDetailA)) 'Exact literal value highlight survives JSON without formula prefix'
+    $emptyBudget=[long]0
+    $limited=Get-BcWorkbookContentInline 'SYN-0007' 'SYN-0009' ([ref]$emptyBudget) $token
+    Assert-True ($limited.status -ceq 'Limited') 'Value highlight uses same bounded engine'
+    $valueRows[0].inline=$limited
+    $limitedRow=ConvertTo-BcWorkbookDisplayRow $valueRows[0]
+    Assert-True ($limitedRow.displayDetailA.Contains('SYN-0007') -and $limitedRow.displayDetailA.Contains('valor integral preservado')) 'Budget limit preserves full value'
     $unsupported=$sharedA.Replace('$A$1+A2','SUM(Table1[Value])')
     $groupUnsupported=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $unsupported) -Limits $limits -CancellationToken $token
     Assert-True ((Get-BcWorkbookPage -Evidence $groupUnsupported -Category Content -Query 'D1' -ExactCell).total -eq 0 -and (Get-BcWorkbookPage -Evidence $groupUnsupported -Category Pending -Query 'D1' -ExactCell).total -eq 1) 'Unknown follower separated from confirmed content without silently dropping pending evidence'

@@ -1,5 +1,22 @@
 # Matriz de aceite — Issue #4
 
+## Situação vigente — reconciliação de aceite (Onda 22)
+
+**Situação vigente — Onda 22 (candidato):** Onda 21 certificada no SHA `a45c919e7c24f86fa77210cdb1ec9dada75a089a` (gate 49785020625). O operador aprovou o critério de comparação Excel em arquivos reais, com as duas alterações esperadas isoladas; o ajuste residual é o destaque intralinha dos valores literais. O candidato estende o mesmo ExactText oficial a valores A/B não vazios e divergentes, dentro do orçamento já usado para fórmulas; preserva valores completos, condição, hash, evidência técnica e distinção de cache. WPF e HTML consomem os mesmos spans capturados. Valores vazios/ausentes, múltiplas linhas e limites não geram marcação inferida. A apresentação omite atributos de grupos de fórmula quando não informados. Conferir o novo gate e a liberação explícita na Issue #4; homologar somente o ajuste dirigido e conferir a evidência exportada. Sem merge ou aceite definitivo automático.
+
+| Critérios originais | Situação atual | Reserva / ação |
+|---|---|---|
+| 1–3, 5–6, 8–9 | Implementados e certificados na cobertura declarada; demais testes práticos anteriores aprovados pelo operador | Não presumir snapshot atômico, cobertura ilimitada nem métricas não informadas |
+| 4, 7 | Excel: critério de conteúdo aprovado em XLSX real; Definitions e demais formatos aprovados no escopo homologado | Novo destaque de valor sujeito ao gate e verificação dirigida; variantes não interpretadas continuam com diagnóstico; XLS BIFF8 não equivale à reconstrução irrestrita |
+| 10–12 | Dependências externas não necessárias ao manifesto nativo atual; testes de recurso/runtime e isolamento existentes | Provisionamento automático/rollback de fornecedor externo condicionais; não criar dependência artificial nem declarar autenticação integral do bootstrap |
+| 13–14 | Interação e exportações anteriormente aprovadas; evidência sintética no gate 49785020625 | Conferir realce literal WPF/HTML do novo candidato |
+| 15–16 | Manual, critérios, arquitetura, portal e roteiro reconciliados nesta onda; Reference/Smoke anteriores registrados | Gate atual e revisão dirigida; métricas específicas do novo Excel no equipamento-alvo não fornecidas |
+| 17 | Pendente | Aceite definitivo e autorização expressa de integração/encerramento |
+
+P10 (segundo monitor) e P11 (persistência visual) seguem evolutivas postergadas. PDF/pixels e equivalência semântica irrestrita permanecem fora do escopo. Não reabrir testes aprovados sem regressão ou necessidade comprovada. As matrizes e checkpoints seguintes são históricos, não lista vigente de tarefas.
+
+## Histórico de certificação e critérios anteriores
+
 Esta matriz é instrumento de engenharia, não termo de homologação. Gate 49561259016 confirmado success nos três checks obrigatórios do HEAD 910355666c5022dc309afcb455852c89ae053a67. Interrupção abrupta e massa de 20 registros passaram no contrato de comparação binária; revisão independente detectou JPEG sintético inválido apesar do gate verde. Esta entrega corrige os bytes da fixture JPEG e amplia para 22 registros, com PDF/XLSX estruturados. Reference da CI 49557791533 completed/success, 12.300 arquivos revalidados em cada uma das seis combinações; resultado e metodologia reconciliados na arquitetura. Gate 49564959720 success nos três checks obrigatórios do HEAD 9466d2cecdc5c2ae80d41a78c6406e4aef4c1d1f; massa de 22 registros, rótulos WPF/HTML, Smoke e regressão offline Edge aprovados. A entrega de fechamento documental/visual nominal tem gate próprio. Não substituir evidências reais por fixtures.
 
 | Critério | Evidência / roteiro | Lacuna para aceite |
