@@ -364,7 +364,7 @@ try{
                 $contentPages=@($archive.Entries|Where-Object {$_.FullName -cmatch ('^workbook-content-'+$id+'-1-[0-9]+\.html$')})
                 Assert-True ($contentPages.Count -eq $raw.workbook.contentRows.Count -and $contentPages.Count -ge 2) 'Every projected cell has an export page at PageSize 1'
                 $contentHtml=(@(foreach($page in $contentPages){$reader=[IO.StreamReader]::new($page.Open());try{$reader.ReadToEnd()}finally{$reader.Dispose()}}) -join '')
-                Assert-True ($contentHtml.Contains('<mark>') -and $contentHtml.Contains('Origem: Expressão literal armazenada')) 'Content export shows captured inline marks and expression origin'
+                Assert-True ($contentHtml.Contains('<mark>') -and $contentHtml.Contains([Net.WebUtility]::HtmlEncode('Origem: Expressão literal armazenada'))) 'Content export shows captured inline marks and expression origin'
                 $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.html').Open())
                 try{$indexHtml=$reader.ReadToEnd()}finally{$reader.Dispose()}
                 foreach($page in @($pages)+@($contentPages)){Assert-True ($indexHtml.Contains('href="'+$page.FullName+'"')) 'All workbook pages reachable'}
