@@ -141,7 +141,7 @@ try{
         }finally{$zip.Dispose()}
         try{return ,$memory.ToArray()}finally{$memory.Dispose()}
     }
-    function New-StyledWorkbook([string]$color,[string]$value,[string]$width,[string]$address='A1'){
+    function New-StyledWorkbook([string]$color,[string]$value,[string]$width,[string]$address='A1',[string]$formulaCell=''){
         $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
         $rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
         $pkg='http://schemas.openxmlformats.org/package/2006/relationships'
@@ -157,6 +157,7 @@ try{
             'xl/comments1.xml'=('<comments xmlns="'+$ns+'"><authors><author>'+$value+'</author></authors><commentList><comment ref="A1" authorId="0"><text><t>'+$value+'</t></text></comment></commentList></comments>')
             'xl/threadedComments/threadedComment1.xml'=('<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments"><threadedComment ref="A1"><text>'+$value+'</text></threadedComment></ThreadedComments>')
         }
+        if($formulaCell){$entries['xl/worksheets/sheet1.xml']=[regex]::Replace($entries['xl/worksheets/sheet1.xml'],'<c r="C1">.*?</c>',$formulaCell)}
         return ,(New-TestZipBytes $entries)
     }
     $xa=New-StyledWorkbook 'FF000000' 'old' '12'
@@ -172,6 +173,36 @@ try{
     $formulaPreview=@((Get-BcWorkbookPage -Evidence $book -Query 'C1').rows|Where-Object {$_.property -ceq 'Formula'})[0]
     Assert-True ($formulaPreview.displayA.Contains('=1+12') -and $formulaPreview.displayB.Contains('=1+13') -and $formulaPreview.displayA.Contains('2') -and $formulaPreview.propertyLabel -ceq 'Fórmula (expressão)') 'Formula preview clearly separates expression and cache'
     Assert-True (@($book.rows|Where-Object {$_.property -ceq 'StyleIndex' -or $_.property -ceq 'AppliedXfXml'}).Count -eq 0) 'Unchanged XF/index must not be marked different'
+    # Independent formula/cache cases; literal replacement must not hide the unchanged value.
+    $baseCell='<c r="C1"><f>$A$1+A2</f><v>2</v></c>'
+    $fa=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $baseCell
+    $fb=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' '<c r="C1"><v>2</v></c>'
+    foreach($reverse in @($false,$true)){
+        $leftBook=if($reverse){,$fb}else{,$fa}
+        $rightBook=if($reverse){,$fa}else{,$fb}
+        $changed=Compare-BcCapturedWorkbook -Path 'formula.xlsx' -A $leftBook -B $rightBook -Limits $limits -CancellationToken $token
+        $row=@($changed.rows|Where-Object {$_.cell -ceq 'C1' -and $_.property -ceq 'Formula'})[0]
+        $literal=if($reverse){$row.literalA}else{$row.literalB}
+        $raw=if($reverse){$row.A}else{$row.B}
+        Assert-True ($changed.status -ceq 'ObservedWorkbookFields' -and $literal.hasValue -and $literal.value -ceq '2' -and $null -eq $raw -and $row.condition -ceq $(if($reverse){'OnlyB'}else{'OnlyA'})) 'Formula/literal transition keeps raw absence and observed literal value'
+        $side=if($reverse){'A'}else{'B'}
+        Assert-True ((Format-BcWorkbookSide $row $side).Contains('Valor literal: 2')) 'Formula/literal transition is explicit in shared presentation'
+        $roundtrip=ConvertFrom-Json (ConvertTo-Json $row -Depth 8)
+        Assert-True ((Format-BcWorkbookSide $roundtrip $side) -ceq (Format-BcWorkbookSide $row $side)) 'JSON roundtrip preserves formula/literal presentation'
+    }
+    foreach($case in @(
+        @{cell='<c r="C1"><f>$A$1+A2</f><v>3</v></c>';kind='n';cache='3';present=$true},
+        @{cell='<c r="C1" t="str"><f>$A$1+A2</f><v>text</v></c>';kind='str';cache='text';present=$true},
+        @{cell='<c r="C1" t="b"><f>$A$1+A2</f><v>1</v></c>';kind='b';cache='1';present=$true},
+        @{cell='<c r="C1" t="e"><f>$A$1+A2</f><v>#DIV/0!</v></c>';kind='e';cache='#DIV/0!';present=$true},
+        @{cell='<c r="C1" t="str"><f>$A$1+A2</f><v/></c>';kind='str';cache='';present=$true},
+        @{cell='<c r="C1"><f>$A$1+A2</f></c>';kind='n';cache=$null;present=$false}
+    )){
+        $other=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $case.cell
+        $changed=Compare-BcCapturedWorkbook -Path 'formula.xlsx' -A $fa -B $other -Limits $limits -CancellationToken $token
+        $row=@($changed.rows|Where-Object {$_.cell -ceq 'C1' -and $_.property -ceq 'Value'})[0]
+        Assert-True ($changed.status -ceq 'ObservedWorkbookFields' -and $row.formulaB.expression -ceq '$A$1+A2' -and $row.formulaB.cacheKind -ceq $case.kind -and $row.formulaB.hasCache -eq $case.present -and [object]::Equals($row.formulaB.cache,$case.cache)) 'Unchanged expression with changed cache type/value/presence'
+    }
     $invalid=New-StyledWorkbook 'FFFFFFFF' 'new' '13' 'XFE1'
     $bad=Compare-BcCapturedWorkbook -Path 'styled.xlsx' -A $xa -B $invalid -Limits $limits -CancellationToken $token
     Assert-True ($bad.status -ceq 'Inconclusive' -and $bad.rows.Count -eq 0) 'Out-of-grid XLSX address rejected'

@@ -144,3 +144,23 @@ Assert-Diff $ea $eb 8
 $eol=[CentralBC.Comparator.ExactText]::Compare($ea,$eb,100,1000)
 Assert-True ($eol.Rows.Count -eq 8 -and @($eol.Rows|Where-Object {$_.EolOnly}).Count -eq 8 -and $eol.InlineStatus -ceq 'Complete') 'Only EOL: CRLF/LF and missing final newline'
 for($i=0;$i -lt $eol.Rows.Count;$i+=2){Assert-True ($eol.Rows[$i].Kind -ceq 'Remove' -and $eol.Rows[$i+1].Kind -ceq 'Add' -and $eol.Rows[$i].AlignedLine -eq $eol.Rows[$i+1].LineB) 'EOL adjacent reciprocal pair'}
+
+# Mixed edits with repeated bodies, insertions, removals and all terminators.
+foreach($case in @(
+    @{a="same`r`nrepeat`r`nrepeat`r`nold`r`nend";b="same`nrepeat`ninsert`nrepeat`nnew`nend`n"},
+    @{a="same`rrepeat`rremove`ranchor`nlast";b="same`nrepeat`nanchor`nlast`r"},
+    @{a="a`r`na`r`nanchor`nold`n";b="a`na`nanchor`nnew`n"}
+)){
+    Assert-Diff $case.a $case.b (Get-EditCost $case.a $case.b)
+    $d=[CentralBC.Comparator.ExactText]::Compare($case.a,$case.b,100,1000)
+    for($i=0;$i -lt $d.Rows.Count;$i++){
+        $row=$d.Rows[$i]
+        if(-not $row.EolOnly -or $row.Kind -cne 'Remove'){continue}
+        $other=$d.Rows[$i+1]
+        $bodyA=$row.Text.TrimEnd([char[]]@([char]13,[char]10))
+        $bodyB=$other.Text.TrimEnd([char[]]@([char]13,[char]10))
+        Assert-True ($other.Kind -ceq 'Add' -and $other.EolOnly -and $row.AlignedLine -eq $other.LineB -and $other.AlignedLine -eq $row.LineA -and $bodyA -ceq $bodyB -and $row.Text -cne $other.Text) 'EOL pair must be reciprocal, adjacent and ordinally equal in body'
+        foreach($span in $row.ChangedSpans){Assert-True ($span.Start -ge $bodyA.Length) 'EOL A never highlights body'}
+        foreach($span in $other.ChangedSpans){Assert-True ($span.Start -ge $bodyB.Length) 'EOL B never highlights body'}
+    }
+}

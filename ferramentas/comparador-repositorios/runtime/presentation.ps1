@@ -609,7 +609,17 @@ function Get-BcWorkbookPropertyLabel([string]$Property){
 }
 function Format-BcWorkbookSide($Row,[string]$Side){
     $raw=$Row.$Side;$ctx=$Row.('formula'+$Side)
-    if($null -eq $ctx){if($null -eq $raw){return '[ausente]'};return [string]$raw}
+    if($null -eq $ctx){
+        $literal=$Row.('literal'+$Side)
+        if($null -ne $literal){
+            $value=if(-not $literal.hasValue){'[não armazenado]'}elseif([string]::IsNullOrEmpty($literal.value)){'[vazio]'}else{[string]$literal.value}
+            $lines=@('Fórmula: [ausente]',('Valor literal: '+$value))
+            if($literal.type){$lines+=('Tipo de célula: '+$literal.type)}
+            if($Row.property -cne 'Value'){$lines+=('Campo comparado: '+$(if($null -eq $raw){'[ausente]'}else{[string]$raw}))}
+            return ($lines -join [Environment]::NewLine)
+        }
+        if($null -eq $raw){return '[ausente]'};return [string]$raw
+    }
     $expr=if($ctx.kind -ceq 'BIFF8Tokens'){'Tokens BIFF (hex; expressão não reconstruída): '+$ctx.expression}
         elseif([string]::IsNullOrEmpty($ctx.expression)){'[sem expressão própria; ver atributos do grupo]'}
         else{'='+$ctx.expression}
@@ -627,7 +637,7 @@ function Get-BcWorkbookPage {
         if($Condition -and $row.condition -cne $Condition){continue}
         if($Query){
             $match=$false
-            foreach($field in @($row.cell,$row.property,$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache)){
+            foreach($field in @($row.cell,$row.property,$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache,$row.literalA.value,$row.literalB.value)){
                 if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
             }
             if(-not $match){continue}

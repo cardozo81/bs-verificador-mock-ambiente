@@ -24,3 +24,13 @@ Assert-True ([CentralBC.Comparator.IntegrityComparison]::Compare($null,$null) -c
 $nominal=Get-Content -LiteralPath (Join-Path $runtime 'Pairing.cs') -Raw
 Assert-True ($nominal -notmatch 'ReadOnlyFiles|FileStream|ExactText|TextComparison|IntegrityComparison|CompareFile') 'Nominal engine must be pure'
 Write-Host 'PASS independent module contracts'
+
+# Central launcher discovery is independent of the working directory.
+$repoRoot=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+Push-Location -LiteralPath ([IO.Path]::GetTempPath())
+try{
+    $catalog=@(& (Join-Path $repoRoot 'menu-ferramentas.ps1') -ListOnly)
+    Assert-True ($catalog.Count -ge 3 -and @($catalog|Where-Object {$_.Id -ceq 'portal'}).Count -eq 1 -and @($catalog|Where-Object {$_.Id -ceq 'comparador-repositorios'}).Count -eq 1 -and @($catalog|Where-Object {$_.Id -ceq 'verificador-mock'}).Count -eq 1) 'Central launcher discovers all current tools'
+    foreach($item in $catalog){Assert-True ([IO.File]::Exists($item.Path) -and [IO.Path]::IsPathRooted($item.Path)) 'Launcher path is absolute and exists'}
+}finally{Pop-Location}
+Write-Host 'PASS launcher descriptor discovery from external directory'

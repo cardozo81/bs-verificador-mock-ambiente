@@ -301,6 +301,16 @@ function Get-BcWorkbookFormulaContext($Map,$Field){
     if(-not $Map.TryGetValue(($prefix+'FormulaCacheKind'),[ref]$cacheKind)){[void]$Map.TryGetValue(($prefix+'Type'),[ref]$type)}
     [pscustomobject]@{kind=$kind;expression=$f.value;hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value})}
 }
+# Context only: preserve the compared field and its condition independently.
+function Get-BcWorkbookLiteralContext($Map,$Field){
+    $prefix=$Field.sheet+[char]0+$Field.cell+[char]0
+    $present=$null
+    if(-not $Map.TryGetValue(($prefix+'Cell'),[ref]$present)){return}
+    $value=$null;$type=$null
+    $hasValue=$Map.TryGetValue(($prefix+'Value'),[ref]$value)
+    [void]$Map.TryGetValue(($prefix+'Type'),[ref]$type)
+    [pscustomobject]@{hasValue=$hasValue;value=$(if($hasValue){$value.value});type=$(if($type){$type.value})}
+}
 function Compare-BcCapturedWorkbook {
     param([string]$Path,[byte[]]$A,[byte[]]$B,$Limits,[Threading.CancellationToken]$CancellationToken)
     $ErrorActionPreference='Stop'
@@ -331,7 +341,9 @@ function Compare-BcCapturedWorkbook {
             if($hasA -and $hasB -and [string]::Equals($aField.value,$bField.value,[StringComparison]::Ordinal)){continue}
             if($rows.Count -ge $Limits.MaxPackageRows){throw 'MaxPackageRows: workbook difference budget exceeded.'}
             $field=if($hasA){$aField}else{$bField}
-            $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$field.property;condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$(if($hasA){$aField.value});B=$(if($hasB){$bField.value});formulaA=(Get-BcWorkbookFormulaContext $left.fields $field);formulaB=(Get-BcWorkbookFormulaContext $right.fields $field)})
+            $fa=Get-BcWorkbookFormulaContext $left.fields $field
+            $fb=Get-BcWorkbookFormulaContext $right.fields $field
+            $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$field.property;condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$(if($hasA){$aField.value});B=$(if($hasB){$bField.value});formulaA=$fa;formulaB=$fb;literalA=$(if($fb -and -not $fa){Get-BcWorkbookLiteralContext $left.fields $field});literalB=$(if($fa -and -not $fb){Get-BcWorkbookLiteralContext $right.fields $field})})
         }
         $keys.Clear();$keys.UnionWith($left.parts.Keys);$keys.UnionWith($right.parts.Keys)
         foreach($key in $keys){
