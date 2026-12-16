@@ -179,6 +179,10 @@ try{
             $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
             $entry=$zip.CreateEntry('same.txt');$entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$day,0,0,0,[TimeSpan]::Zero)
             $data=$entry.Open();try{$data.WriteByte(65)}finally{$data.Dispose()}
+            for($i=0;$i -lt 100;$i++){
+                $extra=$zip.CreateEntry(('member-{0:D3}.txt' -f $i));$extra.LastWriteTime=[DateTimeOffset]::new(2024,1,$day,0,0,0,[TimeSpan]::Zero)
+                $data=$extra.Open();try{$data.WriteByte(65)}finally{$data.Dispose()}
+            }
             $entry=$zip.CreateEntry('Definition_Uuid.xml');$entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$day,0,0,0,[TimeSpan]::Zero)
             $xml=[Text.Encoding]::UTF8.GetBytes('<Product name="Fixture" modelType="api"><UUID>literal</UUID><TargetUUID>literal</TargetUUID><TargetUUID>external</TargetUUID></Product>')
             $data=$entry.Open();try{$data.Write($xml,0,$xml.Length)}finally{$data.Dispose()}
@@ -197,6 +201,17 @@ try{
             $controls.Files.SelectedItem=$row
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
             Assert-True ($controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
+            Assert-True ($controls.Members.Items.Count -eq 100 -and $viewerState.memberTotal -eq 102 -and $controls.MemberNext.IsEnabled) 'ZIP members bounded first page'
+            $controls.MemberQuery.Text='pending-no-match'
+            $controls.MemberNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.Members.Items.Count -eq 2 -and $viewerState.memberOffset -eq 100 -and -not $viewerState.memberQuery) 'ZIP next page preserves applied filter'
+            $controls.MemberApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.Members.Items.Count -eq 0) 'ZIP no stale members'
+            $controls.MemberQuery.Text='member-099'
+            $controls.MemberApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.Members.Items.Count -eq 1 -and $controls.Members.Items[0].path -ceq 'member-099.txt') 'ZIP path query'
+            $controls.MemberCondition.SelectedValue='ExceptEqual'
+            Assert-True ($controls.Members.Items.Count -eq 0) 'ZIP combined condition filter'
             $controls.UuidSide.SelectedValue='B';$controls.UuidResolution.SelectedValue='Missing';$controls.UuidQuery.Text='external'
             $controls.UuidApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.UuidRows.Items.Count -eq 1 -and $controls.UuidRows.Items[0].side -ceq 'B' -and $controls.UuidRows.Items[0].value -ceq 'external') 'UUID filter event uses captured literal evidence'
@@ -260,9 +275,13 @@ try{
                 $verified=Test-BcComparisonBundleStream $stream $excelSession.id
                 Assert-True ($verified.records -eq 1) 'Filtered workbook export integrity'
                 $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read,$true)
-                $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.html').Open())
-                try{$html=$reader.ReadToEnd()}finally{$reader.Dispose()}
+                $pages=@($archive.Entries|Where-Object {$_.FullName -cmatch ('^workbook-'+$id+'-1-[0-9]+\.html$')})
+                Assert-True ($pages.Count -eq $raw.workbook.rows.Count -and $pages.Count -gt 1) 'Every workbook difference has its own page at PageSize 1'
+                $html=(@(foreach($page in $pages){$reader=[IO.StreamReader]::new($page.Open());try{$reader.ReadToEnd()}finally{$reader.Dispose()}}) -join '')
                 Assert-True ($html.Contains([Net.WebUtility]::HtmlEncode($expectedA)) -and $html.Contains([Net.WebUtility]::HtmlEncode($expectedB))) 'Exported HTML uses exactly WPF formula presentation'
+                $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.html').Open())
+                try{$indexHtml=$reader.ReadToEnd()}finally{$reader.Dispose()}
+                foreach($page in $pages){Assert-True ($indexHtml.Contains('href="'+$page.FullName+'"')) 'All workbook pages reachable'}
                 $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.json').Open())
                 try{$json=ConvertFrom-Json ($reader.ReadToEnd())}finally{$reader.Dispose()}
                 $exported=@($json.workbook.rows|Where-Object {$_.cell -ceq 'B1' -and $_.property -ceq 'Formula'})[0]

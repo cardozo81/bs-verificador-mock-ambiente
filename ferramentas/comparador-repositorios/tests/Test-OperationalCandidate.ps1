@@ -146,7 +146,7 @@ try{
         $page=Get-BcPresentationPage $ns @filter
         $nv=Get-BcPresentationDetail $ns $page.rows[0].Id
         Assert-True ($page.total -eq 1 -and $nv.diffSections[0].label -ceq 'inner.zip > inside.skye') 'Nested official presentation path'
-        $exportNested=Export-BcComparisonBundle $ns $nd -Filter $filter
+        $exportNested=Export-BcComparisonBundle $ns $nd -Filter $filter -PageSize 1
         $file=[IO.File]::OpenRead($exportNested.path)
         $verifiedNested=Test-BcComparisonBundleStream $file $ns.id
         Assert-True ($verifiedNested.status -ceq 'VerifiedExperimental') 'Nested filtered bundle manifest verification'
@@ -162,6 +162,11 @@ try{
             $html=Read-ExportEntry ('pair-'+$id+'.html')
             $json=Read-ExportEntry ('pair-'+$id+'.json')|ConvertFrom-Json
             Assert-True ($manifest.records -eq 1 -and $manifest.recordIds[0] -eq $id -and $html.Contains('inner.zip &gt; inside.skye') -and $json.package.entries[0].nestedPackage.entries[0].path -ceq 'inside.skye') 'Filtered HTML/JSON hierarchy and original record ID'
+            $memberOne='members-'+$id+'-1.html';$memberTwo='members-'+$id+'-2.html'
+            Assert-True ($html.Contains('href="'+$memberOne+'"') -and $html.Contains('href="'+$memberTwo+'"') -and $null -eq $archive.GetEntry('members-'+$id+'-3.html')) 'All member pages linked with exact page boundaries'
+            $memberHtml=Read-ExportEntry $memberTwo
+            Assert-True ($memberHtml.Contains('inner.zip &gt; inside.skye') -and $memberHtml.Contains($json.package.entries[0].nestedPackage.entries[0].sha256A)) 'Nested member page includes captured path and SHA'
+            Assert-True (@($manifest.components|Where-Object {$_.path -ceq $memberTwo}).Count -eq 1) 'Member page covered by verified manifest'
         }finally{$archive.Dispose();$file.Dispose();$file=$null}
         $txt=Export-BcChangedFileList -Session $ns -Directory $nd -Filter $filter
         Assert-True ($txt.records -eq 1 -and [IO.File]::ReadAllText($txt.path).Trim() -ceq 'outer.zip') 'Filtered TXT contains top-level relative path only'

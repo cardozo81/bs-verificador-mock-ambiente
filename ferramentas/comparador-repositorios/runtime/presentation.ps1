@@ -230,6 +230,26 @@ function Get-BcPackageDisplayEntries($Package,[string]$Prefix=''){
         if($null -ne $entry.nestedPackage){Get-BcPackageDisplayEntries $entry.nestedPackage $display.path}
     }
 }
+# A bounded page from the already captured, flattened member inventory.
+function Get-BcPackageMemberPage {
+    param([AllowEmptyCollection()][object[]]$Entries=@(),[string]$Query,
+        [ValidateSet('','Equal','Different','OnlyA','OnlyB','ExceptEqual')][string]$Condition='',
+        [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+    $rows=[Collections.Generic.List[object]]::new();$total=0
+    if(-not $Query -and -not $Condition){
+        $total=$Entries.Count
+        for($i=$Offset;$i -lt [Math]::Min($total,$Offset+$Limit);$i++){$rows.Add($Entries[$i])}
+    }else{
+        foreach($entry in $Entries){
+            if($Condition -ceq 'ExceptEqual'){if($entry.condition -ceq 'Equal'){continue}}
+            elseif($Condition -and $entry.condition -cne $Condition){continue}
+            if($Query -and ([string]$entry.path).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -lt 0){continue}
+            if($total -ge $Offset -and $rows.Count -lt $Limit){$rows.Add($entry)}
+            $total++
+        }
+    }
+    [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
+}
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
     Assert-BcReadablePresentationSession $Session
@@ -703,9 +723,23 @@ function Format-BcWorkbookSide($Row,[string]$Side){
     if($Row.property -cnotin @('Formula','FormulaTokensHex','Value')){$lines+=('Campo comparado: '+$(if($null -eq $raw){'[ausente]'}else{[string]$raw}))}
     return ($lines -join [Environment]::NewLine)
 }
+function ConvertTo-BcWorkbookDisplayRow($row){
+    [pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=(Get-BcWorkbookPropertyLabel $row.property);condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=(Format-BcWorkbookSide $row A);displayB=(Format-BcWorkbookSide $row B)}
+}
 function Get-BcWorkbookPage {
     param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[ValidateSet('','Different','OnlyA','OnlyB')][string]$Condition='')
     $rows=New-Object 'System.Collections.Generic.List[object]';$total=0
+    # The official workbook rows are dense. Unfiltered export can index a page
+    # directly rather than scan the entire workbook again for every HTML page.
+    if(-not $Sheet -and -not $Query -and -not $Condition){
+        $source=$Evidence.rows
+        if($null -eq $source){$source=@()}
+        $total=$source.Count
+        for($i=$Offset;$i -lt [Math]::Min($total,$Offset+$Limit);$i++){
+            $rows.Add((ConvertTo-BcWorkbookDisplayRow $source[$i]))
+        }
+        return [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
+    }
     foreach($row in @($Evidence.rows|Where-Object {$null -ne $_})){
         if($Sheet -and $row.sheet -cne $Sheet){continue}
         if($Condition -and $row.condition -cne $Condition){continue}
@@ -717,7 +751,7 @@ function Get-BcWorkbookPage {
             if(-not $match){continue}
         }
         if($total -ge $Offset -and $rows.Count -lt $Limit){
-            $rows.Add([pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=(Get-BcWorkbookPropertyLabel $row.property);condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=(Format-BcWorkbookSide $row A);displayB=(Format-BcWorkbookSide $row B)})
+            $rows.Add((ConvertTo-BcWorkbookDisplayRow $row))
         }
         $total++
     }

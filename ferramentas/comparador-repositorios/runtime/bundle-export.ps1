@@ -173,28 +173,52 @@ function Export-BcComparisonBundleToStream {
                     }
                     [void]$body.Append('</ul>')
                 }
+                $bookNumber=0
                 foreach($book in @(Get-BcWorkbookSections $record)){
-                    [void]$body.Append('<h2>Planilhas - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>'+(ConvertTo-BcHtmlText ($book.evidence.status+' - '+$book.evidence.diagnostic))+'</p><table><thead><tr><th>Planilha</th><th>Célula / parte</th><th>Propriedade</th><th>A</th><th>B</th><th>Condição</th></tr></thead><tbody>')
-                    $bookPage=Get-BcWorkbookPage -Evidence $book.evidence -Limit 500
-                    foreach($wr in $bookPage.rows){
+                    $bookNumber++
+                    $bookTotal=@($book.evidence.rows|Where-Object {$null -ne $_}).Count
+                    [void]$body.Append('<h2>Planilhas - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>'+(ConvertTo-BcHtmlText ($book.evidence.status+' - '+$book.evidence.diagnostic))+' | '+$bookTotal+' diferenças</p><ul>')
+                    for($bookOffset=0;$bookOffset -lt $bookTotal;$bookOffset+=$PageSize){
                         $CancellationToken.ThrowIfCancellationRequested()
-                        [void]$body.Append('<tr>')
-                        foreach($field in @($wr.sheet,$wr.cell,$wr.propertyLabel,$wr.displayA,$wr.displayB,$wr.conditionLabel)){[void]$body.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
-                        [void]$body.Append('</tr>')
+                        $bookPage=Get-BcWorkbookPage -Evidence $book.evidence -Offset $bookOffset -Limit $PageSize
+                        $number=[int]($bookOffset/$PageSize)+1
+                        $name='workbook-'+$id+'-'+$bookNumber+'-'+$number+'.html'
+                        [void]$body.Append('<li><a href="'+$name+'">Diferenças '+($bookOffset+1)+'–'+($bookOffset+$bookPage.rows.Count)+'</a></li>')
+                        $part=[Text.StringBuilder]::new()
+                        [void]$part.Append('<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav><table><thead><tr><th>Planilha</th><th>Célula / parte</th><th>Propriedade</th><th>A</th><th>B</th><th>Condição</th></tr></thead><tbody>')
+                        foreach($wr in $bookPage.rows){
+                            $CancellationToken.ThrowIfCancellationRequested()
+                            [void]$part.Append('<tr>')
+                            foreach($field in @($wr.sheet,$wr.cell,$wr.propertyLabel,$wr.displayA,$wr.displayB,$wr.conditionLabel)){[void]$part.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
+                            [void]$part.Append('</tr>')
+                        }
+                        [void]$part.Append('</tbody></table>')
+                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($book.label+' · Planilhas '+$number) ($part.ToString()))
                     }
-                    [void]$body.Append('</tbody></table><p>Prévia de até 500 diferenças; evidência integral no JSON do arquivo.</p>')
+                    [void]$body.Append('</ul>')
                 }
                 [void]$body.Append('<h2>Resumo da evidência</h2><pre>'+(ConvertTo-BcHtmlText $view.overview.summary)+'</pre>')
                 if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure -or $null -ne $record.package.definitionA.inventory -or $null -ne $record.package.definitionB.inventory){
                     [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')
                 }
                 if($view.overview.entries.Count -gt 0){
-                    [void]$body.Append('<details><summary>Entradas ZIP e históricos</summary><table><thead><tr><th>Entrada / papel</th><th>Condição</th><th>Histórico A / B</th><th>ZIP interno / cobertura</th><th>CRC-32 A / B</th></tr></thead><tbody>')
-                    foreach($entry in @($view.overview.entries|Select-Object -First 100)){
+                    [void]$body.Append('<h2>Entradas ZIP e históricos</h2><p>'+ $view.overview.entries.Count +' entradas observadas; todos os campos capturados no JSON integral.</p><ul>')
+                    for($memberOffset=0;$memberOffset -lt $view.overview.entries.Count;$memberOffset+=$PageSize){
                         $CancellationToken.ThrowIfCancellationRequested()
-                        [void]$body.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+(Get-BcPresentationLabel $entry.role)))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $entry.condition))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td><td>'+(ConvertTo-BcHtmlText $(if($entry.nestedPackage){(Get-BcPresentationLabel $entry.nestedPackage.packageCondition)+' | '+(Get-BcPresentationLabel $entry.nestedPackage.status)+' | '+$entry.nestedPackage.diagnostic}))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.crc32A+' / '+$entry.crc32B))+'</td></tr>')
+                        $memberPage=Get-BcPackageMemberPage -Entries $view.overview.entries -Offset $memberOffset -Limit $PageSize
+                        $number=[int]($memberOffset/$PageSize)+1
+                        $name='members-'+$id+'-'+$number+'.html'
+                        [void]$body.Append('<li><a href="'+$name+'">Entradas '+($memberOffset+1)+'–'+($memberOffset+$memberPage.rows.Count)+'</a></li>')
+                        $part=[Text.StringBuilder]::new()
+                        [void]$part.Append('<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav><table><thead><tr><th>Entrada / papel</th><th>Condição</th><th>Bytes e SHA-256 A/B</th><th>Histórico A/B</th><th>ZIP interno / cobertura</th><th>CRC-32 A/B</th></tr></thead><tbody>')
+                        foreach($entry in $memberPage.rows){
+                            $CancellationToken.ThrowIfCancellationRequested()
+                            [void]$part.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+(Get-BcPresentationLabel $entry.role)))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $entry.condition))+'</td><td><pre>'+(ConvertTo-BcHtmlText ('A: '+$entry.sizeA+' | '+$entry.sha256A+[Environment]::NewLine+'B: '+$entry.sizeB+' | '+$entry.sha256B))+'</pre></td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td><td>'+(ConvertTo-BcHtmlText $(if($entry.nestedPackage){(Get-BcPresentationLabel $entry.nestedPackage.packageCondition)+' | '+(Get-BcPresentationLabel $entry.nestedPackage.status)+' | '+$entry.nestedPackage.diagnostic}))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.crc32A+' / '+$entry.crc32B))+'</td></tr>')
+                        }
+                        [void]$part.Append('</tbody></table>')
+                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($row.Path+' · Entradas ZIP '+$number) ($part.ToString()))
                     }
-                    [void]$body.Append('</tbody></table><p>Resumo de até 100 entradas. Todos os membros e campos de histórico capturados estão no JSON integral.</p></details>')
+                    [void]$body.Append('</ul>')
                 }
                 [void]$body.Append('<p>A ausência de diff textual não implica igualdade. Consulte o JSON integral para todos os campos capturados.</p>')
                 Add-BcBundleEntry $archive $state ('pair-'+$id+'.html') (New-BcBundleHtml $row.Path ($body.ToString()))
@@ -247,7 +271,7 @@ function Test-BcComparisonBundleStream {
         $total=[long]0
         foreach($entry in $archive.Entries){
             $CancellationToken.ThrowIfCancellationRequested()
-            if($entry.FullName -cnotmatch '^(index\.html|inventory\.csv|manifest\.json|list-[1-9][0-9]*\.html|pair-[1-9][0-9]*\.(html|json)|diff-[1-9][0-9]*-[0-9]+-[1-9][0-9]*\.html)$' -or $index.ContainsKey($entry.FullName)){throw 'Invalid bundle member identity.'}
+            if($entry.FullName -cnotmatch '^(index\.html|inventory\.csv|manifest\.json|list-[1-9][0-9]*\.html|pair-[1-9][0-9]*\.(html|json)|diff-[1-9][0-9]*-[0-9]+-[1-9][0-9]*\.html|workbook-[1-9][0-9]*-[1-9][0-9]*-[1-9][0-9]*\.html|members-[1-9][0-9]*-[1-9][0-9]*\.html)$' -or $index.ContainsKey($entry.FullName)){throw 'Invalid bundle member identity.'}
             if($entry.Length -gt $MaxUncompressedBytes-$total){throw 'Bundle expansion limit exceeded.'}
             $total+=$entry.Length;$index.Add($entry.FullName,$entry)
         }
@@ -292,7 +316,7 @@ function Test-BcComparisonBundleStream {
             if(-not $index.ContainsKey('pair-'+$id+'.json') -or -not $index.ContainsKey('pair-'+$id+'.html')){throw 'Missing required record evidence.'}
         }
         foreach($name in $index.Keys){
-            if($name -cmatch '^(pair|diff)-([1-9][0-9]*)[.-]' -and -not $ids.Contains([long]$Matches[2])){throw 'Unexpected record evidence.'}
+            if($name -cmatch '^(pair|diff|workbook|members)-([1-9][0-9]*)[.-]' -and -not $ids.Contains([long]$Matches[2])){throw 'Unexpected record evidence.'}
         }
         $seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $buffer=New-Object byte[] 65536
