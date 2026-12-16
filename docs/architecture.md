@@ -56,3 +56,10 @@ A revisão de layout aplica o mesmo padrão visual às duas consultas do relató
 
 
 A associação estrutural de comentários é genérica: o elemento XML de origem possui filho direto UUID, relacionado ao atributo Uuid de Comments/Comment em Editor/Comments.xml; o texto vem de Content. Não depende do nome, modelType, tipo de Definition ou tipo de atributo. O índice é criado uma vez por ZIP aberto, com leitura segura de até 32 MiB descomprimidos e DTD proibida. UUID duplicado, ausente ou inválido, registro duplicado, arquivo ausente/ilegível/ambíguo ou esquema não comprovado não permitem presumir ausência; somente índice completo e UUID único sem registro correspondente caracterizam comentário ausente. Conteúdo presente vazio é distinguido de ausência. A validação JSON de mock é independente da associação; comentário comprovado pode ser exibido mesmo quando a regra não se aplica, inclusive no atributo de controle. Os dois atalhos Comentários críticos usam a mesma aparência dos demais botões de filtro; a severidade permanece nas tags de resultado.
+
+
+### Homologação do redesign de auditoria de mocks
+
+Durante a homologação do redesign, cada execução de auditoria produz dois HTMLs autossuficientes na mesma pasta de relatórios: `relatorio-mock-<AMBIENTE>-<DATA>.html` (layout atual) e `auditoria-mocks-redesign-<AMBIENTE>-<DATA>.html` (novo layout). Ambos derivam do mesmo resultado, sem nova execução dos motores. Somente o redesign abre automaticamente; `-NoOpen` impede a abertura dos dois. Os arquivos são gravados sem sobrescrever relatórios existentes. O layout anterior permanece disponível até homologação explícita.
+
+O template `apresentacao/relatorio.redesign.template.html` é derivado do layout aprovado e não contém dados reais. `New-HtmlReport -Redesign` seleciona o template alternativo, preservando o contrato e o renderizador original. A interface mantém os grupos e termos da proposta, os indicadores clicáveis, filtros principais e complementares, tabelas expansíveis e painel modal lateral de inspeção. Nenhum motor é alterado.
