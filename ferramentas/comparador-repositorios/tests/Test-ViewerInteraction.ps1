@@ -224,7 +224,9 @@ try{
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $row=@($controls.Files.Items|Where-Object {$_.Path -ceq 'packaging.zip'})[0]
             Assert-True ($row.SizeA -eq $row.SizeB -and $row.Category -ceq 'Different' -and $row.PackageCondition -ceq 'PackagingOnly') 'Binary difference and packaging distinction'
+            Assert-True ($row.DefinitionReview -ceq 'NoReviewTrigger' -and $row.DefinitionReviewLabel -ceq 'Sem prioridade de revisão' -and @($controls.Files.Columns|Where-Object {$_.Header -ceq 'Revisão da Definition'}).Count -eq 1) 'Review classification travels through session index to the viewer'
             $controls.Files.SelectedItem=$row
+            Assert-True ($controls.Overview.Text.Contains('Revisão da Definition: Sem prioridade de revisão')) 'Review detail visible'
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
             Assert-True ($controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
             Assert-True ($controls.Members.Items.Count -eq 100 -and $viewerState.memberTotal -eq 102 -and $controls.MemberNext.IsEnabled) 'ZIP members bounded first page'

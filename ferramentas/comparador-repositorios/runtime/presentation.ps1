@@ -13,6 +13,11 @@ function Get-BcPresentationLabel {
         'NotEstablished' {'Não estabelecido'}
         'GenericZip' {'ZIP genérico (sem Definition reconhecida)'}
         'DefinitionZip' {'ZIP de Definition'}
+        'ReviewHigh' {'Revisão altamente necessária'}
+        'ReviewIdeal' {'Revisão ideal'}
+        'ReviewPoint' {'Revisão pontual'}
+        'ReviewUndetermined' {'Revisão indeterminada'}
+        'NoReviewTrigger' {'Sem prioridade de revisão'}
         'DefinitionCandidate' {'Possível Definition não interpretada'}
         'BinaryOnly' {'Somente evidência binária interna'}
         'PresenceOnly' {'Somente presença/ausência interna'}
@@ -344,6 +349,14 @@ function Get-BcEvidenceOverview {
         $package=$Detail.package
         $lines.Add('ZIP: '+(Get-BcPresentationLabel $package.packageCondition)+' | '+$package.status)
         $lines.Add('Cobertura dos membros: '+$package.memberCoverage)
+        if($package.definitionReview){
+            $lines.Add('Revisão da Definition: '+(Get-BcPresentationLabel $package.definitionReview.priority))
+            foreach($trigger in @($package.definitionReview.triggers|Where-Object {$null -ne $_})){
+                $lines.Add('Gatilho: '+$trigger.path+' | '+(Get-BcPresentationLabel $trigger.condition))
+            }
+            if($package.definitionReview.diagnostic){$lines.Add([string]$package.definitionReview.diagnostic)}
+            $lines.Add('Consulte a aba ZIP para todos os membros divergentes, inclusive os que não definem a prioridade.')
+        }
         if($package.packageKindA){$lines.Add('Estrutura ZIP A/B: '+(Get-BcPresentationLabel $package.packageKindA)+' / '+(Get-BcPresentationLabel $package.packageKindB));$lines.Add('Cobertura do diff interno: '+(Get-BcPresentationLabel $package.diffCoverage))}
         if($package.packageCondition -ceq 'PackagingOnly' -and $package.status -ceq 'ObservedInternalBytes'){
             $lines.Add((Get-BcNoTextDiffMessage $Detail))

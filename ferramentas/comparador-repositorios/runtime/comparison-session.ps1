@@ -64,7 +64,7 @@ function New-BcComparisonSession {
                     $state.serializationMs+=$observationEvent.serializationMs
                     $mark=$clock.Elapsed.TotalMilliseconds
                     $state.currentPhase='StoreAppend'
-                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition)
+                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview)
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     $state.count++;$state.currentPhase='Observation';$state.currentPath=$null
                     if($observationEvent.condition -ceq 'PairedFile'){

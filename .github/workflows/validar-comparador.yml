@@ -1,7 +1,7 @@
 name: Validar Comparador de Repositorios
 on:
   push:
-    branches: [main, feat/comparador-repositorios, feat/identidade-central-bc]
+    branches: [main, feat/comparador-repositorios, feat/identidade-central-bc, feat/revisao-definitions-zip]
   workflow_dispatch:
     inputs:
       reference_benchmark:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   precision:
-    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/identidade-central-bc')
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/identidade-central-bc' || github.ref_name == 'feat/revisao-definitions-zip')
     runs-on: windows-latest
     strategy:
       fail-fast: false

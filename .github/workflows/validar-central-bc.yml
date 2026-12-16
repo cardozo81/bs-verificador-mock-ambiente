@@ -1,7 +1,7 @@
 name: Validar Central BC
 on:
   push:
-    branches: [main, estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock, estudo/interpretacao-estrutural-definitions, estudo/padronizacao-apresentacao-documentacao, feat/identidade-central-bc]
+    branches: [main, estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock, estudo/interpretacao-estrutural-definitions, estudo/padronizacao-apresentacao-documentacao, feat/identidade-central-bc, feat/revisao-definitions-zip]
   workflow_dispatch:
 permissions:
   contents: read

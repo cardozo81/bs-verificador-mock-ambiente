@@ -87,6 +87,35 @@ function Get-BcComparisonDefinition {
     }
     [pscustomobject]@{status='Recognized';metadata=$read.definition;document=$read.document;entry=$read.package.definitionEntry;diagnostic=($read.diagnostics.warnings -join '; ')}
 }
+# Classify only verified root-level member evidence. No additional reads or parsing.
+function Get-BcDefinitionReview($Package){
+    if($Package.memberCoverage -cne 'VerifiedAllMembers'){return $null}
+    if($Package.packageKindA -ceq 'GenericZip' -and $Package.packageKindB -ceq 'GenericZip'){return $null}
+    if($Package.packageKindA -cne 'DefinitionZip' -or $Package.packageKindB -cne 'DefinitionZip'){
+        return [pscustomobject]@{priority='ReviewUndetermined';triggers=@();diagnostic='Reconhecimento de Definition não confirmado nos dois lados.'}
+    }
+    $mainA=$Package.definitionA.entry;$mainB=$Package.definitionB.entry
+    if(-not [string]::Equals($mainA,$mainB,[StringComparison]::Ordinal)){
+        return [pscustomobject]@{priority='ReviewUndetermined';triggers=@();diagnostic='XMLs principais com caminhos distintos; não há pareamento nominal.'}
+    }
+    $main=@($Package.entries|Where-Object {$_.path -ceq $mainA})
+    if($main.Count -ne 1 -or $main[0].condition -cnotin @('Equal','Different')){
+        return [pscustomobject]@{priority='ReviewUndetermined';triggers=@();diagnostic='Evidência comparável do XML principal indisponível.'}
+    }
+    $priority='NoReviewTrigger'
+    $triggers=@(foreach($entry in $Package.entries){
+        if($entry.condition -cnotin @('Different','OnlyA','OnlyB')){continue}
+        $rank=if($entry.path -ceq $mainA){3}
+            elseif($entry.path -ceq 'Editor/History.log'){2}
+            elseif($entry.path -match '^Editor/Comment(?:\.(?:txt|xml|log))?$'){1}
+            else{0}
+        if($rank -gt 0){[pscustomobject]@{path=$entry.path;condition=$entry.condition;rank=$rank}}
+    })
+    if(@($triggers|Where-Object {$_.rank -eq 3}).Count){$priority='ReviewHigh'}
+    elseif(@($triggers|Where-Object {$_.rank -eq 2}).Count){$priority='ReviewIdeal'}
+    elseif(@($triggers|Where-Object {$_.rank -eq 1}).Count){$priority='ReviewPoint'}
+    [pscustomobject]@{priority=$priority;triggers=@($triggers|Sort-Object rank -Descending);diagnostic=$null}
+}
 function Compare-BcCapturedPackage {
     [CmdletBinding()]
     param(
@@ -113,7 +142,7 @@ function Compare-BcCapturedPackage {
     if($null -eq $Budget){$Budget=@{entriesA=$MaxEntries;entriesB=$MaxEntries;bytesA=$MaxTotalBytes;bytesB=$MaxTotalBytes;remainingRows=$MaxResultRows}}
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
-    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@()}
+    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@();definitionReview=$null}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         if($Depth -gt $MaxNestedZipDepth){throw 'MaxNestedZipDepth: nested ZIP depth limit exceeded.'}
@@ -320,6 +349,7 @@ function Compare-BcCapturedPackage {
             $definition=$result['definition'+$side]
             $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} default{'DefinitionCandidate'}}
         }
+        $result.definitionReview=Get-BcDefinitionReview $result
         if($analysisIncomplete){$result.diffCoverage='Partial'}
         elseif(-not $different){$result.diffCoverage='NoContentDifference'}
         else{
@@ -364,7 +394,7 @@ function Compare-BcCapturedPackage {
         }
     }catch{
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
-        $result.memberCoverage='NotEstablished';$result.packageKindA='NotEstablished';$result.packageKindB='NotEstablished';$result.diffCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null
+        $result.memberCoverage='NotEstablished';$result.packageKindA='NotEstablished';$result.packageKindB='NotEstablished';$result.diffCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null;$result.definitionReview=$null
     }finally{
         if($null -ne $left){$left.archive.Dispose()}
         if($null -ne $right){$right.archive.Dispose()}

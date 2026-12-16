@@ -130,6 +130,31 @@ try{
     New-FixtureZip (Join-Path $a 'history.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histA))
     New-FixtureZip (Join-Path $b 'history.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histB))
     $h=Compare-Fixture 'history.zip'
+    Assert-True ($r.definitionReview.priority -ceq 'ReviewHigh' -and $r.definitionReview.triggers.Count -eq 2) 'XML precedes history even with incomplete history interpretation'
+    Assert-True ($h.definitionReview.priority -ceq 'ReviewIdeal') 'History-only review'
+    Assert-True ($encodingZip.definitionReview.priority -ceq 'ReviewHigh') 'Verified root XML byte difference, including BOM'
+    Assert-True ($null -eq $limitedCapture.definitionReview -and $null -eq $nested.definitionReview) 'No review classification without coverage or recognized Definition'
+    $reviewCases=@(
+        @{name='review-all.zip';xml=$xmlB;history=$histB;comment='new';expected='ReviewHigh';count=3},
+        @{name='review-history-comment.zip';xml=$xmlA;history=$histB;comment='new';expected='ReviewIdeal';count=2},
+        @{name='review-comment.zip';xml=$xmlA;history=$histA;comment='new';expected='ReviewPoint';count=1},
+        @{name='review-comment-removed.zip';xml=$xmlA;history=$histA;comment=$null;expected='ReviewPoint';count=1},
+        @{name='review-unrelated.zip';xml=$xmlA;history=$histA;comment='old';expected='NoReviewTrigger';count=0}
+    )
+    foreach($case in $reviewCases){
+        $leftMembers=@((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histA),(Entry 'Editor/Comment.txt' 'old'),(Entry 'other/Comment.txt' 'old'))
+        $rightMembers=@((Entry 'Definition_Synthetic.xml' $case.xml),(Entry 'Editor/History.log' $case.history),(Entry 'other/Comment.txt' 'new'))
+        if($null -ne $case.comment){$rightMembers+=Entry 'Editor/Comment.txt' $case.comment}
+        New-FixtureZip (Join-Path $a $case.name) $leftMembers
+        New-FixtureZip (Join-Path $b $case.name) $rightMembers
+        $review=Compare-Fixture $case.name
+        Assert-True ($review.definitionReview.priority -ceq $case.expected -and $review.definitionReview.triggers.Count -eq $case.count) "Review priority: $($case.name)"
+        Assert-True (@($review.entries|Where-Object {$_.path -ceq 'other/Comment.txt' -and $_.condition -ceq 'Different'}).Count -eq 1) 'Unrelated difference retained'
+    }
+    New-FixtureZip (Join-Path $a 'review-rename.zip') @((Entry 'Definition_A.xml' $xmlA))
+    New-FixtureZip (Join-Path $b 'review-rename.zip') @((Entry 'Definition_B.xml' $xmlB))
+    $renamedReview=Compare-Fixture 'review-rename.zip'
+    Assert-True ($renamedReview.definitionReview.priority -ceq 'ReviewUndetermined') 'Distinct root paths do not fabricate paired evidence'
     $hist=@($h.entries|Where-Object {$_.role -ceq 'HistoryRaw'})[0]
     Assert-True ($h.xmlStructure.status -ceq 'Equal' -and $h.xmlStructure.differences.Count -eq 0 -and $h.xmlStructure.xmlComments.A.Count -eq 1 -and $h.xmlStructure.xmlComments.B.Count -eq 1 -and $h.xmlStructure.xmlComments.B[0].value -ceq 'old') 'Identical verified main XML retains structural and comment evidence'
     Assert-True ($hist.historyA.status -ceq 'ObservedKnownFields' -and $hist.historyA.records.Count -eq 2) 'All known Entry records, no mock filter'
