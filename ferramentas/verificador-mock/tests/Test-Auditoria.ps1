@@ -17,6 +17,7 @@ $files = @(
     "$rt\apresentacao\relatorio.ps1",
     "$rt\apresentacao\relatorio.template.html",
     'compartilhado\definitions\leitor-definition.ps1',
+    'compartilhado\definitions\comentarios.ps1',
         'compartilhado\configuracao\caminhos.ps1',
     'configuracoes\ambientes.example.psd1',
     'configuracoes\migrar-config-legada.ps1',
@@ -272,7 +273,7 @@ try {
     foreach($fixture in $allFixtures) {
         $currentResult=Get-ZipAnalysis $fixture 'Mock'
         $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
-        foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus','AttributeNameStatus','AttributeNameFound')){$currentResult.PSObject.Properties.Remove($property)}
+        foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus','AttributeNameStatus','AttributeNameFound','AttributeComment')){$currentResult.PSObject.Properties.Remove($property)}
         # Explicitly project only approved additive fields; preserve historical equality for all others.
         foreach($invoker in $currentResult.HttpInvokers){$invoker.PSObject.Properties.Remove('MinorConfigurationReasons');$invoker.PSObject.Properties.Remove('CommentClassification');$invoker.PSObject.Properties.Remove('IdentifierUnknown');$invoker.PSObject.Properties.Remove('ConfigurationClassification');$invoker.PSObject.Properties.Remove('CommentCheck');$invoker.PSObject.Properties.Remove('MockClassification')}
         foreach($invoker in $baselineResult.HttpInvokers){
@@ -281,6 +282,57 @@ try {
         if(-not $currentResult.DefinitionRead -and -not $baselineResult.DefinitionRead){Assert-Equal $currentResult.DefinitionName '' 'Unread identity must not be inferred';$baselineResult.DefinitionName=''}
         Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"
     }
+    # Real storage schema, entirely synthetic identities and content; outside baseline directories.
+    $commentDir=Join-Path $temp 'comment-storage'
+    New-Item -ItemType Directory -Path $commentDir | Out-Null
+    $id1='11111111-1111-4111-8111-111111111111'
+    $id2='22222222-2222-4222-8222-222222222222'
+    $id3='33333333-3333-4333-8333-333333333333'
+    $id4='44444444-4444-4444-8444-444444444444'
+    $id5='55555555-5555-4555-8555-555555555555'
+    $id6='66666666-6666-4666-8666-666666666666'
+    $commentBody=(New-AttributeXml '').Replace('<InputType>',('<UUID>'+$id1+'</UUID><InputType>'))+
+        (New-InvokerXml 'Repeat' ($url.Replace('Invoker.Mock','CommentStorage.Mock')))
+    # Add UUID by replacing the opening tag; names and types do not identify ownership.
+    $commentBody=$commentBody.Replace('name="Repeat" type="ServiceDelegate">',('name="Repeat" type="ServiceDelegate"><UUID>'+$id2+'</UUID>'))
+    $commentBody+='<ProductBrick name="Other">'+(New-InvokerXml 'Repeat' 'https://example.invalid/ordinary').Replace('name="Repeat" type="ServiceDelegate">',('name="Repeat" type="ServiceDelegate"><UUID>'+$id3+'</UUID>'))+'</ProductBrick>'
+    $commentBody+='<ProductPolicyAttribute name="Generic" type="Unrelated"><UUID>'+$id4+'</UUID></ProductPolicyAttribute><ProductPolicyAttribute name="Absent"><UUID>'+$id5+'</UUID></ProductPolicyAttribute><ArbitraryElement><UUID>'+$id6+'</UUID></ArbitraryElement>'
+    $commentZip=New-Fixture $commentDir 'CommentStorage' $commentBody
+    $commentXml='<Comments><Comment Uuid="'+$id1+'"><Content>control text</Content></Comment><Comment Uuid="'+$id2+'"><Content>note&#10;{"x":1}</Content></Comment><Comment Uuid="'+$id3+'"><Content>ordinary text</Content></Comment><Comment Uuid="'+$id4+'"><Content><![CDATA[{"x":1,}]]></Content></Comment><Comment Uuid="'+$id6+'"><Content/></Comment></Comments>'
+    function Add-CommentFixtureEntry([string]$Path,[string]$Content,[string]$EntryName='Editor/Comments.xml'){
+        $z=[IO.Compression.ZipFile]::Open($Path,[IO.Compression.ZipArchiveMode]::Update)
+        try{$e=$z.CreateEntry($EntryName);$w=New-Object IO.StreamWriter($e.Open(),[Text.Encoding]::UTF8);try{$w.Write($Content)}finally{$w.Dispose()}}finally{$z.Dispose()}
+    }
+    Add-CommentFixtureEntry $commentZip.FullName $commentXml
+    $commentResult=Get-ZipAnalysis (Get-Item $commentZip.FullName) 'Mock'
+    Assert-Equal $commentResult.Error '' 'Comment storage read'
+    Assert-Equal $commentResult.AttributeComment.original 'control text' 'Control comment available independently of D22'
+    Assert-Equal $commentResult.AttributeComment.classification 'NaoAplicavel' 'No new D22 obligation on control'
+    Assert-Equal $commentResult.HttpInvokers[0].CommentClassification 'Aderente' 'Real association yields valid block'
+    Assert-Equal $commentResult.HttpInvokers[0].CommentCheck.original ("note"+[char]10+'{"x":1}') 'Original text and newline'
+    Assert-Equal $commentResult.HttpInvokers[1].CommentCheck.original 'ordinary text' 'Repeated name has independent UUID'
+    Assert-Equal $commentResult.HttpInvokers[1].CommentClassification 'NaoAplicavel' 'Conventional text available'
+    $z=[IO.Compression.ZipFile]::OpenRead($commentZip.FullName)
+    try{
+        $p=Read-BcDefinitionPackage -Path $commentZip.FullName -Archive $z
+        $idx=New-BcDefinitionCommentIndex -Archive $z -Document $p.document
+        $generic=$p.document.SelectSingleNode('//*[@name="Generic"]')
+        Assert-Equal (Get-BcDefinitionAttributeComment $generic $idx).original '{"x":1,}' 'Generic attribute type'
+        Assert-Equal (Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//*[@name="Absent"]')) $idx).state 'Missing' 'Proven missing record'
+        $other=Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//ArbitraryElement')) $idx
+        Assert-Equal $other.state 'Present' 'No hardcoded owner element type'
+        Assert-Equal $other.original '' 'Empty present content'
+    }finally{$z.Dispose()}
+    # Duplicate UUID record and duplicate owner cannot be resolved by name or ordering.
+    $dupeZip=New-Fixture $commentDir 'DuplicateOwner' ('<Any><UUID>'+$id1+'</UUID></Any><Other><UUID>'+$id1+'</UUID></Other><Third><UUID>'+$id2+'</UUID></Third>')
+    Add-CommentFixtureEntry $dupeZip.FullName ('<Comments><Comment Uuid="'+$id1+'"><Content>one</Content></Comment><Comment Uuid="'+$id2+'"><Content>two</Content></Comment><Comment Uuid="'+$id2+'"><Content>three</Content></Comment></Comments>')
+    $z=[IO.Compression.ZipFile]::OpenRead($dupeZip.FullName)
+    try{
+        $p=Read-BcDefinitionPackage -Path $dupeZip.FullName -Archive $z
+        $idx=New-BcDefinitionCommentIndex -Archive $z -Document $p.document
+        Assert-Equal (Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//Any')) $idx).reason 'AttributeUuidAmbiguous' 'Duplicate owner'
+        Assert-Equal (Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//Third')) $idx).reason 'DuplicateCommentUuid' 'Duplicate record'
+    }finally{$z.Dispose()}
     # Controlled synthetic probe. SyntheticField is a fixture, not a Canvas storage mapping.
     $probeBeforeDir=Join-Path $temp 'probe-before'
     $probeAfterDir=Join-Path $temp 'probe-after'

@@ -161,6 +161,8 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(await page.locator('#usage-more').evaluate(e=>e.open),false,'Complementary filters initially collapsed');
   await page.locator('#usage-more > summary').click();
   assert(await page.locator('#invoker-search').isVisible());
+  const shortcutStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.color,s.borderColor];};
+  assert.deepEqual(await page.locator('#comment-critical-shortcut').evaluate(shortcutStyle),await page.locator('#comment-unknown-shortcut').evaluate(shortcutStyle));
   await page.locator('#active-shortcut').click();
   assert.equal(await page.locator('#status').inputValue(),'Mock ativo');
   const active=await page.locator('#results .definition:visible').count();
@@ -234,7 +236,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.locator('#invfilter').selectOption('commentUnknown');
   await page.locator('#expand').click();
   assert(await page.locator('#results .definition:visible .invoker:visible').count()>0);
-  assert.match(await page.locator('#results .definition:visible .invoker:visible').first().textContent(),/Estrutura de armazenamento não comprovada/);
+  assert.match(await page.locator('#results .definition:visible .invoker:visible').first().textContent(),/Editor\/Comments\.xml ausente|Estrutura de armazenamento não comprovada/);
   await page.locator('#clear').click();
   await page.locator('#invfilter').selectOption('mockUnknown');
   assert(await page.locator('#results .definition:visible').count()>0);
@@ -410,6 +412,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   try{
     await page.goto(pathToFileURL(endpointCommentPath).href);
     assert(await page.locator('#visao').isHidden(),'Endpoint-only report');
+    assert.deepEqual(await page.locator('#endpoint-comment-critical-shortcut').evaluate(shortcutStyle),await page.locator('#endpoint-comment-unknown-shortcut').evaluate(shortcutStyle));
     await page.locator('#endpoint-comment-critical-shortcut').click();
     assert.equal(await page.locator('#endpoint-filter-commentClass').inputValue(),'Critico');
     await page.locator('#endpoint-filter-commentText').fill('codstatus 500');

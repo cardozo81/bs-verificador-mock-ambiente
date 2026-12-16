@@ -164,6 +164,17 @@ try {
     Assert-EndpointTest ($ordinary.purpose -eq 'ApiConvencional' -and $ordinary.classification -eq 'NaoAplicavel' -and $ordinary.evidence.Count -eq 0 -and $ordinary.findings.Count -eq 0 -and $ordinary.endpoints[0].classification -eq 'NaoAplicavel') 'Conventional API is not mock compliant or noncompliant'
     Assert-EndpointTest ($ordinary.endpoints[0].commentClassification -eq 'NaoAplicavel' -and $ordinary.endpoints[0].comment.evidenceState -eq 'Unknown') 'Conventional attribute not penalized; evidence independently unknown'
     Assert-EndpointTest ($propertyResult.endpoints[0].nameCheck.classification -eq 'Critico' -and $propertyResult.endpoints[0].pathCheck.classification -eq 'Critico') 'Independent name and path severities'
+    $commentFixture=Join-Path $inside 'comment-storage.zip'
+    $id1='77777777-7777-4777-8777-777777777777'
+    $id2='88888888-8888-4888-8888-888888888888'
+    New-EndpointFixture $commentFixture ('<Product name="MockSyntheticComments" modelType="api"><ProductPolicyAttribute name="MockSyntheticCommentsOperation" type="RESTEndpoint"><UUID>'+$id1+'</UUID><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/MockSyntheticCommentsOperation</Info></ProductBackendInfo></ProductPolicyAttribute><ProductPolicyAttribute name="MockSyntheticCommentsOperation" type="RESTEndpoint"><UUID>'+$id2+'</UUID><ProductBackendInfo name="Skye.restEndpoint.servicePath"><Info>/MockSyntheticCommentsOperation</Info></ProductBackendInfo></ProductPolicyAttribute></Product>')
+    $z=[IO.Compression.ZipFile]::Open($commentFixture,[IO.Compression.ZipArchiveMode]::Update)
+    try{$e=$z.CreateEntry('Editor/Comments.xml');$w=New-Object IO.StreamWriter($e.Open(),[Text.Encoding]::UTF8);try{$w.Write('<Comments><Comment Uuid="'+$id1+'"><Content>sample&#10;{"n":42}</Content></Comment></Comments>')}finally{$w.Dispose()}}finally{$z.Dispose()}
+    $commentResult=Get-EndpointDefinitionResult $commentFixture 'Mock'
+    Assert-EndpointTest ($commentResult.error -eq '' -and $commentResult.endpoints.Count -eq 2) 'Actual ZIP comment integration'
+    Assert-EndpointTest ($commentResult.endpoints[0].commentClassification -eq 'Aderente' -and $commentResult.endpoints[0].comment.original -ceq ("sample"+[char]10+'{"n":42}')) 'Comment attached by UUID'
+    Assert-EndpointTest ($commentResult.endpoints[1].commentClassification -eq 'DesvioLeve' -and $commentResult.endpoints[1].comment.evidenceState -eq 'Missing') 'Repeated name does not inherit comment'
+    Remove-Item -LiteralPath $commentFixture
     # Purpose matrix in a separate root, including repeated endpoint names.
     $purposeRoot=Join-Path $temporary 'purpose-matrix\definitions\API'
     New-Item -ItemType Directory -Path $purposeRoot -Force | Out-Null
