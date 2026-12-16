@@ -60,7 +60,7 @@ function Get-BcUsageServiceSuggestion {
     $ref='(?i:'+ [regex]::Escape([string]$Definition.name)+ '\.'+[regex]::Escape($Attribute)+')->rawValue'
     # Reconhecer somente a condição de controle e dois ramos com limites inequívocos.
     $q=[string][char]39
-    $term=$ref+'=='+$q+'(?<n>[^'+$q+']*)'+$q
+    $term=$ref+'(?<op>==|!=)'+$q+'(?<n>[^'+$q+']*)'+$q
     $local='http://localhost:8443/apis/(?<route>[^'+$q+'\s]+)'
     $real='%\{SkyeConfigurationProperty\['+$q+'Basic'+$q+'\]\}%\{SkyeConfigurationProperty\['+$q+'(?<property>[^'+$q+']+)'+$q+'\]\}'
     $condition=$term+'(?:\s+OR\s+'+$term+')?'
@@ -87,7 +87,7 @@ function Get-BcUsageServiceSuggestion {
     }
     $nums=@($m.Groups['n'].Captures | ForEach-Object { $_.Value } | Where-Object { Test-NonNegativeNumber $_ })
     $other=@($m.Groups['n'].Captures | ForEach-Object { $_.Value } | Where-Object { -not (Test-NonNegativeNumber $_) -and $_ -ine 'ALL' })
-    if ($reverse -or $nums.Count -ne 1 -or $other.Count -gt 0) {
+    if ($reverse -or $nums.Count -ne 1 -or $other.Count -gt 0 -or @($m.Groups['op'].Captures | Where-Object { $_.Value -ne '==' }).Count -gt 0) {
         $guide='Identifique o número individual de acionamento e valide a inversão dos ramos, se existente. Não derive o número do Default value. Use ALL OR número, o mock no ramo verdadeiro e o destino original no falso. Rota identificada: '+$route+'. Propriedade YAML identificada: '+$m.Groups['property'].Value+'.'+$routeGuide
         return New-BcSuggestion 'Service > URL' $null $guide
     }
@@ -130,6 +130,7 @@ function Add-BcMockSuggestions {
             if (@($d.findings | Where-Object { $_.rule -eq 'EMC-007' }).Count) { $d.suggestions+=New-BcSuggestion 'Localização da Definition' $null 'Confirme a finalidade e organize a Definition em definition(s)/API conforme a regra EMC-007. Revise referências e estrutura de exportação.' }
             foreach ($ep in $d.endpoints) {
                 $ep.suggestions=@()
+                $ep.consumerSuggestions=@()
                 $path=$ep.properties.servicePath
                 $oldRoute=if ($path.state -eq 'Presente') { Get-BcSuggestionRoute $path.value }
                 $newName=$null
@@ -185,6 +186,21 @@ function Add-BcMockSuggestions {
             foreach ($i in $d.invokers) {
                 $i.suggestions=@(Get-BcUsageServiceSuggestion $d $i $attribute $MockIdentifier $plans)
                 $i.suggestions+=@(Get-BcCommentSuggestion $i.comment)
+                # Exibir o URL completo de cada consumidor no próprio RESTEndpoint,
+                # apenas quando a rota literal identifica um único destino no inventário.
+                $serviceSuggestion=@($i.suggestions | Where-Object { $_.field -eq 'Service > URL' })
+                if ($serviceSuggestion.Count -gt 0) {
+                    $routeMatches=@([regex]::Matches([string]$i.service,'http://localhost:8443/apis/([^''\s,]+)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -CaseSensitive -Unique)
+                    foreach ($route in $routeMatches) {
+                        $linked=@($plans | Where-Object { $_.oldRoute -ieq $route })
+                        if ($linked.Count -eq 1 -and $linked[0].oldRoute -ceq $route -and $linked[0].definition.mockDeclared) {
+                            $linked[0].endpoint.consumerSuggestions+= [ordered]@{
+                                definition=$d.name; zip=$d.zip; brick=$i.brick; id=$i.id
+                                current=[string]$i.service; suggestion=$serviceSuggestion[0]
+                            }
+                        }
+                    }
+                }
             }
         } }
     }

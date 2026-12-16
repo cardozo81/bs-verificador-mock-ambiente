@@ -350,6 +350,7 @@ try {
         "$runtime\motores\utilizacao\motor.ps1","$runtime\motores\utilizacao\auditoria.ps1","$runtime\motores\json-validation.ps1",
         "$runtime\motores\endpoints\motor.ps1","$runtime\motores\endpoints\auditoria.ps1",
         "$runtime\apresentacao\relatorio.ps1","$runtime\apresentacao\relatorio.template.html",
+        "$runtime\apresentacao\relatorio.redesign.template.html","$runtime\remediacao.ps1",
         'compartilhado\definitions\leitor-definition.ps1',
         'compartilhado\definitions\comentarios.ps1',
         'compartilhado\configuracao\caminhos.ps1'
@@ -371,19 +372,20 @@ try {
         & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope $scope -NoOpen
         Assert-EndpointTest ($LASTEXITCODE -eq 2) ('Partial exit code: '+$scope)
         $reports=@(Get-ChildItem -LiteralPath $out -Filter '*.html')
-        $latest=$reports | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        $latest=$reports | Where-Object Name -like 'relatorio-mock-*' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
         $reportText=[IO.File]::ReadAllText($latest.FullName)
         $match=[regex]::Match($reportText,'id="report-data">([A-Za-z0-9+/=]+)</script>')
         Assert-EndpointTest $match.Success 'Embedded safe payload'
         $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
+        Assert-EndpointTest (-not $payload.PSObject.Properties['suggestionError']) 'Consultative layer completed'
         Assert-EndpointTest ($payload.scope -eq $scope -and $payload.endpoints.counts.endpointsFound -eq 10) 'Scope contract'
         $allDefinitions=@(foreach($folder in $payload.endpoints.folders){$folder.definitions})
         $external=@($allDefinitions | Where-Object {$_.zipName -eq 'PhysicalOutside.zip'})[0]
         Assert-EndpointTest ($external.name -ceq 'MockLogicalOutside' -and $external.modelType -ceq 'API' -and $external.eligible -and $external.endpoints.Count -eq 1 -and $external.classification -eq 'Critico') 'Artifact external API identity and severity'
         $unknown=@($allDefinitions | Where-Object {$_.zipName -eq 'UnknownIdentity.zip'})[0]
         Assert-EndpointTest ($unknown.name -eq '' -and $unknown.status -eq 'Parcial') 'Artifact unknown identity'
-        if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 2) 'Both motors, one report per run'}
-        else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 1) 'Endpoints only'}
+        if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 4) 'Both motors, two reports per run'}
+        else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 2) 'Endpoints only'}
         if($env:BC_TEST_ENDPOINT_REPORT){
             $fixturePath=if($scope -eq 'Ambos'){$env:BC_TEST_ENDPOINT_REPORT}else{$env:BC_TEST_ENDPOINT_REPORT+'.endpoints.html'}
             Copy-Item -LiteralPath $latest.FullName -Destination $fixturePath
@@ -398,7 +400,7 @@ try {
     $settingsBefore=(Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 0) 'Endpoints ignores unrelated attribute and honors override'
-    $latest=Get-ChildItem -LiteralPath $out -Filter '*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-ChildItem -LiteralPath $out -Filter 'relatorio-mock-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Override report payload'
     $overridePayload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
@@ -410,7 +412,7 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Ambos -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 2) 'Isolated configuration failure must not stop usage'
     # Verify the actual composition payload, not only the exit code.
-    $latest=Get-ChildItem -LiteralPath $out -Filter '*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-ChildItem -LiteralPath $out -Filter 'relatorio-mock-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Partial report payload'
     $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json

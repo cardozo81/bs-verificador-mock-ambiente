@@ -430,7 +430,7 @@ function commentCountBadges(target,counts){
 }
 function commentContains(item,term){return !term||(item?.comment?.evidenceState==='Present'&&typeof item.comment.original==='string'&&item.comment.original.toLocaleLowerCase().includes(term.toLocaleLowerCase()));}
 
-function buildSuggestions(items){
+function buildSuggestions(items,current={}){
  if(report.suggestionError||!Array.isArray(items)||!items.length)return null;
  const box=el('div','finding-box');
  const detail=(label,value,wide)=>append(el('div',wide?'wide':''),el('span','label',label),value);
@@ -438,14 +438,28 @@ function buildSuggestions(items){
  for(const s of items){
   const row=el('div','detail-grid');
   row.append(detail(s.field,el('p','note',s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística')),detail('Orientação para o BC',el('p','',s.guidance),true));
+  if(Object.prototype.hasOwnProperty.call(current,s.field))row.append(detail('Conteúdo atual',el('pre','',current[s.field]??'Não identificado'),true));
   if(s.state!=='Indeterminado'&&typeof s.value==='string'){
    const status=el('span','note');status.setAttribute('role','status');
-   const btn=el('button','','Copiar sugestão');btn.type='button';btn.addEventListener('click',()=>copyText(s.value,status));
-   row.append(detail('Valor sugerido',append(el('div'),el('pre','',s.value),btn,status),true));
+   const btn=el('button','','Copiar '+s.field+' sugerido');btn.type='button';btn.addEventListener('click',()=>copyText(s.value,status));
+   row.append(detail('Conteúdo sugerido para o BC',s.field==='Input type'?append(el('div'),el('pre','',s.value),el('p','note','Selecionar no BC.')):append(el('div'),el('pre','',s.value),btn,status),true));
   }
   box.append(row);
  }
  box.append(el('p','note','Sugestões automáticas: exigem validação técnica humana antes da aplicação no BC. Aderência sintática não garante funcionamento. A classificação original permanece.'));
+ return box;
+}
+function buildConsumerSuggestions(ep){
+ if(report.suggestionError||!ep.consumerSuggestions?.length)return null;
+ const box=el('div','finding-box');
+ box.append(el('strong','','HTTPInvokers relacionados — Service > URL'));
+ for(const c of ep.consumerSuggestions){
+  const item=el('div','detail-grid');
+  item.append(el('p','wide',c.definition+' · '+c.brick+' · '+c.id),el('p','wide note',c.zip||''));
+  const suggestion=buildSuggestions([c.suggestion],{'Service > URL':c.current});
+  if(suggestion)item.append(append(el('div','wide'),suggestion));
+  box.append(item);
+ }
  return box;
 }
 if(data){
@@ -627,7 +641,7 @@ function buildInvoker(i) {
     if(marked.querySelector('mark')) service.append(el('span','label','Service com marcadores visíveis'),marked);
   }
   row.append(service);
-  const suggestion=buildSuggestions(i.suggestions);if(suggestion)row.append(suggestion);
+  const suggestion=buildSuggestions(i.suggestions,{'Service > URL':i.service});if(suggestion)row.append(suggestion);
   return row;
 }
 function nameMismatchTip(d){
@@ -689,7 +703,7 @@ function buildDefinition(d, folderIndex, group) {
   const attributePanel=append(el('div','attribute-panel'),el('h4','','Atributo de controle do mock'),grid);
   if(d.attributeNameStatus==='DesvioLeve')attributePanel.append(append(el('div','finding-box'),el('strong','','Nome do atributo divergente · Desvio leve'),el('p','',nameMismatchTip(d))));
   if(d.attributeComment){const commentDetail=buildCommentDetail({comment:d.attributeComment,commentClassification:d.attributeComment.classification},'atributo de controle');if(commentDetail)attributePanel.append(commentDetail);}
-  const suggestion=buildSuggestions(d.suggestions);if(suggestion)attributePanel.append(suggestion);
+  const suggestion=buildSuggestions(d.suggestions,{'Nome do atributo de controle':d.attributeNameFound,'Input type':d.inputType,'Default value':d.value});if(suggestion)attributePanel.append(suggestion);
   body.append(attributePanel);
   const links=el('div','help-links');
   if(d.error) links.append(helpLink('cobertura','Revisar erro de leitura'));
@@ -958,9 +972,9 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
    const allEndpoints=d.endpoints||[];
    commentCountBadges(badges,{critical:allEndpoints.filter(e=>e.commentClassification==='Critico').length,minor:allEndpoints.filter(e=>e.commentClassification==='DesvioLeve').length,unknown:allEndpoints.filter(e=>e.commentClassification==='Indeterminado').length});
    const type=node('div','def-value',d.modelType||'—');type.dataset.label='Tipo';
-   box.append(add(node('summary'),node('span','def-name',d.name||'Não identificado'),pill(purposeLabel(d.purpose)),type,node('span','def-total',count(group.filter(r=>r.ep).length)+' de '+count(allEndpoints.length)+' RESTEndpoints'),badges));const body=node('div','def-body');body.append(add(node('div','detail-grid'),findingField('Diretório',group[0].folder.path,(d.findings||[]).find(f=>f.rule==='EMC-007')),label('Tipo da Definition',d.modelType||'Indeterminado'),label('Finalidade da Definition',purposeLabel(d.purpose)),label('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),label('Caminho do arquivo ZIP',d.zip),findingField('Nome da Definition',d.name||'Não identificado',d.nameCheck),label('Nome — classificação',severityLabel(d.nameCheck?.classification))));if(d.error)body.append(alert('Erro de leitura',displayDiagnostic(d.error),''));const definitionSuggestion=buildSuggestions(d.suggestions);if(definitionSuggestion)body.append(definitionSuggestion);
+   box.append(add(node('summary'),node('span','def-name',d.name||'Não identificado'),pill(purposeLabel(d.purpose)),type,node('span','def-total',count(group.filter(r=>r.ep).length)+' de '+count(allEndpoints.length)+' RESTEndpoints'),badges));const body=node('div','def-body');body.append(add(node('div','detail-grid'),findingField('Diretório',group[0].folder.path,(d.findings||[]).find(f=>f.rule==='EMC-007')),label('Tipo da Definition',d.modelType||'Indeterminado'),label('Finalidade da Definition',purposeLabel(d.purpose)),label('Nome do arquivo ZIP',d.zipName||d.zip.split(/[\\/]/).pop()),label('Caminho do arquivo ZIP',d.zip),findingField('Nome da Definition',d.name||'Não identificado',d.nameCheck),label('Nome — classificação',severityLabel(d.nameCheck?.classification))));if(d.error)body.append(alert('Erro de leitura',displayDiagnostic(d.error),''));const definitionSuggestion=buildSuggestions(d.suggestions,{'Nome da Definition':d.name});if(definitionSuggestion)body.append(definitionSuggestion);
    body.append(add(node('div','subhead'),node('h4','','RESTEndpoints'),node('span','muted',count(group.filter(r=>r.ep).length)+' de '+count(allEndpoints.length)+' exibidos')));
-   for(const {ep} of group){if(!ep)continue;const panel=node('article','invoker'+(ep.mockClassification==='Critico'?' critical':ep.mockClassification==='DesvioLeve'?' minor':ep.mockClassification==='Aderente'?' adherent':''));panel.append(add(node('div','section-head'),add(node('h3'),findingTag(ep.name||'(sem nome)',evidenceCheck(d,ep,'name',ep.nameCheck))),add(node('div','badges'),pill('Configuração · '+severityLabel(ep.classification),severity[ep.classification]?.[1]),pill('Geral · '+usageSeverityLabel(ep.mockClassification),usageSeverityClass(ep.mockClassification)))));const grid=node('div','detail-grid');grid.append(label('Tipo',ep.type),label('Nome — classificação',severityLabel(ep.nameCheck.classification)),label('servicePath — classificação',severityLabel(ep.pathCheck.classification)));for(const key of ['servicePath','httpMethod','contentType','serviceAction']){const p=ep.properties[key];grid.append(key==='servicePath'?findingField(key,p.state==='Presente'?p.value:displayState(p.state),evidenceCheck(d,ep,'servicePath',ep.pathCheck)):label(key,p.state==='Presente'?p.value:displayState(p.state)));}panel.append(grid);for(const diagnostic of ep.diagnostics||[])panel.append(node('p','note',displayDiagnostic(diagnostic)));const commentDetail=buildCommentDetail(ep,'RESTEndpoint');if(commentDetail)panel.append(commentDetail);panel.append(renderBody(ep));const endpointSuggestion=buildSuggestions(ep.suggestions);if(endpointSuggestion)panel.append(endpointSuggestion);body.append(panel);}
+   for(const {ep} of group){if(!ep)continue;const panel=node('article','invoker'+(ep.mockClassification==='Critico'?' critical':ep.mockClassification==='DesvioLeve'?' minor':ep.mockClassification==='Aderente'?' adherent':''));panel.append(add(node('div','section-head'),add(node('h3'),findingTag(ep.name||'(sem nome)',evidenceCheck(d,ep,'name',ep.nameCheck))),add(node('div','badges'),pill('Configuração · '+severityLabel(ep.classification),severity[ep.classification]?.[1]),pill('Geral · '+usageSeverityLabel(ep.mockClassification),usageSeverityClass(ep.mockClassification)))));const grid=node('div','detail-grid');grid.append(label('Tipo',ep.type),label('Nome — classificação',severityLabel(ep.nameCheck.classification)),label('servicePath — classificação',severityLabel(ep.pathCheck.classification)));for(const key of ['servicePath','httpMethod','contentType','serviceAction']){const p=ep.properties[key];grid.append(key==='servicePath'?findingField(key,p.state==='Presente'?p.value:displayState(p.state),evidenceCheck(d,ep,'servicePath',ep.pathCheck)):label(key,p.state==='Presente'?p.value:displayState(p.state)));}panel.append(grid);const endpointSuggestion=buildSuggestions(ep.suggestions,{'Nome do RESTEndpoint':ep.name,'Service path':ep.properties.servicePath.value});if(endpointSuggestion)panel.append(endpointSuggestion);const consumers=buildConsumerSuggestions(ep);if(consumers)panel.append(consumers);for(const diagnostic of ep.diagnostics||[])panel.append(node('p','note',displayDiagnostic(diagnostic)));const commentDetail=buildCommentDetail(ep,'RESTEndpoint');if(commentDetail)panel.append(commentDetail);panel.append(renderBody(ep));body.append(panel);}
    box.append(body);target.append(box);}
   if(!selected.length)target.append(node('p','empty',rows.length?'Nenhum registro corresponde aos filtros.':'Não há dados auditáveis neste escopo.'));
   get('endpoint-list-head').hidden=!selected.length;

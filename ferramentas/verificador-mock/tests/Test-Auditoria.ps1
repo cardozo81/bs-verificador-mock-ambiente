@@ -16,6 +16,8 @@ $files = @(
     "$rt\descoberta.ps1",
     "$rt\apresentacao\relatorio.ps1",
     "$rt\apresentacao\relatorio.template.html",
+    "$rt\apresentacao\relatorio.redesign.template.html",
+    "$rt\remediacao.ps1",
     'compartilhado\definitions\leitor-definition.ps1',
     'compartilhado\definitions\comentarios.ps1',
         'compartilhado\configuracao\caminhos.ps1',
@@ -481,9 +483,11 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída novo'
     $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $newReports.Count 1 'Relatório único'
+    Assert-Equal $newReports.Count 2 'Dois relatórios'
+    $newReports=@($newReports | Where-Object Name -like 'relatorio-mock-*')
     Assert-True ($newReports[0].Name -match '^relatorio-mock-TESTE-\d{8}-\d{6}(?:-\d+)?\.html$') 'Nome primario sem sufixo de versao'
     $new=Read-Payload $newReports[0].FullName
+    Assert-True (-not $new.PSObject.Properties['suggestionError']) 'Camada consultiva executada'
     Assert-Equal $new.contractVersion 1 'Contrato'
     Assert-Equal $new.executionStatus 'Parcial' 'Cobertura parcial'
     Assert-True (@($new.warnings | Where-Object { $_ -like '*politica ZIP*' }).Count -gt 0) 'Extensões ignoradas'
@@ -492,7 +496,8 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
     $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
-    Assert-Equal $oldReports.Count 1 'Relatório único legado'
+    Assert-Equal $oldReports.Count 2 'Dois relatórios legado'
+    $oldReports=@($oldReports | Where-Object Name -like 'relatorio-mock-*')
     Assert-True ($oldReports[0].Name -notmatch '-v[12](?:-\d+)?\.html$') 'Modo legado gera relatorio primario'
     $legacyResult=Read-Payload $oldReports[0].FullName
     Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
@@ -500,7 +505,8 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
     $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $all.Count 2 'Relatórios históricos preservados'
+    Assert-Equal $all.Count 4 'Relatórios históricos preservados'
+    $all=@($all | Where-Object Name -like 'relatorio-mock-*')
     $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
     Assert-Equal $recursive.Count 1 'Relatório recursivo'
     Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
@@ -543,7 +549,8 @@ try {
         & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope $case.scope -NoOpen @extra
         Assert-Equal $LASTEXITCODE $case.exit 'History configuration entry exit'
         $added=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | Where-Object {$_.FullName -notin $before})
-        Assert-Equal $added.Count 1 'One new history report'
+        Assert-Equal $added.Count 2 'Two new history reports'
+        $added=@($added | Where-Object Name -like 'relatorio-mock-*')
         $payload=Read-Payload $added[0].FullName
         $usage=if($case.scope -eq 'Ambos'){$payload.usage}else{$payload}
         $historyDef=$usage.folders[0].definitions[0]
@@ -558,7 +565,7 @@ try {
     }
     & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Endpoints -ValidatePathsOnly
     Assert-Equal $LASTEXITCODE 0 'Endpoints ignores history configuration'
-    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 5 'Validation does not generate reports'
+    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 10 'Validation does not generate reports'
     Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura; configuração do histórico.'
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force
