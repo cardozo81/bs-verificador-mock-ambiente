@@ -189,10 +189,10 @@ function Export-BcComparisonBundleToStream {
                     [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')
                 }
                 if($view.overview.entries.Count -gt 0){
-                    [void]$body.Append('<details><summary>Entradas ZIP e históricos</summary><table><thead><tr><th>Entrada / papel</th><th>Condição</th><th>Histórico A / B</th></tr></thead><tbody>')
+                    [void]$body.Append('<details><summary>Entradas ZIP e históricos</summary><table><thead><tr><th>Entrada / papel</th><th>Condição</th><th>Histórico A / B</th><th>ZIP interno / cobertura</th><th>CRC-32 A / B</th></tr></thead><tbody>')
                     foreach($entry in @($view.overview.entries|Select-Object -First 100)){
                         $CancellationToken.ThrowIfCancellationRequested()
-                        [void]$body.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+(Get-BcPresentationLabel $entry.role)))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $entry.condition))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td></tr>')
+                        [void]$body.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+(Get-BcPresentationLabel $entry.role)))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $entry.condition))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td><td>'+(ConvertTo-BcHtmlText $(if($entry.nestedPackage){(Get-BcPresentationLabel $entry.nestedPackage.packageCondition)+' | '+(Get-BcPresentationLabel $entry.nestedPackage.status)+' | '+$entry.nestedPackage.diagnostic}))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.crc32A+' / '+$entry.crc32B))+'</td></tr>')
                     }
                     [void]$body.Append('</tbody></table><p>Resumo de até 100 entradas. Todos os membros e campos de histórico capturados estão no JSON integral.</p></details>')
                 }

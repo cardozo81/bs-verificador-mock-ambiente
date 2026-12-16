@@ -53,7 +53,7 @@ try{
     Assert-True ($limitedTotal.status -ceq 'Inconclusive' -and $limitedTotal.diagnostic -like '*MaxZipTotalBytes*') 'ZIP cumulative expansion diagnostic'
     Assert-True ((Get-BcNoTextDiffMessage ([pscustomobject]@{package=$limitedCapture})) -like '*MaxCaptureBytes*') 'No-diff diagnostic carries actual limit'
 
-    # Nested ZIPs are verified as outer members, without claiming recursive integrity.
+    # Nested ZIPs reuse the same verified readers and cumulative quotas.
     $innerA=Join-Path $root 'inner-a.zip';$innerB=Join-Path $root 'inner-b.zip'
     New-FixtureZip $innerA @((Entry 'item.txt' 'left'))
     New-FixtureZip $innerB @((Entry 'item.txt' 'rght'))
@@ -63,7 +63,37 @@ try{
     New-FixtureZip (Join-Path $b 'outer-binary.zip') @($nestedB)
     $nested=Compare-Fixture 'outer-binary.zip'
     $member=$nested.entries[0]
-    Assert-True ($nested.status -ceq 'ObservedInternalBytes' -and $nested.memberCoverage -ceq 'VerifiedAllMembers' -and $nested.packageKindA -ceq 'GenericZip' -and $nested.diffCoverage -ceq 'BinaryOnly' -and $member.condition -ceq 'Different' -and $member.sizeA -eq $member.sizeB -and $member.sha256A -cne $member.sha256B -and $member.textStatus -ceq 'NotApplicableNestedZip' -and $null -eq $member.diff) 'Nested ZIP member is verified binary evidence, not recursive integrity'
+    Assert-True ($nested.status -ceq 'ObservedInternalBytes' -and $nested.memberCoverage -ceq 'VerifiedAllMembers' -and $nested.packageKindA -ceq 'GenericZip' -and $nested.diffCoverage -ceq 'TextOrStructured' -and $member.condition -ceq 'Different' -and $member.sizeA -eq $member.sizeB -and $member.sha256A -cne $member.sha256B -and $member.textStatus -ceq 'NestedZipInspected' -and $null -eq $member.diff) 'Nested ZIP binary evidence and independent recursive projection'
+    Assert-True ($member.nestedPackage.entries[0].path -ceq 'item.txt' -and $member.nestedPackage.entries[0].textStatus -ceq 'Different' -and $member.crc32A -ne $member.crc32B) 'Nested textual difference and verified CRC retained'
+    $projection=@(Get-BcPackageDisplayEntries $nested)
+    Assert-True ($projection.Count -eq 2 -and $projection[1].path -ceq 'nested.zip > item.txt' -and $nested.entries[0].nestedPackage.entries[0].path -ceq 'item.txt') 'Hierarchy projection does not mutate original path'
+    $roundtrip=ConvertFrom-Json (ConvertTo-Json $nested -Depth 100 -WarningAction Stop)
+    Assert-True (@(Get-BcPackageDisplayEntries $roundtrip)[1].path -ceq 'nested.zip > item.txt') 'JSON hierarchy roundtrip'
+    $entryLimit=Compare-Fixture 'outer-binary.zip' 1000000 1000000 @{MaxEntries=1}
+    Assert-True ($entryLimit.status -ceq 'Partial' -and $entryLimit.entries[0].sha256A -ceq $member.sha256A -and $entryLimit.entries[0].nestedPackage.diagnostic -like '*MaxZipEntries*') 'Cumulative count retains parent integrity'
+    $byteLimit=Compare-Fixture 'outer-binary.zip' 1000000 1000000 @{MaxTotalBytes=$member.sizeA}
+    Assert-True ($byteLimit.status -ceq 'Partial' -and $byteLimit.entries[0].nestedPackage.diagnostic -like '*MaxZipTotalBytes*') 'Cumulative bytes cannot renew at each level'
+    $rowLimit=Compare-Fixture 'outer-binary.zip' 1000000 1000000 @{MaxResultRows=1}
+    Assert-True ($rowLimit.status -ceq 'Partial' -and $rowLimit.entries[0].nestedPackage.diagnostic -like '*MaxPackageRows*') 'Cumulative diff row quota'
+    $deepA=[pscustomobject]@{name='mid.zip';bytes=[IO.File]::ReadAllBytes((Join-Path $a 'outer-binary.zip'))}
+    $deepB=[pscustomobject]@{name='mid.zip';bytes=[IO.File]::ReadAllBytes((Join-Path $b 'outer-binary.zip'))}
+    New-FixtureZip (Join-Path $a 'deep.zip') @($deepA)
+    New-FixtureZip (Join-Path $b 'deep.zip') @($deepB)
+    $deep=Compare-Fixture 'deep.zip'
+    Assert-True ($deep.status -ceq 'ObservedInternalBytes' -and @(Get-BcPackageDisplayEntries $deep)[2].path -ceq 'mid.zip > nested.zip > item.txt') 'Two nested levels preserve hierarchy'
+    $depthLimited=Compare-Fixture 'deep.zip' 1000000 1000000 @{MaxNestedZipDepth=1}
+    Assert-True ($depthLimited.status -ceq 'Partial' -and $depthLimited.diagnostic -like '*MaxNestedZipDepth*' -and $depthLimited.entries[0].nestedPackage.entries[0].sha256A) 'Depth limit retains verified ancestor and child hash'
+    $brokenNested=[pscustomobject]@{name='nested.zip';bytes=[byte[]]@(1,2,3)}
+    New-FixtureZip (Join-Path $a 'bad-nested.zip') @($nestedA,(Entry 'sibling.txt' 'left'))
+    New-FixtureZip (Join-Path $b 'bad-nested.zip') @($brokenNested,(Entry 'sibling.txt' 'right'))
+    $badNested=Compare-Fixture 'bad-nested.zip'
+    Assert-True ($badNested.status -ceq 'Partial' -and $badNested.memberCoverage -ceq 'VerifiedAllMembers' -and $badNested.entries[0].nestedPackage.status -ceq 'Inconclusive' -and $badNested.entries[1].textStatus -ceq 'Different') 'Corrupt nested ZIP does not discard verified siblings'
+    $packA=[pscustomobject]@{name='nested.zip';bytes=[IO.File]::ReadAllBytes((Join-Path $a 'generic.zip'))}
+    $packB=[pscustomobject]@{name='nested.zip';bytes=[IO.File]::ReadAllBytes((Join-Path $b 'generic.zip'))}
+    New-FixtureZip (Join-Path $a 'outer-packaging.zip') @($packA)
+    New-FixtureZip (Join-Path $b 'outer-packaging.zip') @($packB)
+    $pack=Compare-Fixture 'outer-packaging.zip'
+    Assert-True ($pack.status -ceq 'ObservedInternalBytes' -and $pack.packageCondition -ceq 'InternalContentDifferent' -and $pack.entries[0].nestedPackage.packageCondition -ceq 'PackagingOnly' -and $pack.diffCoverage -ceq 'BinaryOnly') 'Nested packaging-only does not erase parent binary divergence'
     New-FixtureZip (Join-Path $a 'outer-mixed.zip') @($nestedA,(Entry 'changed.txt' 'old'),(Entry 'only-a.txt' 'a'))
     New-FixtureZip (Join-Path $b 'outer-mixed.zip') @($nestedB,(Entry 'changed.txt' 'new'),(Entry 'only-b.txt' 'b'))
     $mixedZip=Compare-Fixture 'outer-mixed.zip'

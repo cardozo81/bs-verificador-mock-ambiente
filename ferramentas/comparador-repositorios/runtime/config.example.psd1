@@ -8,9 +8,10 @@
     # Real homologation profile (only replace the corresponding existing keys if needed):
     # MaxLines = 250000; MaxCells = 8000000; MaxXmlNodes = 250000; MaxHistoryRecords = 50000
     # These are starting values, not guarantees. MaxPackageRows may also require adjustment.
-    MaxZipEntries = 2000            # maximum 10000 per ZIP
+    MaxNestedZipDepth = 3            # nested ZIP levels below the root, maximum 6
+    MaxZipEntries = 2000            # maximum 10000 cumulative members per side
     MaxZipEntryBytes = 33554432      # maximum 128 MiB per member
-    MaxZipTotalBytes = 134217728     # maximum 512 MiB per ZIP, expanded
+    MaxZipTotalBytes = 134217728     # maximum 512 MiB cumulative expanded bytes per side (includes OPC XML rereads)
     MaxXmlBytes = 33554432           # maximum 128 MiB per XML/history
     MaxXmlCharacters = 33554432      # maximum 67108864 characters
     MaxXmlNodes = 100000             # maximum 500000 structural nodes

@@ -46,6 +46,8 @@ function Get-BcPresentationLabel {
         'NotApplicableBinaryImage' {'Não aplicável: imagem binária'}
         'NotApplicableBinaryDocument' {'Não aplicável: documento binário'}
         'NotApplicableNestedZip' {'ZIP interno: somente evidência binária do membro'}
+        'NestedZipInspected' {'ZIP interno inspecionado'}
+        'NestedZipIncomplete' {'Inspeção do ZIP interno incompleta'}
         'Add' {'Adição'}
         'Remove' {'Remoção'}
         'Context' {'Contexto'}
@@ -216,6 +218,18 @@ function Get-BcNoTextDiffMessage {
     }
     return 'Não há linhas de diff textual para esta evidência. Consulte Resumo.'
 }
+# Projection only; the official JSON retains each archive's own member paths.
+# The separator is unambiguous: '>' is prohibited in a verified internal path.
+function Get-BcPackageDisplayEntries($Package,[string]$Prefix=''){
+    foreach($entry in @($Package.entries|Where-Object {$null -ne $_})){
+        if($Prefix){
+            $display=$entry|Select-Object *
+            $display.path=$Prefix+' > '+$entry.path
+        }else{$display=$entry}
+        $display
+        if($null -ne $entry.nestedPackage){Get-BcPackageDisplayEntries $entry.nestedPackage $display.path}
+    }
+}
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
     Assert-BcReadablePresentationSession $Session
@@ -226,7 +240,7 @@ function Get-BcPresentationDetail {
         $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
     }
     $entryNumber=0
-    foreach($entry in @($detail.package.entries|Where-Object {$null -ne $_})){
+    foreach($entry in @(Get-BcPackageDisplayEntries $detail.package)){
         $entryNumber++
         if($null -ne $entry.diff){
             $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
@@ -320,8 +334,13 @@ function Get-BcEvidenceOverview {
             }
         }
         if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças estruturais XML: '+@($package.xmlStructure.differences).Count)}
-        $entries=@($package.entries|Where-Object {$null -ne $_})
-        $lines.Add('Entradas ZIP: '+$entries.Count)
+        $entries=@(Get-BcPackageDisplayEntries $package)
+        $lines.Add('Entradas ZIP no nível externo: '+@($package.entries|Where-Object {$null -ne $_}).Count)
+        $lines.Add('Entradas ZIP exibidas (todos os níveis observados): '+$entries.Count)
+        if($package.nestedBudget){
+            $budget=$package.nestedBudget
+            $lines.Add(('Orçamento cumulativo ZIP: entradas A/B {0}/{1} de {2} por lado; bytes A/B {3}/{4} de {5} por lado; linhas reservadas {6}/{7}; profundidade máxima {8}' -f $budget.reservedEntriesA,$budget.reservedEntriesB,$budget.maxEntriesPerSide,$budget.reservedBytesA,$budget.reservedBytesB,$budget.maxExpandedBytesPerSide,$budget.retainedDiffRows,$budget.maxDiffRows,$budget.maxDepth))
+        }
         foreach($kind in @('Equal','Different','OnlyA','OnlyB')){
             $lines.Add('Entradas internas - '+(Get-BcPresentationLabel $kind)+': '+@($entries|Where-Object {$_.condition -ceq $kind}).Count)
         }
@@ -343,8 +362,18 @@ function Format-BcEntryEvidence {
     $lines.Add('Entrada: '+$Entry.path+' | '+(Get-BcPresentationLabel $Entry.condition)+' | '+(Get-BcPresentationLabel $Entry.role))
     $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
     $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
+    if($Entry.crc32A -or $Entry.crc32B){$lines.Add('CRC-32 verificado A/B: '+$Entry.crc32A+' / '+$Entry.crc32B)}
     $lines.Add('Texto: '+(Get-BcPresentationLabel $Entry.textStatus))
-    if($Entry.condition -ceq 'Different' -and $Entry.textStatus -ceq 'NotApplicableNestedZip'){$lines.Add('ZIP aninhado: tamanho e SHA-256 do membro verificados; conteúdo interno do ZIP aninhado não inspecionado.')}
+    if($Entry.nestedPackage){
+        $nested=$Entry.nestedPackage
+        $lines.Add('ZIP aninhado: '+(Get-BcPresentationLabel $nested.packageCondition)+' | '+(Get-BcPresentationLabel $nested.status)+' | '+(Get-BcPresentationLabel $nested.diffCoverage))
+        if($nested.diagnostic){$lines.Add('Diagnóstico ZIP interno: '+$nested.diagnostic)}
+        if($nested.definitionA -or $nested.definitionB){
+            $lines.Add((Get-BcEvidenceOverview ([pscustomobject]@{package=$nested})).summary)
+            if($nested.xmlStructure -or $nested.definitionA.inventory -or $nested.definitionB.inventory){$lines.Add((Format-BcXmlEvidence ([pscustomobject]@{package=$nested})))}
+        }
+    }
+    elseif($Entry.condition -ceq 'Different' -and $Entry.textStatus -ceq 'NotApplicableNestedZip'){$lines.Add('ZIP aninhado: tamanho e SHA-256 do membro verificados; conteúdo interno do ZIP aninhado não inspecionado.')}
     elseif($Entry.condition -ceq 'Different' -and -not $Entry.diff -and -not $Entry.xmlStructure -and -not $Entry.workbook -and $Entry.textStatus -clike 'NotApplicable*'){$lines.Add('Diferença binária interna comprovada; sem leitor de diff detalhado para este formato.')}
     foreach($side in @('A','B')){
         $history=$Entry.('history'+$side)
@@ -365,7 +394,7 @@ function Format-BcEntryEvidence {
 }
 function Get-BcEntryOverview {
     param([Parameter(Mandatory)]$Entry)
-    $Entry|Select-Object path,role,contentKind,condition,sizeA,sizeB,sha256A,sha256B,textStatus,
+    $Entry|Select-Object path,role,contentKind,condition,sizeA,sizeB,sha256A,sha256B,crc32A,crc32B,textStatus,
         xmlStructure,historyA,historyB,workbook
 }
 
@@ -590,7 +619,7 @@ function Format-BcXmlEvidence {
 
 function Get-BcWorkbookSections($Detail){
     if($Detail.workbook){[pscustomobject]@{label='Arquivo';evidence=$Detail.workbook}}
-    foreach($entry in @($Detail.package.entries|Where-Object {$null -ne $_ -and $null -ne $_.workbook})){[pscustomobject]@{label=$entry.path;evidence=$entry.workbook}}
+    foreach($entry in @(Get-BcPackageDisplayEntries $Detail.package|Where-Object {$null -ne $_.workbook})){[pscustomobject]@{label=$entry.path;evidence=$entry.workbook}}
 }
 function Get-BcWorkbookPropertyLabel([string]$Property){
     switch -CaseSensitive ($Property){
@@ -598,6 +627,9 @@ function Get-BcWorkbookPropertyLabel([string]$Property){
         'FormulaTokensHex' {'Fórmula (tokens BIFF)'}
         'FormulaTokenLength' {'Comprimento dos tokens (BIFF)'}
         'FormulaFlags' {'Flags da fórmula (BIFF)'}
+        'FormulaDerived' {'Expressão derivada (OOXML)'}
+        'FormulaGroupAnchor' {'Âncora compartilhada (OOXML)'}
+        'FormulaGroupStatus' {'Cobertura do grupo (OOXML)'}
         'Value' {'Valor / cache'}
         'FormulaCacheKind' {'Tipo de cache'}
         'FormulaCacheRecordHex' {'Registro bruto do cache'}

@@ -2,6 +2,15 @@
 # Never executes Excel, macros, formulas or external relationships.
 function Read-BcWorkbookXml($Package,[string]$Part,$Limits,[Threading.CancellationToken]$Token){
     if(-not $Package.index.ContainsKey($Part)){throw ('Missing workbook part: '+$Part)}
+
+    # The initial OPC member pass already reserves expansion. Charge every
+    # subsequent XML reread to the same outer ZIP budget before opening it.
+    if($null -ne $Package.budget){
+        $byteKey='bytes'+$Package.side
+        $length=$Package.index[$Part].record.Length
+        if($length -gt $Package.budget[$byteKey]){throw 'MaxZipTotalBytes: cumulative OPC XML reread budget exceeded.'}
+        $Package.budget[$byteKey]-=$length
+    }
     $entry=Read-BcVerifiedPackageEntry $Package.index[$Part] $Limits.MaxZipEntryBytes $Token
     return ,(Read-BcCapturedXml -Bytes $entry.bytes -MaxBytes $Limits.MaxXmlBytes -MaxCharacters $Limits.MaxXmlCharacters)
 }
@@ -153,8 +162,8 @@ function Get-BcWorkbookXfReferences($Xf,$Tables,$Formats,[bool]$IncludeBase){
     }
     return ($items -join '; ')
 }
-function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.CancellationToken]$Token){
-    $package=Open-BcComparisonPackage $Bytes $Limits.MaxZipEntries $Limits.MaxZipEntryBytes $Limits.MaxZipTotalBytes
+function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.CancellationToken]$Token,[string]$Side){
+    $package=Open-BcComparisonPackage $Bytes $Limits.MaxZipEntries $Limits.MaxZipEntryBytes $Limits.MaxZipTotalBytes $Limits.ZipBudget $Side $Token
     try{
         $ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
         $relNs='http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -426,8 +435,8 @@ function Compare-BcCapturedWorkbook {
             $right=Read-BcLegacyWorkbookInventory $B $Limits $CancellationToken
             $result.coverage='BIFF8: campos reconhecidos e hash do stream Workbook; tokens de fórmula literais e expressão derivada somente para subconjunto BIFF8 reconhecido; sem execução.'
         }else{
-            $left=Read-BcWorkbookInventory $A $Limits $CancellationToken
-            $right=Read-BcWorkbookInventory $B $Limits $CancellationToken
+            $left=Read-BcWorkbookInventory $A $Limits $CancellationToken 'A'
+            $right=Read-BcWorkbookInventory $B $Limits $CancellationToken 'B'
         }
         $keys=[Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
         $keys.UnionWith($left.fields.Keys);$keys.UnionWith($right.fields.Keys)

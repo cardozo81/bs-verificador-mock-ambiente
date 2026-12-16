@@ -2,10 +2,10 @@
 # Only numeric budgets; no roots, auto-export, execution, or persistent session.
 # Shared validation for direct internal calls and the literal PSD1 resolver.
 function Get-BcPackageLimitDefaults {
-    @{MaxZipEntries=2000;MaxZipEntryBytes=33554432;MaxZipTotalBytes=134217728;MaxXmlBytes=33554432;MaxXmlCharacters=33554432;MaxXmlNodes=100000;MaxHistoryRecords=20000;MaxPackageRows=200000}
+    @{MaxNestedZipDepth=3;MaxZipEntries=2000;MaxZipEntryBytes=33554432;MaxZipTotalBytes=134217728;MaxXmlBytes=33554432;MaxXmlCharacters=33554432;MaxXmlNodes=100000;MaxHistoryRecords=20000;MaxPackageRows=200000}
 }
 function Get-BcPackageLimitBounds {
-    @{MaxZipEntries=10000;MaxZipEntryBytes=134217728;MaxZipTotalBytes=536870912;MaxXmlBytes=134217728;MaxXmlCharacters=67108864;MaxXmlNodes=500000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
+    @{MaxNestedZipDepth=6;MaxZipEntries=10000;MaxZipEntryBytes=134217728;MaxZipTotalBytes=536870912;MaxXmlBytes=134217728;MaxXmlCharacters=67108864;MaxXmlNodes=500000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
 }
 function Resolve-BcPackageLimits {
     param([System.Collections.IDictionary]$Overrides=@{})
