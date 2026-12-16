@@ -321,7 +321,7 @@ try {
     $runtime='ferramentas\verificador-mock\runtime'
     foreach($relative in @(
         "$runtime\verificar-mock.ps1","$runtime\coordenacao.ps1","$runtime\descoberta.ps1",
-        "$runtime\motores\utilizacao\motor.ps1","$runtime\motores\utilizacao\auditoria.ps1",
+        "$runtime\motores\utilizacao\motor.ps1","$runtime\motores\utilizacao\auditoria.ps1","$runtime\motores\json-validation.ps1",
         "$runtime\motores\endpoints\motor.ps1","$runtime\motores\endpoints\auditoria.ps1",
         "$runtime\apresentacao\relatorio.ps1","$runtime\apresentacao\relatorio.template.html",
         'compartilhado\definitions\leitor-definition.ps1',

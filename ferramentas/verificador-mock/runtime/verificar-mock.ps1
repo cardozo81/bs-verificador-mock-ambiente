@@ -211,7 +211,13 @@ try {
     $engineErrors = @{}
     if (-not $Legacy) { $engineErrors = $discoveryErrors }
     if ($Scope -eq 'Utilizacao') {
-        $result = Invoke-MockUsageAudit -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer -HistoryMaxMiB $HistoryMaxMiB
+        $usageIdentifier = 'Mock'
+        if (-not $Legacy) { $usageIdentifier = $config.mockIdentifier }
+        elseif ($null -ne $config.PSObject.Properties['mockIdentifier']) {
+            if ($config.mockIdentifier -isnot [string] -or [string]::IsNullOrWhiteSpace($config.mockIdentifier)) { throw 'mockIdentifier deve ser texto nao vazio.' }
+            $usageIdentifier = $config.mockIdentifier
+        }
+        $result = Invoke-MockUsageAudit -MockIdentifier $usageIdentifier -EnvironmentName $selectedEnvironment.Name -AttributeName ([string]$config.attributeName) -Directories @($uniqueDirectories) -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Legacy:$Legacy -Discovery $Discovery -StartedAt $runStartedAt -RunTimer $runTimer -HistoryMaxMiB $HistoryMaxMiB
     } else {
         $compositionConfig=@{attributeName=$config.attributeName; mockIdentifier=$config.mockIdentifier}
         $result=Invoke-MockAuditComposition -Scope $Scope -EnvironmentName $selectedEnvironment.Name -Roots $roots -UsageDirectories @($uniqueDirectories) -Config $compositionConfig -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Discovery $Discovery -StartedAt $runStartedAt -HistoryMaxMiB $HistoryMaxMiB

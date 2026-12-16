@@ -7,6 +7,7 @@ $rt = 'ferramentas\verificador-mock\runtime'
 $files = @(
     "$rt\verificar-mock.ps1",
     "$rt\motores\utilizacao\motor.ps1",
+    "$rt\motores\json-validation.ps1",
     "$rt\motores\utilizacao\auditoria.ps1",
     "$rt\motores\endpoints\motor.ps1",
     "$rt\motores\endpoints\auditoria.ps1",
@@ -140,11 +141,36 @@ try {
     Assert-True (-not $inv[4].RelatedToAttribute) 'Não relacionado'
     Assert-Equal $inv[0].CommentClassification 'Indeterminado' 'D22 unknown source must not be reported absent'
     Assert-Equal $inv[4].CommentClassification 'NaoAplicavel' 'D22 conventional not applicable'
+    foreach($case in @(
+        @{text='';state='DesvioLeve';valid=0;invalid=0},
+        @{text='Texto livre {observacao}';state='DesvioLeve';valid=0;invalid=0},
+        @{text='codstatus 200 {"nome":"Cliente"} codstatus 500 {"erro":"Cliente"}';state='Aderente';valid=2;invalid=0},
+        @{text='codstatus 200 {"nome":"Cliente"} codstatus 500 {"erro":"Cliente",}';state='Critico';valid=1;invalid=1},
+        @{text='codstatus 500 {"id":%{variavelSkye},"url":"https://localhost/api",/*ok*/"a":[1,2]}';state='Aderente';valid=1;invalid=0},
+        @{text='{"a":1} {"b":%{unknown syntax}}';state='Indeterminado';valid=1;invalid=0}
+    )){
+        $comment=Get-BcMockCommentCheck -Text $case.text -EvidenceState Present
+        Assert-Equal $comment.classification $case.state 'D22 content classification'
+        Assert-Equal $comment.validCount $case.valid 'D22 valid blocks'
+        Assert-Equal $comment.invalidCount $case.invalid 'D22 invalid blocks'
+        Assert-Equal $comment.original $case.text 'D22 literal original'
+    }
     $minorReasons=@()
     $inverted=$url.Replace("'ALL'","'01'").Replace("'1'","'ALL'")
     $errors=@(Get-HttpInvokerCriticalConfigurationReasons $inverted 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))
     Assert-Equal $errors.Count 0 'D10 inverted is functional'
-    Assert-Equal $minorReasons.Count 1 'D10 inverted is minor'
+    Assert-True ($minorReasons.Count -ge 1 -and @($minorReasons | Where-Object {$_ -like '*preceder*'}).Count -eq 1) 'D10 inverted is minor'
+    $minorReasons=@()
+    $customUrl=$url.Replace('Invoker.Mock','Invoker.Control').Replace('demo_mock','demo_A+B')
+    $errors=@(Get-HttpInvokerCriticalConfigurationReasons $customUrl 'Invoker' 'Control' -MockIdentifier 'A+B' -MinorReasons ([ref]$minorReasons))
+    Assert-Equal $errors.Count 0 'Custom independent literal identifiers'
+    Assert-Equal $minorReasons.Count 0 'Custom canonical capitalization'
+    $errors=@(Get-HttpInvokerCriticalConfigurationReasons ($customUrl.Replace('Control','control').Replace('A+B','a+b')) 'Invoker' 'Control' -MockIdentifier 'A+B' -MinorReasons ([ref]$minorReasons))
+    Assert-Equal $errors.Count 0 'Capitalization differences are not critical'
+    Assert-Equal $minorReasons.Count 2 'Independent capitalization findings'
+    $customResult=Get-ZipAnalysis $f 'Mock' -MockIdentifier 'Other'
+    Assert-True $customResult.HttpInvokers[0].CriticalConfigurationError 'Missing configured endpoint identifier is critical'
+    Assert-True (-not $customResult.HttpInvokers[2].DirectMockConfigurationError) 'Old literal must not trigger custom direct mock detection'
     foreach($v in @('+1','-0','2.5','1e2','all')){
         $minorReasons=@()
         $errors=@(Get-HttpInvokerCriticalConfigurationReasons ($url.Replace("'1'","'$v'")) 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))
@@ -211,11 +237,11 @@ try {
     foreach($fixture in $allFixtures) {
         $currentResult=Get-ZipAnalysis $fixture 'Mock'
         $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
-        foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus')){$currentResult.PSObject.Properties.Remove($property)}
+        foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus','AttributeNameStatus','AttributeNameFound')){$currentResult.PSObject.Properties.Remove($property)}
         # Explicitly project only approved additive fields; preserve historical equality for all others.
-        foreach($invoker in $currentResult.HttpInvokers){$invoker.PSObject.Properties.Remove('MinorConfigurationReasons');$invoker.PSObject.Properties.Remove('CommentClassification')}
+        foreach($invoker in $currentResult.HttpInvokers){$invoker.PSObject.Properties.Remove('MinorConfigurationReasons');$invoker.PSObject.Properties.Remove('CommentClassification');$invoker.PSObject.Properties.Remove('IdentifierUnknown')}
         foreach($invoker in $baselineResult.HttpInvokers){
-            $invoker.CriticalConfigurationReasons=@($invoker.CriticalConfigurationReasons | ForEach-Object { $_.Replace('um número maior ou igual a 0.','um inteiro não negativo (dígitos de 0 a 9).') })
+            $invoker.CriticalConfigurationReasons=@($invoker.CriticalConfigurationReasons | ForEach-Object { $_.Replace('um número maior ou igual a 0.','um inteiro não negativo (dígitos de 0 a 9).').Replace('Service inicia com localhost e contém "mock", indicando mock direto sem roteamento pelo attributeName.',"Service inicia com localhost e contém o identificador 'Mock', indicando mock direto sem roteamento pelo attributeName.").Replace("O endpoint local após /apis/ deve conter 'mock'.","O endpoint local após /apis/ deve conter 'Mock'.") })
         }
         if(-not $currentResult.DefinitionRead -and -not $baselineResult.DefinitionRead){Assert-Equal $currentResult.DefinitionName '' 'Unread identity must not be inferred';$baselineResult.DefinitionName=''}
         Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"

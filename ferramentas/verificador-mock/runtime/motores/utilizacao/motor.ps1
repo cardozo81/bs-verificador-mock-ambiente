@@ -1,4 +1,5 @@
-﻿function Get-HtmlEncoded {
+﻿. (Join-Path $PSScriptRoot '..\json-validation.ps1')
+function Get-HtmlEncoded {
     param([AllowNull()][object]$Value)
 
     if ($null -eq $Value) {
@@ -119,15 +120,16 @@ function Get-HttpInvokerCriticalConfigurationReasons {
         [string]$ServiceText,
         [string]$ProductName,
         [string]$AttributeName,
-        [ref]$MinorReasons
+        [ref]$MinorReasons,
+        [AllowEmptyString()][string]$MockIdentifier='Mock'
     )
 
     $minor = New-Object 'System.Collections.Generic.List[string]'
     $reasons = New-Object 'System.Collections.Generic.List[string]'
     $quote = [string][char]39
     $attributeReference = '(?i:' + [System.Text.RegularExpressions.Regex]::Escape($ProductName) +
-        ')\.(?i:' + [System.Text.RegularExpressions.Regex]::Escape($AttributeName) +
-        ')->rawValue'
+        ')\.(?<attribute>(?i:' + [System.Text.RegularExpressions.Regex]::Escape($AttributeName) +
+        '))->rawValue'
     $patternText = '^%if\(\s*' + $attributeReference + '==' + $quote +
         '(?<condition1>[^' + $quote + ']*)' + $quote + '\s+OR\s+' +
         $attributeReference + '==' + $quote + '(?<condition2>[^' + $quote + ']*)' +
@@ -169,12 +171,20 @@ function Get-HttpInvokerCriticalConfigurationReasons {
         }
 
         $mockEndpoint = $match.Groups['mockEndpoint'].Value
-        if ($mockEndpoint.IndexOf('mock', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
-            $reasons.Add("O endpoint local após /apis/ deve conter 'mock'.")
+        if (-not [string]::IsNullOrWhiteSpace($MockIdentifier)) {
+            if ($mockEndpoint.IndexOf($MockIdentifier,[StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                $reasons.Add("O endpoint local após /apis/ deve conter '$MockIdentifier'.")
+            } elseif ($mockEndpoint.IndexOf($MockIdentifier,[StringComparison]::Ordinal) -lt 0) {
+                $minor.Add("O identificador de mock na rota deve respeitar a capitalização '$MockIdentifier'.")
+            }
+        }
+        if (@($match.Groups['attribute'].Captures | Where-Object { -not [string]::Equals($_.Value,$AttributeName,[StringComparison]::Ordinal) }).Count -gt 0) {
+            $minor.Add("A referência do atributo deve respeitar a capitalização '$AttributeName'.")
         }
     }
 
     if ($null -ne $MinorReasons) {
+        if ($reasons.Count -gt 0) { $minor.Clear() }
         if ($reasons.Count -eq 0 -and $match.Success -and $match.Groups['condition1'].Value -cne 'ALL') {
             $minor.Add('A condição ALL deve preceder a condição numérica; a inversão é funcional, mas constitui desvio leve.')
         }
@@ -425,7 +435,8 @@ function Get-HttpInvokers {
         [System.Xml.XmlDocument]$DefinitionDocument,
         [System.Xml.XmlNode]$ProductRoot,
         [string]$ProductName,
-        [string]$AttributeName
+        [string]$AttributeName,
+        [AllowEmptyString()][string]$MockIdentifier='Mock'
     )
 
     $patternText = '(?<![\p{L}\p{N}_])' +
@@ -488,10 +499,9 @@ function Get-HttpInvokers {
             [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor
                 [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
         )
-        $serviceContainsMock = $serviceText.IndexOf(
-            'mock',
-            [System.StringComparison]::OrdinalIgnoreCase
-        ) -ge 0
+        $identifierAvailable = -not [string]::IsNullOrWhiteSpace($MockIdentifier)
+        $serviceContainsMock = $identifierAvailable -and ($serviceText.IndexOf($MockIdentifier,[StringComparison]::OrdinalIgnoreCase) -ge 0)
+        $identifierUnknown = -not $identifierAvailable -and ($startsWithLocalhost -or $relatedToAttribute)
         $directMockConfigurationError = $startsWithLocalhost -and
             $serviceContainsMock
         $criticalReasons = @()
@@ -501,13 +511,13 @@ function Get-HttpInvokers {
                 Get-HttpInvokerCriticalConfigurationReasons `
                     -ServiceText $serviceText `
                     -ProductName $ProductName `
-                    -AttributeName $AttributeName -MinorReasons ([ref]$minorReasons)
+                    -AttributeName $AttributeName -MinorReasons ([ref]$minorReasons) -MockIdentifier $MockIdentifier
             )
         }
         if ($directMockConfigurationError) {
-            $criticalReasons += 'Service inicia com localhost e contém "mock", indicando mock direto sem roteamento pelo attributeName.'
+            $criticalReasons += "Service inicia com localhost e contém o identificador '$MockIdentifier', indicando mock direto sem roteamento pelo attributeName."
         }
-        $directEndpointCompliant = $startsWithLocalhost -and
+        $directEndpointCompliant = $startsWithLocalhost -and $identifierAvailable -and
             -not $serviceContainsMock -and
             $criticalReasons.Count -eq 0
 
@@ -523,7 +533,8 @@ function Get-HttpInvokers {
             CriticalConfigurationError = ($criticalReasons.Count -gt 0)
             CriticalConfigurationReasons = $criticalReasons
             MinorConfigurationReasons = @($minorReasons)
-            CommentClassification = if ($relatedToAttribute -or $directMockConfigurationError) { 'Indeterminado' } else { 'NaoAplicavel' }
+            IdentifierUnknown = $identifierUnknown
+            CommentClassification = (Get-BcMockCommentCheck -EvidenceState Unknown -Applicable ($relatedToAttribute -or $directMockConfigurationError -or $identifierUnknown)).classification
         })
     }
 
@@ -541,6 +552,8 @@ function New-ZipResult {
         StructuralWarnings = @()
         DefinitionRead = $false
         AttributeFound = $false
+        AttributeNameStatus = 'NaoAplicavel'
+        AttributeNameFound = ''
         AttributeInputType = ''
         AttributeInputTypeStatus = 'NaoAplicavel'
         DefaultValue = ''
@@ -597,7 +610,8 @@ function Get-ZipAnalysis {
     param(
         [System.IO.FileInfo]$ZipFile,
         [string]$AttributeName,
-        [ValidateRange(1,512)][int]$HistoryMaxMiB = 128
+        [ValidateRange(1,512)][int]$HistoryMaxMiB = 128,
+        [AllowEmptyString()][string]$MockIdentifier='Mock'
     )
 
     $result = New-ZipResult -ZipPath $ZipFile.FullName
@@ -627,7 +641,7 @@ function Get-ZipAnalysis {
                 -DefinitionDocument $definitionDocument `
                 -ProductRoot $root `
                 -ProductName $productName `
-                -AttributeName $AttributeName
+                -AttributeName $AttributeName -MockIdentifier $MockIdentifier
         )
         $nameComparer = [StringComparer]::OrdinalIgnoreCase
         $matches = New-Object 'System.Collections.Generic.List[System.Xml.XmlNode]'
@@ -648,6 +662,8 @@ function Get-ZipAnalysis {
         }
 
         $result.AttributeFound = $true
+        $result.AttributeNameFound = $matches[0].GetAttribute('name')
+        $result.AttributeNameStatus = if ([string]::Equals($result.AttributeNameFound,$AttributeName,[StringComparison]::Ordinal)) { 'Aderente' } else { 'DesvioLeve' }
         # InputType is a direct child of the control attribute, not an XML attribute.
         # Preserve its literal value; do not infer it from UUID or the data type.
         $inputTypes = @($matches[0].ChildNodes | Where-Object {
@@ -770,6 +786,7 @@ function Get-ResultCounts {
         Inactive = $inactive
         Errors = $errors
         HistoryWarnings = $historyWarnings
+        AttributeNameMinor = @($Results | Where-Object { $_.AttributeNameStatus -eq 'DesvioLeve' }).Count
         AttributeInputTypeCritical = @($Results | Where-Object { $_.AttributeInputTypeStatus -eq 'Critico' }).Count
         AttributeInputTypeUnknown = @($Results | Where-Object { $_.AttributeInputTypeStatus -eq 'Indeterminado' }).Count
         HttpInvokers = $httpInvokers.Count
@@ -779,6 +796,7 @@ function Get-ResultCounts {
         HttpInvokerDirectEndpointCompliant = $httpInvokerDirectEndpointCompliant
         HttpInvokerCriticalConfigurationErrors = $httpInvokerCriticalConfigurationErrors
         HttpInvokerMinorConfigurationErrors = @($httpInvokers | Where-Object { -not $_.CriticalConfigurationError -and @($_.MinorConfigurationReasons).Count -gt 0 }).Count
+        HttpInvokerIdentifierUnknown = @($httpInvokers | Where-Object { $_.IdentifierUnknown }).Count
         HttpInvokerCommentUnknown = @($httpInvokers | Where-Object { $_.CommentClassification -eq 'Indeterminado' }).Count
         AttributeLocationsOutsideRoot = $attributeLocationsOutsideRoot
     }

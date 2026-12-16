@@ -16,7 +16,9 @@ function Invoke-MockAuditComposition {
         try {
             . (Join-Path $PSScriptRoot 'motores\utilizacao\auditoria.ps1')
             if ($Config.attributeName -isnot [string] -or [string]::IsNullOrWhiteSpace($Config.attributeName)) { throw 'attributeName deve ser texto nao vazio.' }
-            $usage=Invoke-MockUsageAudit -EnvironmentName $EnvironmentName -AttributeName $Config.attributeName -Directories $UsageDirectories -DirectoryErrors $DirectoryErrors -InitialWarnings $InitialWarnings -Discovery $Discovery -StartedAt $StartedAt -HistoryMaxMiB $HistoryMaxMiB
+            # Preserve independent usage results if the shared endpoint identifier is invalid.
+            $usageIdentifier=if($Config.mockIdentifier -is [string] -and -not [string]::IsNullOrWhiteSpace($Config.mockIdentifier)){$Config.mockIdentifier}else{''}
+            $usage=Invoke-MockUsageAudit -MockIdentifier $usageIdentifier -EnvironmentName $EnvironmentName -AttributeName $Config.attributeName -Directories $UsageDirectories -DirectoryErrors $DirectoryErrors -InitialWarnings $InitialWarnings -Discovery $Discovery -StartedAt $StartedAt -HistoryMaxMiB $HistoryMaxMiB
         } catch { $failures += [ordered]@{ engine='utilizacao'; status='Falha'; message=$_.Exception.Message } }
     }
     try {

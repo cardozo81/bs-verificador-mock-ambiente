@@ -1,3 +1,4 @@
+. (Join-Path $PSScriptRoot '..\json-validation.ps1')
 # Independent static endpoint rules. No execution of extracted content.
 function Get-EndpointNameCheck {
     param([string]$Value,[string]$Identifier,[string]$PresenceRule,[string]$PrefixRule,[switch]$Route,[string]$ExpectedPrefix,[string]$ExpectedName)
@@ -169,55 +170,5 @@ function Get-EndpointBodyFormat {
             return 'XML'
         } catch { return 'XMLInvalido' } finally { $source.Dispose() }
     }
-    # JSON grammar validation without conversion, duplicate-key loss or numeric coercion.
-    if ($trim -match '^[{\["0-9-]|^(true|false|null)(\s|$)|^//|^/\*') {
-        $tokenPattern='\G[ \t\r\n]*(?://[^\r\n]*|/\*[\s\S]*?\*/|%\{[A-Za-z_][A-Za-z0-9_]*\}|"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
-        $regex=New-Object Text.RegularExpressions.Regex($tokenPattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
-        $trailingWhitespace=[regex]::new('\G[ \t\r\n]*\z',[Text.RegularExpressions.RegexOptions]::CultureInvariant)
-        $stack=New-Object 'System.Collections.Generic.Stack[string]'
-        $state='Value'
-        $pos=0
-        try {
-            while ($pos -lt $trim.Length) {
-                if ($trailingWhitespace.IsMatch($trim,$pos)) { break }
-                $match=$regex.Match($trim,$pos)
-                if (-not $match.Success -or $match.Index -ne $pos) {
-                    if ($state -eq 'Value' -and $stack.Count -gt 0 -and $stack.Peek() -eq 'Object' -and $trim.Substring($pos) -cmatch '\A[ \t\r\n]*%\{') { return 'JSONIndeterminado' }
-                    return 'JSONInvalido'
-                }
-                $token=$match.Value.Trim()
-                $pos+=$match.Length
-                if ($token.StartsWith('//') -or $token.StartsWith('/*')) { continue }
-                if ($token.StartsWith('%{') -and ($state -ne 'Value' -or $stack.Count -eq 0 -or $stack.Peek() -ne 'Object')) { return 'JSONInvalido' }
-                if ($state -in @('Value','ArrayFirst')) {
-                    if ($state -eq 'ArrayFirst' -and $token -eq ']') {
-                        $null=$stack.Pop()
-                    } elseif ($token -eq '{') {
-                        $stack.Push('Object'); $state='ObjectFirst'; continue
-                    } elseif ($token -eq '[') {
-                        $stack.Push('Array'); $state='ArrayFirst'; continue
-                    } elseif ($token -in @('}',']',',',':')) { return 'JSONInvalido' }
-                } elseif ($state -in @('ObjectFirst','Key')) {
-                    if ($state -eq 'ObjectFirst' -and $token -eq '}') { $null=$stack.Pop() }
-                    elseif ($token.StartsWith('"')) { $state='Colon'; continue }
-                    else { return 'JSONInvalido' }
-                } elseif ($state -eq 'Colon') {
-                    if ($token -ne ':') { return 'JSONInvalido' }
-                    $state='Value'; continue
-                } elseif ($state -eq 'AfterObjectValue') {
-                    if ($token -eq ',') { $state='Key'; continue }
-                    if ($token -ne '}') { return 'JSONInvalido' }
-                    $null=$stack.Pop()
-                } elseif ($state -eq 'AfterArrayValue') {
-                    if ($token -eq ',') { $state='Value'; continue }
-                    if ($token -ne ']') { return 'JSONInvalido' }
-                    $null=$stack.Pop()
-                } else { return 'JSONInvalido' }
-                $state=if ($stack.Count -eq 0) { 'Done' } elseif ($stack.Peek() -eq 'Object') { 'AfterObjectValue' } else { 'AfterArrayValue' }
-            }
-            if ($state -eq 'Done') { return 'JSON' }
-            return 'JSONInvalido'
-        } catch { return 'JSONIndeterminado' }
-    }
-    'Texto'
+    Get-BcJsonFormat $text
 }
