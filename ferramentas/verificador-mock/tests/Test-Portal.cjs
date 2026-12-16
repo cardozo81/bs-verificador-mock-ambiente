@@ -751,6 +751,12 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   // Remediação: ícone do portal, quebra apenas visual e cópia literal nos dois HTMLs offline.
   const suggestionFixture=integrated+'.redesign.html';
   assert(fs.existsSync(suggestionFixture),'Redesign gerado pela execução real da fixture');
+  await page.goto(pathToFileURL(suggestionFixture).href);
+  const officialCentralLink=page.locator('aside a.central-link');
+  assert.equal(await officialCentralLink.count(),1,'Link offline da Central BC preservado no relatório oficial');
+  assert.equal(await officialCentralLink.getAttribute('href'),'../../../../../index.html');
+  assert.equal(await officialCentralLink.getAttribute('target'),'_blank');
+  assert.equal(await officialCentralLink.getAttribute('rel'),'noopener');
   try{
     const raw="%if(Synthetic.Mock->rawValue=='ALL' OR Synthetic.Mock->rawValue=='01','http://localhost:8443/apis/Mock"+'LongOperation'.repeat(90)+"','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['Original']}')";
     for(const [file,redesign] of [[integrated,false],[suggestionFixture,true]]){

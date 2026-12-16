@@ -368,12 +368,23 @@ try {
     $out=Join-Path $sandbox "$runtime\relatorios\SYNTHETIC"
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -ValidatePathsOnly
     Assert-EndpointTest ($LASTEXITCODE -eq 0 -and -not (Test-Path $out)) 'Endpoint path check is metadata only'
+    function Get-NewOfficialReport {
+        param([string]$Directory,[string[]]$Before)
+        $added=@(Get-ChildItem -LiteralPath $Directory -Filter '*.html' | Where-Object {$_.FullName -notin $Before})
+        Assert-EndpointTest ($added.Count -eq 1) 'Exactly one report per execution'
+        Assert-EndpointTest ($added[0].Name -like 'auditoria-mocks-redesign-*') 'Official report filename'
+        $html=[IO.File]::ReadAllText($added[0].FullName)
+        Assert-EndpointTest ($html.Contains('id="dw"')) 'Official report includes detail modal'
+        return $added[0]
+    }
     foreach($scope in @('Endpoints','Ambos')){
+        $before=@()
+        if(Test-Path -LiteralPath $out){$before=@(Get-ChildItem -LiteralPath $out -Filter '*.html' | ForEach-Object {$_.FullName})}
         & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope $scope -NoOpen
         Assert-EndpointTest ($LASTEXITCODE -eq 2) ('Partial exit code: '+$scope)
         $reports=@(Get-ChildItem -LiteralPath $out -Filter '*.html')
         Assert-EndpointTest (@($reports | Where-Object Name -notlike 'auditoria-mocks-redesign-*').Count -eq 0) 'Only redesigned reports emitted'
-        $latest=$reports | Where-Object Name -like 'auditoria-mocks-redesign-*' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        $latest=Get-NewOfficialReport -Directory $out -Before $before
         $reportText=[IO.File]::ReadAllText($latest.FullName)
         $match=[regex]::Match($reportText,'id="report-data">([A-Za-z0-9+/=]+)</script>')
         Assert-EndpointTest $match.Success 'Embedded safe payload'
@@ -403,9 +414,10 @@ try {
     $quotedOverride=$matrix.Replace("'","''")
     [IO.File]::WriteAllText($settings,"@{attributeName=' ';mockIdentifier='a+b';directoryOverrides=@{SYNTHETIC=@{definitions=@('$quotedOverride')}}}",[Text.Encoding]::UTF8)
     $settingsBefore=(Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
+    $before=@(Get-ChildItem -LiteralPath $out -Filter '*.html' | ForEach-Object {$_.FullName})
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 0) 'Endpoints ignores unrelated attribute and honors override'
-    $latest=Get-ChildItem -LiteralPath $out -Filter 'auditoria-mocks-redesign-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-NewOfficialReport -Directory $out -Before $before
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Override report payload'
     $overridePayload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
@@ -414,10 +426,11 @@ try {
     foreach($previous in $historical){Assert-EndpointTest ((Get-FileHash -LiteralPath $previous.path -Algorithm SHA256).Hash -eq $previous.hash) 'Previous report preserved'}
     $settings=Join-Path $sandbox "$runtime\config.psd1"
     [IO.File]::WriteAllText($settings,"@{attributeName='Mock';mockIdentifier=' '}",[Text.Encoding]::UTF8)
+    $before=@(Get-ChildItem -LiteralPath $out -Filter '*.html' | ForEach-Object {$_.FullName})
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Ambos -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 2) 'Isolated configuration failure must not stop usage'
     # Verify the actual composition payload, not only the exit code.
-    $latest=Get-ChildItem -LiteralPath $out -Filter 'auditoria-mocks-redesign-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-NewOfficialReport -Directory $out -Before $before
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Partial report payload'
     $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
