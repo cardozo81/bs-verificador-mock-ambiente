@@ -127,6 +127,25 @@ try{
     $bad=Compare-BcCapturedWorkbook -Path 'test.xls' -A $formula -B $missing -Limits $limits -CancellationToken $token
     Assert-True ($bad.status -ceq 'Inconclusive' -and $bad.rows.Count -eq 0) 'Missing formula cache fails closed'
 
+    # Strict bounded BIFF8 token rendering: raw tokens and flags remain authoritative.
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('44000000C01E020005',9,0) -ceq '(A1*2)') 'Relative BIFF8 cell reference and integer multiplication'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('2404000100',5,0) -ceq '$B$5') 'Absolute BIFF8 reference'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('4404000140',5,0) -ceq 'B$5') 'Mixed BIFF8 reference'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('1E02001E03001E04000503',11,0) -ceq '(2+(3*4))') 'BIFF8 RPN preserves operand order and precedence'
+    foreach($case in @(@{hex='1E';len=1;flags=0},@{hex='1E01001E0200';len=6;flags=0},@{hex='1E010000';len=3;flags=0},@{hex='1E0100';len=3;flags=8},@{hex='3A000000000000';len=7;flags=0},@{hex='0100000000';len=5;flags=0})){
+        Assert-True ($null -eq [CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens($case.hex,$case.len,$case.flags)) 'No inferred expression for truncated, extra, shared, external or unsupported tokens'
+    }
+    $simpleA=[byte[]]$left.Clone();$at=1641
+    Set-U16 $simpleA $at 6;Set-U16 $simpleA ($at+2) 31;Set-U16 $simpleA ($at+6) 2
+    [Array]::Copy([BitConverter]::GetBytes([double]2),0,$simpleA,$at+10,8)
+    Set-U16 $simpleA ($at+24) 9
+    [byte[]]$tokens=@(0x44,0,0,0,0xc0,0x1e,2,0,5)
+    [Array]::Copy($tokens,0,$simpleA,$at+26,$tokens.Length)
+    Set-U16 $simpleA ($at+35) 10
+    $simpleB=[byte[]]$simpleA.Clone();$simpleB[$at+32]=3
+    $legacyDiff=Compare-BcCapturedWorkbook -Path 'formula.xls' -A $simpleA -B $simpleB -Limits $limits -CancellationToken $token
+    $legacyRow=@($legacyDiff.rows|Where-Object {$_.cell -ceq 'C1' -and $_.property -ceq 'FormulaTokensHex'})[0]
+    Assert-True ($legacyDiff.status -ceq 'ObservedWorkbookFields' -and $legacyRow.A -ceq '44000000C01E020005' -and $legacyRow.B -ceq '44000000C01E030005' -and $legacyRow.formulaA.decodedExpression -ceq '(A1*2)' -and $legacyRow.formulaB.decodedExpression -ceq '(A1*3)' -and $legacyRow.formulaB.cache -ceq '2' -and $legacyRow.formulaB.cacheKind -ceq 'number') 'BIFF8 formula difference with unchanged numeric cache and preserved token hex'
     # Build deterministic OPC with independent parts; verify literal differences,
     # including unchanged cell style index whose referenced font changes.
     function New-TestZipBytes($Entries){
@@ -170,6 +189,8 @@ try{
     $formulaRow=@($book.rows|Where-Object {$_.sheet -ceq 'S' -and $_.cell -ceq 'C1' -and $_.property -ceq 'Formula'})[0]
     Assert-True ($formulaRow.formulaA.expression -ceq '1+12' -and $formulaRow.formulaB.expression -ceq '1+13' -and $formulaRow.formulaA.hasCache -and $formulaRow.formulaA.cache -ceq '2' -and $formulaRow.formulaB.cache -ceq '2') 'Formula change retains unchanged cached results on both sides'
     . (Join-Path $runtime 'presentation.ps1')
+    $legacyPreview=Format-BcWorkbookSide (ConvertFrom-Json (ConvertTo-Json $legacyRow -Depth 8)) B
+    Assert-True ($legacyPreview.Contains('=(A1*3)') -and $legacyPreview.Contains('44000000C01E030005') -and $legacyPreview.Contains('Valor em cache (sem recálculo): 2')) 'BIFF8 derived expression, raw tokens and unchanged cache survive JSON'
     $formulaPreview=@((Get-BcWorkbookPage -Evidence $book -Query 'C1').rows|Where-Object {$_.property -ceq 'Formula'})[0]
     Assert-True ($formulaPreview.displayA.Contains('=1+12') -and $formulaPreview.displayB.Contains('=1+13') -and $formulaPreview.displayA.Contains('2') -and $formulaPreview.propertyLabel -ceq 'Fórmula (expressão)') 'Formula preview clearly separates expression and cache'
     Assert-True (@($book.rows|Where-Object {$_.property -ceq 'StyleIndex' -or $_.property -ceq 'AppliedXfXml'}).Count -eq 0) 'Unchanged XF/index must not be marked different'

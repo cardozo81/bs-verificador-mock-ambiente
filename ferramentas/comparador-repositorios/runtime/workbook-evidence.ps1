@@ -289,7 +289,7 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
 }
 function Get-BcWorkbookFormulaContext($Map,$Field){
     if($null -eq $Field -or -not $Field.sheet -or -not $Field.cell){return}
-    if($Field.property -cnotin @('Formula','FormulaTokensHex','Value','Type') -and -not $Field.property.StartsWith('Formula/@') -and -not $Field.property.StartsWith('FormulaCache')){return}
+    if($Field.property -cnotin @('Formula','FormulaTokensHex','FormulaTokenLength','FormulaFlags','Value','Type') -and -not $Field.property.StartsWith('Formula/@') -and -not $Field.property.StartsWith('FormulaCache')){return}
     $prefix=$Field.sheet+[char]0+$Field.cell+[char]0
     $f=$null;$kind='OOXMLExpression'
     if(-not $Map.TryGetValue(($prefix+'Formula'),[ref]$f)){
@@ -299,13 +299,17 @@ function Get-BcWorkbookFormulaContext($Map,$Field){
     $cache=$null;$hasCache=$Map.TryGetValue(($prefix+'Value'),[ref]$cache)
     $cacheKind=$null;$type=$null
     if(-not $Map.TryGetValue(($prefix+'FormulaCacheKind'),[ref]$cacheKind)){[void]$Map.TryGetValue(($prefix+'Type'),[ref]$type)}
-    $formulaType=$null;$sharedIndex=$null;$range=$null
+    $formulaType=$null;$sharedIndex=$null;$range=$null;$decoded=$null;$length=$null;$flags=$null
     if($kind -ceq 'OOXMLExpression'){
         [void]$Map.TryGetValue(($prefix+'Formula/@t'),[ref]$formulaType)
         [void]$Map.TryGetValue(($prefix+'Formula/@si'),[ref]$sharedIndex)
         [void]$Map.TryGetValue(($prefix+'Formula/@ref'),[ref]$range)
+    }else{
+        if($Map.TryGetValue(($prefix+'FormulaTokenLength'),[ref]$length) -and $Map.TryGetValue(($prefix+'FormulaFlags'),[ref]$flags)){
+            $decoded=[CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens($f.value,[int]$length.value,[int]$flags.value)
+        }
     }
-    [pscustomobject]@{kind=$kind;expression=$f.value;hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value});formulaType=$(if($formulaType){$formulaType.value});sharedIndex=$(if($sharedIndex){$sharedIndex.value});range=$(if($range){$range.value})}
+    [pscustomobject]@{kind=$kind;expression=$f.value;hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value});formulaType=$(if($formulaType){$formulaType.value});sharedIndex=$(if($sharedIndex){$sharedIndex.value});range=$(if($range){$range.value});decodedExpression=$decoded;tokenLength=$(if($length){[int]$length.value});formulaFlags=$(if($flags){[int]$flags.value})}
 }
 # Context only: preserve the compared field and its condition independently.
 function Get-BcWorkbookLiteralContext($Map,$Field){
@@ -332,7 +336,7 @@ function Compare-BcCapturedWorkbook {
         if($legacy){
             $left=Read-BcLegacyWorkbookInventory $A $Limits $CancellationToken
             $right=Read-BcLegacyWorkbookInventory $B $Limits $CancellationToken
-            $result.coverage='BIFF8: campos reconhecidos e hash do stream Workbook; tokens de fórmula literais, sem reconstrução de fórmula.'
+            $result.coverage='BIFF8: campos reconhecidos e hash do stream Workbook; tokens de fórmula literais e expressão derivada somente para subconjunto BIFF8 reconhecido; sem execução.'
         }else{
             $left=Read-BcWorkbookInventory $A $Limits $CancellationToken
             $right=Read-BcWorkbookInventory $B $Limits $CancellationToken
@@ -360,7 +364,7 @@ function Compare-BcCapturedWorkbook {
             $rows.Add([pscustomobject]@{sheet='';cell=$key;property='Part SHA-256';condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$ha;B=$hb})
         }
         $result.rows=$rows.ToArray();$result.status='ObservedWorkbookFields'
-        $result.diagnostic=if($legacy){'BIFF8: valores/cache reconhecidos, tokens e grupos de fórmulas em hexadecimal sem reconstrução; outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado e hashes de referências explícitas, linhas/colunas, comentários clássicos, XML de comentários modernos e metadados. Tema, rich text, autores modernos e layout não interpretados integralmente. Hashes de partes separados.'}
+        $result.diagnostic=if($legacy){'BIFF8: valores/cache reconhecidos, tokens e grupos de fórmulas em hexadecimal; expressão derivada apenas para sequência simples reconhecida integralmente. Outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado e hashes de referências explícitas, linhas/colunas, comentários clássicos, XML de comentários modernos e metadados. Tema, rich text, autores modernos e layout não interpretados integralmente. Hashes de partes separados.'}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $result.status='Inconclusive';$result.diagnostic=$_.Exception.Message

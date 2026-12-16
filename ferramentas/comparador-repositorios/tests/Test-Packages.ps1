@@ -72,6 +72,14 @@ try{
     New-FixtureZip (Join-Path $b 'outer-presence.zip') @((Entry 'only-b.txt' 'b'))
     $presence=Compare-Fixture 'outer-presence.zip'
     Assert-True ($presence.status -ceq 'ObservedInternalBytes' -and $presence.diffCoverage -ceq 'PresenceOnly' -and $presence.packageCondition -ceq 'InternalContentDifferent') 'Generic ZIP presence-only coverage'
+    # A BOM difference is real binary evidence, not a textual or XML structural edit.
+    $sameXml='<Product name="EncodingFixture" modelType="api"><Item>same</Item></Product>'
+    $plainBytes=[Text.Encoding]::UTF8.GetBytes($sameXml)
+    [byte[]]$bomBytes=[byte[]]@(239,187,191)+$plainBytes
+    New-FixtureZip (Join-Path $a 'encoding.zip') @([pscustomobject]@{name='Definition_Encoding.xml';bytes=$plainBytes})
+    New-FixtureZip (Join-Path $b 'encoding.zip') @([pscustomobject]@{name='Definition_Encoding.xml';bytes=$bomBytes})
+    $encodingZip=Compare-Fixture 'encoding.zip'
+    Assert-True ($encodingZip.status -ceq 'ObservedInternalBytes' -and $encodingZip.packageCondition -ceq 'InternalContentDifferent' -and $encodingZip.diffCoverage -ceq 'BinaryOnly' -and $encodingZip.entries[0].condition -ceq 'Different' -and $encodingZip.entries[0].textStatus -ceq 'Equal' -and $encodingZip.xmlStructure.status -ceq 'Equal') 'Encoding-only XML difference must not claim detailed changed rows'
     $xmlA='<Product name="Synthetic" modelType="api"><n xmlns="urn:a" id="one"> a </n><!--old--><![CDATA[value]]></Product>'
     $xmlB='<Product name="Synthetic" modelType="api"><n xmlns="urn:b" id="one"> b </n><!--new--><![CDATA[other]]></Product>'
     New-FixtureZip (Join-Path $a 'definition.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' ('record 1'+[char]10+'record 2')),(Entry 'nested/inside.skye' 'one'),(Entry 'only-a.txt' 'left'))

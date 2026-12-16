@@ -1,5 +1,5 @@
 // Bounded read-only CFB v3/v4 + BIFF8 projection. MS-CFB / MS-XLS public format specifications.
-// No COM, execution, external links or inferred formula text. Unsupported structures fail closed.
+// No COM, execution or external links. Bounded token-derived display is supplementary; unsupported token sequences remain hex.
 using System;
 using System.IO;
 using System.Text;
@@ -28,6 +28,50 @@ namespace CentralBC.Comparator {
         public static bool HasSignature(byte[] b){if(b==null||b.Length<8)return false;for(int i=0;i<8;i++)if(b[i]!=Signature[i])return false;return true;}
         static string Hex(byte[] b,int p,int n){Range(b,p,n);return BitConverter.ToString(b,p,n).Replace("-","");}
         static string Num(double d){return d.ToString("R",CultureInfo.InvariantCulture);}
+        // MS-XLS 2.5.198 (Ptg, CellParsedFormula, RgceLoc).
+        // Only complete, small, standalone RPN sequences in this allowlist are
+        // rendered. Parentheses make the token tree explicit, not original text.
+        // Never evaluate, follow references, or interpret unknown/extra tokens.
+        public static string DescribeFormulaTokens(string hex,int tokenLength,int flags){
+            if(String.IsNullOrEmpty(hex)||tokenLength<1||tokenLength>512||hex.Length!=2*tokenLength||(flags&8)!=0)return null;
+            byte[] b=new byte[tokenLength];
+            for(int i=0;i<b.Length;i++)if(!Byte.TryParse(hex.Substring(2*i,2),NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out b[i]))return null;
+            var stack=new Stack<string>();
+            int p=0;
+            string[] ops={"+","-","*","/","^","&","<","<=","=",">=",">","<>"};
+            while(p<b.Length){
+                int op=b[p++];
+                if(op==0x1e){
+                    if(p>b.Length-2)return null;
+                    stack.Push(U16(b,p).ToString(CultureInfo.InvariantCulture));p+=2;
+                }else if(op==0x1f){
+                    if(p>b.Length-8)return null;
+                    double value=BitConverter.Int64BitsToDouble(unchecked((long)U64(b,p)));p+=8;
+                    if(Double.IsNaN(value)||Double.IsInfinity(value))return null;
+                    string number=Num(value);
+                    stack.Push(value<0?"("+number+")":number);
+                }else if(op==0x1d){
+                    if(p>=b.Length||b[p]>1)return null;
+                    stack.Push(b[p++]==0?"FALSE":"TRUE");
+                }else if(op==0x24||op==0x44||op==0x64){
+                    if(p>b.Length-4)return null;
+                    int row=U16(b,p),cflags=U16(b,p+2),col=cflags&0x3fff;p+=4;
+                    if(col>255)return null;
+                    string letters="";
+                    for(int x=col+1;x>0;x=(x-1)/26)letters=(char)('A'+(x-1)%26)+letters;
+                    stack.Push(((cflags&0x4000)==0?"$":"")+letters+((cflags&0x8000)==0?"$":"")+(row+1).ToString(CultureInfo.InvariantCulture));
+                }else if(op>=0x03&&op<=0x0e){
+                    if(stack.Count<2)return null;
+                    string right=stack.Pop(),left=stack.Pop();
+                    stack.Push("("+left+ops[op-3]+right+")");
+                }else if(op>=0x12&&op<=0x15){
+                    if(stack.Count<1)return null;
+                    string value=stack.Pop();
+                    stack.Push(op==0x12?"(+"+value+")":op==0x13?"(-"+value+")":op==0x14?"("+value+"%)":"("+value+")");
+                }else return null;
+            }
+            return stack.Count==1?stack.Pop():null;
+        }
         static string RK(uint v){
             double x=(v&2)!=0?(double)(((int)v)>>2):BitConverter.Int64BitsToDouble(unchecked((long)((ulong)(v&0xfffffffc)<<32)));
             return Num((v&1)!=0?x/100:x);
@@ -261,7 +305,12 @@ namespace CentralBC.Comparator {
                                     else if(kind==1){Need(b[q+8]<=1,"Invalid BIFF formula Boolean cache.");value=b[q+8]==0?"false":"true";Add(s.name,address,"FormulaCacheKind","boolean");}
                                     else if(kind==2){value=b[q+8].ToString(CultureInfo.InvariantCulture);Add(s.name,address,"FormulaCacheKind","error");}
                                     else{value="";Add(s.name,address,"FormulaCacheKind","empty");}
-                                }else value=Num(BitConverter.Int64BitsToDouble(unchecked((long)U64(b,q+6))));
+                                }else{
+                                    value=Num(BitConverter.Int64BitsToDouble(unchecked((long)U64(b,q+6))));
+                                    Add(s.name,address,"FormulaCacheKind","number");
+                                }
+                                Add(s.name,address,"FormulaTokenLength",len.ToString(CultureInfo.InvariantCulture));
+                                Add(s.name,address,"FormulaFlags",U16(b,q+14).ToString(CultureInfo.InvariantCulture));
                                 Cell(s.name,row,col,xf,"formula",value,Hex(b,q+22,n-22));
                             }
                         }else if(type==0x00bd||type==0x00be){

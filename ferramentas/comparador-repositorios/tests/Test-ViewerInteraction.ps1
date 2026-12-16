@@ -246,6 +246,28 @@ try{
             $controls.WorkbookQuery.Text='not-found'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 0) 'Excel WPF no stale rows'
+            $controls.WorkbookQuery.Text='B1'
+            $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $formula=@($controls.WorkbookRows.Items|Where-Object {$_.property -ceq 'Formula'})[0]
+            Assert-True ($formula.A -ceq '1+1' -and $formula.B -ceq '2*1' -and $formula.displayA.Contains('=1+1') -and $formula.displayB.Contains('=2*1') -and $formula.displayA.Contains('Valor em cache (sem recálculo): 2') -and $formula.displayB.Contains('Valor em cache (sem recálculo): 2')) 'WPF formula and unchanged cache on both sides'
+            $raw=ConvertFrom-Json $controls.Raw.Text
+            $rawFormula=@($raw.workbook.rows|Where-Object {$_.cell -ceq 'B1' -and $_.property -ceq 'Formula'})[0]
+            Assert-True ((Format-BcWorkbookSide $rawFormula A) -ceq $formula.displayA -and (Format-BcWorkbookSide $rawFormula B) -ceq $formula.displayB) 'WPF formula matches captured JSON'
+            $expectedA=$formula.displayA;$expectedB=$formula.displayB;$id=$controls.Files.SelectedItem.Id
+            $stream=[IO.MemoryStream]::new();$archive=$null
+            try{
+                Export-BcComparisonBundleToStream $excelSession $stream -Filter @{Query='valid.xlsx';SearchMode='Exact';NameOnly=$true} -PageSize 1|Out-Null
+                $verified=Test-BcComparisonBundleStream $stream $excelSession.id
+                Assert-True ($verified.records -eq 1) 'Filtered workbook export integrity'
+                $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read,$true)
+                $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.html').Open())
+                try{$html=$reader.ReadToEnd()}finally{$reader.Dispose()}
+                Assert-True ($html.Contains([Net.WebUtility]::HtmlEncode($expectedA)) -and $html.Contains([Net.WebUtility]::HtmlEncode($expectedB))) 'Exported HTML uses exactly WPF formula presentation'
+                $reader=[IO.StreamReader]::new($archive.GetEntry('pair-'+$id+'.json').Open())
+                try{$json=ConvertFrom-Json ($reader.ReadToEnd())}finally{$reader.Dispose()}
+                $exported=@($json.workbook.rows|Where-Object {$_.cell -ceq 'B1' -and $_.property -ceq 'Formula'})[0]
+                Assert-True ((Format-BcWorkbookSide $exported A) -ceq $expectedA -and (Format-BcWorkbookSide $exported B) -ceq $expectedB) 'Exported JSON matches WPF and HTML'
+            }finally{if($archive){$archive.Dispose()};$stream.Dispose()}
         }
     }finally{
         if($excelSession -and $excelSession.store){$excelSession.store.Dispose()}

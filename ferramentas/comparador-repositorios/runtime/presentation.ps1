@@ -596,6 +596,8 @@ function Get-BcWorkbookPropertyLabel([string]$Property){
     switch -CaseSensitive ($Property){
         'Formula' {'Fórmula (expressão)'}
         'FormulaTokensHex' {'Fórmula (tokens BIFF)'}
+        'FormulaTokenLength' {'Comprimento dos tokens (BIFF)'}
+        'FormulaFlags' {'Flags da fórmula (BIFF)'}
         'Value' {'Valor / cache'}
         'FormulaCacheKind' {'Tipo de cache'}
         'FormulaCacheRecordHex' {'Registro bruto do cache'}
@@ -625,11 +627,15 @@ function Format-BcWorkbookSide($Row,[string]$Side){
         }
         if($null -eq $raw){return '[ausente]'};return [string]$raw
     }
-    $expr=if($ctx.kind -ceq 'BIFF8Tokens'){'Tokens BIFF (hex; expressão não reconstruída): '+$ctx.expression}
+    $expr=if($ctx.kind -ceq 'BIFF8Tokens'){
+        if($ctx.decodedExpression){'='+$ctx.decodedExpression+' [expressão derivada dos tokens; não é o texto original]'}
+        else{'[expressão não reconstruída]'}
+    }
         elseif([string]::IsNullOrEmpty($ctx.expression)){'[sem expressão própria; ver atributos do grupo]'}
         else{'='+$ctx.expression}
     $cache=if(-not $ctx.hasCache){'[não armazenado]'}elseif([string]::IsNullOrEmpty($ctx.cache)){'[vazio]'}else{[string]$ctx.cache}
     $lines=@(('Fórmula: '+$expr),('Valor em cache (sem recálculo): '+$cache))
+    if($ctx.kind -ceq 'BIFF8Tokens'){$lines+=('Tokens BIFF (hex): '+$ctx.expression)}
     if($ctx.cacheKind){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
     if($ctx.kind -ceq 'OOXMLExpression'){
         if($ctx.formulaType){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
@@ -647,7 +653,7 @@ function Get-BcWorkbookPage {
         if($Condition -and $row.condition -cne $Condition){continue}
         if($Query){
             $match=$false
-            foreach($field in @($row.cell,$row.property,$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache,$row.literalA.value,$row.literalB.value)){
+            foreach($field in @($row.cell,$row.property,$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache,$row.formulaA.decodedExpression,$row.formulaB.decodedExpression,$row.literalA.value,$row.literalB.value)){
                 if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
             }
             if(-not $match){continue}

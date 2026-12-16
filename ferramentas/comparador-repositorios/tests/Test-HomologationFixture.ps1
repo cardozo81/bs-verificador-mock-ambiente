@@ -82,7 +82,10 @@ try{
                 if($archive.Entries.Count -ne 5){throw 'Workbook package fixture mismatch.'}
                 $reader=[IO.StreamReader]::new($archive.GetEntry('xl/worksheets/sheet1.xml').Open())
                 try{[xml]$sheet=$reader.ReadToEnd()}finally{$reader.Dispose()}
-                if([string]$sheet.worksheet.sheetData.row.c.v -cne [string]$i){throw 'Workbook cell fixture mismatch.'}
+                $cells=@($sheet.worksheet.sheetData.row.c)
+                $aCell=@($cells|Where-Object {$_.r -ceq 'A1'})[0];$bCell=@($cells|Where-Object {$_.r -ceq 'B1'})[0]
+                $expectedFormula=if($i -eq 1){'1+1'}else{'2*1'}
+                if([string]$aCell.v -cne [string]$i -or [string]$bCell.f -cne $expectedFormula -or [string]$bCell.v -cne '2'){throw 'Workbook cell/formula fixture mismatch.'}
             }finally{$archive.Dispose()}
         }finally{$stream.Dispose()}
     }
