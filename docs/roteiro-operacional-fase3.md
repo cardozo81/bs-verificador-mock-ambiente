@@ -1,17 +1,12 @@
-# Roteiro operacional Fase 3
-
-Não executar atualização até a issue #2 registrar a liberação e o SHA definitivo. O script recebe esse SHA explicitamente, não presume que o HEAD remoto esteja certificado. Não executa auditorias.
+# Roteiro operacional da Central BC
 
 ## Atualização
-Obtenha atualizar-central-bc-fase3.ps1 do SHA certificado e execute em PowerShell 5.1 ou 7:
-~~~powershell
-.\atualizar-central-bc-fase3.ps1 -CertifiedSha '<SHA certificado na issue #2>' -OpenPortal
-~~~
-Em caso de divergência, alterações locais ou backup inválido, interrompa e preserve os arquivos. Não use reset/clean. O backup externo possui manifesto SHA-256.
+
+O procedimento vigente está em [Instalação e atualização](../instalacao/index.html). Faça backup externo das configurações e dos relatórios, verifique a integridade da cópia e o estado do Git, e atualize somente a branch autorizada por fast-forward. Não descarte alterações locais nem sobrescreva configurações efetivas. Para checkout do comparador, confira o SHA liberado na Issue #4 antes de executar. A atualização não executa auditorias.
 
 ## Atalhos locais
 ~~~powershell
-Set-Location 'C:\IA-PROJETOS\github\bs-verificador-mock-ambiente'
+Set-Location '<caminho local do repositório>'
 Invoke-Item .\index.html
 Invoke-Item .\manuais\utilizacao-mocks\index.html
 Invoke-Item .\manuais\configuracao-endpoints-mock\index.html
@@ -34,4 +29,4 @@ $run='.\ferramentas\verificador-mock\runtime\verificar-mock.ps1'
 & $run -Environment DEV -Scope Ambos -ValidatePathsOnly
 & $run -Environment DEV -Scope Ambos -NoOpen
 ~~~
-Para homologação humana, utilizar somente artefatos sintéticos do workflow certificado, conforme link e digest registrados na issue #2. Nenhuma varredura corporativa é necessária.
+Para testes de regressão, utilize fixtures sintéticas. Análises de fontes reais exigem autorização e checkout certificado; análise estática não substitui validação funcional.
