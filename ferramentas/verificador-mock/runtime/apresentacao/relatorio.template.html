@@ -61,6 +61,19 @@
 @media(max-width:800px){.list-head{display:none}.definition>summary,.endpoint-definition>summary{grid-template-columns:16px minmax(0,1fr) minmax(80px,.65fr)}.definition>summary>.def-value,.definition>summary>.def-total,.definition>summary>.badges{grid-column:2/-1}.filter-grid,.detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.definition>summary>.def-value::before{content:attr(data-label) ': ';font-size:11px;color:var(--muted)}}
 @media(max-width:480px){.filter-grid,.detail-grid,.overview,.meta,.dir-metrics{grid-template-columns:1fr}.results-head{flex-wrap:wrap}.filter-foot .spacer{display:none}.inv-head{grid-template-columns:1fr}}
 @media print{.active-filters,.filter-more,.results-head button{display:none}}
+
+/* Somente remediação: mesma iconografia de cópia do portal, sem dependência externa. */
+.suggestion-section,.suggestion-section .detail-grid,.suggestion-section .detail-grid>*,.suggestion-section .iss,.suggestion-code{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.suggestion-section pre{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;padding:12px;background:#f5f8fa;border:1px solid var(--line);border-radius:7px;font:12px/1.55 Consolas,'Courier New',monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;tab-size:4}
+.suggestion-code{position:relative;margin:5px 0}
+.suggestion-code pre{padding-right:60px;min-height:56px}
+.suggestion-copy{position:absolute;right:9px;top:9px;width:38px;height:38px;display:grid;place-items:center;padding:6px;color:var(--accent);background:#fff;border:1px solid #b5cbd6;border-radius:7px}
+.suggestion-copy svg{display:block;width:22px;height:22px;max-width:100%;max-height:100%;pointer-events:none}
+.suggestion-copy:hover{background:var(--soft)}
+.suggestion-copy-status{display:block;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.suggestion-copy-status:not(:empty){margin-top:4px}
+.suggestion-code textarea{display:block;width:100%;max-width:100%;min-width:0;min-height:80px;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere}
+@media print{.suggestion-copy,.suggestion-copy-status{display:none}.suggestion-code pre{padding-right:12px}}
 </style>
 </head>
 <body>
@@ -430,9 +443,25 @@ function commentCountBadges(target,counts){
 }
 function commentContains(item,term){return !term||(item?.comment?.evidenceState==='Present'&&typeof item.comment.original==='string'&&item.comment.original.toLocaleLowerCase().includes(term.toLocaleLowerCase()));}
 
+function suggestionCopyIcon(){
+ const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg');
+ for(const [key,val] of Object.entries({'viewBox':'0 0 24 24','aria-hidden':'true','focusable':'false','fill':'none','stroke':'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))icon.setAttribute(key,val);
+ const front=document.createElementNS(ns,'rect');
+ for(const [key,val] of Object.entries({x:8,y:8,width:12,height:12,rx:2}))front.setAttribute(key,val);
+ const back=document.createElementNS(ns,'path');back.setAttribute('d','M16 5V4H6a2 2 0 0 0-2 2v10h1');
+ icon.append(back,front);return icon;
+}
+function suggestionCode(value,field){
+ const box=el('div','suggestion-code'),status=el('span','suggestion-copy-status'),button=el('button','suggestion-copy');
+ const label='Copiar '+field+' sugerido';
+ button.type='button';button.title=label;button.setAttribute('aria-label',label);button.append(suggestionCopyIcon());
+ status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+ button.addEventListener('click',()=>copyText(value,status));
+ box.append(el('pre','',value),button,status);return box;
+}
 function buildSuggestions(items,current={}){
  if(report.suggestionError||!Array.isArray(items)||!items.length)return null;
- const box=el('div','finding-box');
+ const box=el('div','finding-box suggestion-section');
  const detail=(label,value,wide)=>append(el('div',wide?'wide':''),el('span','label',label),value);
  box.append(el('strong','','Sugestões de adequação'));
  for(const s of items){
@@ -440,9 +469,7 @@ function buildSuggestions(items,current={}){
   row.append(detail(s.field,el('p','note',s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística')),detail('Orientação para o BC',el('p','',s.guidance),true));
   if(Object.prototype.hasOwnProperty.call(current,s.field))row.append(detail('Conteúdo atual',el('pre','',current[s.field]??'Não identificado'),true));
   if(s.state!=='Indeterminado'&&typeof s.value==='string'){
-   const status=el('span','note');status.setAttribute('role','status');
-   const btn=el('button','','Copiar '+s.field+' sugerido');btn.type='button';btn.addEventListener('click',()=>copyText(s.value,status));
-   row.append(detail('Conteúdo sugerido para o BC',s.field==='Input type'?append(el('div'),el('pre','',s.value),el('p','note','Selecionar no BC.')):append(el('div'),el('pre','',s.value),btn,status),true));
+   row.append(detail('Conteúdo sugerido para o BC',s.field==='Input type'?append(el('div'),el('pre','',s.value),el('p','note','Selecionar no BC.')):suggestionCode(s.value,s.field),true));
   }
   box.append(row);
  }
@@ -451,7 +478,7 @@ function buildSuggestions(items,current={}){
 }
 function buildConsumerSuggestions(ep){
  if(report.suggestionError||!ep.consumerSuggestions?.length)return null;
- const box=el('div','finding-box');
+ const box=el('div','finding-box suggestion-section');
  box.append(el('strong','','HTTPInvokers relacionados — Service > URL'));
  for(const c of ep.consumerSuggestions){
   const item=el('div','detail-grid');

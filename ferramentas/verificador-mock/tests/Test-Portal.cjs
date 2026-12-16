@@ -733,6 +733,47 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'Endpoints sem overflow horizontal');
   await page.goto(pathToFileURL(path.join(root,'manuais/utilizacao-mocks/index.html')).href);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'manual sem overflow horizontal');
+  // Remediação: ícone do portal, quebra apenas visual e cópia literal nos dois HTMLs offline.
+  const suggestionFixture=integrated+'.suggestion-redesign.html';
+  const sourceForSuggestion=fs.readFileSync(integrated,'utf8');
+  const embeddedForSuggestion=sourceForSuggestion.match(/id="report-data">([A-Za-z0-9+/=]+)<\/script>/);
+  assert(embeddedForSuggestion);
+  fs.writeFileSync(suggestionFixture,fs.readFileSync(path.join(root,'ferramentas/verificador-mock/runtime/apresentacao/relatorio.redesign.template.html'),'utf8').replace('__REPORT_DATA_BASE64__',embeddedForSuggestion[1]));
+  try{
+    const raw="%if(Synthetic.Mock->rawValue=='ALL' OR Synthetic.Mock->rawValue=='01','http://localhost:8443/apis/Mock"+'LongOperation'.repeat(90)+"','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['Original']}')";
+    for(const [file,redesign] of [[integrated,false],[suggestionFixture,true]]){
+      await page.setViewportSize({width:1366,height:900});
+      await page.goto(pathToFileURL(file).href);
+      await page.evaluate(({raw,redesign})=>{
+        Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__suggestionCopied=value}}});
+        const items=[{field:'Service > URL',state:'Deterministico',value:raw,guidance:'Validar no BC.'},{field:'Service path',state:'Dependente',value:'/MockSyntheticOperation',guidance:'Revisar consumidores.'},{field:'Input type',state:'Deterministico',value:'Hidden Field',guidance:'Selecionar.'},{field:'Comentário',state:'Indeterminado',guidance:'Revisar.'}];
+        const current={'Service > URL':raw+'original','Service path':'/original'};
+        const panel=redesign?suggestionSection(items,current):buildSuggestions(items,current);
+        panel.id='test-suggestion-panel';
+        if(redesign){const drawer=document.getElementById('dw');drawer.replaceChildren(panel);drawer.classList.add('open');drawer.setAttribute('aria-hidden','false')}
+        else{document.querySelector('main').prepend(panel)}
+      },{raw,redesign});
+      const panel=page.locator('#test-suggestion-panel');
+      assert.equal(await panel.locator('.suggestion-copy').count(),2,'Only copyable suggestions have an icon');
+      const button=panel.getByRole('button',{name:'Copiar Service > URL sugerido',exact:true});
+      assert.equal(await button.locator('svg').getAttribute('aria-hidden'),'true');
+      for(const width of [1366,390]){
+        await page.setViewportSize({width,height:900});
+        const shapes=await panel.locator('.suggestion-code').evaluateAll(nodes=>nodes.map(n=>{const pre=n.querySelector('pre'),b=n.querySelector('button'),s=b.querySelector('svg'),pr=pre.getBoundingClientRect(),br=b.getBoundingClientRect(),sr=s.getBoundingClientRect(),nr=n.getBoundingClientRect();return {fits:pre.scrollWidth<=pre.clientWidth+2&&pr.right<=nr.right+2&&br.right<=pr.right,wrap:getComputedStyle(pre).whiteSpace,buttonWidth:br.width,buttonHeight:br.height,iconWidth:sr.width,iconHeight:sr.height,dx:Math.abs(br.x+br.width/2-sr.x-sr.width/2),dy:Math.abs(br.y+br.height/2-sr.y-sr.height/2)}}));
+        for(const shape of shapes){assert(shape.fits,'Suggestion overflow at '+width);assert.equal(shape.wrap,'pre-wrap');assert.equal(shape.buttonWidth,38);assert.equal(shape.buttonHeight,38);assert.equal(shape.iconWidth,22);assert.equal(shape.iconHeight,22);assert(shape.dx<=1&&shape.dy<=1)}
+      }
+      assert.equal(await panel.locator('.suggestion-code pre').first().textContent(),raw,'Wrapping never changes literal suggestion');
+      await button.click();
+      await page.waitForFunction(value=>window.__suggestionCopied===value,raw);
+      await page.waitForFunction(()=>document.querySelector('#test-suggestion-panel .suggestion-copy-status').textContent.includes('Copiado'));
+      await panel.getByRole('button',{name:'Copiar Service path sugerido',exact:true}).click();
+      await page.waitForFunction(()=>window.__suggestionCopied==='/MockSyntheticOperation');
+      // Exercise file:// fallback without accessing the real system clipboard.
+      await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied')}}});document.execCommand=command=>{if(command!=='copy')return false;window.__fallbackCopied=document.activeElement.value;return true}});
+      await button.click();
+      await page.waitForFunction(value=>window.__fallbackCopied===value,raw);
+    }
+  }finally{fs.rmSync(suggestionFixture,{force:true});}
   await ctx.close();
   const touch=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await touch.route('http**',route=>{external.push(route.request().url());return route.abort();});
