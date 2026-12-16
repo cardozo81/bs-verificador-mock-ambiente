@@ -349,7 +349,7 @@ try {
         "$runtime\verificar-mock.ps1","$runtime\coordenacao.ps1","$runtime\descoberta.ps1",
         "$runtime\motores\utilizacao\motor.ps1","$runtime\motores\utilizacao\auditoria.ps1","$runtime\motores\json-validation.ps1",
         "$runtime\motores\endpoints\motor.ps1","$runtime\motores\endpoints\auditoria.ps1",
-        "$runtime\apresentacao\relatorio.ps1","$runtime\apresentacao\relatorio.template.html",
+        "$runtime\apresentacao\relatorio.ps1","$runtime\apresentacao\relatorio.template.html","$runtime\apresentacao\relatorio.redesign.template.html",
         'compartilhado\definitions\leitor-definition.ps1',
         'compartilhado\definitions\comentarios.ps1',
         'compartilhado\configuracao\caminhos.ps1'
@@ -367,11 +367,29 @@ try {
     $out=Join-Path $sandbox "$runtime\relatorios\SYNTHETIC"
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -ValidatePathsOnly
     Assert-EndpointTest ($LASTEXITCODE -eq 0 -and -not (Test-Path $out)) 'Endpoint path check is metadata only'
+    function Get-NewEndpointReportPair {
+        param([string]$Directory,[string[]]$Before)
+        $added=@(Get-ChildItem -LiteralPath $Directory -Filter '*.html' | Where-Object {$_.FullName -notin $Before})
+        Assert-EndpointTest ($added.Count -eq 2) 'Two reports per execution'
+        $original=@($added | Where-Object {$_.Name -like 'relatorio-mock-*'})
+        $redesign=@($added | Where-Object {$_.Name -like 'auditoria-mocks-redesign-*'})
+        Assert-EndpointTest ($original.Count -eq 1 -and $redesign.Count -eq 1) 'Both report layouts'
+        $a=[IO.File]::ReadAllText($original[0].FullName)
+        $b=[IO.File]::ReadAllText($redesign[0].FullName)
+        $pattern='id="report-data">([A-Za-z0-9+/=]+)</script>'
+        $ma=[regex]::Match($a,$pattern)
+        $mb=[regex]::Match($b,$pattern)
+        Assert-EndpointTest ($ma.Success -and $mb.Success -and $ma.Groups[1].Value -ceq $mb.Groups[1].Value) 'Identical embedded payload in both reports'
+        Assert-EndpointTest ($a -cne $b -and $b.Contains('id="dw"')) 'Distinct redesign with modal'
+        return $original[0]
+    }
     foreach($scope in @('Endpoints','Ambos')){
+        $before=@()
+        if(Test-Path -LiteralPath $out){$before=@(Get-ChildItem -LiteralPath $out -Filter '*.html' | ForEach-Object {$_.FullName})}
         & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope $scope -NoOpen
         Assert-EndpointTest ($LASTEXITCODE -eq 2) ('Partial exit code: '+$scope)
         $reports=@(Get-ChildItem -LiteralPath $out -Filter '*.html')
-        $latest=$reports | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        $latest=Get-NewEndpointReportPair -Directory $out -Before $before
         $reportText=[IO.File]::ReadAllText($latest.FullName)
         $match=[regex]::Match($reportText,'id="report-data">([A-Za-z0-9+/=]+)</script>')
         Assert-EndpointTest $match.Success 'Embedded safe payload'
@@ -382,8 +400,8 @@ try {
         Assert-EndpointTest ($external.name -ceq 'MockLogicalOutside' -and $external.modelType -ceq 'API' -and $external.eligible -and $external.endpoints.Count -eq 1 -and $external.classification -eq 'Critico') 'Artifact external API identity and severity'
         $unknown=@($allDefinitions | Where-Object {$_.zipName -eq 'UnknownIdentity.zip'})[0]
         Assert-EndpointTest ($unknown.name -eq '' -and $unknown.status -eq 'Parcial') 'Artifact unknown identity'
-        if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 2) 'Both motors, one report per run'}
-        else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 1) 'Endpoints only'}
+        if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 4) 'Both motors, two reports per run'}
+        else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 2) 'Endpoints only, two layouts'}
         if($env:BC_TEST_ENDPOINT_REPORT){
             $fixturePath=if($scope -eq 'Ambos'){$env:BC_TEST_ENDPOINT_REPORT}else{$env:BC_TEST_ENDPOINT_REPORT+'.endpoints.html'}
             Copy-Item -LiteralPath $latest.FullName -Destination $fixturePath
@@ -396,9 +414,10 @@ try {
     $quotedOverride=$matrix.Replace("'","''")
     [IO.File]::WriteAllText($settings,"@{attributeName=' ';mockIdentifier='a+b';directoryOverrides=@{SYNTHETIC=@{definitions=@('$quotedOverride')}}}",[Text.Encoding]::UTF8)
     $settingsBefore=(Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
+    $before=@(Get-ChildItem -LiteralPath $out -Filter '*.html' | ForEach-Object {$_.FullName})
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 0) 'Endpoints ignores unrelated attribute and honors override'
-    $latest=Get-ChildItem -LiteralPath $out -Filter '*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-NewEndpointReportPair -Directory $out -Before $before
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Override report payload'
     $overridePayload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
@@ -407,10 +426,11 @@ try {
     foreach($previous in $historical){Assert-EndpointTest ((Get-FileHash -LiteralPath $previous.path -Algorithm SHA256).Hash -eq $previous.hash) 'Previous report preserved'}
     $settings=Join-Path $sandbox "$runtime\config.psd1"
     [IO.File]::WriteAllText($settings,"@{attributeName='Mock';mockIdentifier=' '}",[Text.Encoding]::UTF8)
+    $before=@(Get-ChildItem -LiteralPath $out -Filter '*.html' | ForEach-Object {$_.FullName})
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Ambos -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 2) 'Isolated configuration failure must not stop usage'
     # Verify the actual composition payload, not only the exit code.
-    $latest=Get-ChildItem -LiteralPath $out -Filter '*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-NewEndpointReportPair -Directory $out -Before $before
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Partial report payload'
     $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
