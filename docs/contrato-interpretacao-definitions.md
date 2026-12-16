@@ -6,7 +6,7 @@ A seleção do XML mantém o padrão Definition_*.xml na raiz. DTD proibido, res
 
 Estado: integrado aos dois motores. CI 69 aprovou a integração no SHA a6db961432b36fbbebcd50b8412bf0b3fe0e14b5. Endpoints utiliza limites padrão de 32 MiB e raiz Product estrita; utilização preserva a política legada sem limite de XML e aceita Product pelo LocalName. O histórico utiliza a mesma infraestrutura XML com limite padrão de 128 MiB de bytes, ajustável com `historyMaxMiB` no PSD1 ou por execução com `-HistoryMaxMiB` (1–512 MiB; argumento explícito prevalece); ambiguidades de entrada são rejeitadas. O risco residual da política legada deve ser explicitado na certificação final.
 
-Find-BcDefinitionReferences consulta candidatos definidos por XPath, opcionalmente por atributo, usando igualdade ordinal. Retorna Missing, Unique ou Ambiguous e todos os nós correspondentes; preserva a hierarquia DOM. A interpretação semântica das relações pertence ao consumidor. Os testes de caracterização existentes comparam a utilização ao snapshot original e exercitam as regras EMC com fixtures sintéticas; a proteção dos blobs permanece ativa durante a Onda 01.
+Find-BcDefinitionReferences consulta candidatos definidos por XPath, opcionalmente por atributo, usando igualdade ordinal. Retorna Missing, Unique ou Ambiguous e todos os nós correspondentes; preserva a hierarquia DOM. A interpretação semântica das relações pertence ao consumidor. Os testes de caracterização existentes comparam a utilização ao snapshot original e exercitam as regras EMC com fixtures sintéticas; a proteção dos blobs permanece ativa na implementação inicial.
 
 ## Decisão de compatibilidade de segurança
 

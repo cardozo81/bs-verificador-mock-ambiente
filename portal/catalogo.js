@@ -45,7 +45,7 @@ window.BC_CATALOGO = [
     "titulo": "Comparação de repositórios (experimental)",
     "categoria": "Manuais",
     "pagina": "manuais/comparador-repositorios/index.html",
-    "descricao": "Premissas, análise de diferenças, segurança e limites do comparador em desenvolvimento.",
+    "descricao": "Premissas, operação, análise de diferenças, segurança e limites do comparador.",
     "relacoes": ["comparador-repositorios"]
   },
   {
@@ -67,7 +67,7 @@ window.BC_CATALOGO = [
     "titulo": "Comparador de Repositórios (experimental)",
     "categoria": "Ferramentas",
     "pagina": "ferramentas/comparador-repositorios/index.html",
-    "descricao": "Comparação local A/B, somente leitura. Candidato técnico ainda não homologado.",
+    "descricao": "Comparação local A/B, somente leitura, com evidências de integridade e conteúdo. Disponibilidade controlada.",
     "relacoes": ["manual-comparador-repositorios"]
   },
   {

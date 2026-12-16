@@ -433,5 +433,19 @@ window.BC_TERMOS = [
     "resumo": "Gerenciador de Recursos Técnicos.",
     "detalhe": "Planeja dependências locais fixadas em manifesto; o comparador atual não adota dependências portáteis externas.",
     "link": "manuais/comparador-repositorios/index.html#limites"
+  },
+  {
+    "id": "cache-formula-excel",
+    "nome": "Cache de fórmula Excel",
+    "resumo": "Resultado armazenado na célula com fórmula.",
+    "detalhe": "Pode mudar sem alteração de expressão. O comparador não recalcula nem executa fórmulas.",
+    "link": "manuais/comparador-repositorios/index.html#formatos"
+  },
+  {
+    "id": "evidencia-celula",
+    "nome": "Evidência da célula",
+    "resumo": "Campos técnicos capturados de um endereço de planilha.",
+    "detalhe": "A visão de conteúdo separa valores e fórmulas de cache, estilo, estrutura e registros internos, sem eliminar a evidência oficial.",
+    "link": "manuais/comparador-repositorios/index.html#formatos"
   }
 ];
