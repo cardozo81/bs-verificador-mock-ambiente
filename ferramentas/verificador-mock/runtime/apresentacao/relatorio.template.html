@@ -27,6 +27,24 @@
 #report-tooltip strong{display:block;font-size:13px;margin-bottom:5px;color:#fff}
 #report-tooltip p{margin:0}
 .help-link[data-tip]{text-decoration:underline;text-decoration-style:dotted;text-underline-offset:3px}
+/* Comment explorer shares the offline responseBody viewer layout and palette. */
+.comment-detail{margin-top:12px;min-width:0}
+.comment-block-list{display:grid;gap:5px;margin-top:8px}
+.comment-block-finding{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:6px}
+.comment-block-finding p{flex:1;min-width:140px;overflow-wrap:anywhere;font-size:12px}
+.comment-block-finding button,.comment-viewer .filter-foot button{font-size:12px;padding:5px 9px}
+.comment-viewer .filter-foot{margin:8px 0;padding:8px 0}
+.comment-viewer input[type=search]{min-width:120px;flex:1;padding:7px 9px;border:1px solid #c7d5dd;border-radius:7px}
+.comment-viewer .viewer-status{flex-basis:100%;margin:0}
+.comment-viewer .comment-page-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}
+.comment-viewer .endpoint-code-line{scroll-margin:8px;min-width:0}
+.comment-viewer .endpoint-code-line:focus{outline:2px solid var(--accent);outline-offset:-2px}
+.comment-viewer .comment-search-hit{background:var(--amberbg)}
+.comment-viewer .comment-block-critical{background:var(--redbg);color:var(--red);border-bottom:1px solid #df9ca7}
+.comment-viewer .comment-block-unknown{background:#e5ebf0;color:var(--ink);border-bottom:1px dashed #8295a4}
+.comment-viewer .comment-current-line{outline:2px solid var(--accent);outline-offset:-2px}
+.comment-viewer .comment-preview{min-width:0}
+@media print{.comment-viewer .filter-foot,.comment-viewer .comment-page-controls,.comment-block-finding button{display:none}}
 </style>
 </head>
 <body>
@@ -70,7 +88,7 @@
         <label><span class="label">Nome da definition</span><input id="search" type="search" placeholder="Digite parte do nome" autocomplete="off"></label>
         <label><span class="label">Diretório</span><select id="dir"><option value="">Todos os diretórios</option></select></label>
         <label><span class="label">Status do mock / leitura</span><select id="status"><option value="">Todos os status</option><option>Mock ativo</option><option>Mock inativo</option><option>Sem atributo</option><option>Erro de leitura</option></select></label>
-        <label><span class="label">Achados da Definition</span><select id="usage-findings"><option value="">Todos</option><option value="critical">Somente erros críticos</option><option value="review">Erros e pontos a revisar</option><option value="inputType">Input type crítico</option><option value="inputUnknown">Input type não identificado</option></select></label>
+        <label><span class="label">Achados da Definition</span><select id="usage-findings"><option value="">Todos</option><option value="critical">Somente erros críticos</option><option value="review">Erros e pontos a revisar</option><option value="inputType">Input type crítico</option><option value="inputUnknown">Input type não identificado</option><option value="commentCritical">Comentário crítico</option><option value="commentMinor">Comentário com desvio leve</option><option value="commentUnknown">Comentário indeterminado</option></select></label>
         <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="minor">Desvio leve de configuração</option><option value="commentCritical">Comentário crítico</option><option value="commentMinor">Comentário com desvio leve</option><option value="commentAdherent">Comentário aderente</option><option value="commentUnknown">Comentário indeterminado</option><option value="commentNotApplicable">Comentário não aplicável</option><option value="identifierUnknown">Identificador indeterminado</option><option value="mockUnknown">Classificação geral indeterminada</option><option value="mockMinor">Classificação geral com desvio leve</option><option value="mockAdherent">Classificação geral aderente</option><option value="mockNotApplicable">Classificação geral não aplicável</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
       </div>
       <div class="filter-foot">
@@ -203,6 +221,25 @@ window.addEventListener('scroll',e=>{
  }else hideReportTip();
 },{passive:true,capture:true});
 
+// Shared offline viewer primitives; no source reserialization or HTML interpretation.
+function reportCodeLine(number){
+ const row=document.createElement('div');row.className='endpoint-code-line';
+ const gutter=document.createElement('span');gutter.className='endpoint-line-number';gutter.textContent=String(number);
+ gutter.setAttribute('aria-hidden','true');row.append(gutter);
+ return row;
+}
+ function copyText(text,status){
+  const prior=status.parentElement.querySelector('textarea[data-copy-fallback]');if(prior)prior.remove();
+  const trigger=document.activeElement;
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(()=>status.textContent='Copiado.').catch(fallback);else fallback();
+  function fallback(){
+   const t=document.createElement('textarea');t.value=text;t.readOnly=true;t.setAttribute('aria-label','Conteúdo integral para copiar manualmente');t.dataset.copyFallback='';t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();
+   let copied=false;try{copied=document.execCommand('copy');}catch{}
+   if(copied){t.remove();if(trigger instanceof HTMLElement)trigger.focus();status.textContent='Copiado.';}
+   else{t.style.position='';t.style.opacity='';t.style.width='100%';t.style.maxWidth='100%';t.rows=5;status.parentElement.append(t);t.focus();t.select();status.textContent='Cópia automática indisponível. Copie o conteúdo integral no campo selecionado.';}
+  }
+ }
+
 if(data){
 $('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(coverageLabels[data.coverage]||data.coverage||'Não informada');
 if(data.counts.DefinitionsRead===0) $('coverage').append(document.createTextNode(' · Nenhuma Definition lida; sem evidência de aderência.'));
@@ -212,7 +249,7 @@ if(allowedManualLinks.includes(data.manualHref)) {
  for(const a of document.querySelectorAll('.manual-procedure')) a.href=data.manualHref+'#'+a.dataset.anchor;
 } else { for(const a of document.querySelectorAll('.manual-procedure')) a.hidden=true; }
 const helpIds=new Set(["ativo","inativo","ausente","root","if","direto","local","valor","historico","cobertura","input-type"]);
-const metricHelp={'Sem atributo':'ausente','Mock ativo':'ativo','Mock inativo':'inativo','Endpoint local aderente':'local','Sem relação':'local','Mock direto crítico':'direto','HTTPInvokers críticos':'if','Atributo fora da brick root':'root','Avisos de histórico':'historico','Input type crítico':'input-type','Input type não identificado':'input-type','Erros de leitura':'cobertura','Diretórios com erro':'cobertura'};
+const metricHelp={'Sem atributo':'ausente','Mock ativo':'ativo','Mock inativo':'inativo','Endpoint local aderente':'local','Sem relação':'local','Mock direto crítico':'direto','HTTPInvokers com configuração crítica':'if','Atributo fora da brick root':'root','Avisos de histórico':'historico','Input type crítico':'input-type','Input type não identificado':'input-type','Erros de leitura':'cobertura','Diretórios com erro':'cobertura'};
 function helpLink(id,label='Como corrigir') {
  if(!helpIds.has(id)) return document.createTextNode('');
  const link=el('a','help-link',label); link.href='#help-'+id; setTip(link,document.querySelector('#help-'+id+' h3')?.textContent||'Ajuda',helpText(id));
@@ -255,8 +292,8 @@ function invokerRows(c) {return [
   ['Classificação geral não aplicável',c.HttpInvokerMockNotApplicable??0]
 ];}
 function problemRows(c) {return [
-  ['HTTPInvokers críticos',c.HttpInvokerCriticalConfigurationErrors,'danger'],
-  ['HTTPInvokers com desvio leve',c.HttpInvokerMinorConfigurationErrors??0,'warn'],
+  ['HTTPInvokers com configuração crítica',c.HttpInvokerCriticalConfigurationErrors,'danger'],
+  ['HTTPInvokers com desvio leve de configuração',c.HttpInvokerMinorConfigurationErrors??0,'warn'],
   ['Comentários críticos',c.HttpInvokerCommentCritical??0,'danger'],
   ['Comentários com desvio leve',c.HttpInvokerCommentMinor??0,'warn'],
   ['Comentários indeterminados',c.HttpInvokerCommentUnknown??0],
@@ -358,10 +395,95 @@ function displayValue(d) {
 }
 function usageSeverityLabel(value){return ({Critico:'Crítico',Indeterminado:'Indeterminado',DesvioLeve:'Desvio leve',Aderente:'Aderente',NaoAplicavel:'Não aplicável'})[value]||'Não informado';}
 function usageSeverityClass(value){return ({Critico:'danger',DesvioLeve:'warn',Aderente:'good'})[value]||'';}
+// The engine supplies UTF-16 offsets into the original comment, not an exact syntax-error position.
+function validCommentRange(block,raw){
+  return Number.isSafeInteger(block.offset)&&Number.isSafeInteger(block.length)&&block.offset>=0&&block.length>0&&block.offset+block.length<=raw.length;
+}
+function makeCommentViewer(c){
+  const raw=c.original,box=el('details','service comment-viewer');
+  box.append(el('summary','','Consultar comentário original'));
+  let built=false,lines=[],ranges=[],search,pre,status,previous,next,pageLabel,page=0,selectedLine=-1,selectedLines=[],copyStatus;
+  const pageSize=500;
+  function lineIndexAt(offset){
+    let low=0,high=lines.length-1;
+    while(low<high){const middle=Math.floor((low+high+1)/2);if(lines[middle].start<=offset)low=middle;else high=middle-1;}
+    return low;
+  }
+  function paint(){
+    pre.replaceChildren();
+    const start=page*pageSize,end=Math.min(start+pageSize,selectedLines.length);
+    const fragment=document.createDocumentFragment();
+    for(let k=start;k<end;k++){
+      const i=selectedLines[k],line=lines[i],row=reportCodeLine(i+1),code=el('code');
+      row.dataset.line=String(i+1);row.tabIndex=-1;
+      if(search.value)row.classList.add('comment-search-hit');
+      if(i===selectedLine)row.classList.add('comment-current-line');
+      // Binary search the first block that ends after this line. Engine ranges do not overlap.
+      let low=0,high=ranges.length;
+      while(low<high){const mid=(low+high)>>1;if(ranges[mid].end<=line.start)low=mid+1;else high=mid;}
+      let cursor=line.start;
+      for(let j=low;j<ranges.length&&ranges[j].start<line.end;j++){
+        const r=ranges[j],from=Math.max(cursor,r.start,line.start),to=Math.min(r.end,line.end);
+        if(to<=from)continue;
+        code.append(document.createTextNode(raw.slice(cursor,from)));
+        const span=el('span',r.classification==='Critico'?'comment-block-critical':'comment-block-unknown',raw.slice(from,to));
+        span.title='Bloco '+r.index+' · '+usageSeverityLabel(r.classification)+' (não indica a posição exata do erro)';
+        code.append(span);cursor=to;
+      }
+      code.append(document.createTextNode(raw.slice(cursor,line.end)));
+      row.append(code);fragment.append(row);
+    }
+    pre.append(fragment);
+    previous.disabled=page===0;next.disabled=end>=selectedLines.length;
+    pageLabel.textContent='Página '+(selectedLines.length?page+1:0)+' de '+Math.ceil(selectedLines.length/pageSize);
+    status.textContent=search.value?(selectedLines.length+' linha(s) correspondente(s) em '+lines.length+'; '+(end-start)+' exibida(s).'):(lines.length+' linha(s) no original; '+(end-start)+' exibida(s).');
+    if(!selectedLines.length)pre.append(el('p','note','Nenhuma linha corresponde à pesquisa.'));
+    pre.scrollTop=0;
+  }
+  function selectLines(){
+    const term=search.value.toLocaleLowerCase();selectedLines=[];
+    for(let i=0;i<lines.length;i++){if(!term||raw.slice(lines[i].start,lines[i].end).toLocaleLowerCase().includes(term))selectedLines.push(i);}
+    page=0;selectedLine=-1;paint();
+  }
+  function build(){
+    if(built)return;built=true;
+    // Preserve offsets across LF, CRLF, CR and a final empty line.
+    const breaks=/\r\n|\r|\n/g;let start=0;
+    for(const m of raw.matchAll(breaks)){lines.push({start,end:m.index});start=m.index+m[0].length;}
+    lines.push({start,end:raw.length});
+    ranges=(c.blocks||[]).filter(b=>validCommentRange(b,raw)&&['Critico','Indeterminado'].includes(b.classification)).map(b=>({start:b.offset,end:b.offset+b.length,index:b.index,classification:b.classification})).sort((a,b)=>a.start-b.start);
+    // Reject conflicting presentation ranges rather than paint an unproven region.
+    ranges=ranges.filter((r,i,all)=>(i===0||all[i-1].end<=r.start)&&(i===all.length-1||r.end<=all[i+1].start));
+    const toolbar=el('div','filter-foot'),copy=el('button','','Copiar comentário integral');
+    search=el('input');search.type='search';search.placeholder='Pesquisar no comentário';search.setAttribute('aria-label','Pesquisar no comentário');
+    status=el('p','note viewer-status');status.setAttribute('aria-live','polite');
+    copyStatus=el('p','note viewer-status');copyStatus.setAttribute('aria-live','polite');
+    pre=el('pre','endpoint-code comment-preview');pre.tabIndex=0;pre.setAttribute('aria-label','Comentário original com linhas numeradas');
+    const controls=el('div','comment-page-controls');
+    previous=el('button','','Página anterior');next=el('button','','Próxima página');pageLabel=el('span','muted');pageLabel.setAttribute('aria-live','polite');
+    for(const button of [copy,previous,next])button.type='button';
+    copy.onclick=()=>copyText(raw,copyStatus);
+    previous.onclick=()=>{if(page>0){page--;selectedLine=-1;paint();}};
+    next.onclick=()=>{if((page+1)*pageSize<selectedLines.length){page++;selectedLine=-1;paint();}};
+    search.addEventListener('input',selectLines);
+    toolbar.append(copy,search,status,copyStatus);controls.append(previous,pageLabel,next);
+    box.append(el('p','note','Original preservado. Vermelho: bloco com erro comprovado; destaque neutro: bloco indeterminado. O destaque delimita o bloco, não a posição exata do erro.'),toolbar,controls,pre);
+    selectLines();
+  }
+  box.addEventListener('toggle',()=>{if(box.open)build();});
+  function goToBlock(block){
+    if(!validCommentRange(block,raw))return;
+    box.open=true;build();search.value='';selectedLines=lines.map((_,i)=>i);
+    selectedLine=lineIndexAt(block.offset);page=Math.floor(selectedLine/pageSize);paint();
+    const row=pre.querySelector('[data-line="'+(selectedLine+1)+'"]');
+    if(row){row.focus({preventScroll:true});row.scrollIntoView({block:'center',inline:'nearest'});}
+  }
+  return {box,goToBlock};
+}
 function buildCommentDetail(i){
-  const c=i.comment, classification=i.commentClassification;
+  const c=i.comment,classification=i.commentClassification;
   if(!classification)return null;
-  const box=el('div','wide');
+  const box=el('div','wide comment-detail');
   box.append(el('span','label','Comentário do HTTPInvoker'),pill(usageSeverityLabel(classification),usageSeverityClass(classification)));
   if(!c){if(classification==='Indeterminado')box.append(el('p','note','Estrutura de armazenamento não comprovada; não é evidência de comentário ausente ou inválido.'));return box;}
   if(c.evidenceState==='Unknown'){
@@ -371,13 +493,18 @@ function buildCommentDetail(i){
   if(c.guidance)box.append(el('p','note',c.guidance));
   if(c.evidenceState==='Present'||c.evidenceState==='Missing'){
     box.append(el('p','note','Blocos: '+count(c.blockCount)+' · válidos: '+count(c.validCount)+' · inválidos: '+count(c.invalidCount)+' · indeterminados: '+count(c.unknownCount)));
+    const viewer=c.evidenceState==='Present'&&typeof c.original==='string'?makeCommentViewer(c):null;
+    const findings=el('div','comment-block-list');
     for(const b of c.blocks||[]){
-      box.append(el('p','note','Bloco '+b.index+' · '+usageSeverityLabel(b.classification)+' · '+b.reason));
+      const finding=el('div','comment-block-finding');
+      finding.append(pill('Bloco '+b.index+' · '+usageSeverityLabel(b.classification),usageSeverityClass(b.classification)),el('p','',b.reason));
+      if(viewer&&validCommentRange(b,c.original)){
+        const jump=el('button','','Ir ao bloco '+b.index);jump.type='button';jump.onclick=()=>viewer.goToBlock(b);finding.append(jump);
+      }
+      findings.append(finding);
     }
-    if(c.evidenceState==='Present'&&typeof c.original==='string'){
-      const original=append(el('details','service'),el('summary','','Consultar comentário original'),el('pre','',c.original));
-      box.append(original);
-    }
+    if(findings.childNodes.length)box.append(findings);
+    if(viewer)box.append(viewer.box);
   }
   return box;
 }
@@ -422,6 +549,8 @@ function buildDefinition(d, folderIndex, group) {
   const badges=el('div','badges');
   if(d.attributeNameStatus==='DesvioLeve') badges.append(pill('Capitalização do atributo','warn'));
   if((d.counts.HttpInvokerCommentCritical??0)>0)badges.append(pill(count(d.counts.HttpInvokerCommentCritical)+' comentários críticos','danger'));
+  if((d.counts.HttpInvokerCommentMinor??0)>0)badges.append(pill(count(d.counts.HttpInvokerCommentMinor)+' comentários com desvio leve','warn'));
+  if((d.counts.HttpInvokerCommentUnknown??0)>0)badges.append(pill(count(d.counts.HttpInvokerCommentUnknown)+' comentários indeterminados'));
   if(d.counts.HttpInvokerCriticalConfigurationErrors>0) badges.append(pill(count(d.counts.HttpInvokerCriticalConfigurationErrors)+' críticos','danger'));
   if(d.locationErrors.length>0) badges.append(pill('Fora da raiz','danger'));
   if(d.inputTypeStatus==='Critico') badges.append(pill('Input type crítico','danger'));
@@ -533,6 +662,9 @@ function matchesUsageFinding(d,filter) {
     case 'review': return critical||d.attributeNameStatus==='DesvioLeve'||(d.counts.HttpInvokerIdentifierUnknown??0)>0||(d.counts.HttpInvokerMinorConfigurationErrors??0)>0||(d.counts.HttpInvokerCommentUnknown??0)>0||(d.counts.HttpInvokerCommentMinor??0)>0||d.inputTypeStatus==='Indeterminado'||d.invalidValue||d.whitespace||d.counts.HistoryWarnings>0||!!d.error;
     case 'inputType': return d.inputTypeStatus==='Critico';
     case 'inputUnknown': return d.inputTypeStatus==='Indeterminado';
+    case 'commentCritical': return (d.counts.HttpInvokerCommentCritical??0)>0;
+    case 'commentMinor': return (d.counts.HttpInvokerCommentMinor??0)>0;
+    case 'commentUnknown': return (d.counts.HttpInvokerCommentUnknown??0)>0;
     default: return true;
   }
 }
@@ -651,17 +783,6 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
  const findingTag=(value,f)=>{const cls=severity[f?.classification]?.[1];return cls==='danger'||cls==='warn'?issueTag(value,cls,f.rule+' · '+severityLabel(f.classification),displayGuidance(f.guidance)):node('span','',value??'Não informado');};
  const evidenceCheck=(d,ep,key,check)=>{const evidence=(d.evidence||[]).find(x=>x.endpointIndex===ep.endpointIndex&&x.property===key);return d.purpose==='PossivelInconsistencia'&&evidence?{classification:d.nameCheck.classification,rule:d.nameCheck.rule,guidance:'Evidência interna: '+key+' contém o identificador. '+displayGuidance(d.nameCheck.guidance)}:check;};
  const findingField=(k,v,f)=>add(node('div'),node('span','label',k),add(node('p'),findingTag(v,f)));
- function copyText(text,status){
-  const prior=status.parentElement.querySelector('textarea[data-copy-fallback]');if(prior)prior.remove();
-  const trigger=document.activeElement;
-  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(()=>status.textContent='Copiado.').catch(fallback);else fallback();
-  function fallback(){
-   const t=node('textarea');t.value=text;t.readOnly=true;t.setAttribute('aria-label','Conteúdo integral para copiar manualmente');t.dataset.copyFallback='';t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();
-   let copied=false;try{copied=document.execCommand('copy');}catch{}
-   if(copied){t.remove();if(trigger instanceof HTMLElement)trigger.focus();status.textContent='Copiado.';}
-   else{t.style.position='';t.style.opacity='';t.style.width='100%';t.style.maxWidth='100%';t.rows=5;status.parentElement.append(t);t.focus();t.select();status.textContent='Cópia automática indisponível. Copie o conteúdo integral no campo selecionado.';}
-  }
- }
  function formatJson(raw){
   // Token-preserving whitespace formatting: never parse numbers or object keys.
   let out='',depth=0,inString=false,escaped=false;
@@ -683,7 +804,7 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
    let pretty=raw; if(canFormat){try{pretty=formatJson(raw);}catch{canFormat=false;}}let current=raw;
    if(!canFormat){formatted.disabled=true;copyFormatted.disabled=true;status.textContent='Original preservado; formatação indisponível para este conteúdo.';}
    function paint(){pre.replaceChildren();const term=search.value.toLocaleLowerCase();let hits=0;
-    const lines=current.split('\n');const fragment=document.createDocumentFragment();const limit=2000;let shown=0;for(let i=0;i<lines.length;i++){const line=lines[i],matches=term&&line.toLocaleLowerCase().includes(term);if(matches)hits++;if(term&&!matches)continue;if(shown>=limit)continue;shown++;const row=node('div','endpoint-code-line');row.append(node('span','endpoint-line-number',i+1));const code=node('code');if(term&&line.toLocaleLowerCase().includes(term)){code.append(node('mark','',line));}else {
+    const lines=current.split('\n');const fragment=document.createDocumentFragment();const limit=2000;let shown=0;for(let i=0;i<lines.length;i++){const line=lines[i],matches=term&&line.toLocaleLowerCase().includes(term);if(matches)hits++;if(term&&!matches)continue;if(shown>=limit)continue;shown++;const row=reportCodeLine(i+1);const code=node('code');if(term&&line.toLocaleLowerCase().includes(term)){code.append(node('mark','',line));}else {
       const pattern=ep.responseFormat==='JSON'?/"(?:\\.|[^"\\])*"|(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(?:true|false|null)\b|[{}\[\]:,]/g:ep.responseFormat==='XML'?/<[^>]*>|&(?:#\d+|#x[0-9a-fA-F]+|\w+);/g:null;
       if(!pattern||line.length>20000)code.textContent=line;else{let cursor=0;for(const m of line.matchAll(pattern)){code.append(document.createTextNode(line.slice(cursor,m.index)));const value=m[0],cls=value.startsWith('"')?'endpoint-token-string':value.startsWith('<')?'endpoint-token-tag':/^-?\d/.test(value)?'endpoint-token-number':'endpoint-token-keyword';code.append(node('span',cls,value));cursor=m.index+value.length;}code.append(document.createTextNode(line.slice(cursor)));}
     }row.append(code);fragment.append(row);}pre.append(fragment);status.textContent=term?hits+' linha(s) correspondente(s); '+shown+' exibida(s).':(lines.length>limit?'Prévia: '+shown+' de '+lines.length+' linhas. Pesquise todas as linhas ou copie o conteúdo integral.':(!canFormat?'Original preservado; formatação indisponível para este conteúdo.':''));}
