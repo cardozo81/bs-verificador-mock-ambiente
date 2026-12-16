@@ -138,6 +138,18 @@ try {
     Assert-True $inv[2].DirectMockConfigurationError 'Mock direto'
     Assert-True $inv[3].DirectEndpointCompliant 'Local aderente'
     Assert-True (-not $inv[4].RelatedToAttribute) 'Não relacionado'
+    Assert-Equal $inv[0].CommentClassification 'Indeterminado' 'D22 unknown source must not be reported absent'
+    Assert-Equal $inv[4].CommentClassification 'NaoAplicavel' 'D22 conventional not applicable'
+    $minorReasons=@()
+    $inverted=$url.Replace("'ALL'","'01'").Replace("'1'","'ALL'")
+    $errors=@(Get-HttpInvokerCriticalConfigurationReasons $inverted 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))
+    Assert-Equal $errors.Count 0 'D10 inverted is functional'
+    Assert-Equal $minorReasons.Count 1 'D10 inverted is minor'
+    foreach($v in @('+1','-0','2.5','1e2','all')){
+        $minorReasons=@()
+        $errors=@(Get-HttpInvokerCriticalConfigurationReasons ($url.Replace("'1'","'$v'")) 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))
+        Assert-True ($errors.Count -gt 0 -and $minorReasons.Count -eq 0) "D10 invalid: $v"
+    }
     $f=New-Fixture $data 'XmlInvalido' '<Product' -Raw
     Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'XML inválido'
     [IO.File]::WriteAllText((Join-Path $data 'ZipInvalido.zip'),'not a zip')
@@ -200,6 +212,11 @@ try {
         $currentResult=Get-ZipAnalysis $fixture 'Mock'
         $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
         foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus')){$currentResult.PSObject.Properties.Remove($property)}
+        # Explicitly project only approved additive fields; preserve historical equality for all others.
+        foreach($invoker in $currentResult.HttpInvokers){$invoker.PSObject.Properties.Remove('MinorConfigurationReasons');$invoker.PSObject.Properties.Remove('CommentClassification')}
+        foreach($invoker in $baselineResult.HttpInvokers){
+            $invoker.CriticalConfigurationReasons=@($invoker.CriticalConfigurationReasons | ForEach-Object { $_.Replace('um número maior ou igual a 0.','um inteiro não negativo (dígitos de 0 a 9).') })
+        }
         if(-not $currentResult.DefinitionRead -and -not $baselineResult.DefinitionRead){Assert-Equal $currentResult.DefinitionName '' 'Unread identity must not be inferred';$baselineResult.DefinitionName=''}
         Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"
     }

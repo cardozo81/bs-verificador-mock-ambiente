@@ -71,7 +71,7 @@
         <label><span class="label">Diretório</span><select id="dir"><option value="">Todos os diretórios</option></select></label>
         <label><span class="label">Status do mock / leitura</span><select id="status"><option value="">Todos os status</option><option>Mock ativo</option><option>Mock inativo</option><option>Sem atributo</option><option>Erro de leitura</option></select></label>
         <label><span class="label">Achados da Definition</span><select id="usage-findings"><option value="">Todos</option><option value="critical">Somente erros críticos</option><option value="review">Erros e pontos a revisar</option><option value="inputType">Input type crítico</option><option value="inputUnknown">Input type não identificado</option></select></label>
-        <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
+        <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="minor">Desvio leve de configuração</option><option value="commentUnknown">Comentário indeterminado</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
       </div>
       <div class="filter-foot">
         <label><input id="location" type="checkbox"> Atributo fora da brick root</label>
@@ -251,6 +251,8 @@ function invokerRows(c) {return [
 ];}
 function problemRows(c) {return [
   ['HTTPInvokers críticos',c.HttpInvokerCriticalConfigurationErrors,'danger'],
+  ['HTTPInvokers com desvio leve',c.HttpInvokerMinorConfigurationErrors??0,'warn'],
+  ['Comentários indeterminados',c.HttpInvokerCommentUnknown??0],
   ['Atributo fora da brick root',c.AttributeLocationsOutsideRoot,'danger'],
   ['Input type crítico',c.AttributeInputTypeCritical??0,'danger'],
   ['Input type não identificado',c.AttributeInputTypeUnknown??0,'warn'],
@@ -346,10 +348,11 @@ function displayValue(d) {
 function buildInvoker(i) {
   const critical=i.critical||i.directMock;
   const row=el('article','invoker'+(critical?' critical':i.localCompliant?' local':''));
+  const minor=!critical&&(i.minorReasons||[]).length>0;
   const endpoint=i.directMock?'Mock direto crítico':i.localCompliant?'Endpoint local aderente':'—';
   const head=el('div','inv-head');
   head.append(detail('ID do HTTPInvoker',el('code','',i.id)),detail('Brick',el('code','',i.brick)),detail('Relação com o atributo',pill(yes(i.related))),detail('Endpoint local',i.directMock?issueTag(endpoint,'danger','Mock direto crítico',[...i.reasons,helpText('direto')].join('\n')):pill(endpoint,i.localCompliant?'good':'')));
-  row.append(append(el('div','section-head'),el('h3','','HTTPInvoker'),pill(critical?'Com erro crítico':'Sem erro crítico',critical?'danger':'')),head);
+  row.append(append(el('div','section-head'),el('h3','','HTTPInvoker'),pill(critical?'Com erro crítico':minor?'Desvio leve':'Sem erro crítico',critical?'danger':minor?'warn':'')),head);
   const links=el('div','help-links');
   if(i.directMock) links.append(helpLink('direto','Corrigir mock direto'));
   else if(i.critical) links.append(helpLink('if','Revisar condição IF'));
@@ -361,6 +364,8 @@ function buildInvoker(i) {
     // The engine's reasons concern the service expression, not its ID or brick.
     row.append(detail('Service',issueTag(i.service===''?'Service vazio':'Service com erro crítico','danger','Service · erro crítico',[...i.reasons,guidance].filter(Boolean).join('\n'))));
   }
+  if(minor) row.append(detail('Service',issueTag('Desvio leve na configuração','warn','Service · desvio leve',(i.minorReasons||[]).join('\n'))));
+  if(i.commentClassification==='Indeterminado') row.append(detail('Comentário do HTTPInvoker',el('p','note','Indeterminado — estrutura de armazenamento não comprovada; não é evidência de comentário ausente ou inválido.'),true));
   if(i.service==='') service.append(el('p','note','Service vazio.'));
   // Apenas o HTML produzido pelo helper existente, que codifica todos os dados
   // e insere exclusivamente a marcação de whitespace e rawValue vazio.
@@ -460,6 +465,8 @@ function matchesInvoker(i,filter) {
   switch(filter) {
     case 'critical':return i.critical||i.directMock;
     case 'noncritical':return !i.critical&&!i.directMock;
+    case 'minor':return !i.critical&&!i.directMock&&(i.minorReasons||[]).length>0;
+    case 'commentUnknown':return i.commentClassification==='Indeterminado';
     case 'local':return i.localCompliant;
     case 'direct':return i.directMock;
     case 'related':return i.related;
@@ -471,7 +478,7 @@ function matchesUsageFinding(d,filter) {
   const critical=d.inputTypeStatus==='Critico'||d.locationErrors.length>0||d.counts.HttpInvokerCriticalConfigurationErrors>0;
   switch(filter) {
     case 'critical': return critical;
-    case 'review': return critical||d.inputTypeStatus==='Indeterminado'||d.invalidValue||d.whitespace||d.counts.HistoryWarnings>0||!!d.error;
+    case 'review': return critical||(d.counts.HttpInvokerMinorConfigurationErrors??0)>0||(d.counts.HttpInvokerCommentUnknown??0)>0||d.inputTypeStatus==='Indeterminado'||d.invalidValue||d.whitespace||d.counts.HistoryWarnings>0||!!d.error;
     case 'inputType': return d.inputTypeStatus==='Critico';
     case 'inputUnknown': return d.inputTypeStatus==='Indeterminado';
     default: return true;

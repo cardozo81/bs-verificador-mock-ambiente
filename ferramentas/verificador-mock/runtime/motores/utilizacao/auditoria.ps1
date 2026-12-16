@@ -135,6 +135,8 @@ function New-MockUsagePayload {
                     localCompliant = $invoker.DirectEndpointCompliant
                     critical = $invoker.CriticalConfigurationError
                     reasons = @($invoker.CriticalConfigurationReasons)
+                    minorReasons = @($invoker.MinorConfigurationReasons)
+                    commentClassification = $invoker.CommentClassification
                     service = $invoker.ServiceText
                     serviceMarked = Get-ServiceTextHtml -ServiceText $invoker.ServiceText -HighlightEmptyRawValue $invoker.CriticalConfigurationError
                 }

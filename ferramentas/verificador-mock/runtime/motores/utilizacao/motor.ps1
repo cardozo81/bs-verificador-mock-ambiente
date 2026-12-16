@@ -118,9 +118,11 @@ function Get-HttpInvokerCriticalConfigurationReasons {
     param(
         [string]$ServiceText,
         [string]$ProductName,
-        [string]$AttributeName
+        [string]$AttributeName,
+        [ref]$MinorReasons
     )
 
+    $minor = New-Object 'System.Collections.Generic.List[string]'
     $reasons = New-Object 'System.Collections.Generic.List[string]'
     $quote = [string][char]39
     $attributeReference = '(?i:' + [System.Text.RegularExpressions.Regex]::Escape($ProductName) +
@@ -172,6 +174,12 @@ function Get-HttpInvokerCriticalConfigurationReasons {
         }
     }
 
+    if ($null -ne $MinorReasons) {
+        if ($reasons.Count -eq 0 -and $match.Success -and $match.Groups['condition1'].Value -cne 'ALL') {
+            $minor.Add('A condição ALL deve preceder a condição numérica; a inversão é funcional, mas constitui desvio leve.')
+        }
+        $MinorReasons.Value = $minor.ToArray()
+    }
     return $reasons.ToArray()
 }
 
@@ -487,12 +495,13 @@ function Get-HttpInvokers {
         $directMockConfigurationError = $startsWithLocalhost -and
             $serviceContainsMock
         $criticalReasons = @()
+        $minorReasons = @()
         if ($relatedToAttribute) {
             $criticalReasons += @(
                 Get-HttpInvokerCriticalConfigurationReasons `
                     -ServiceText $serviceText `
                     -ProductName $ProductName `
-                    -AttributeName $AttributeName
+                    -AttributeName $AttributeName -MinorReasons ([ref]$minorReasons)
             )
         }
         if ($directMockConfigurationError) {
@@ -513,6 +522,8 @@ function Get-HttpInvokers {
             DirectEndpointCompliant = $directEndpointCompliant
             CriticalConfigurationError = ($criticalReasons.Count -gt 0)
             CriticalConfigurationReasons = $criticalReasons
+            MinorConfigurationReasons = @($minorReasons)
+            CommentClassification = if ($relatedToAttribute -or $directMockConfigurationError) { 'Indeterminado' } else { 'NaoAplicavel' }
         })
     }
 
@@ -767,6 +778,8 @@ function Get-ResultCounts {
         HttpInvokerDirectMockErrors = $httpInvokerDirectMockErrors
         HttpInvokerDirectEndpointCompliant = $httpInvokerDirectEndpointCompliant
         HttpInvokerCriticalConfigurationErrors = $httpInvokerCriticalConfigurationErrors
+        HttpInvokerMinorConfigurationErrors = @($httpInvokers | Where-Object { -not $_.CriticalConfigurationError -and @($_.MinorConfigurationReasons).Count -gt 0 }).Count
+        HttpInvokerCommentUnknown = @($httpInvokers | Where-Object { $_.CommentClassification -eq 'Indeterminado' }).Count
         AttributeLocationsOutsideRoot = $attributeLocationsOutsideRoot
     }
 }

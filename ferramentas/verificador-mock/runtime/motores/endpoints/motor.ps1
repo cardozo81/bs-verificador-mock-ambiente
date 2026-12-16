@@ -16,7 +16,7 @@ function Get-EndpointNameCheck {
         $valid = $candidate.IndexOf($Identifier,$exact) -ge 0 -and [string]::Equals($candidate,$ExpectedName,$exact)
     } elseif (-not $Route) {
         $prefix = if ($PSBoundParameters.ContainsKey('ExpectedPrefix')) { $ExpectedPrefix } else { $Identifier }
-        $valid = $valid -and $candidate.StartsWith($prefix,$exact) -and $candidate.Length -gt $prefix.Length
+        $valid = $candidate.IndexOf($Identifier,$exact) -ge 0 -and $candidate.StartsWith($prefix,$exact) -and $candidate.Length -gt $prefix.Length
     }
     if (-not $valid) {
         return [ordered]@{ classification='DesvioLeve'; rule=$PrefixRule; value=$Value; guidance="Revise a composicao, a capitalizacao e a correspondencia literal do identificador '$Identifier'." }
@@ -170,15 +170,16 @@ function Get-EndpointBodyFormat {
         } catch { return 'XMLInvalido' } finally { $source.Dispose() }
     }
     # JSON grammar validation without conversion, duplicate-key loss or numeric coercion.
-    if ($trim -cmatch '^[{\["0-9-]|^(true|false|null)(\s|$)|^//|^/\*') {
+    if ($trim -match '^[{\["0-9-]|^(true|false|null)(\s|$)|^//|^/\*') {
         $tokenPattern='\G[ \t\r\n]*(?://[^\r\n]*|/\*[\s\S]*?\*/|%\{[A-Za-z_][A-Za-z0-9_]*\}|"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
         $regex=New-Object Text.RegularExpressions.Regex($tokenPattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
+        $trailingWhitespace=[regex]::new('\G[ \t\r\n]*\z',[Text.RegularExpressions.RegexOptions]::CultureInvariant)
         $stack=New-Object 'System.Collections.Generic.Stack[string]'
         $state='Value'
         $pos=0
         try {
             while ($pos -lt $trim.Length) {
-                if ($trim.Substring($pos) -cmatch '\A[ \t\r\n]*\z') { break }
+                if ($trailingWhitespace.IsMatch($trim,$pos)) { break }
                 $match=$regex.Match($trim,$pos)
                 if (-not $match.Success -or $match.Index -ne $pos) {
                     if ($state -eq 'Value' -and $stack.Count -gt 0 -and $stack.Peek() -eq 'Object' -and $trim.Substring($pos) -cmatch '\A[ \t\r\n]*%\{') { return 'JSONIndeterminado' }
