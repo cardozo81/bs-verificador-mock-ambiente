@@ -47,6 +47,19 @@ dl{display:grid;grid-template-columns:170px 1fr;gap:4px 12px;margin:0}dt{color:v
 mark{background:#ffe58a;color:inherit}
 .scrim{position:fixed;inset:0;background:#0003;z-index:20;display:none}.scrim.open{display:block}
 @media(max-width:900px){aside{position:static;width:auto;display:flex;flex-wrap:wrap;padding:8px}aside .grp{width:100%;margin:6px 10px}aside button{width:auto;padding:5px 10px}main{margin:0;padding:14px}dl{grid-template-columns:1fr}}
+
+/* Somente remediação: mesma iconografia de cópia do portal, sem dependência externa. */
+.suggestion-section,.suggestion-section .detail-grid,.suggestion-section .detail-grid>*,.suggestion-section .iss,.suggestion-code{min-width:0;max-width:100%;overflow-wrap:anywhere}
+.suggestion-section pre{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:0;padding:12px;background:#fbfcfd;border:1px solid var(--bd);border-radius:7px;font:12px/1.55 Consolas,'Courier New',monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:normal;tab-size:4}
+.suggestion-code{position:relative;margin:5px 0}
+.suggestion-code pre{padding-right:60px;min-height:56px}
+.suggestion-copy{position:absolute;right:9px;top:9px;width:38px;height:38px;display:grid;place-items:center;padding:6px;color:var(--ac);background:#fff;border:1px solid #b5cbd6;border-radius:7px}
+.suggestion-copy svg{display:block;width:22px;height:22px;max-width:100%;max-height:100%;pointer-events:none}
+.suggestion-copy:hover{background:var(--infbg)}
+.suggestion-copy-status{display:block;color:var(--ok);font-size:12px;overflow-wrap:anywhere}
+.suggestion-copy-status:not(:empty){margin-top:4px}
+.suggestion-code textarea{display:block;width:100%;max-width:100%;min-width:0;min-height:80px;box-sizing:border-box;white-space:pre-wrap;overflow-wrap:anywhere}
+@media print{.suggestion-copy,.suggestion-copy-status{display:none}.suggestion-code pre{padding-right:12px}}
 </style></head><body>
 <aside id="nav" aria-label="Navegação principal"></aside>
 <main id="main" tabindex="-1"></main>
@@ -224,6 +237,51 @@ function viewer(label,text){const tx=text==null?'':String(text),ls=tx.split('\n'
  const more=h('button',{class:'btn',onclick:()=>{lim+=500;draw()}},'Mostrar mais linhas');
  box.append(h('div',{class:'tb'},h('b',{},label),h('input',{type:'search','aria-label':'Pesquisar em '+label,placeholder:'Pesquisar',oninput:e=>{q=e.target.value;draw()}}),h('button',{class:'btn',onclick:e=>{const b=e.target;const ok=()=>{b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar conteúdo integral',1200)};const fallback=()=>{const a=document.createElement('textarea');a.value=tx;a.style.position='fixed';a.style.opacity='0';box.append(a);a.select();let copied=false;try{copied=document.execCommand('copy')}catch{}a.remove();b.focus();if(copied)ok();else b.textContent='Não foi possível copiar'};navigator.clipboard?navigator.clipboard.writeText(tx).then(ok,fallback):fallback()}},'Copiar conteúdo integral'),cnt,more),pre);draw();return box}
 function dl(pairs){return h('dl',{},pairs.filter(p=>p[1]!==undefined).flatMap(([a,b])=>[h('dt',{},a),h('dd',{},b===''||b==null?'—':b)]))}
+function suggestionCopyIcon(){
+ const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg');
+ for(const [key,val] of Object.entries({'viewBox':'0 0 24 24','aria-hidden':'true','focusable':'false','fill':'none','stroke':'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round'}))icon.setAttribute(key,val);
+ const front=document.createElementNS(ns,'rect');
+ for(const [key,val] of Object.entries({x:8,y:8,width:12,height:12,rx:2}))front.setAttribute(key,val);
+ const back=document.createElementNS(ns,'path');back.setAttribute('d','M16 5V4H6a2 2 0 0 0-2 2v10h1');
+ icon.append(back,front);return icon;
+}
+function suggestionCode(value,field){
+ const label='Copiar '+field+' sugerido',status=h('span',{class:'suggestion-copy-status',role:'status','aria-live':'polite'});
+ const button=h('button',{class:'suggestion-copy',type:'button',title:label,'aria-label':label},suggestionCopyIcon());
+ const box=h('div',{class:'suggestion-code'},h('pre',{},value),button,status);
+ button.addEventListener('click',async()=>{
+  const prior=box.querySelector('textarea');if(prior)prior.remove();
+  let copied=false;
+  if(navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){try{await navigator.clipboard.writeText(value);copied=true}catch{}}
+  if(!copied){
+   const a=h('textarea',{readonly:true,'aria-label':'Código sugerido para copiar manualmente'});a.value=value;a.style.position='fixed';a.style.opacity='0';box.append(a);
+   try{a.focus({preventScroll:true});a.select();a.setSelectionRange(0,value.length);copied=document.execCommand('copy')}catch{}
+   if(copied){a.remove();button.focus({preventScroll:true})}else{a.style.position='';a.style.opacity='';a.focus();a.select()}
+  }
+  status.textContent=copied?'Copiado!':'Cópia automática indisponível. Copie o código no campo selecionado.';
+ });
+ return box;
+}
+function suggestionSection(items,current={}){
+ if(D.suggestionError)return h('section',{},h('p',{class:'sm',role:'status'},D.suggestionError));
+ if(!Array.isArray(items)||!items.length)return null;
+ const section=h('section',{class:'suggestion-section'},h('h4',{},'Sugestões de adequação'));
+ for(const s of items){
+  const box=h('div',{class:'iss'},h('b',{},s.field),h('div',{class:'sm'},s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística'),h('p',{},s.guidance));
+  if(s.field!=='Service > URL'&&Object.prototype.hasOwnProperty.call(current,s.field))box.append(h('div',{class:'sm'},'Conteúdo atual'),h('pre',{},current[s.field]??'Não identificado'));
+  if(s.state!=='Indeterminado'&&typeof s.value==='string'){
+   if(s.field==='Input type')box.append(h('b',{},s.value),h('div',{class:'sm'},'Selecionar no BC.'));
+   else box.append(h('div',{class:'sm'},'Conteúdo sugerido para o BC'),suggestionCode(s.value,s.field));
+  }
+  section.append(box);
+ }
+ section.append(h('p',{class:'sm'},'Sugestões automáticas: exigem validação técnica humana antes da aplicação no BC. Aderência sintática não garante funcionamento. A classificação original permanece.'));
+ return section;
+}
+function consumerSection(ep){
+ if(D.suggestionError||!ep.consumerSuggestions?.length)return null;
+ return h('section',{class:'suggestion-section'},h('h4',{},'HTTPInvokers relacionados — Service > URL'),ep.consumerSuggestions.map(c=>h('div',{class:'iss'},h('b',{},c.definition+' · '+c.brick+' · '+c.id),h('div',{class:'sm'},c.zip||''),suggestionSection([c.suggestion],{'Service > URL':c.current}))));
+}
 function drawer(d,k,trg){lastF=trg||document.activeElement;const w=$('#dw'),o=d.o,t=T[d.tool==='u'?'u':'e'],sec=[];
  const head=h('header',{},h('div',{},h('div',{class:'sm'},t.name+' · '+d.name+' · '+d.dir),h('b',{id:'dwt'},k?k.n:d.name+' (Definition)'),h('div',{},k?[badge(k.cfg,'Configuração'),' ',badge(k.com,'Comentário'),' ',d.tool==='e'?badge(k.mk,'Mock geral'):'']:'')),h('button',{class:'btn',id:'dx',onclick:closeD},'Fechar (Esc)'));
  if(!k){sec.push(h('section',{},h('h4',{},'Identificação da Definition'),dl([['Nome',d.name],['Tipo (model type)',o.modelType],['ZIP',o.zip],...(d.tool==='e'?[['Finalidade',PUR[o.purpose]||o.purpose],['Classificação (motor)',badge(o.classification)],['Elegível',o.eligible?'Sim':'Não'],['Status',o.status]]:[['Status operacional do mock',o.status],['Erro de leitura',o.error||undefined]])]))); 
@@ -238,6 +296,10 @@ function drawer(d,k,trg){lastF=trg||document.activeElement;const w=$('#dw'),o=d.
    c.blocks.length?h('div',{},h('h4',{},'Blocos identificados (posição do bloco no comentário, não a posição do erro de sintaxe)'),c.blocks.map(b=>h('div',{class:'iss'},badge(b.classification),' Bloco '+b.index+' · deslocamento '+b.offset+' · tamanho '+b.length+' — '+b.reason))):'',
    c.original!=null?h('div',{style:'margin-top:8px'},viewer('Comentário original',c.original)):''));
   sec.push(h('section',{},h('h4',{},k.bodyL),viewer(k.bodyL,k.body)))}
+ const current=k?(d.tool==='e'?{'Nome do RESTEndpoint':k.o.name,'Service path':k.o.properties.servicePath.value}:{'Service > URL':k.o.service}):(d.tool==='e'?{'Nome da Definition':o.name}:{'Nome do atributo de controle':o.attributeNameFound,'Input type':o.inputType,'Default value':o.value});
+ const suggestion=suggestionSection(k?k.o.suggestions:o.suggestions,current);
+ if(suggestion)sec.splice(Math.min(2,sec.length),0,suggestion);
+ if(k&&d.tool==='e'){const consumers=consumerSection(k.o);if(consumers)sec.splice(Math.min(3,sec.length),0,consumers);}
  w.replaceChildren(head,...sec);w.classList.add('open');w.setAttribute('aria-hidden','false');$('#scrim').classList.add('open');$('#main').inert=true;$('#nav').inert=true;$('#dx').focus()}
 function closeD(){$('#dw').classList.remove('open');$('#dw').setAttribute('aria-hidden','true');$('#scrim').classList.remove('open');$('#main').inert=false;$('#nav').inert=false;if(lastF&&lastF.focus)lastF.focus()}
 $('#scrim').addEventListener('click',closeD);

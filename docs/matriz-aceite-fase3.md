@@ -1,5 +1,7 @@
 # Matriz de aceite Fase 3 — registro de certificação
 
+> Registro histórico da certificação desta fase. As referências ao template anterior e às evidências originais foram preservadas. Desde 16/12/2026, o layout redesenhado é a única saída HTML oficial; consulte `docs/architecture.md` para a arquitetura vigente.
+
 Referências intermediárias: CI 71, 73, 74 e 76 (SHA a9198364e91e538bdbc328eeaaed391c38ae4560). Esta matriz é conservadora: aprovação de suíte não equivale a evidência individual de todos os critérios. Atualizar a evidência e o estado na issue #2 após verificação individual e CI final.
 
 | ID | Descrição | Implementação | Teste/verificação | Evidência / referência | Estado |
