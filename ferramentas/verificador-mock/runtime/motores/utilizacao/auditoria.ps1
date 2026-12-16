@@ -11,6 +11,7 @@ function Invoke-MockUsageAudit {
     param(
         [Parameter(Mandatory)][string]$EnvironmentName,
         [Parameter(Mandatory)][string]$AttributeName,
+        [AllowEmptyString()][string]$MockIdentifier='Mock',
         [Parameter(Mandatory)][string[]]$Directories,
         [hashtable]$DirectoryErrors = @{},
         [string[]]$InitialWarnings = @(),
@@ -23,6 +24,7 @@ function Invoke-MockUsageAudit {
     $timer = if ($null -ne $RunTimer) { $RunTimer } else { [Diagnostics.Stopwatch]::StartNew() }
     $configurationWarnings = New-Object 'System.Collections.Generic.List[string]'
     foreach ($warning in $InitialWarnings) { $configurationWarnings.Add($warning) }
+    if ([string]::IsNullOrWhiteSpace($MockIdentifier)) { $configurationWarnings.Add('mockIdentifier invalido: verificacoes dependentes do identificador estao indeterminadas.') }
     if (-not $Legacy) {
         # Defesa em profundidade para consumo independente: não confiar somente no coordenador.
         $normalized = @(foreach ($directory in $Directories) {
@@ -71,7 +73,7 @@ function Invoke-MockUsageAudit {
                 $zipFiles = @($zipFiles | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
             }
             foreach ($zipFile in $zipFiles) {
-                $zipResult = Get-ZipAnalysis -ZipFile $zipFile -AttributeName $AttributeName -HistoryMaxMiB $HistoryMaxMiB
+                $zipResult = Get-ZipAnalysis -ZipFile $zipFile -AttributeName $AttributeName -MockIdentifier $MockIdentifier -HistoryMaxMiB $HistoryMaxMiB
                 $folderResultsList.Add($zipResult)
                 Write-Host ('[{0}] {1}: {2}' -f $EnvironmentName, $zipFile.Name, $zipResult.Status)
             }
@@ -135,6 +137,12 @@ function New-MockUsagePayload {
                     localCompliant = $invoker.DirectEndpointCompliant
                     critical = $invoker.CriticalConfigurationError
                     reasons = @($invoker.CriticalConfigurationReasons)
+                    minorReasons = @($invoker.MinorConfigurationReasons)
+                    configurationClassification = $invoker.ConfigurationClassification
+                    commentClassification = $invoker.CommentClassification
+                    comment = $invoker.CommentCheck
+                    mockClassification = $invoker.MockClassification
+                    identifierUnknown = $invoker.IdentifierUnknown
                     service = $invoker.ServiceText
                     serviceMarked = Get-ServiceTextHtml -ServiceText $invoker.ServiceText -HighlightEmptyRawValue $invoker.CriticalConfigurationError
                 }
@@ -147,6 +155,9 @@ function New-MockUsagePayload {
                 structuralWarnings = @($result.StructuralWarnings)
                 read = $result.DefinitionRead
                 found = $result.AttributeFound
+                attributeNameStatus = $result.AttributeNameStatus
+                attributeNameFound = $result.AttributeNameFound
+                attributeComment = $result.AttributeComment
                 inputType = $result.AttributeInputType
                 inputTypeStatus = $result.AttributeInputTypeStatus
                 status = Get-StatusText $result

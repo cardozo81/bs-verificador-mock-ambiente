@@ -21,7 +21,7 @@ A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida
 1. Cada ZIP deve conter exatamente um arquivo `Definition_*.xml` na raiz.
 2. O elemento raiz deve ser `Product`.
 3. O atributo `Product/@name` identifica a Definition, independentemente do nome físico do ZIP. Nome ausente ou vazio não é inferido e impede certificar a identidade. `Product/@modelType` é informado sem filtrar a utilização.
-4. O `attributeName` é procurado entre os `ProductPolicyAttribute` filhos diretos da root; a comparação do atributo `name` não diferencia maiúsculas/minúsculas.
+4. O `attributeName` é procurado entre os `ProductPolicyAttribute` filhos diretos da root; a presença é detectada sem distinguir maiúsculas/minúsculas; a aderência exige igualdade ordinal exata. Capitalização divergente é desvio leve, sem alterar a resolução do atributo.
 5. Uma ausência na root resulta em status `Sem atributo`, não em mock inativo.
 6. Mais de uma ocorrência correspondente na root é erro de leitura/configuração do ZIP.
 7. Cada ocorrência do mesmo `attributeName` sob uma `ProductBrick` interna é registrada como erro crítico, incluindo o nome da brick. A checagem é independente da ocorrência na root: raiz mais brick interna também é erro.
@@ -34,7 +34,7 @@ A lista abaixo descreve o modo legado. A nova entrada usa ambientes.psd1, valida
 2. UUIDs e valores precisam resolver de forma única; várias relações precisam resultar no mesmo valor exato. Falhas de resolução são erros de leitura.
 3. Valor nulo ou string vazia significa mock inativo. Qualquer caractere, inclusive whitespace, significa mock ativo. O valor não é aparado.
 4. Default vazio é exibido como `[UNDEFINED]` e não recebe interpretação de valor ativo.
-5. Para ativar o mock, os valores aceitos são `ALL` em maiúsculas ou um número não negativo reconhecido pelo script. O formato numérico usa cultura invariável, aceita sinal `+` opcional e notação exponencial, e usa ponto como separador decimal.
+5. Para ativar o mock, os valores aceitos são `ALL` literal em maiúsculas ou dígitos ASCII de 0 a 9 (inteiro lexical não negativo, zeros à esquerda permitidos). Sinais, decimais, expoentes, cálculos e espaços são inválidos. O vazio continua válido e inativo.
 6. `all`, valores negativos, espaços/whitespace e texto não numérico são destacados e explicados. Essa validação do default value não é, por si só, um erro crítico de HTTPInvoker e não altera as contagens ativo/inativo.
 7. `[SPACE]` marca espaço ASCII; controles e caracteres não visíveis são exibidos por código Unicode, por exemplo `[U+0009]`. No texto de `service`, um rawValue vazio aparece como `[EMPTY]`.
 
@@ -64,10 +64,10 @@ O `service` precisa corresponder estruturalmente a:
 %if(<ProdutoRoot>.<attributeName>->rawValue=='ALL' OR <ProdutoRoot>.<attributeName>->rawValue=='<numero>', 'http://localhost:8443/apis/<endpoint_mock>', '%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['<endpoint_original>']}')
 ```
 
-ou à mesma estrutura com a condição numérica antes de `ALL`.
+A mesma estrutura com a condição numérica antes de `ALL` é funcional, mas desvio leve se o restante for válido.
 
-- A condição deve conter exatamente um `ALL` maiúsculo e um número maior ou igual a zero. Dois `ALL`, valor ausente/vazio, `all`, texto ou número negativo geram erro crítico.
-- O ramo verdadeiro precisa iniciar por `http://localhost:8443/apis/` e o endpoint deve conter `mock`, sem diferenciar maiúsculas/minúsculas.
+- A condição deve conter exatamente um `ALL` maiúsculo e um inteiro lexical não negativo (dígitos ASCII). Dois `ALL`, valor ausente/vazio, `all`, texto, sinal, decimal ou expoente geram erro crítico.
+- O ramo verdadeiro precisa iniciar por `http://localhost:8443/apis/` e o endpoint deve conter o `mockIdentifier` configurado. Ausência é crítica; capitalização divergente é desvio leve. As referências ao `attributeName` são detectadas sem distinção de maiúsculas, mas a capitalização exata é exigida para aderência.
 - O ramo `else` precisa conter os resolvedores `Basic` e uma propriedade original não vazia.
 - Ordem, nomes de propriedades, aspas, `%if`, referências e estrutura dos ramos são estritos; somente espaços nos locais tolerados pela expressão regular são aceitos.
 - Service vazio, condição vazia ou qualquer desvio do padrão resulta em erro crítico.
@@ -75,13 +75,13 @@ ou à mesma estrutura com a condição numérica antes de `ALL`.
 ## Classificação de endpoints diretos
 
 - Um service que começa com `http://localhost` ou `https://localhost`, com o host `localhost` exato, porta opcional e limite de URL válido, é endpoint local direto.
-- Se esse service contiver `mock` em qualquer posição, sem diferenciar maiúsculas/minúsculas, é mock direto crítico (não roteado pelo atributo).
-- Se não contiver `mock` e não houver motivo crítico, é endpoint local direto aderente.
+- Se esse service contiver o `mockIdentifier` configurado em qualquer posição, sem diferenciar maiúsculas/minúsculas, é mock direto crítico (não roteado pelo atributo).
+- Se não contiver o `mockIdentifier` e não houver motivo crítico, é endpoint local direto aderente.
 - Uma expressão `%if(...)` que contém uma URL local em um dos ramos não começa por localhost e não entra na classificação de endpoint direto.
 
 ## Filtros do relatório de auditoria
 
-O relatório primário, derivado da antiga V2, é a única saída gerada e não altera as classificações do motor. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. O filtro Achados da Definition permite reunir críticos de Input type, localização e HTTPInvoker; o modo de revisão inclui também Input type indeterminado, default inválido/whitespace, avisos de histórico e erros de leitura. Há seleções específicas de Input type crítico ou não identificado. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
+O relatório primário, derivado da antiga V2, é a única saída gerada e não altera as classificações do motor. O filtro de HTTPInvoker inclui desvios leves de configuração, comentário indeterminado e identificador indeterminado. Os indicadores contam cada categoria separadamente; um mesmo invoker pode ter diagnóstico de comentário e achado de configuração. A divergência exclusivamente de maiúsculas/minúsculas do nome do atributo de controle é exibida como Nome do atributo divergente · Desvio leve na Definition, com nome esperado e encontrado no diagnóstico contextual. Na composição Ambos, um mockIdentifier inválido impede a auditoria de Endpoints, mas os resultados de Utilização independentes do identificador são preservados; as verificações que dependem dele são indeterminadas. Por padrão, a consulta mostra todos os resultados. Os filtros de nome, diretório, status, classificação de HTTPInvoker, atributo fora da brick root e avisos de histórico combinam por E; o seletor de HTTPInvoker mantém apenas as definitions com ao menos uma linha correspondente. O filtro Achados da Definition permite reunir críticos de Input type, localização e HTTPInvoker; o modo de revisão inclui também Input type indeterminado, default inválido/whitespace, avisos de histórico e erros de leitura. Há seleções específicas de Input type crítico ou não identificado. Os totais e as ocorrências de atributo fora da raiz na visão geral permanecem independentes dos filtros. Os atalhos substituem os filtros atuais.
 
 ## Erros e códigos de saída
 
@@ -94,16 +94,16 @@ O relatório primário, derivado da antiga V2, é a única saída gerada e não 
 
 EMC significa **Endpoint Mock Configuration** (E = Endpoint, M = Mock, C = Configuration; configuração de endpoints de mock). É o prefixo dos códigos das regras deste motor.
 
-Somente Product/@modelType igual a api, sem distinção de maiúsculas, determina elegibilidade técnica. O nome lógico vem exclusivamente de Product/@name. API é tipo técnico; mock é finalidade. O identificador configurável é literal e comparado sem distinção de maiúsculas.
+Somente Product/@modelType igual a api, sem distinção de maiúsculas, determina elegibilidade técnica. O nome lógico vem exclusivamente de Product/@name. API é tipo técnico; mock é finalidade. O identificador configurável é literal (padrão `Mock`). Aderência usa comparação ordinal exata; presença para severidade usa comparação ordinal sem distinção de maiúsculas.
 
 | Regra | Aplicação | Resultado |
 |---|---|---|
 | EMC-001 | API sem identificador no nome, com evidência interna no nome RESTEndpoint ou servicePath | Crítico; inconsistência grave de configuração da Definition, sem impor regras de mock aos outros endpoints |
-| EMC-002 | Mock declarado com identificador fora do início do nome lógico | Desvio leve |
+| EMC-002 | Mock declarado com identificador fora do início, capitalização incorreta ou sem complemento | Desvio leve |
 | EMC-003 | Mock declarado com nome RESTEndpoint conhecido sem identificador | Crítico |
-| EMC-004 | Mock declarado com identificador fora do início do nome RESTEndpoint | Desvio leve |
+| EMC-004 | Mock declarado com nome RESTEndpoint sem prefixo lógico completo e operação adicional ou com capitalização incorreta, mas com identificador presente | Desvio leve |
 | EMC-005 | Mock declarado com servicePath sem identificador, ausente ou vazio | Crítico |
-| EMC-006 | Mock declarado com identificador fora do início da rota após a barra estrutural | Desvio leve |
+| EMC-006 | Mock declarado com servicePath divergente do nome RESTEndpoint após desconsiderar somente uma barra inicial opcional, ou capitalização incorreta, com identificador presente | Desvio leve |
 | EMC-007 | Nome lógico com identificador fora de definition(s)/API | Crítico, independente de elegibilidade |
 | EMC-008 | Diagnóstico estrutural ou de enquadramento | Limitação de cobertura, não novo crítico |
 
@@ -111,9 +111,9 @@ EMC-001 é um único achado crítico por Definition com nome lógico conhecido s
 
 APIs convencionais, sem declaração nem evidências internas, não são mocks aderentes ou não aderentes. Evidências são propriedades estruturadas de RESTEndpoint (nome e servicePath), não ocorrências em ZIP, comentários ou responseBody. Identidade ausente e propriedades ambíguas não comprovam aderência; estados ausente, vazio e ambíguo são preservados. A ausência de nome RESTEndpoint é indeterminada. Achados independentes são preservados; crítico prevalece sobre indeterminado, que prevalece sobre desvio leve. A classificação Não aplicável não representa aderência. A organização de diretórios e as regras de utilização permanecem independentes. Nenhuma classificação comprova funcionamento.
 
-O filtro Achados de configuração oferece somente erros e desvios, somente erros críticos ou somente desvios leves. Considera achados independentes da Definition, nome RESTEndpoint e servicePath; também inclui erros de leitura nos modos de erro e preserva evidências EMC-001. Endpoints aderentes sem evidência são omitidos; a Definition com achado próprio permanece mesmo sem endpoint correspondente. Combina por E com os demais filtros, sem alterar dados ou totais globais. O seletor utiliza a mesma grade dos demais filtros. Os estados internos são traduzidos exclusivamente na apresentação (por exemplo, `ForaEscopo` → Fora do Escopo, `Concluido` → Concluído e `SemDados` → Sem dados); valores originais, critérios e contrato permanecem intactos.
+O filtro Achados da Definition / endpoint oferece somente erros e desvios, somente erros críticos, somente desvios leves ou somente indeterminados. Considera também o comentário transmitido pelo motor. Considera achados independentes da Definition, nome RESTEndpoint e servicePath; também inclui erros de leitura nos modos de erro e preserva evidências EMC-001. Endpoints aderentes sem evidência são omitidos; a Definition com achado próprio permanece mesmo sem endpoint correspondente. Combina por E com os demais filtros, sem alterar dados ou totais globais. O seletor utiliza a mesma grade dos demais filtros. Os estados internos são traduzidos exclusivamente na apresentação (por exemplo, `ForaEscopo` → Fora do Escopo, `Concluido` → Concluído e `SemDados` → Sem dados); valores originais, critérios e contrato permanecem intactos.
 
-A nomenclatura ilustrativa `<identificador_mock><nome_produto>` representa um prefixo configurável seguido do nome variável do produto. Nomes de produtos e operações de exemplos nunca são constantes de validação. Não se exige correspondência entre o sufixo do nome da Definition, nome do endpoint e servicePath; somente as regras EMC autorizadas se aplicam.
+A nomenclatura ilustrativa `<identificador_mock><nome_produto>` representa um prefixo configurável seguido do nome variável do produto. Nomes de produtos e operações de exemplos nunca são constantes de validação. O RESTEndpoint inicia pelo nome lógico completo da Definition e possui operação adicional; servicePath corresponde literalmente ao RESTEndpoint, desconsiderando somente uma barra inicial opcional.
 
 ### Cobertura residual
 
@@ -121,7 +121,7 @@ API sem RESTEndpoint reconhecido não comprova finalidade convencional: permanec
 
 ## Padrão técnico aprovado — evolução da auditoria de mocks
 
-**Distinção de escopo:** esta seção estabelece o padrão de configuração aprovado (requisitos D01, D02, D03, D07, D10, D22 e D25). As seções anteriores descrevem as verificações executáveis da versão instalada. As regras novas ainda não estão integralmente implementadas; não interpretar os resultados atuais como certificação deste padrão.
+**Distinção de escopo:** esta seção estabelece o padrão de configuração aprovado (requisitos D01, D02, D03, D07, D10, D22 e D25). As seções anteriores descrevem as verificações executáveis da versão instalada. D01–D03, D07 e D10 estão implementados; D25 usa validação lexical compartilhada de JSONC e das formas Skye reconhecidas. D22 possui classificador de conteúdo para comentários cuja associação esteja comprovada; a origem estrutural real não está comprovada e, nos resultados de HTTPInvokers relacionados a mock, a classificação de comentários permanece indeterminada. Não interpretar indeterminação como ausência ou erro sintático.
 
 ### Identificadores configuráveis e aplicabilidade
 
@@ -192,3 +192,16 @@ Aceitar comentários de linha `//` e bloco `/* ... */` sem confundir strings (po
 ### Limites e apresentação
 
 Precedência: crítico > indeterminado > leve > aderente; não aplicável é separado. Manter achados independentes, originais, indicadores, filtros e detalhes coerentes. Não exigir validação de nome/local de brick, correspondência entre default e IF, cruzamento de RESTEndpoints entre motores, Service Action, igualdade de HTTP Method, APIDiscoveryProduct, Store in DB, Response Code 200, JSON obrigatório no Response Body, comparação com resposta real, identificação textual de sucesso/erro, Authorization type ou categoria Generic. Não alterar historyMaxMiB nem o Comparador de Repositórios. A auditoria continua estática e não substitui homologação funcional.
+
+Para D22, delimitações Markdown independentes permitem recuperar a análise de outro bloco mesmo quando o anterior não fecha. Dentro de uma cerca `json` ou `jsonc`, uma estrutura iniciada por chave ou colchete no início de linha é evidência de intenção JSON; chaves arbitrárias em texto livre não são automaticamente erro. A classificação geral do HTTPInvoker considera configuração e comentário (crítico > indeterminado > leve > aderente; não aplicável separado). Os dois achados e respectivas contagens permanecem independentes; configuração sem erro crítico não certifica comentário ou mock completo. A associação por UUID em Editor/Comments.xml é implementada. Evidência individual insuficiente resulta em comentário indeterminado nos atributos aplicáveis; o diagnóstico local de marcador é opcional para investigar formatos ou casos ainda não reconhecidos, sem publicar dados reais.
+
+O relatório de Utilização oferece exploração somente quando houver texto original com associação comprovada. Os destaques e a navegação seguem os intervalos fornecidos pelo motor; não indicam o caractere exato do erro. A paginação, numeração de linhas, pesquisa e cópia integral são recursos de apresentação, sem recalcular regras ou totais. Os badges de comentário crítico, leve e indeterminado e os filtros específicos permanecem distintos dos achados de configuração do Service. A lacuna de associação mantém o diagnóstico indeterminado, sem inventar conteúdo.
+
+### Extensão de D22 aos RESTEndpoints (decisão posterior)
+
+A mesma classificação de comentários se aplica a HTTPInvokers e RESTEndpoints relacionados a mock. No motor Endpoints, aplicabilidade é definida pelo mock declarado ou evidência no próprio nome/rota; identidade ou cobertura insuficiente é indeterminada. Não impor a regra a endpoints convencionais sem evidência, mesmo em Definition com EMC-001. A regra de comentário permanece independente de EMC e Response Body; a classificação geral por atributo consolida configuração e comentário com a mesma precedência. O original estruturalmente comprovado é exibível inclusive quando a validação não é aplicável. Pesquisa global textual em ambos os motores utiliza somente comentários comprovados. O esquema comprovado usa Editor/Comments.xml e associação pelo UUID; tipos e nomes não participam da resolução.
+
+O layout aprovado organiza as duas consultas em filtros principais, complementares, tags removíveis e atalhos. Os resumos distinguem estado operacional, identidade, quantidade visível/total e achados. O comentário original possui controle expansível com a classificação explícita, independentemente do estado do mock, somente quando a origem foi comprovada. A apresentação não modifica regras ou contadores.
+
+
+A associação estrutural de comentários é genérica: o elemento XML de origem possui filho direto UUID, relacionado ao atributo Uuid de Comments/Comment em Editor/Comments.xml; o texto vem de Content. Não depende do nome, modelType, tipo de Definition ou tipo de atributo. O índice é criado uma vez por ZIP aberto, com leitura segura de até 32 MiB descomprimidos e DTD proibida. UUID duplicado, ausente ou inválido, registro duplicado, arquivo ausente/ilegível/ambíguo ou esquema não comprovado não permitem presumir ausência; somente índice completo e UUID único sem registro correspondente caracterizam comentário ausente. Conteúdo presente vazio é distinguido de ausência. A validação JSON de mock é independente da associação; comentário comprovado pode ser exibido mesmo quando a regra não se aplica, inclusive no atributo de controle. Os dois atalhos Comentários críticos usam a mesma aparência dos demais botões de filtro; a severidade permanece nas tags de resultado.

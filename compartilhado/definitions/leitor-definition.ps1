@@ -147,3 +147,6 @@ function Find-BcDefinitionReferences {
     $status=if($matches.Count -eq 0){'Missing'}elseif($matches.Count -eq 1){'Unique'}else{'Ambiguous'}
     [pscustomobject]@{status=$status;matches=$matches}
 }
+
+# Structural comment association, independent of the consumer's business policy.
+. (Join-Path $PSScriptRoot 'comentarios.ps1')

@@ -7,6 +7,8 @@ $rt = 'ferramentas\verificador-mock\runtime'
 $files = @(
     "$rt\verificar-mock.ps1",
     "$rt\motores\utilizacao\motor.ps1",
+    "$rt\motores\json-validation.ps1",
+    "$rt\diagnosticar-comentario.ps1",
     "$rt\motores\utilizacao\auditoria.ps1",
     "$rt\motores\endpoints\motor.ps1",
     "$rt\motores\endpoints\auditoria.ps1",
@@ -15,6 +17,7 @@ $files = @(
     "$rt\apresentacao\relatorio.ps1",
     "$rt\apresentacao\relatorio.template.html",
     'compartilhado\definitions\leitor-definition.ps1',
+    'compartilhado\definitions\comentarios.ps1',
         'compartilhado\configuracao\caminhos.ps1',
     'configuracoes\ambientes.example.psd1',
     'configuracoes\migrar-config-legada.ps1',
@@ -118,7 +121,8 @@ try {
         Assert-Equal $structuralResult.AttributeInputType '' 'No inferred InputType'
     }
     Assert-True (Test-ValidMockDefaultValue 'ALL') 'ALL válido'
-    Assert-True (Test-ValidMockDefaultValue '2.5') 'Número válido'
+    foreach($v in @('','0','01','001','100','123456789012345678901234567890')) { Assert-True (Test-ValidMockDefaultValue $v) "D07 valid: $v" }
+    foreach($v in @('+1','-0','-1','2.5','1.0','1,5','1e2','1+2','1-2','1*2','1/2',' 1','1 ',([string][char]0x0661),("1"+[char]10))) { Assert-True (-not (Test-ValidMockDefaultValue $v)) "D07 invalid: $v" }
     Assert-True (-not (Test-ValidMockDefaultValue 'all')) 'all inválido'
     Assert-True (-not (Test-ValidMockDefaultValue ' ')) 'Espaço inválido'
     $f=New-Fixture $data 'Ausente' ''
@@ -137,6 +141,77 @@ try {
     Assert-True $inv[2].DirectMockConfigurationError 'Mock direto'
     Assert-True $inv[3].DirectEndpointCompliant 'Local aderente'
     Assert-True (-not $inv[4].RelatedToAttribute) 'Não relacionado'
+    Assert-Equal $inv[0].CommentClassification 'Indeterminado' 'D22 unknown source must not be reported absent'
+    Assert-Equal $inv[4].CommentClassification 'NaoAplicavel' 'D22 conventional not applicable'
+    foreach($case in @(
+        @{text='';state='DesvioLeve';valid=0;invalid=0},
+        @{text='Texto livre {observacao}';state='DesvioLeve';valid=0;invalid=0},
+        @{text='codstatus 200 {"nome":"Cliente"} codstatus 500 {"erro":"Cliente"}';state='Aderente';valid=2;invalid=0},
+        @{text='codstatus 200 {"nome":"Cliente"} codstatus 500 {"erro":"Cliente",}';state='Critico';valid=1;invalid=1},
+        @{text='codstatus 500 {"id":%{variavelSkye},"url":"https://localhost/api",/*ok*/"a":[1,2]}';state='Aderente';valid=1;invalid=0},
+        @{text='{"a":1} {"b":%{unknown syntax}}';state='Indeterminado';valid=1;invalid=0}
+    )){
+        $comment=Get-BcMockCommentCheck -Text $case.text -EvidenceState Present
+        Assert-Equal $comment.classification $case.state 'D22 content classification'
+        Assert-Equal $comment.validCount $case.valid 'D22 valid blocks'
+        Assert-Equal $comment.invalidCount $case.invalid 'D22 invalid blocks'
+        Assert-Equal $comment.original $case.text 'D22 literal original'
+    }
+    Assert-Equal $inv[0].MockClassification 'Indeterminado' 'Unknown comment prevents overall adherence'
+    Assert-Equal $inv[1].MockClassification 'Critico' 'Critical configuration dominates unknown comment'
+    Assert-Equal $inv[4].MockClassification 'NaoAplicavel' 'Conventional invoker is not a mock'
+    Assert-Equal $inv[0].CommentCheck.evidenceState 'Unknown' 'Unknown evidence explicitly transported'
+    Assert-Equal (Get-BcMockSeverity @('Aderente','DesvioLeve')) 'DesvioLeve' 'Minor comment or configuration is retained'
+    Assert-Equal (Get-BcMockSeverity @('Indeterminado','Critico')) 'Critico' 'Critical dominates indeterminate'
+    $counts=Get-ResultCounts @((Get-ZipAnalysis $f 'Mock'))
+    Assert-Equal ($counts.HttpInvokerCommentUnknown+$counts.HttpInvokerCommentNotApplicable+$counts.HttpInvokerCommentCritical+$counts.HttpInvokerCommentMinor+$counts.HttpInvokerCommentAdherent) $counts.HttpInvokers 'D22 comment counts reconcile'
+    Assert-Equal ($counts.HttpInvokerMockUnknown+$counts.HttpInvokerMockNotApplicable+$counts.HttpInvokerMockCritical+$counts.HttpInvokerMockMinor+$counts.HttpInvokerMockAdherent) $counts.HttpInvokers 'Overall classification counts reconcile'
+    $fence=[string][char]96+[char]96+[char]96
+    $cases=@(
+        @{text=($fence+"jsonc"+[char]10+"codstatus 500"+[char]10+'{"x":1,/*ok*/"y":2}'+[char]10+$fence);state='Aderente';valid=1;invalid=0;unknown=0},
+        @{text=($fence+"json"+[char]10+'[tru]'+[char]10+$fence);state='Critico';valid=0;invalid=1;unknown=0},
+        @{text=($fence+"json"+[char]10+'{"x":1'+[char]10+$fence+[char]10+$fence+"json"+[char]10+'{"y":2}'+[char]10+$fence);state='Critico';valid=1;invalid=1;unknown=0},
+        @{text='{"x":%{unknown syntax},} {"y":1}';state='Critico';valid=1;invalid=1;unknown=0},
+        @{text='{"x":%{unknown syntax}} {"y":1}';state='Indeterminado';valid=1;invalid=0;unknown=1},
+        @{text='texto [rotulo] {observacao} e {"url":"https://host/a","x":"[]{}"}';state='Aderente';valid=1;invalid=0;unknown=0}
+    )
+    foreach($case in $cases){
+        $check=Get-BcMockCommentCheck -Text $case.text -EvidenceState Present
+        Assert-Equal $check.classification $case.state 'D22 independent candidate classification'
+        Assert-Equal $check.validCount $case.valid 'D22 independent valid candidates'
+        Assert-Equal $check.invalidCount $case.invalid 'D22 independent invalid candidates'
+        Assert-Equal $check.unknownCount $case.unknown 'D22 independent unknown candidates'
+        Assert-Equal $check.blockCount ($check.validCount+$check.invalidCount+$check.unknownCount) 'D22 block count reconciles'
+        foreach($block in $check.blocks){Assert-True ($block.offset -ge 0 -and $block.length -gt 0 -and $block.offset+$block.length -le $case.text.Length) 'D22 offsets point to original'}
+    }
+    Assert-Equal (Get-BcMockCommentCheck -EvidenceState Missing).classification 'DesvioLeve' 'Proven absent comment'
+    Assert-Equal (Get-BcMockCommentCheck -EvidenceState Unknown).classification 'Indeterminado' 'Unknown is not absence'
+    $conventionalComment=Get-BcMockCommentCheck -Text '{"x":1,}' -EvidenceState Present -Applicable $false
+    Assert-Equal $conventionalComment.classification 'NaoAplicavel' 'Conventional content is not penalized'
+    Assert-Equal $conventionalComment.original '{"x":1,}' 'Conventional original remains available'
+    Assert-Equal $conventionalComment.evidenceState 'Present' 'Evidence independent from applicability'
+    Assert-Equal $conventionalComment.invalidCount 0 'Conventional content not audited'
+    $minorReasons=@()
+    $inverted=$url.Replace("'ALL'","'01'").Replace("'1'","'ALL'")
+    $errors=@(Get-HttpInvokerCriticalConfigurationReasons $inverted 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))
+    Assert-Equal $errors.Count 0 'D10 inverted is functional'
+    Assert-True ($minorReasons.Count -ge 1 -and @($minorReasons | Where-Object {$_ -like '*preceder*'}).Count -eq 1) 'D10 inverted is minor'
+    $minorReasons=@()
+    $customUrl=$url.Replace('Invoker.Mock','Invoker.Control').Replace('demo_mock','demo_A+B')
+    $errors=@(Get-HttpInvokerCriticalConfigurationReasons $customUrl 'Invoker' 'Control' -MockIdentifier 'A+B' -MinorReasons ([ref]$minorReasons))
+    Assert-Equal $errors.Count 0 'Custom independent literal identifiers'
+    Assert-Equal $minorReasons.Count 0 'Custom canonical capitalization'
+    $errors=@(Get-HttpInvokerCriticalConfigurationReasons ($customUrl.Replace('Control','control').Replace('A+B','a+b')) 'Invoker' 'Control' -MockIdentifier 'A+B' -MinorReasons ([ref]$minorReasons))
+    Assert-Equal $errors.Count 0 'Capitalization differences are not critical'
+    Assert-Equal $minorReasons.Count 2 'Independent capitalization findings'
+    $customResult=Get-ZipAnalysis $f 'Mock' -MockIdentifier 'Other'
+    Assert-True $customResult.HttpInvokers[0].CriticalConfigurationError 'Missing configured endpoint identifier is critical'
+    Assert-True (-not $customResult.HttpInvokers[2].DirectMockConfigurationError) 'Old literal must not trigger custom direct mock detection'
+    foreach($v in @('+1','-0','2.5','1e2','all')){
+        $minorReasons=@()
+        $errors=@(Get-HttpInvokerCriticalConfigurationReasons ($url.Replace("'1'","'$v'")) 'Invoker' 'Mock' -MinorReasons ([ref]$minorReasons))
+        Assert-True ($errors.Count -gt 0 -and $minorReasons.Count -eq 0) "D10 invalid: $v"
+    }
     $f=New-Fixture $data 'XmlInvalido' '<Product' -Raw
     Assert-True (-not [string]::IsNullOrEmpty((Get-ZipAnalysis $f 'Mock').Error)) 'XML inválido'
     [IO.File]::WriteAllText((Join-Path $data 'ZipInvalido.zip'),'not a zip')
@@ -198,10 +273,99 @@ try {
     foreach($fixture in $allFixtures) {
         $currentResult=Get-ZipAnalysis $fixture 'Mock'
         $baselineResult=& { . $baselineBlock; Get-ZipAnalysis $fixture 'Mock' }
-        foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus')){$currentResult.PSObject.Properties.Remove($property)}
+        foreach($property in @('ZipName','ModelType','StructuralWarnings','AttributeInputType','AttributeInputTypeStatus','AttributeNameStatus','AttributeNameFound','AttributeComment')){$currentResult.PSObject.Properties.Remove($property)}
+        # Explicitly project only approved additive fields; preserve historical equality for all others.
+        foreach($invoker in $currentResult.HttpInvokers){$invoker.PSObject.Properties.Remove('MinorConfigurationReasons');$invoker.PSObject.Properties.Remove('CommentClassification');$invoker.PSObject.Properties.Remove('IdentifierUnknown');$invoker.PSObject.Properties.Remove('ConfigurationClassification');$invoker.PSObject.Properties.Remove('CommentCheck');$invoker.PSObject.Properties.Remove('MockClassification')}
+        foreach($invoker in $baselineResult.HttpInvokers){
+            $invoker.CriticalConfigurationReasons=@($invoker.CriticalConfigurationReasons | ForEach-Object { $_.Replace('um número maior ou igual a 0.','um inteiro não negativo (dígitos de 0 a 9).').Replace('Service inicia com localhost e contém "mock", indicando mock direto sem roteamento pelo attributeName.',"Service inicia com localhost e contém o identificador 'Mock', indicando mock direto sem roteamento pelo attributeName.").Replace("O endpoint local após /apis/ deve conter 'mock'.","O endpoint local após /apis/ deve conter 'Mock'.") })
+        }
         if(-not $currentResult.DefinitionRead -and -not $baselineResult.DefinitionRead){Assert-Equal $currentResult.DefinitionName '' 'Unread identity must not be inferred';$baselineResult.DefinitionName=''}
         Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"
     }
+    # Real storage schema, entirely synthetic identities and content; outside baseline directories.
+    $commentDir=Join-Path $temp 'comment-storage'
+    New-Item -ItemType Directory -Path $commentDir | Out-Null
+    $id1='11111111-1111-4111-8111-111111111111'
+    $id2='22222222-2222-4222-8222-222222222222'
+    $id3='33333333-3333-4333-8333-333333333333'
+    $id4='44444444-4444-4444-8444-444444444444'
+    $id5='55555555-5555-4555-8555-555555555555'
+    $id6='66666666-6666-4666-8666-666666666666'
+    $commentBody=(New-AttributeXml '').Replace('<InputType>',('<UUID>'+$id1+'</UUID><InputType>'))+
+        (New-InvokerXml 'Repeat' ($url.Replace('Invoker.Mock','CommentStorage.Mock')))
+    # Add UUID by replacing the opening tag; names and types do not identify ownership.
+    $commentBody=$commentBody.Replace('name="Repeat" type="ServiceDelegate">',('name="Repeat" type="ServiceDelegate"><UUID>'+$id2+'</UUID>'))
+    $commentBody+='<ProductBrick name="Other">'+(New-InvokerXml 'Repeat' 'https://example.invalid/ordinary').Replace('name="Repeat" type="ServiceDelegate">',('name="Repeat" type="ServiceDelegate"><UUID>'+$id3+'</UUID>'))+'</ProductBrick>'
+    $commentBody+='<ProductPolicyAttribute name="Generic" type="Unrelated"><UUID>'+$id4+'</UUID></ProductPolicyAttribute><ProductPolicyAttribute name="Absent"><UUID>'+$id5+'</UUID></ProductPolicyAttribute><ArbitraryElement><UUID>'+$id6+'</UUID></ArbitraryElement>'
+    $commentZip=New-Fixture $commentDir 'CommentStorage' $commentBody
+    $commentXml='<Comments><Comment Uuid="'+$id1+'"><Content>control text</Content></Comment><Comment Uuid="'+$id2+'"><Content>note&#10;{"x":1}</Content></Comment><Comment Uuid="'+$id3+'"><Content>ordinary text</Content></Comment><Comment Uuid="'+$id4+'"><Content><![CDATA[{"x":1,}]]></Content></Comment><Comment Uuid="'+$id6+'"><Content/></Comment></Comments>'
+    function Add-CommentFixtureEntry([string]$Path,[string]$Content,[string]$EntryName='Editor/Comments.xml'){
+        $z=[IO.Compression.ZipFile]::Open($Path,[IO.Compression.ZipArchiveMode]::Update)
+        try{$e=$z.CreateEntry($EntryName);$w=New-Object IO.StreamWriter($e.Open(),[Text.Encoding]::UTF8);try{$w.Write($Content)}finally{$w.Dispose()}}finally{$z.Dispose()}
+    }
+    Add-CommentFixtureEntry $commentZip.FullName $commentXml
+    $commentResult=Get-ZipAnalysis (Get-Item $commentZip.FullName) 'Mock'
+    Assert-Equal $commentResult.Error '' 'Comment storage read'
+    Assert-Equal $commentResult.AttributeComment.original 'control text' 'Control comment available independently of D22'
+    Assert-Equal $commentResult.AttributeComment.classification 'NaoAplicavel' 'No new D22 obligation on control'
+    Assert-Equal $commentResult.HttpInvokers[0].CommentClassification 'Aderente' 'Real association yields valid block'
+    Assert-Equal $commentResult.HttpInvokers[0].CommentCheck.original ("note"+[char]10+'{"x":1}') 'Original text and newline'
+    Assert-Equal $commentResult.HttpInvokers[1].CommentCheck.original 'ordinary text' 'Repeated name has independent UUID'
+    Assert-Equal $commentResult.HttpInvokers[1].CommentClassification 'NaoAplicavel' 'Conventional text available'
+    $z=[IO.Compression.ZipFile]::OpenRead($commentZip.FullName)
+    try{
+        $p=Read-BcDefinitionPackage -Path $commentZip.FullName -Archive $z
+        $idx=New-BcDefinitionCommentIndex -Archive $z -Document $p.document
+        $generic=$p.document.SelectSingleNode('//*[@name="Generic"]')
+        Assert-Equal (Get-BcDefinitionAttributeComment $generic $idx).original '{"x":1,}' 'Generic attribute type'
+        Assert-Equal (Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//*[@name="Absent"]')) $idx).state 'Missing' 'Proven missing record'
+        $other=Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//ArbitraryElement')) $idx
+        Assert-Equal $other.state 'Present' 'No hardcoded owner element type'
+        Assert-Equal $other.original '' 'Empty present content'
+    }finally{$z.Dispose()}
+    # Duplicate UUID record and duplicate owner cannot be resolved by name or ordering.
+    $dupeZip=New-Fixture $commentDir 'DuplicateOwner' ('<Any><UUID>'+$id1+'</UUID></Any><Other><UUID>'+$id1+'</UUID></Other><Third><UUID>'+$id2+'</UUID></Third>')
+    Add-CommentFixtureEntry $dupeZip.FullName ('<Comments><Comment Uuid="'+$id1+'"><Content>one</Content></Comment><Comment Uuid="'+$id2+'"><Content>two</Content></Comment><Comment Uuid="'+$id2+'"><Content>three</Content></Comment></Comments>')
+    $z=[IO.Compression.ZipFile]::OpenRead($dupeZip.FullName)
+    try{
+        $p=Read-BcDefinitionPackage -Path $dupeZip.FullName -Archive $z
+        $idx=New-BcDefinitionCommentIndex -Archive $z -Document $p.document
+        Assert-Equal (Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//Any')) $idx).reason 'AttributeUuidAmbiguous' 'Duplicate owner'
+        Assert-Equal (Get-BcDefinitionAttributeComment ($p.document.SelectSingleNode('//Third')) $idx).reason 'DuplicateCommentUuid' 'Duplicate record'
+    }finally{$z.Dispose()}
+    # Controlled synthetic probe. SyntheticField is a fixture, not a Canvas storage mapping.
+    $probeBeforeDir=Join-Path $temp 'probe-before'
+    $probeAfterDir=Join-Path $temp 'probe-after'
+    $probeAmbiguousDir=Join-Path $temp 'probe-ambiguous'
+    New-Item -ItemType Directory -Path $probeBeforeDir,$probeAfterDir,$probeAmbiguousDir | Out-Null
+    $marker='BC_D22_synthetic_12345678'
+    $synthetic=New-InvokerXml 'SameName' 'https://example.invalid/a'
+    $marked=$synthetic.Replace('</ProductPolicyAttribute>',('<SyntheticField>'+ $marker + ' PRIVATE_FIXTURE_TEXT</SyntheticField></ProductPolicyAttribute>'))
+    $beforeProbe=New-Fixture $probeBeforeDir 'Probe' ($synthetic+'<ProductBrick name="Other">'+$synthetic+'</ProductBrick>')
+    $afterProbe=New-Fixture $probeAfterDir 'Probe' ($synthetic+'<ProductBrick name="Other">'+$marked+'</ProductBrick>')
+    $ambiguousProbe=New-Fixture $probeAmbiguousDir 'Probe' ($marked+'<ProductBrick name="Other">'+$marked+'</ProductBrick>')
+    $archive=[IO.Compression.ZipFile]::Open($afterProbe.FullName,[IO.Compression.ZipArchiveMode]::Update)
+    try{
+        $writer=New-Object IO.StreamWriter($archive.CreateEntry('Editor/History.log').Open(),[Text.Encoding]::UTF8)
+        try{$writer.Write('<History><Entry NewStr="'+$marker+'"/></History>')}finally{$writer.Dispose()}
+    }finally{$archive.Dispose()}
+    $probeScript=Join-Path $repo "$rt\diagnosticar-comentario.ps1"
+    $hashBefore=(Get-FileHash -LiteralPath $beforeProbe.FullName).Hash
+    $hashAfter=(Get-FileHash -LiteralPath $afterProbe.FullName).Hash
+    $probe=& $probeScript -Before $beforeProbe.FullName -After $afterProbe.FullName -Marker $marker
+    Assert-Equal $probe.status 'DirectStructuralCandidate' 'D22 direct owner candidate, not schema assertion'
+    Assert-Equal @($probe.afterCandidates | Where-Object {-not $_.history}).Count 1 'Only one source marker candidate'
+    Assert-Equal @($probe.afterCandidates | Where-Object {$_.history}).Count 1 'History separate'
+    $candidate=@($probe.afterCandidates | Where-Object {-not $_.history})[0]
+    Assert-True ($candidate.ownerPath -like '*ProductBrick*' -and $candidate.path -like '*SyntheticField*') 'Repeated name resolved by structural path, not by name'
+    $probeJson=ConvertTo-Json $probe -Depth 10 -Compress
+    Assert-True (-not $probeJson.Contains($marker) -and -not $probeJson.Contains('PRIVATE_FIXTURE_TEXT')) 'Probe excludes marker and comment values'
+    Assert-Equal (Get-FileHash -LiteralPath $beforeProbe.FullName).Hash $hashBefore 'Probe preserves before ZIP'
+    Assert-Equal (Get-FileHash -LiteralPath $afterProbe.FullName).Hash $hashAfter 'Probe preserves after ZIP'
+    $ambiguous=& $probeScript -Before $beforeProbe.FullName -After $ambiguousProbe.FullName -Marker $marker
+    Assert-Equal $ambiguous.status 'AssociationUnresolved' 'Multiple structural matches are not guessed'
+    $already=& $probeScript -Before $afterProbe.FullName -After $afterProbe.FullName -Marker $marker
+    Assert-Equal $already.status 'MarkerAlreadyPresent' 'Marker must be newly inserted'
     $identityDir=Join-Path $temp 'identity'
     New-Item -ItemType Directory -Path $identityDir -Force | Out-Null
     $identity=New-Fixture $identityDir 'Physical' '<Product name="Logical" modelType="api"><ProductPolicyAttribute name="Mock"><DefaultValue>ALL</DefaultValue></ProductPolicyAttribute></Product>' -Raw

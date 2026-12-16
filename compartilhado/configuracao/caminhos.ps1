@@ -40,7 +40,7 @@ function Get-SharedMockConfiguration {
     if ($inventory.environments -isnot [hashtable] -or $inventory.environments.Count -eq 0) { throw 'environments deve ser uma tabela nao vazia.' }
     $toolPath = Join-Path $ProjectDirectory 'ferramentas\verificador-mock\runtime\config.psd1'
     $attribute = 'Mock'
-    $identifier = 'mock'
+    $identifier = 'Mock'
     $historyLimit = 128
     $overrides = @{}
     if (Test-Path -LiteralPath $toolPath -PathType Leaf) {
@@ -51,7 +51,8 @@ function Get-SharedMockConfiguration {
             if ($Scope -eq 'Utilizacao' -and ($attribute -isnot [string] -or [string]::IsNullOrWhiteSpace($attribute))) { throw 'attributeName deve ser texto nao vazio.' }
         }
         if ($Scope -ne 'Endpoints' -and $tool.ContainsKey('historyMaxMiB')) { $historyLimit = $tool.historyMaxMiB }
-        if ($Scope -ne 'Utilizacao' -and $tool.ContainsKey('mockIdentifier')) { $identifier = $tool.mockIdentifier }
+        if ($tool.ContainsKey('mockIdentifier')) { $identifier = $tool.mockIdentifier }
+        if ($Scope -eq 'Utilizacao' -and ($identifier -isnot [string] -or [string]::IsNullOrWhiteSpace($identifier))) { throw 'mockIdentifier deve ser texto nao vazio.' }
         if ($tool.ContainsKey('directoryOverrides')) {
             if ($tool.directoryOverrides -isnot [hashtable]) { throw 'directoryOverrides deve ser uma tabela.' }
             $overrides = $tool.directoryOverrides

@@ -1,14 +1,26 @@
+. (Join-Path $PSScriptRoot '..\json-validation.ps1')
 # Independent static endpoint rules. No execution of extracted content.
 function Get-EndpointNameCheck {
-    param([string]$Value,[string]$Identifier,[string]$PresenceRule,[string]$PrefixRule,[switch]$Route)
+    param([string]$Value,[string]$Identifier,[string]$PresenceRule,[string]$PrefixRule,[switch]$Route,[string]$ExpectedPrefix,[string]$ExpectedName)
     $comparison = [StringComparison]::OrdinalIgnoreCase
     $candidate = $Value
     if ($Route -and $candidate.StartsWith('/')) { $candidate = $candidate.Substring(1) }
     if ($candidate.IndexOf($Identifier,$comparison) -lt 0) {
         return [ordered]@{ classification='Critico'; rule=$PresenceRule; value=$Value; guidance="Inclua '$Identifier' no identificador." }
     }
-    if (-not $candidate.StartsWith($Identifier,$comparison)) {
-        return [ordered]@{ classification='DesvioLeve'; rule=$PrefixRule; value=$Value; guidance="Posicione '$Identifier' no inicio." }
+    $exact = [StringComparison]::Ordinal
+    if ($Route -and $PSBoundParameters.ContainsKey('ExpectedName') -and [string]::IsNullOrWhiteSpace($ExpectedName)) {
+        return [ordered]@{ classification='Indeterminado'; rule=$null; value=$Value; guidance='Nome RESTEndpoint nao identificado para comparar a rota.' }
+    }
+    $valid = $candidate.StartsWith($Identifier,$exact)
+    if ($Route -and $PSBoundParameters.ContainsKey('ExpectedName')) {
+        $valid = $candidate.IndexOf($Identifier,$exact) -ge 0 -and [string]::Equals($candidate,$ExpectedName,$exact)
+    } elseif (-not $Route) {
+        $prefix = if ($PSBoundParameters.ContainsKey('ExpectedPrefix')) { $ExpectedPrefix } else { $Identifier }
+        $valid = $candidate.IndexOf($Identifier,$exact) -ge 0 -and $candidate.StartsWith($prefix,$exact) -and $candidate.Length -gt $prefix.Length
+    }
+    if (-not $valid) {
+        return [ordered]@{ classification='DesvioLeve'; rule=$PrefixRule; value=$Value; guidance="Revise a composicao, a capitalizacao e a correspondencia literal do identificador '$Identifier'." }
     }
     [ordered]@{ classification='Aderente'; rule=$null; value=$Value; guidance='' }
 }
@@ -42,8 +54,10 @@ function Get-EndpointProperty {
 function Get-EndpointDefinitionResult {
     param([string]$Path,[string]$Identifier)
     $result = [ordered]@{ zip=$Path; zipName=[IO.Path]::GetFileName($Path); name=''; modelType=''; eligible=$false; purpose='Indeterminada'; mockDeclared=$false; evidence=@(); read=$false; status='ForaEscopo'; classification='Indeterminado'; nameCheck=$null; findings=@(); endpoints=@(); error=''; warnings=@() }
+    $archive=$null
     try {
-        $package = Read-BcDefinitionPackage -Path $Path
+        $archive=[IO.Compression.ZipFile]::OpenRead($Path)
+        $package = Read-BcDefinitionPackage -Path $Path -Archive $archive
         if ($package.diagnostics.status -ne 'Read') {
             $message = $package.diagnostics.errors -join '; '
             if ($message -like '*byte limit*') { $message = 'Definition exceeds 32 MiB safety limit.' }
@@ -82,6 +96,7 @@ function Get-EndpointDefinitionResult {
         } elseif ($hasIdentifier) { $result.purpose='MockDeclarado'; $result.nameCheck = Get-EndpointNameCheck $result.name $Identifier 'EMC-001' 'EMC-002' }
         else { $result.nameCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$result.name;guidance=''} }
         if ($result.nameCheck.rule) { $result.findings += $result.nameCheck }
+        $commentIndex=New-BcDefinitionCommentIndex -Archive $archive -Document $package.document
         $endpointIndex=0
         foreach ($attribute in @($root.SelectNodes('.//ProductPolicyAttribute') | Where-Object { $_.GetAttribute('type') -ieq 'RESTEndpoint' })) {
             $endpointIndex++
@@ -94,10 +109,10 @@ function Get-EndpointDefinitionResult {
             $pathHasMock = $properties.servicePath.state -eq 'Presente' -and ([string]$properties.servicePath.value).IndexOf($Identifier,[StringComparison]::OrdinalIgnoreCase) -ge 0
             if ($nameHasMock) { $result.evidence += [ordered]@{ endpoint=$name; endpointIndex=$endpointIndex; property='name'; value=$name } }
             if ($pathHasMock) { $result.evidence += [ordered]@{ endpoint=$name; endpointIndex=$endpointIndex; property='servicePath'; value=$properties.servicePath.value } }
-            $nameCheck = Get-EndpointNameCheck $name $Identifier 'EMC-003' 'EMC-004'
+            $nameCheck = Get-EndpointNameCheck $name $Identifier 'EMC-003' 'EMC-004' -ExpectedPrefix $result.name
             $pathCheck = if ($properties.servicePath.state -in @('Duplicado','EstruturaDesconhecida')) {
                 [ordered]@{ classification='Indeterminado'; rule=$null; value=$null; guidance='Resolva a ambiguidade de servicePath.' }
-            } else { Get-EndpointNameCheck ([string]$properties.servicePath.value) $Identifier 'EMC-005' 'EMC-006' -Route }
+            } else { Get-EndpointNameCheck ([string]$properties.servicePath.value) $Identifier 'EMC-005' 'EMC-006' -Route -ExpectedName $name }
             if (-not $hasIdentifier) {
                 $nameCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$name;guidance=''}
                 if ($pathCheck.classification -ne 'Indeterminado') { $pathCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$properties.servicePath.value;guidance=''} }
@@ -114,7 +129,11 @@ function Get-EndpointDefinitionResult {
             if ([string]::IsNullOrWhiteSpace($name)) { $result.warnings += "EMC-008: RESTEndpoint #$endpointIndex name missing." }
             if ($properties.servicePath.state -ne 'Presente' -or [string]::IsNullOrWhiteSpace([string]$properties.servicePath.value)) { $result.warnings += "EMC-008: RESTEndpoint #$endpointIndex servicePath incomplete ($($properties.servicePath.state))." }
             $checks = @($nameCheck,$pathCheck)
-            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; endpointIndex=$endpointIndex; mockRulesApplicable=$hasIdentifier; classification=(Get-EndpointSeverity $checks); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
+            $configurationClassification=Get-EndpointSeverity $checks
+            # Only this attribute's evidence makes its comment applicable. Never spread EMC-001 to conventional siblings.
+            $commentApplicable=$hasIdentifier -or $nameHasMock -or $pathHasMock -or $identityMissing -or $configurationClassification -eq 'Indeterminado'
+            $commentCheck=Get-BcAttributeCommentCheck -Attribute $attribute -CommentIndex $commentIndex -Applicable $commentApplicable
+            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; endpointIndex=$endpointIndex; mockRulesApplicable=$hasIdentifier; classification=$configurationClassification; configurationClassification=$configurationClassification; commentClassification=$commentCheck.classification; comment=$commentCheck; mockClassification=(Get-BcMockSeverity @($configurationClassification,$commentCheck.classification)); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
         }
         if (-not $identityMissing -and -not $hasIdentifier) {
             if ($result.evidence.Count -gt 0) {
@@ -135,6 +154,8 @@ function Get-EndpointDefinitionResult {
         $result.error=$_.Exception.Message
         $result.warnings += 'EMC-008: structural read failed.'
         if ($result.classification -ne 'Critico' -and -not @($result.findings | Where-Object { $_.classification -eq 'Critico' }).Count) { $result.classification='Indeterminado' } else { $result.classification='Critico' }
+    } finally {
+        if($null -ne $archive){$archive.Dispose()}
     }
     $result
 }
@@ -158,48 +179,5 @@ function Get-EndpointBodyFormat {
             return 'XML'
         } catch { return 'XMLInvalido' } finally { $source.Dispose() }
     }
-    # JSON grammar validation without conversion, duplicate-key loss or numeric coercion.
-    if ($trim -match '^[{\["0-9-]|^(true|false|null)(\s|$)') {
-        $tokenPattern='\G[ \t\r\n]*(?:"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
-        $regex=New-Object Text.RegularExpressions.Regex($tokenPattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
-        $stack=New-Object 'System.Collections.Generic.Stack[string]'
-        $state='Value'
-        $pos=0
-        try {
-            while ($pos -lt $trim.Length) {
-                $match=$regex.Match($trim,$pos)
-                if (-not $match.Success -or $match.Index -ne $pos) { return 'JSONInvalido' }
-                $token=$match.Value.Trim()
-                $pos+=$match.Length
-                if ($state -in @('Value','ArrayFirst')) {
-                    if ($state -eq 'ArrayFirst' -and $token -eq ']') {
-                        $null=$stack.Pop()
-                    } elseif ($token -eq '{') {
-                        $stack.Push('Object'); $state='ObjectFirst'; continue
-                    } elseif ($token -eq '[') {
-                        $stack.Push('Array'); $state='ArrayFirst'; continue
-                    } elseif ($token -in @('}',']',',',':')) { return 'JSONInvalido' }
-                } elseif ($state -in @('ObjectFirst','Key')) {
-                    if ($state -eq 'ObjectFirst' -and $token -eq '}') { $null=$stack.Pop() }
-                    elseif ($token.StartsWith('"')) { $state='Colon'; continue }
-                    else { return 'JSONInvalido' }
-                } elseif ($state -eq 'Colon') {
-                    if ($token -ne ':') { return 'JSONInvalido' }
-                    $state='Value'; continue
-                } elseif ($state -eq 'AfterObjectValue') {
-                    if ($token -eq ',') { $state='Key'; continue }
-                    if ($token -ne '}') { return 'JSONInvalido' }
-                    $null=$stack.Pop()
-                } elseif ($state -eq 'AfterArrayValue') {
-                    if ($token -eq ',') { $state='Value'; continue }
-                    if ($token -ne ']') { return 'JSONInvalido' }
-                    $null=$stack.Pop()
-                } else { return 'JSONInvalido' }
-                $state=if ($stack.Count -eq 0) { 'Done' } elseif ($stack.Peek() -eq 'Object') { 'AfterObjectValue' } else { 'AfterArrayValue' }
-            }
-            if ($state -eq 'Done') { return 'JSON' }
-            return 'JSONInvalido'
-        } catch { return 'JSONIndeterminado' }
-    }
-    'Texto'
+    Get-BcJsonFormat $text
 }

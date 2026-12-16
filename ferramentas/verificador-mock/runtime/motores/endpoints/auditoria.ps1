@@ -7,7 +7,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Invoke-MockEndpointAudit {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$EnvironmentName,[Parameter(Mandatory)][string[]]$Directories,[string]$MockIdentifier='mock')
+    param([Parameter(Mandatory)][string]$EnvironmentName,[Parameter(Mandatory)][string[]]$Directories,[string]$MockIdentifier='Mock')
     if ([string]::IsNullOrWhiteSpace($MockIdentifier)) { throw 'mockIdentifier must not be empty.' }
     $start=[DateTimeOffset]::Now
     $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -74,6 +74,16 @@ function Invoke-MockEndpointAudit {
             structuralDiagnostics=@(foreach ($definition in $definitions) { foreach ($warning in $definition.warnings) { if ($warning -like 'EMC-008:*') { $warning } } }).Count
             endpointsAnalyzed=$endpoints.Count
             endpointsFound=$endpoints.Count
+            commentCritical=@($endpoints | Where-Object { $_.commentClassification -eq 'Critico' }).Count
+            commentMinor=@($endpoints | Where-Object { $_.commentClassification -eq 'DesvioLeve' }).Count
+            commentUnknown=@($endpoints | Where-Object { $_.commentClassification -eq 'Indeterminado' }).Count
+            commentAdherent=@($endpoints | Where-Object { $_.commentClassification -eq 'Aderente' }).Count
+            commentNotApplicable=@($endpoints | Where-Object { $_.commentClassification -eq 'NaoAplicavel' }).Count
+            mockCritical=@($endpoints | Where-Object { $_.mockClassification -eq 'Critico' }).Count
+            mockMinor=@($endpoints | Where-Object { $_.mockClassification -eq 'DesvioLeve' }).Count
+            mockUnknown=@($endpoints | Where-Object { $_.mockClassification -eq 'Indeterminado' }).Count
+            mockAdherent=@($endpoints | Where-Object { $_.mockClassification -eq 'Aderente' }).Count
+            mockNotApplicable=@($endpoints | Where-Object { $_.mockClassification -eq 'NaoAplicavel' }).Count
             adherentEndpoints=@($endpoints | Where-Object { $_.classification -eq 'Aderente' }).Count
             minorEndpoints=@($endpoints | Where-Object { $_.classification -eq 'DesvioLeve' }).Count
             criticalEndpoints=@($endpoints | Where-Object { $_.classification -eq 'Critico' }).Count

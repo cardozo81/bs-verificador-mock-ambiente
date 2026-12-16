@@ -42,7 +42,18 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.waitForURL('**/manuais/utilizacao-mocks/index.html');
   const expectedCopy="%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')";
   assert.equal(await page.locator('#sintaxe-padrao').count(),0,'Sem bloco duplicado');
-  assert.equal(await page.locator('.copy-button').count(),3,'Ícones de cópia');
+  assert.equal(await page.locator('.copy-button').count(),4,'Três exemplos Skye e um comando de diagnóstico');
+  const diagnosticCommand=page.locator('pre[data-copy-label="Copiar comando de diagnóstico"]');
+  const diagnosticExpected=String.raw`.\ferramentas\verificador-mock\runtime\diagnosticar-comentario.ps1 -Before 'C:\Teste\antes.zip' -After 'C:\Teste\depois.zip' -Marker 'BC_D22_exemplo_12345678' | ConvertTo-Json -Depth 12`;
+  assert.equal(await diagnosticCommand.count(),1,'Comando de diagnóstico único');
+  assert.equal(await diagnosticCommand.textContent(),diagnosticExpected,'Comando documentado completo');
+  assert.ok(fs.existsSync(path.join(root,'ferramentas/verificador-mock/runtime/diagnosticar-comentario.ps1')));
+  await page.getByRole('button',{name:'Copiar comando de diagnóstico',exact:true}).click();
+  await page.locator('.copy-block').filter({has:diagnosticCommand}).getByRole('status').filter({hasText:'Copiado!'}).waitFor();
+  await page.evaluate(()=>{const area=document.createElement('textarea');area.id='diagnostic-clipboard-probe';document.body.append(area);area.focus();});
+  await page.keyboard.press('Control+v');
+  assert.equal(await page.locator('#diagnostic-clipboard-probe').inputValue(),diagnosticExpected,'Clipboard: diagnóstico D22 literal');
+  await page.evaluate(()=>document.getElementById('diagnostic-clipboard-probe').remove());
   // Exercitar a área de transferência real do Edge por colagem, sem ler dados anteriores.
   const copyButton=page.getByRole('button',{name:'Copiar comando nativo Skye',exact:true});
   await copyButton.click();
@@ -147,10 +158,19 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   for(const label of ['Nome da Definition','Tipo da Definition','Nome do arquivo ZIP','Caminho do arquivo ZIP']) assert(usageDetails.includes(label),'Usage identity label: '+label);
   const total=await page.locator('#results .definition').count();
   assert(total>10);
+  assert.equal(await page.locator('#usage-more').evaluate(e=>e.open),false,'Complementary filters initially collapsed');
+  await page.locator('#usage-more > summary').click();
+  assert(await page.locator('#invoker-search').isVisible());
+  const shortcutStyle=el=>{const s=getComputedStyle(el);return [s.backgroundColor,s.color,s.borderColor];};
+  assert.deepEqual(await page.locator('#comment-critical-shortcut').evaluate(shortcutStyle),await page.locator('#comment-unknown-shortcut').evaluate(shortcutStyle));
   await page.locator('#active-shortcut').click();
   assert.equal(await page.locator('#status').inputValue(),'Mock ativo');
   const active=await page.locator('#results .definition:visible').count();
   assert(active>0&&active<total);
+  await page.locator('#usage-chips').getByRole('button',{name:'Remover filtro: Status do mock / leitura',exact:true}).click();
+  assert.equal(await page.locator('#status').inputValue(),'');
+  assert.equal(await page.locator('#results .definition:visible').count(),total);
+  assert.equal(await page.locator('#usage-chips').isVisible(),false);
   await page.locator('#critical-shortcut').click();
   assert.equal(await page.locator('#invfilter').inputValue(),'critical');
   assert.equal(await page.locator('#status').inputValue(),'');
@@ -212,6 +232,148 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(new URL(page.url()).hash,'#help-if');
   assert.equal(await page.locator('#help-if').isVisible(),true);
   await page.locator('#clear').click();
+  // Real synthetic runtime evidence: unknown storage is neither absence nor adherence.
+  await page.locator('#invfilter').selectOption('commentUnknown');
+  await page.locator('#expand').click();
+  assert(await page.locator('#results .definition:visible .invoker:visible').count()>0);
+  assert.match(await page.locator('#results .definition:visible .invoker:visible').first().textContent(),/Editor\/Comments\.xml ausente|Estrutura de armazenamento não comprovada/);
+  await page.locator('#clear').click();
+  await page.locator('#invfilter').selectOption('mockUnknown');
+  assert(await page.locator('#results .definition:visible').count()>0);
+  await page.locator('#clear').click();
+  // Browser-only contract fixture: no real source association is asserted.
+  const commentView=report+'.comment-contract.html';
+  const usageHtml=fs.readFileSync(report,'utf8');
+  const usagePayloadMatch=usageHtml.match(/id="report-data">([A-Za-z0-9+/=]+)<\/script>/);
+  assert(usagePayloadMatch);
+  const commentPayload=JSON.parse(Buffer.from(usagePayloadMatch[1],'base64').toString('utf8'));
+  const commentFolder=commentPayload.folders.find(f=>f.definitions.some(d=>d.name==='Invoker'));
+  const commentDefinition=commentFolder.definitions.find(d=>d.name==='Invoker');
+  // Inject only a synthetic name mismatch to test the approved summary, not the extraction rule.
+  commentDefinition.attributeNameStatus='DesvioLeve';commentDefinition.attributeNameFound='mock';
+  const commentInvoker=commentDefinition.invokers.find(i=>i.id==='Valido');
+  assert.equal(commentInvoker.commentClassification,'Indeterminado');
+  assert.equal(commentInvoker.mockClassification,'Indeterminado');
+  assert.equal(commentInvoker.critical,false);
+  // Multiple blocks on one line, nested text, UTF-16 offsets, mixed line endings and a later page.
+  const validBlock='{"x":"<img src=x onerror=alert(1)>"}';
+  const earlyBad='{"a":1,}';
+  const uncertainBlock='{"id":%{unknown syntax}}';
+  const lateBad='{"late":true,}';
+  const firstLine='codstatus 200 😀 '+validBlock+' texto '+earlyBad+' fim';
+  const prefix=firstLine+'\r\ncodstatus 500 '+uncertainBlock+'\n';
+  const filler=Array.from({length:1000},(_,i)=>'linha livre '+i).join('\n');
+  const commentRaw=prefix+filler+'\r\ncodstatus 503 '+lateBad+'\nneedle-last-comment';
+  const block=(index,raw,classification,reason)=>({index,offset:commentRaw.indexOf(raw),length:raw.length,classification,reason});
+  commentInvoker.commentClassification='Critico';
+  commentInvoker.mockClassification='Critico';
+  commentInvoker.comment={classification:'Critico',evidenceState:'Present',original:commentRaw,blockCount:4,validCount:1,invalidCount:2,unknownCount:1,guidance:'Um bloco inválido.',blocks:[block(1,validBlock,'Aderente','JSON válido'),block(2,earlyBad,'Critico','Vírgula excedente'),block(3,uncertainBlock,'Indeterminado','Expressão Skye não comprovada'),block(4,lateBad,'Critico','Vírgula excedente')]};
+  const minorCommentInvoker=commentDefinition.invokers.find(i=>i.id==='Invalido');
+  assert.equal(minorCommentInvoker.commentClassification,'Indeterminado');
+  assert.equal(minorCommentInvoker.mockClassification,'Critico');
+  minorCommentInvoker.commentClassification='DesvioLeve';
+  minorCommentInvoker.comment={classification:'DesvioLeve',evidenceState:'Missing',original:null,blockCount:0,validCount:0,invalidCount:0,unknownCount:0,blocks:[],guidance:'Comentario ausente ou vazio.'};
+  for(const counts of [commentPayload.counts,commentFolder.counts,commentDefinition.counts]){
+    counts.HttpInvokerCommentUnknown-=2;counts.HttpInvokerCommentCritical++;counts.HttpInvokerCommentMinor++;
+    counts.HttpInvokerMockUnknown--;counts.HttpInvokerMockCritical++;
+  }
+  fs.writeFileSync(commentView,usageHtml.replace(usagePayloadMatch[1],Buffer.from(JSON.stringify(commentPayload),'utf8').toString('base64')));
+  try{
+    await page.goto(pathToFileURL(commentView).href);
+    const overviewBefore=await page.locator('#overview').textContent();
+    await page.locator('#name-mismatch-shortcut').click();
+    const nameRow=page.locator('#results .definition:visible').filter({has:page.locator('summary .def-name', {hasText:'Invoker'})});
+    assert.equal(await nameRow.count(),1);
+    const nameTag=nameRow.locator('summary .pill.tip');
+    assert.equal(await nameTag.textContent(),'Nome do atributo divergente · Desvio leve');
+    await nameTag.focus();
+    await page.locator('#report-tooltip:visible').waitFor();
+    const tip=await page.locator('#report-tooltip').textContent();
+    assert(tip.includes('Nome esperado: '+commentPayload.attribute));
+    assert(tip.includes('Nome encontrado: mock'));
+    assert(tip.includes('Classificação: Desvio leve'));
+    await page.keyboard.press('Escape');
+    await page.locator('#expand').click();
+    assert.match(await nameRow.locator('.attribute-panel').textContent(),/Nome esperado do atributo/);
+    await page.locator('#clear').click();
+    await page.locator('#collapse').click();
+    await page.locator('#usage-more > summary').click();
+    await page.locator('#comment-search').fill('needle-last-comment');
+    assert.equal(await page.locator('#results .definition:visible').count(),1,'Global comment search finds later lines');
+    await page.locator('#comment-search').fill('no-synthetic-match');
+    assert.equal(await page.locator('#results .definition:visible').count(),0);
+    await page.locator('#clear').click();
+    assert.equal(await page.locator('#comment-search').inputValue(),'');
+    await page.locator('#usage-findings').selectOption('commentCritical');
+    assert.equal(await page.locator('#results .definition:visible').count(),1,'Definition comment critical filter');
+    const summary=page.locator('#results .definition:visible > summary');
+    assert.match(await summary.textContent(),/1 comentários críticos/);
+    assert.match(await summary.textContent(),/1 comentários com desvio leve/);
+    assert.match(await summary.textContent(),/1 comentários indeterminados/);
+    await page.locator('#comment-class').selectOption('Critico');
+    await page.locator('#mock-class').selectOption('Critico');
+    await page.locator('#expand').click();
+    const commentCard=page.locator('#results .definition:visible .invoker:visible');
+    assert.equal(await commentCard.count(),1);
+    assert.match(await page.locator('#results .definition:visible > summary .def-total').textContent(),/^1 de \d+ HTTPInvokers$/);
+    assert.match(await commentCard.locator('.comment-viewer > summary').textContent(),/Comentário original.*Crítico/);
+    assert.match(await commentCard.textContent(),/Blocos: 4 · válidos: 1 · inválidos: 2 · indeterminados: 1/);
+    const finding2=commentCard.locator('.comment-block-finding').filter({hasText:'Bloco 2 · Crítico'});
+    assert.match(await finding2.locator('p').textContent(),/Vírgula excedente/);
+    const viewer=commentCard.locator('.comment-viewer');
+    assert.equal(await viewer.locator('.comment-preview').count(),0,'Lazy viewer before opening');
+    await commentCard.locator('.comment-viewer > summary').click();
+    await viewer.locator('.comment-preview').waitFor();
+    assert.equal(await viewer.locator('.endpoint-code-line').count(),500,'Bounded comment page');
+    assert.equal(await viewer.locator('[data-line="1"] code').textContent(),firstLine,'Original text displayed with mixed line endings');
+    assert.equal(await viewer.locator('[data-line="1"] .comment-block-critical').textContent(),earlyBad,'Highlight only the invalid block, not valid JSON or surrounding text');
+    assert.equal(await viewer.locator('[data-line="2"] .comment-block-unknown').textContent(),uncertainBlock,'Unknown block has a different highlight');
+    assert.equal(await commentCard.locator('img[src="x"]').count(),0,'Comment original is never rendered as HTML');
+    await viewer.getByRole('button',{name:'Próxima página',exact:true}).click();
+    assert.equal(await viewer.locator('.endpoint-line-number').first().textContent(),'501');
+    await viewer.getByRole('button',{name:'Página anterior',exact:true}).click();
+    assert.equal(await viewer.locator('.endpoint-line-number').first().textContent(),'1');
+    const commentSearch=viewer.getByRole('searchbox',{name:'Pesquisar no comentário'});
+    await commentSearch.fill('needle-last-comment');
+    assert.equal(await viewer.locator('.endpoint-code-line').count(),1,'Search covers entire comment, including later pages');
+    assert.equal(await viewer.locator('.endpoint-code-line code').textContent(),'needle-last-comment');
+    await commentSearch.fill('nenhum-resultado-sintetico');
+    assert.equal(await viewer.locator('.endpoint-code-line').count(),0);
+    assert.match(await viewer.locator('.comment-preview').textContent(),/Nenhuma linha/);
+    await commentCard.getByRole('button',{name:'Ir ao bloco 4',exact:true}).click();
+    assert.equal(await commentSearch.inputValue(),'','Jump clears search');
+    const destination=viewer.locator('.comment-current-line');
+    assert.equal(await destination.locator('.endpoint-line-number').textContent(),'1003');
+    assert.equal(await destination.locator('.comment-block-critical').textContent(),lateBad);
+    assert.equal(await destination.evaluate(n=>n===document.activeElement),true,'Jump focuses the target line');
+    assert.match(await viewer.locator('.comment-page-controls').textContent(),/Página 3 de 3/);
+    // Capture exact argument sent to the shared clipboard helper (without OS newline normalization).
+    await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{window.__commentClipboardProbe=value;}}});});
+    await viewer.getByRole('button',{name:'Copiar comentário integral',exact:true}).click();
+    await viewer.getByText('Copiado.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.__commentClipboardProbe),commentRaw,'Integral clipboard argument preserves CRLF, LF, emoji and text outside visible page');
+    // Shared manual fallback remains usable if both clipboard APIs are denied.
+    await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('denied');}}});document.execCommand=()=>false;});
+    await viewer.getByRole('button',{name:'Copiar comentário integral',exact:true}).click();
+    const fallback=viewer.getByRole('textbox',{name:'Conteúdo integral para copiar manualmente'});
+    await fallback.waitFor();
+    assert.equal(await fallback.inputValue(),commentRaw.replace(/\r\n|\r/g,'\n'),'Manual fallback contains all lines (textarea normalizes line endings)');
+    await page.locator('#clear').click();
+    await page.locator('#usage-findings').selectOption('commentMinor');
+    assert.equal(await page.locator('#results .definition:visible').count(),1);
+    await page.locator('#comment-class').selectOption('DesvioLeve');
+    await page.locator('#expand').click();
+    const missingCard=page.locator('#results .definition:visible .invoker:visible');
+    assert.equal(await missingCard.count(),1);
+    assert.match(await missingCard.textContent(),/Comentário ausente ou vazio/);
+    assert.equal(await missingCard.locator('.comment-viewer').count(),0,'No fabricated original for missing comment');
+    await page.locator('#clear').click();
+    await page.locator('#usage-findings').selectOption('commentUnknown');
+    assert(await page.locator('#results .definition:visible').count()>0);
+    await page.locator('#critical-shortcut').click();
+    assert(await page.locator('#results .definition:visible').filter({hasText:'Invoker'}).count()>0);
+    assert.equal(await page.locator('#overview').textContent(),overviewBefore,'Comment filters do not recalculate metrics');
+  }finally{fs.rmSync(commentView,{force:true});}
   const integrated=process.env.BC_TEST_ENDPOINT_REPORT;
   assert(integrated,'Fixture integrada obrigatória');
   await page.goto(pathToFileURL(integrated).href);
@@ -225,7 +387,61 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await link.locator('.nav-num').textContent(),ordinal);
     assert.equal(await link.textContent(),ordinal+label);
   }
-  assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: mock/);
+  assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: Mock/);
+  // Endpoint-only synthetic contract: reuse the comment explorer even without a usage payload.
+  const endpointCommentPath=integrated+'.endpoint-comment.html';
+  const endpointCommentHtml=fs.readFileSync(integrated,'utf8');
+  const endpointCommentMatch=endpointCommentHtml.match(/id="report-data">([A-Za-z0-9+/=]+)<\/script>/);
+  assert(endpointCommentMatch);
+  const endpointCommentPayload=JSON.parse(Buffer.from(endpointCommentMatch[1],'base64').toString('utf8'));
+  endpointCommentPayload.scope='Endpoints';endpointCommentPayload.usage=null;
+  const endpointDef=endpointCommentPayload.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
+  const endpointComment=endpointDef.endpoints.find(ep=>ep.name==='MockSyntheticOperation1');
+  assert.equal(endpointComment.commentClassification,'Indeterminado');
+  assert.equal(endpointComment.comment.evidenceState,'Unknown');
+  const endpointCommentRaw='codstatus 200 {"x":1}\ncodstatus 500 {"x":2,}';
+  endpointComment.commentClassification='Critico';endpointComment.mockClassification='Critico';
+  endpointComment.comment={classification:'Critico',evidenceState:'Present',original:endpointCommentRaw,blockCount:2,validCount:1,invalidCount:1,unknownCount:0,guidance:'Um bloco inválido.',blocks:[{index:1,offset:endpointCommentRaw.indexOf('{'),length:7,classification:'Aderente',reason:'JSON válido'},{index:2,offset:endpointCommentRaw.lastIndexOf('{'),length:8,classification:'Critico',reason:'Vírgula excedente'}]};
+  const endpointOther=endpointDef.endpoints.find(ep=>ep.name==='MockSyntheticOperation2');
+  endpointOther.commentClassification='NaoAplicavel';endpointOther.mockClassification=endpointOther.configurationClassification;
+  endpointOther.comment={classification:'NaoAplicavel',evidenceState:'Present',original:'conventional-comment-marker',blockCount:0,validCount:0,invalidCount:0,unknownCount:0,blocks:[],guidance:'Validacao JSON nao aplicavel a este atributo.'};
+  const counts=endpointCommentPayload.endpoints.counts;
+  counts.commentUnknown-=2;counts.commentCritical++;counts.commentNotApplicable++;
+  counts.mockUnknown-=2;counts.mockCritical++;counts.mockAdherent++;
+  fs.writeFileSync(endpointCommentPath,endpointCommentHtml.replace(endpointCommentMatch[1],Buffer.from(JSON.stringify(endpointCommentPayload),'utf8').toString('base64')));
+  try{
+    await page.goto(pathToFileURL(endpointCommentPath).href);
+    assert(await page.locator('#visao').isHidden(),'Endpoint-only report');
+    assert.deepEqual(await page.locator('#endpoint-comment-critical-shortcut').evaluate(shortcutStyle),await page.locator('#endpoint-comment-unknown-shortcut').evaluate(shortcutStyle));
+    await page.locator('#endpoint-comment-critical-shortcut').click();
+    assert.equal(await page.locator('#endpoint-filter-commentClass').inputValue(),'Critico');
+    await page.locator('#endpoint-filter-commentText').fill('codstatus 500');
+    assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),1);
+    await page.locator('#endpoint-results .endpoint-definition > summary').click();
+    const epCommentCard=page.locator('#endpoint-results article.invoker');
+    assert.equal(await epCommentCard.count(),1);
+    assert.match(await epCommentCard.locator('.comment-viewer > summary').textContent(),/Comentário original.*Crítico/);
+    assert.match(await page.locator('#endpoint-results .def-total').textContent(),/^1 de \d+ RESTEndpoints$/);
+    assert.match(await epCommentCard.textContent(),/Comentário do RESTEndpoint/);
+    await epCommentCard.getByRole('button',{name:'Ir ao bloco 2',exact:true}).click();
+    assert.equal(await epCommentCard.locator('.comment-block-critical').textContent(),'{"x":2,}');
+    await page.locator('#endpoint-chips').getByRole('button',{name:'Remover filtro: Pesquisar conteúdo dos comentários',exact:true}).click();
+    assert.equal(await page.locator('#endpoint-filter-commentText').inputValue(),'');
+    assert.equal(await page.locator('#endpoint-filter-commentClass').inputValue(),'Critico');
+    await page.locator('#endpoint-clear').click();
+    await page.locator('#endpoint-filter-commentText').fill('conventional-comment-marker');
+    await page.locator('#endpoint-filter-commentClass').selectOption('NaoAplicavel');
+    await page.locator('#endpoint-results .endpoint-definition').evaluate(e=>e.open=true);
+    const conventionalCard=page.locator('#endpoint-results article.invoker');
+    assert.equal(await conventionalCard.count(),1);
+    await conventionalCard.locator('.comment-viewer > summary').click();
+    await conventionalCard.locator('.comment-preview').waitFor();
+    assert.equal(await conventionalCard.locator('.comment-preview code').textContent(),'conventional-comment-marker');
+    await page.locator('#endpoint-clear').click();
+    await page.locator('#endpoint-findings').selectOption('Critico');
+    assert(await page.locator('#endpoint-results article.invoker').filter({hasText:'MockSyntheticOperation1'}).count()>0,'Comment critical included in cross-cutting findings');
+  }finally{fs.rmSync(endpointCommentPath,{force:true});}
+  await page.goto(pathToFileURL(integrated).href);
   const metrics=await page.locator('#endpoint-metrics').textContent();
   // Keyboard entry, visible focus and named landmarks/controls.
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -280,7 +496,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.match(metrics,/Possíveis inconsistências/);
   await page.locator('#endpoint-filter-purpose').selectOption('PossivelInconsistencia');
   const suspect=page.locator('#endpoint-results .endpoint-definition').first();
-  await suspect.locator('summary').first().click();
+  await suspect.evaluate(e=>e.open=true);
   assert.match(await suspect.textContent(),/Possível inconsistência/);
   assert.match(await suspect.locator('summary').first().textContent(),/Erro crítico/);
   const evidenceTag=suspect.locator('article.invoker .field-alert.danger').first();
@@ -300,13 +516,15 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     await findingFilter.selectOption(mode);
     assert(await page.locator('#endpoint-results .endpoint-definition').count()>0,'Finding filter: '+mode);
     assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
-    assert.equal(await page.locator('#endpoint-results article.invoker').filter({hasText:'MockOperation1'}).count(),0,'Adherent endpoint excluded');
+    assert.equal(await page.locator('#endpoint-results article.invoker').filter({hasText:'MockSyntheticOperation1'}).count(),0,'Adherent endpoint excluded');
   }
   await page.locator('#endpoint-clear').click();
   assert.equal(await findingFilter.inputValue(),'');
-  const filterKeys=['purpose','directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error'];
+  const filterKeys=['purpose','directory','definition','endpoint','path','type','classification','definitionClass','endpointClass','pathClass','method','content','action','format','scope','error','commentClass','commentText','mockClass'];
   assert.equal(await page.locator('#endpoint-filters input,#endpoint-filters select').count(),filterKeys.length+1);
   const initialCount=await page.locator('#endpoint-results-count').textContent();
+  assert.equal(await page.locator('#endpoint-more').evaluate(e=>e.open),false,'Endpoint complementary filters initially collapsed');
+  await page.locator('#endpoint-more > summary').click();
   for(const key of filterKeys){
     const control=page.locator('#endpoint-filter-'+key);
     assert(await control.isVisible(),'Visible filter: '+key);
@@ -317,7 +535,9 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
       const values=await control.locator('option').evaluateAll(options=>options.map(o=>o.value).filter(Boolean));
       for(const value of values){
         await control.selectOption(value);
-        assert(await page.locator('#endpoint-results .endpoint-definition').count()>0,'Filter option: '+key+' '+value);
+        const n=await page.locator('#endpoint-results .endpoint-definition').count();
+        if(['commentClass','mockClass'].includes(key)&&n===0)assert.match(await page.locator('#endpoint-results').textContent(),/Nenhum registro corresponde/,'Valid zero-result classification');
+        else assert(n>0,'Filter option: '+key+' '+value);
         assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
       }
     }
@@ -326,13 +546,13 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await page.locator('#endpoint-results-count').textContent(),initialCount);
   }
   await page.locator('#endpoint-filter-definition').fill('MockSynthetic');
-  await page.locator('#endpoint-filter-path').fill('/mock/operation1');
+  await page.locator('#endpoint-filter-path').fill('/MockSyntheticOperation1');
   assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),1);
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),1);
   await page.locator('#endpoint-clear').click();
-  await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
+  await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation1');
   assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),1);
-  await page.locator('#endpoint-results .endpoint-definition summary').first().click();
+  await page.locator('#endpoint-results .endpoint-definition').first().evaluate(e=>e.open=true);
   await page.locator('#endpoint-results .service summary').click();
   await page.locator('#endpoint-results .endpoint-code').waitFor();
   assert.match(await page.locator('#endpoint-results .endpoint-code').textContent(),/"value":1/);
@@ -378,7 +598,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   }finally{fs.rmSync(centralTemp,{recursive:true,force:true});}
   const stress=JSON.parse(Buffer.from(payloadMatch[1],'base64').toString('utf8'));
   const definition=stress.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
-  const endpoint=definition.endpoints.find(e=>e.name==='MockOperation1');
+  const endpoint=definition.endpoints.find(e=>e.name==='MockSyntheticOperation1');
   const longLine='x'.repeat(100000);
   const raw=Array.from({length:10000},(_,i)=>i===9999?'needle-last-line':i===5000?longLine:'line-'+i).join('\n');
   endpoint.properties.responseBody={state:'Presente',value:raw};
@@ -386,8 +606,9 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   fs.writeFileSync(stressPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(stress),'utf8').toString('base64')));
   try{
     await page.goto(pathToFileURL(stressPath).href);
-    await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
-    await page.locator('#endpoint-results .endpoint-definition summary').first().click();
+    await page.locator('#endpoint-more > summary').click();
+    await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation1');
+    await page.locator('#endpoint-results .endpoint-definition').first().evaluate(e=>e.open=true);
     await page.locator('#endpoint-results .service summary').click();
     await page.locator('#endpoint-results .endpoint-code').waitFor();
     assert.equal(await page.locator('#endpoint-results .endpoint-code-line').count(),2000);
@@ -408,7 +629,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   const fidelityDef=fidelity.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
   const jsonRaw='{"n":123456789012345678901,"n":2,"s":"<img src=x onerror=alert(1)>"}';
   const xmlRaw='<root>before <b/> after &amp; <script>alert(1)</script></root>';
-  for(const [name,value,format] of [['MockOperation1',jsonRaw,'JSON'],['MockOperation2',xmlRaw,'XML']]){
+  for(const [name,value,format] of [['MockSyntheticOperation1',jsonRaw,'JSON'],['MockSyntheticOperation2',xmlRaw,'XML']]){
     const ep=fidelityDef.endpoints.find(e=>e.name===name);
     ep.properties.responseBody={state:'Presente',value};
     ep.responseFormat=format;
@@ -416,7 +637,8 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   fs.writeFileSync(fidelityPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(fidelity),'utf8').toString('base64')));
   try{
     await page.goto(pathToFileURL(fidelityPath).href);
-    await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
+    await page.locator('#endpoint-more > summary').click();
+    await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation1');
     await page.locator('#endpoint-results .endpoint-definition summary').first().focus();
     await page.keyboard.press('Enter');
     await page.locator('#endpoint-results .service summary').focus();
@@ -438,8 +660,8 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await manualCopy.inputValue(),jsonRaw);
     assert.equal(await manualCopy.evaluate(e=>e.selectionEnd-e.selectionStart),jsonRaw.length);
 
-    await page.locator('#endpoint-filter-endpoint').fill('MockOperation2');
-    await page.locator('#endpoint-results .endpoint-definition summary').first().click();
+    await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation2');
+    await page.locator('#endpoint-results .endpoint-definition').first().evaluate(e=>e.open=true);
     await page.locator('#endpoint-results .service summary').click();
     await page.locator('#endpoint-results .endpoint-code').waitFor();
     assert.equal((await page.locator('#endpoint-results .endpoint-code-line code').allTextContents()).join('\n'),xmlRaw);
@@ -472,6 +694,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert(fs.existsSync(perfPath),'Reference workload HTML required');
   const perfStart=Date.now();
   await page.goto(pathToFileURL(perfPath).href);
+  await page.locator('#endpoint-more > summary').click();
   await page.locator('#endpoint-results .endpoint-definition').first().waitFor();
   const openMs=Date.now()-perfStart;
   assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),200);
@@ -495,7 +718,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   const filterStart=Date.now();
   await page.locator('#endpoint-filter-definition').fill('MockPerf200');
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),10);
-  await page.locator('#endpoint-filter-endpoint').fill('MockOperation10');
+  await page.locator('#endpoint-filter-endpoint').fill('MockPerf200Operation10');
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),1);
   const filterMs=Date.now()-filterStart;
   const clearStart=Date.now();

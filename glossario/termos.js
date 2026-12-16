@@ -228,14 +228,14 @@ window.BC_TERMOS = [
     "id": "mockidentifier",
     "nome": "mockIdentifier",
     "resumo": "Identificador literal de nomenclatura.",
-    "detalhe": "Identificador literal, sem distinção de maiúsculas, com padrão mock. Configurado no PSD1 da ferramenta, independentemente de attributeName. No padrão aprovado, aderência exige capitalização exata e presença para severidade é verificada sem distinção de maiúsculas; implementação integral pendente.",
+    "detalhe": "Identificador literal configurado no PSD1, padrão Mock, independente de attributeName. Aderência exige capitalização exata; presença para severidade é verificada sem distinção de maiúsculas.",
     "link": "manuais/configuracao-endpoints-mock/index.html#nomenclatura"
   },
   {
     "id": "servicepath",
     "nome": "servicePath",
     "resumo": "Rota declarada no atributo RESTEndpoint.",
-    "detalhe": "Nos mocks declarados, o identificador deve iniciar a rota após a barra estrutural. APIs convencionais não estão sujeitas a essa regra.",
+    "detalhe": "Nos mocks declarados, a rota deve corresponder exatamente ao nome RESTEndpoint, desconsiderando uma barra inicial opcional. APIs convencionais não estão sujeitas a essa regra.",
     "link": "manuais/configuracao-endpoints-mock/index.html#nomenclatura"
   },
   {
@@ -452,14 +452,14 @@ window.BC_TERMOS = [
     "id": "jsonc",
     "nome": "JSONC",
     "resumo": "JSON com comentários de linha ou bloco.",
-    "detalhe": "O padrão aprovado permite // e /* ... */ fora de strings, sem tolerar erros estruturais como vírgula excedente. A implementação automática integral ainda está pendente.",
+    "detalhe": "O padrão aprovado permite // e /* ... */ fora de strings, sem tolerar erros estruturais como vírgula excedente. Response Body e comentários de atributos usam o validador lexical compartilhado; a associação de comentários por UUID é independente da validação JSON.",
     "link": "manuais/configuracao-endpoints-mock/index.html#response-body-jsonc"
   },
   {
     "id": "comentario-httpinvoker",
     "nome": "Comentário de HTTPInvoker",
     "resumo": "Texto livre que pode documentar respostas simuladas.",
-    "detalhe": "No padrão aprovado, invokers relacionados a mock devem possuir pelo menos um bloco JSON válido; qualquer bloco comprovadamente inválido é crítico. Não se exige código HTTP ou descrição fixa.",
+    "detalhe": "O comentário é associado pelo UUID em Editor/Comments.xml. HTTPInvokers e RESTEndpoints relacionados a mock usam a mesma regra: ao menos um bloco JSON válido, sem bloco inválido ou indeterminado. Qualquer bloco comprovadamente inválido é crítico; não se exige código HTTP ou descrição fixa.",
     "link": "manuais/utilizacao-mocks/index.html#comentarios-json"
   }
 ];
