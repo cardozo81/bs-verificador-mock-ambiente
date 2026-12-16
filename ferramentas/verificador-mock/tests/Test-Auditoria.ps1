@@ -16,6 +16,7 @@ $files = @(
     "$rt\descoberta.ps1",
     "$rt\apresentacao\relatorio.ps1",
     "$rt\apresentacao\relatorio.template.html",
+    "$rt\apresentacao\relatorio.redesign.template.html",
     'compartilhado\definitions\leitor-definition.ps1',
     'compartilhado\definitions\comentarios.ps1',
         'compartilhado\configuracao\caminhos.ps1',
@@ -69,6 +70,23 @@ function Read-Payload {
     Assert-True $m.Success 'Payload Base64 ausente'
     Assert-True ($html.Contains('Diagnóstico e correção')) 'Diagnóstico e correção ausente'
     [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value)) | ConvertFrom-Json
+}
+function Assert-ReportPair {
+    param([object[]]$Reports)
+    Assert-Equal $Reports.Count 2 'Dois relatorios por execucao'
+    $original=@($Reports | Where-Object {$_.Name -like 'relatorio-mock-*'})
+    $redesign=@($Reports | Where-Object {$_.Name -like 'auditoria-mocks-redesign-*'})
+    Assert-Equal $original.Count 1 'Layout original'
+    Assert-Equal $redesign.Count 1 'Layout redesenhado'
+    $a=[IO.File]::ReadAllText($original[0].FullName)
+    $b=[IO.File]::ReadAllText($redesign[0].FullName)
+    $pattern='id="report-data">([A-Za-z0-9+/=]+)</script>'
+    $ma=[regex]::Match($a,$pattern)
+    $mb=[regex]::Match($b,$pattern)
+    Assert-True ($ma.Success -and $mb.Success) 'Payload nos dois layouts'
+    Assert-True ($ma.Groups[1].Value -ceq $mb.Groups[1].Value) 'Payload identico nos dois layouts'
+    Assert-True ($a -cne $b -and $b.Contains('id="dw"')) 'Redesign distinto com modal'
+    return $original[0]
 }
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('bc-fixtures-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
@@ -481,7 +499,8 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída novo'
     $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $newReports.Count 1 'Relatório único'
+    $newOriginal=Assert-ReportPair $newReports
+    $newReports=@($newOriginal)
     Assert-True ($newReports[0].Name -match '^relatorio-mock-TESTE-\d{8}-\d{6}(?:-\d+)?\.html$') 'Nome primario sem sufixo de versao'
     $new=Read-Payload $newReports[0].FullName
     Assert-Equal $new.contractVersion 1 'Contrato'
@@ -492,7 +511,8 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
     $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
-    Assert-Equal $oldReports.Count 1 'Relatório único legado'
+    $oldOriginal=Assert-ReportPair $oldReports
+    $oldReports=@($oldOriginal)
     Assert-True ($oldReports[0].Name -notmatch '-v[12](?:-\d+)?\.html$') 'Modo legado gera relatorio primario'
     $legacyResult=Read-Payload $oldReports[0].FullName
     Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
@@ -500,8 +520,10 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
     $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $all.Count 2 'Relatórios históricos preservados'
-    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
+    Assert-Equal $all.Count 4 'Relatorios historicos preservados'
+    $recursiveFiles=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$report}})
+    $recursiveOriginal=Assert-ReportPair $recursiveFiles
+    $recursive=@(Read-Payload $recursiveOriginal.FullName)
     Assert-Equal $recursive.Count 1 'Relatório recursivo'
     Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
     # A gravação com nome já ocupado nunca substitui relatório anterior.
@@ -543,8 +565,8 @@ try {
         & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope $case.scope -NoOpen @extra
         Assert-Equal $LASTEXITCODE $case.exit 'History configuration entry exit'
         $added=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | Where-Object {$_.FullName -notin $before})
-        Assert-Equal $added.Count 1 'One new history report'
-        $payload=Read-Payload $added[0].FullName
+        $historyOriginal=Assert-ReportPair $added
+        $payload=Read-Payload $historyOriginal.FullName
         $usage=if($case.scope -eq 'Ambos'){$payload.usage}else{$payload}
         $historyDef=$usage.folders[0].definitions[0]
         Assert-Equal ([string]$historyDef.historyUser) $case.user 'Effective history limit and precedence'
@@ -558,7 +580,7 @@ try {
     }
     & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Endpoints -ValidatePathsOnly
     Assert-Equal $LASTEXITCODE 0 'Endpoints ignores history configuration'
-    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 5 'Validation does not generate reports'
+    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 10 'Validation does not generate reports'
     Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura; configuração do histórico.'
 } finally {
     Remove-Item -LiteralPath $temp -Recurse -Force
