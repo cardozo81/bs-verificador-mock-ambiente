@@ -222,7 +222,8 @@ function viewer(label,text){const tx=text==null?'':String(text),ls=tx.split('\n'
  box.append(h('div',{class:'tb'},h('b',{},label),h('input',{type:'search','aria-label':'Pesquisar em '+label,placeholder:'Pesquisar',oninput:e=>{q=e.target.value;draw()}}),h('button',{class:'btn',onclick:e=>{const b=e.target;const ok=()=>{b.textContent='Copiado';setTimeout(()=>b.textContent='Copiar conteúdo integral',1200)};const fallback=()=>{const a=document.createElement('textarea');a.value=tx;a.style.position='fixed';a.style.opacity='0';box.append(a);a.select();let copied=false;try{copied=document.execCommand('copy')}catch{}a.remove();b.focus();if(copied)ok();else b.textContent='Não foi possível copiar'};navigator.clipboard?navigator.clipboard.writeText(tx).then(ok,fallback):fallback()}},'Copiar conteúdo integral'),cnt,more),pre);draw();return box}
 function dl(pairs){return h('dl',{},pairs.filter(p=>p[1]!==undefined).flatMap(([a,b])=>[h('dt',{},a),h('dd',{},b===''||b==null?'—':b)]))}
 function suggestionSection(items){
- if(D.suggestionError||!Array.isArray(items)||!items.length)return null;
+ if(D.suggestionError)return h('section',{},h('p',{class:'sm',role:'status'},D.suggestionError));
+ if(!Array.isArray(items)||!items.length)return null;
  const section=h('section',{},h('h4',{},'Sugestões de adequação'));
  for(const s of items){
   const box=h('div',{class:'iss'},h('b',{},s.field),h('div',{class:'sm'},s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística'),h('p',{},s.guidance));

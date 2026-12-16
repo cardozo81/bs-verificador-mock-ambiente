@@ -1,4 +1,8 @@
 ﻿# Camada consultiva: consome resultados já auditados, sem alterar classificações.
+# A composição carrega os motores em escopo local. Disponibilizar os validadores
+# também neste escopo, sem invocar nenhuma auditoria nem modificar seus arquivos.
+. (Join-Path $PSScriptRoot 'motores\utilizacao\motor.ps1')
+. (Join-Path $PSScriptRoot 'motores\endpoints\motor.ps1')
 function New-BcSuggestion {
     param([string]$Field,[AllowNull()][string]$Value,[string]$Guidance,[switch]$Dependent)
     $state = if ($null -eq $Value -or $Value.Length -eq 0) { 'Indeterminado' } elseif ($Dependent) { 'Dependente' } else { 'Deterministico' }
@@ -41,12 +45,17 @@ function Get-BcUsageServiceSuggestion {
     param($Definition,$Invoker,[string]$Attribute,[string]$Identifier,$RoutePlans)
     $service=[string]$Invoker.service
     $flag=Test-BcSuggestionFinding $Invoker.configurationClassification
-    if (-not $flag) { return }
+    # Dependências de rota não alteram a classificação original do consumidor.
+    if (-not $flag) {
+        if (-not $Invoker.related -or $Invoker.configurationClassification -ne 'Aderente') { return }
+        $changed=@($RoutePlans | Where-Object { $_.oldRoute -and $_.newRoute -and $_.oldRoute -cne $_.newRoute -and $service.Contains("http://localhost:8443/apis/$($_.oldRoute)'") })
+        if ($changed.Count -eq 0) { return }
+    }
     if ([string]::IsNullOrWhiteSpace($Identifier) -or [string]::IsNullOrWhiteSpace($Attribute) -or -not $Definition.found -or $Definition.error -or $Definition.locationErrors.Count -gt 0) {
         return New-BcSuggestion 'Service > URL' $null 'Confirme o atributo de controle único na brick root, a identidade da Definition e os identificadores configurados antes de reconstruir o Service.'
     }
     if ($Invoker.directMock) {
-        return New-BcSuggestion 'Service > URL' $null 'Mock direto: mantenha a rota comprovada, identifique a propriedade YAML do destino real e a condição numérica individual. Configure o IF com ALL OR número, mock no ramo verdadeiro e Basic + propriedade original no ramo falso.'
+        return New-BcSuggestion 'Service > URL' $null ('Mock direto: rota atual: '+$service+'. Identifique a propriedade YAML do destino real e a condição numérica individual. Configure o IF com ALL OR número, mock no ramo verdadeiro e Basic + propriedade original no ramo falso.')
     }
     $ref='(?i:'+ [regex]::Escape([string]$Definition.name)+ '\.'+[regex]::Escape($Attribute)+')->rawValue'
     # Reconhecer somente a condição de controle e dois ramos com limites inequívocos.
@@ -67,11 +76,11 @@ function Get-BcUsageServiceSuggestion {
         return New-BcSuggestion 'Service > URL' $null 'Revise a estrutura completa no BC: identifique a condição numérica, o endpoint local e a propriedade YAML original. Preserve parâmetros, URLs remotas, condições internas e resolvedores adicionais; não os substitua sem equivalência funcional comprovada.'
     }
     $route=$m.Groups['route'].Value
-    $planned=@($RoutePlans | Where-Object { $_.oldRoute -ceq $route })
+    $planned=@($RoutePlans | Where-Object { $_.oldRoute -ieq $route })
     $routeGuide=''
     $dependent=$Definition.attributeNameStatus -eq 'DesvioLeve'
     if ($planned.Count -gt 1) { return New-BcSuggestion 'Service > URL' $null 'A rota local corresponde a mais de um RESTEndpoint inventariado. Identifique o destino correto no BC.' }
-    if ($planned.Count -eq 1 -and $planned[0].newRoute -and $planned[0].newRoute -cne $route) {
+    if ($planned.Count -eq 1 -and $planned[0].newRoute -and $planned[0].oldRoute -ceq $route -and $planned[0].newRoute -cne $route) {
         $route=$planned[0].newRoute
         $dependent=$true
         $routeGuide=' Adeque primeiro o RESTEndpoint e seu servicePath para a rota sugerida; revise todos os consumidores.'
@@ -81,6 +90,9 @@ function Get-BcUsageServiceSuggestion {
     if ($reverse -or $nums.Count -ne 1 -or $other.Count -gt 0) {
         $guide='Identifique o número individual de acionamento e valide a inversão dos ramos, se existente. Não derive o número do Default value. Use ALL OR número, o mock no ramo verdadeiro e o destino original no falso. Rota identificada: '+$route+'. Propriedade YAML identificada: '+$m.Groups['property'].Value+'.'+$routeGuide
         return New-BcSuggestion 'Service > URL' $null $guide
+    }
+    if ($planned.Count -eq 1 -and (-not $planned[0].newRoute -or $planned[0].oldRoute -cne $m.Groups['route'].Value)) {
+        return New-BcSuggestion 'Service > URL' $null 'A rota inventariada tem adequação não comprovada ou capitalização divergente. Resolva o RESTEndpoint e confirme o destino antes de editar o Service.'
     }
     if ($route.IndexOf($Identifier,[StringComparison]::Ordinal) -lt 0) {
         return New-BcSuggestion 'Service > URL' $null ('Confirme a rota mockada aderente no inventário. Não altere o nome ou a capitalização da rota sem comprovar o RESTEndpoint correspondente. Rota atual: '+$route+'.')
@@ -134,14 +146,16 @@ function Add-BcMockSuggestions {
                 $plans+= [pscustomobject]@{ definition=$d; endpoint=$ep; oldRoute=$oldRoute; newRoute=$newRoute; newName=$newName; prefix=$prefix }
             }
         }
+        # Detectar todos os conflitos antes de invalidar candidatos (independente da ordem).
+        $conflicts=@(foreach ($p in $plans) {
+            $candidate=$p.newName
+            if ($candidate -and @($plans | Where-Object { -not [object]::ReferenceEquals($_,$p) -and ($_.endpoint.name -ieq $candidate -or $_.oldRoute -ieq $candidate -or $_.newName -ieq $candidate -or $_.newRoute -ieq $candidate) }).Count -gt 0) { $p }
+        })
+        foreach ($p in $conflicts) { $p.newName=$null; $p.newRoute=$null }
         foreach ($p in $plans) {
             $ep=$p.endpoint; $d=$p.definition
             $nameNeeded=(Test-BcSuggestionFinding $ep.nameCheck.classification) -or ($d.mockDeclared -and $p.prefix -cne $d.name)
-            $pathNeeded=(Test-BcSuggestionFinding $ep.pathCheck.classification) -or ($d.mockDeclared -and $p.newName -and $p.newName -cne $ep.name)
-            $candidate=$p.newName
-            if ($candidate -and @($plans | Where-Object { -not [object]::ReferenceEquals($_,$p) -and ($_.endpoint.name -ieq $candidate -or $_.oldRoute -ieq $candidate -or $_.newName -ieq $candidate -or $_.newRoute -ieq $candidate) }).Count -gt 0) {
-                $p.newName=$null; $p.newRoute=$null
-            }
+            $pathNeeded=(Test-BcSuggestionFinding $ep.pathCheck.classification) -or ($d.mockDeclared -and (($p.newName -and $p.newName -cne $ep.name) -or $p.prefix -cne $d.name))
             if ($nameNeeded) {
                 $ep.suggestions+=New-BcSuggestion 'Nome do RESTEndpoint' $p.newName 'Use o nome lógico completo da Definition seguido do complemento da operação, preservando os termos originais. Se não houver sugestão, confirme a identidade, finalidade ou colisões. Revise servicePath e consumidores.' -Dependent
             }
@@ -166,6 +180,7 @@ function Add-BcMockSuggestions {
                     $d.suggestions+=New-BcSuggestion 'Default value' $v 'Confirme a intenção de ativação: vazio desativa, ALL ativa todos, inteiro lexical não negativo seleciona a condição individual. Não calcule nem escolha um número arbitrário.'
                 }
             }
+            if ($d.found -and $d.inputTypeStatus -eq 'Indeterminado') { $d.suggestions+=New-BcSuggestion 'Input type' $null 'Confirme no BC o Input type do atributo único na root. O padrão requer Hidden Field, mas a evidência exportada é insuficiente.' }
             if ($d.locationErrors.Count -gt 0) { $d.suggestions+=New-BcSuggestion 'Localização do atributo' $null 'Revise os atributos nas bricks internas e mantenha o controle único na brick root. Confirme as referências antes de mover ou remover.' }
             foreach ($i in $d.invokers) {
                 $i.suggestions=@(Get-BcUsageServiceSuggestion $d $i $attribute $MockIdentifier $plans)

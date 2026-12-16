@@ -161,6 +161,7 @@
 const $ = id => document.getElementById(id);
 const report = JSON.parse(new TextDecoder('utf-8').decode(Uint8Array.from(atob($('report-data').textContent.trim()), c => c.charCodeAt(0))));
 const data = report.engine==='composicao' ? report.usage : report;
+if(report.suggestionError){const warning=document.createElement('p');warning.className='alert';warning.setAttribute('role','status');warning.textContent=report.suggestionError;document.querySelector('main').prepend(warning);}
 // Reutiliza a localização relativa já conhecida dos manuais; não depende da rede.
 const centralPaths={
  '../../../../../manuais/utilizacao-mocks/index.html':'../../../../../index.html',
@@ -429,6 +430,24 @@ function commentCountBadges(target,counts){
 }
 function commentContains(item,term){return !term||(item?.comment?.evidenceState==='Present'&&typeof item.comment.original==='string'&&item.comment.original.toLocaleLowerCase().includes(term.toLocaleLowerCase()));}
 
+function buildSuggestions(items){
+ if(report.suggestionError||!Array.isArray(items)||!items.length)return null;
+ const box=el('div','finding-box');
+ const detail=(label,value,wide)=>append(el('div',wide?'wide':''),el('span','label',label),value);
+ box.append(el('strong','','Sugestões de adequação'));
+ for(const s of items){
+  const row=el('div','detail-grid');
+  row.append(detail(s.field,el('p','note',s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística')),detail('Orientação para o BC',el('p','',s.guidance),true));
+  if(s.state!=='Indeterminado'&&typeof s.value==='string'){
+   const status=el('span','note');status.setAttribute('role','status');
+   const btn=el('button','','Copiar sugestão');btn.type='button';btn.addEventListener('click',()=>copyText(s.value,status));
+   row.append(detail('Valor sugerido',append(el('div'),el('pre','',s.value),btn,status),true));
+  }
+  box.append(row);
+ }
+ box.append(el('p','note','Sugestões automáticas: exigem validação técnica humana antes da aplicação no BC. Aderência sintática não garante funcionamento. A classificação original permanece.'));
+ return box;
+}
 if(data){
 $('coverage').textContent='Escopo: utilização de mocks · descoberta: '+(data.discovery||'Imediata')+' · cobertura: '+(coverageLabels[data.coverage]||data.coverage||'Não informada');
 if(data.counts.DefinitionsRead===0) $('coverage').append(document.createTextNode(' · Nenhuma Definition lida; sem evidência de aderência.'));
@@ -573,23 +592,6 @@ function displayValue(d) {
   if(d.error) return el('span','muted','Não resolvido');
   if(d.value==='') return el('em','muted','[UNDEFINED]');
   return el(d.invalidValue?'mark':'code','',d.visibleValue);
-}
-function buildSuggestions(items){
- if(report.suggestionError||!Array.isArray(items)||!items.length)return null;
- const box=el('div','finding-box');
- box.append(el('strong','','Sugestões de adequação'));
- for(const s of items){
-  const row=el('div','detail-grid');
-  row.append(detail(s.field,el('p','note',s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística')),detail('Orientação para o BC',el('p','',s.guidance),true));
-  if(s.state!=='Indeterminado'&&typeof s.value==='string'){
-   const status=el('span','note');status.setAttribute('role','status');
-   const btn=el('button','','Copiar sugestão');btn.type='button';btn.addEventListener('click',()=>copyText(s.value,status));
-   row.append(detail('Valor sugerido',append(el('div'),el('pre','',s.value),btn,status),true));
-  }
-  box.append(row);
- }
- box.append(el('p','note','Sugestões automáticas: exigem validação técnica humana antes da aplicação no BC. Aderência sintática não garante funcionamento. A classificação original permanece.'));
- return box;
 }
 function buildInvoker(i) {
   const critical=i.critical||i.directMock;

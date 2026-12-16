@@ -1,7 +1,7 @@
 name: Validar Central BC
 on:
   push:
-    branches: [main, estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock, estudo/interpretacao-estrutural-definitions, estudo/padronizacao-apresentacao-documentacao, feat/identidade-central-bc, feat/evolucao-regras-auditoria-mocks, feat/revisao-definitions-zip]
+    branches: [main, estudo/portal-padroes-bc, estudo/auditoria-configuracao-endpoints-mock, estudo/interpretacao-estrutural-definitions, estudo/padronizacao-apresentacao-documentacao, feat/identidade-central-bc, feat/evolucao-regras-auditoria-mocks, feat/revisao-definitions-zip, feat/redesign-relatorio-mocks]
   workflow_dispatch:
 permissions:
   contents: read
@@ -50,6 +50,9 @@ jobs:
       - name: Endpoints Windows PowerShell 5.1
         shell: powershell
         run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
+      - name: Remediação assistida Windows PowerShell 5.1
+        shell: powershell
+        run: .\ferramentas\verificador-mock\tests\Test-Remediacao.ps1
   powershell-7:
     runs-on: windows-latest
     steps:
@@ -98,6 +101,9 @@ jobs:
       - name: Endpoints PowerShell 7
         shell: pwsh
         run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
+      - name: Remediação assistida PowerShell 7
+        shell: pwsh
+        run: .\ferramentas\verificador-mock\tests\Test-Remediacao.ps1
   browser:
     runs-on: windows-latest
     steps:
