@@ -322,6 +322,12 @@ try{
     $valueRow=ConvertTo-BcWorkbookDisplayRow (ConvertFrom-Json (ConvertTo-Json $valueRows[0] -Depth 12))
     Assert-True ($valueRows.Count -eq 1 -and $valueRows[0].inlineKind -ceq 'Value' -and $valueRows[0].inline.status -ceq 'Complete') 'Literal value change captures official inline evidence'
     Assert-True (($valueRow.formulaSegmentsA.text -join '') -ceq 'SYN-0007' -and ($valueRow.formulaSegmentsB.text -join '') -ceq 'SYN-0009' -and @($valueRow.formulaSegmentsA|Where-Object {$_.changed -and $_.text -ceq '7' -and $_.tone -ceq 'Remove'}).Count -eq 1 -and @($valueRow.formulaSegmentsB|Where-Object {$_.changed -and $_.text -ceq '9' -and $_.tone -ceq 'Add'}).Count -eq 1 -and [string]::IsNullOrEmpty($valueRow.displayDetailA)) 'Exact literal value highlight survives JSON without formula prefix'
+    $shortBudget=[long]7
+    $shortInline=Get-BcWorkbookContentInline '1' '2' ([ref]$shortBudget) $token
+    Assert-True ($shortInline.status -ceq 'Complete' -and $shortBudget -eq 0 -and $shortInline.A.Count -eq 1 -and $shortInline.B.Count -eq 1 -and $shortInline.A[0].Start -eq 0 -and $shortInline.A[0].Length -eq 1 -and $shortInline.B[0].Start -eq 0 -and $shortInline.B[0].Length -eq 1) 'Single-character replacement reserves scan and matrix budget'
+    $insufficientBudget=[long]6
+    $shortLimited=Get-BcWorkbookContentInline '1' '2' ([ref]$insufficientBudget) $token
+    Assert-True ($shortLimited.status -ceq 'Limited' -and $insufficientBudget -eq 6) 'Conservative reservation respects remaining workbook budget'
     $emptyBudget=[long]0
     $limited=Get-BcWorkbookContentInline 'SYN-0007' 'SYN-0009' ([ref]$emptyBudget) $token
     Assert-True ($limited.status -ceq 'Limited') 'Value highlight uses same bounded engine'

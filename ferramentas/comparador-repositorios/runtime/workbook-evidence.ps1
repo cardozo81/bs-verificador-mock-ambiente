@@ -541,7 +541,10 @@ function Get-BcWorkbookContentSide($Map,$Field){
 # Work is bounded per row and per workbook; highlight failure never hides the expression.
 function Get-BcWorkbookContentInline([string]$A,[string]$B,[ref]$Budget,[Threading.CancellationToken]$Token){
     $unavailable=[pscustomobject]@{status='Limited';A=@();B=@()}
-    $cost=([long]$A.Length+1)*([long]$B.Length+1)
+    # ExactText charges both boundary scans (including unsuccessful comparisons)
+    # and the exact matrix. Reserve a conservative bound for both; a 1x1
+    # replacement needs six units, not only the four matrix cells.
+    $cost=([long]$A.Length+1)*([long]$B.Length+1)+[Math]::Min($A.Length,$B.Length)+2
     if($A.Length -gt 2048 -or $B.Length -gt 2048 -or $cost -gt 65536 -or $cost -gt $Budget.Value -or $A.IndexOfAny([char[]]@([char]13,[char]10)) -ge 0 -or $B.IndexOfAny([char[]]@([char]13,[char]10)) -ge 0){return $unavailable}
     $Budget.Value-=$cost
     $diff=[CentralBC.Comparator.ExactText]::Compare($A,$B,2,[long]$cost,$Token)
