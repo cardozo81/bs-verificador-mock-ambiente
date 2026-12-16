@@ -780,19 +780,7 @@ function Get-BcWorkbookPage {
         elseif($Category -cne 'All' -and (Get-BcWorkbookTechnicalCategory $row.property) -cne $Category){continue}
         if($Sheet -and $row.sheet -cne $Sheet){continue}
         if($Condition -and $row.condition -cne $Condition){continue}
-        if($Query -and $ExactCell){if($row.cell -ine $Query.Replace('$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache,$row.formulaA.decodedExpression,$row.formulaB.decodedExpression,$row.literalA.value,$row.literalB.value)){
-                if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
-            }
-            if(-not $match){continue}
-        }
-        if($total -ge $Offset -and $rows.Count -lt $Limit){
-            $rows.Add((ConvertTo-BcWorkbookDisplayRow $row))
-        }
-        $total++
-    }
-    [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
-}
-,'')){continue}}
+        if($Query -and $ExactCell){if($row.cell -ine $Query.Replace('$','')){continue}}
         elseif($Query){
             $match=$false
             foreach($field in @($row.cell,$row.property,$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache,$row.formulaA.decodedExpression,$row.formulaB.decodedExpression,$row.literalA.value,$row.literalB.value)){
