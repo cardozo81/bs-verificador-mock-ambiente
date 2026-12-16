@@ -42,7 +42,18 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.waitForURL('**/manuais/utilizacao-mocks/index.html');
   const expectedCopy="%if(brick_definition.Mock->rawValue=='ALL' OR brick_definition.Mock->rawValue=='0','http://localhost:8443/apis/endpoint_mock','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['endpoint_original']}')";
   assert.equal(await page.locator('#sintaxe-padrao').count(),0,'Sem bloco duplicado');
-  assert.equal(await page.locator('.copy-button').count(),3,'Ícones de cópia');
+  assert.equal(await page.locator('.copy-button').count(),4,'Três exemplos Skye e um comando de diagnóstico');
+  const diagnosticCommand=page.locator('pre[data-copy-label="Copiar comando de diagnóstico"]');
+  const diagnosticExpected=String.raw`.\ferramentas\verificador-mock\runtime\diagnosticar-comentario.ps1 -Before 'C:\Teste\antes.zip' -After 'C:\Teste\depois.zip' -Marker 'BC_D22_exemplo_12345678' | ConvertTo-Json -Depth 12`;
+  assert.equal(await diagnosticCommand.count(),1,'Comando de diagnóstico único');
+  assert.equal(await diagnosticCommand.textContent(),diagnosticExpected,'Comando documentado completo');
+  assert.ok(fs.existsSync(path.join(root,'ferramentas/verificador-mock/runtime/diagnosticar-comentario.ps1')));
+  await page.getByRole('button',{name:'Copiar comando de diagnóstico',exact:true}).click();
+  await page.locator('.copy-block').filter({has:diagnosticCommand}).getByRole('status').filter({hasText:'Copiado!'}).waitFor();
+  await page.evaluate(()=>{const area=document.createElement('textarea');area.id='diagnostic-clipboard-probe';document.body.append(area);area.focus();});
+  await page.keyboard.press('Control+v');
+  assert.equal(await page.locator('#diagnostic-clipboard-probe').inputValue(),diagnosticExpected,'Clipboard: diagnóstico D22 literal');
+  await page.evaluate(()=>document.getElementById('diagnostic-clipboard-probe').remove());
   // Exercitar a área de transferência real do Edge por colagem, sem ler dados anteriores.
   const copyButton=page.getByRole('button',{name:'Copiar comando nativo Skye',exact:true});
   await copyButton.click();
