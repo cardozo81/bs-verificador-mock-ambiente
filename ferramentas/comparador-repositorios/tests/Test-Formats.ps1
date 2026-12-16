@@ -33,6 +33,39 @@ try{
             Assert-True ($result.TextStatus -ceq 'NotApplicableBinaryDocument' -and $null -eq $result.Diff) 'No fabricated semantic diff'
         }
     }
+    # Standalone text/SVG review: binary difference always remains Different.
+    $utf8=[Text.UTF8Encoding]::new($false)
+    $bom=[Text.UTF8Encoding]::new($true)
+    $fixtures=@(
+        @{name='eol.txt';a="one`r`ntwo`r`n";b="one`ntwo`n";priority='ReviewIdeal'},
+        @{name='eol.svg';a="<svg>`r`n<g/>`r`n</svg>";b="<svg>`n<g/>`n</svg>";priority='ReviewIdeal'},
+        @{name='mixed.txt';a="a`rb`r`nc";b="a`nb`nc`n";priority='ReviewIdeal'},
+        @{name='final.txt';a='a';b="a`n";priority='ReviewIdeal'},
+        @{name='repeat.txt';a="a`r`na`n";b="a`na`r`n";priority='ReviewIdeal'},
+        @{name='content.txt';a="one`r`n";b="two`n";priority='ReviewHigh'},
+        @{name='space.txt';a="one `r`n";b="one`n";priority='ReviewHigh'},
+        @{name='blank.txt';a="one`n";b="one`n`n";priority='ReviewHigh'},
+        @{name='bom.txt';a="one`r`n";b="one`n";priority='ReviewHigh';bom=$true},
+        @{name='same.txt';a='same';b='same';priority=$null}
+    )
+    foreach($fixture in $fixtures){
+        [IO.File]::WriteAllText((Join-Path $a $fixture.name),$fixture.a,$utf8)
+        [IO.File]::WriteAllText((Join-Path $b $fixture.name),$fixture.b,$(if($fixture.bom){$bom}else{$utf8}))
+    }
+    $ia=[CentralBC.Comparator.Discovery]::Inventory($a,100)
+    $ib=[CentralBC.Comparator.Discovery]::Inventory($b,100)
+    $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
+    foreach($fixture in $fixtures){
+        $pair=@($plan|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq $fixture.name})[0]
+        $result=[CentralBC.Comparator.PairCoordinator]::CompareFile($ia,$ib,$pair,1000,100,10000)
+        Assert-True ($result.FileReview -ceq $fixture.priority) "Review priority: $($fixture.name) -> $($result.FileReview)"
+        Assert-True ($result.BinaryStatus -ceq $(if($fixture.priority){'Different'}else{'Equal'})) "Binary category unchanged: $($fixture.name)"
+        [IO.File]::Delete((Join-Path $a $fixture.name));[IO.File]::Delete((Join-Path $b $fixture.name))
+    }
+    # Restore the original inventory and plan for the remaining format tests.
+    $ia=[CentralBC.Comparator.Discovery]::Inventory($a,100)
+    $ib=[CentralBC.Comparator.Discovery]::Inventory($b,100)
+    $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     . (Join-Path $runtime 'compare-package.ps1')
     . (Join-Path $runtime 'comparator-config.ps1')
     # Synthetic BIFF8/CFB stream (not a complete Excel application-generated workbook).

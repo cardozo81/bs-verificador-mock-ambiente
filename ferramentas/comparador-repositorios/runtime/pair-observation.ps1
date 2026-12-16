@@ -39,7 +39,7 @@ function Get-BcEvidenceIndexRow {
         }
     }
     $folder=@(($a+$b)|Where-Object {$_.Kind -ceq 'Directory'}).Count -gt 0
-    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$Pair.package.definitionReview.priority}
+    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
 }
 # Internal only: prepare one JSON payload in its producing runspace. The
 # coordinator receives a compact envelope, never retains both object graph

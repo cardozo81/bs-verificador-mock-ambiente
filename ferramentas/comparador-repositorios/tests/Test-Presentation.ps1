@@ -43,6 +43,9 @@ try{
     $page=Get-BcPresentationPage $session -Category Different -Limit 1
     Assert-True ($page.total -eq 2 -and $page.rows.Count -eq 1 -and $page.sessionId -ceq $session.id) 'Filtered total and page'
     $view=Get-BcPresentationDetail $session $page.rows[0].Id
+    Assert-True ($page.rows[0].ReviewPriority -ceq 'ReviewHigh' -and $view.detail.file.FileReview -ceq 'ReviewHigh' -and $view.overview.summary.Contains('Revisão altamente necessária')) 'Text priority in index and summary'
+    Assert-True ((Get-BcPresentationPage $session -Category Different -ReviewPriority ReviewHigh -Limit 1).total -eq 1 -and (Get-BcPresentationPage $session -ReviewPriority ReviewIdeal -Limit 1).total -eq 0) 'Review filter combines with binary category'
+    Assert-True (@($session.store.ChangedPaths('Different','Different','','',$false,'',$false,'',$false,'Contains',$false,'ReviewHigh')).Count -eq 1) 'TXT index honors review filter'
     Assert-True ($view.diffSections.Count -eq 1) 'One official diff section'
     $diff=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Limit 1
     $next=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Offset 1 -Limit 1
@@ -75,6 +78,7 @@ try{
     Assert-True ((Get-BcFileConditionLabel 'Different') -ceq 'Arquivos diferentes' -and (Get-BcFileConditionLabel 'ExceptEqual') -ceq 'Todas as divergências e pendências' -and (Get-BcFileConditionLabel 'OnlyA') -ceq 'Somente A') 'Repository-level labels are contextual and retain other conditions'
     Assert-True ((Get-BcExportFilterSummary @{Category='ExceptEqual'} 5).Contains('Condição: Todas as divergências e pendências') -and (Get-BcExportFilterSummary @{Category='Different'} 1).Contains('Condição: Arquivos diferentes')) 'Export scope labels match repository filters'
     Assert-True ($html.Contains('data-alignment="official"') -and $html.Contains('CRLF') -and $html.Contains('[LF]') -and $null -eq $archive.GetEntry('diff-1-0-2.html')) 'Aligned pair kept together even at PageSize 1; Unified has both originals'
+    Assert-True ($encoding.GetString((Read-Entry 'list-1.html')).Contains('Revisão altamente necessária')) 'Text priority in exported HTML'
     $json=$encoding.GetString((Read-Entry 'pair-1.json'))
     Assert-True ($json -ceq $view.json -and -not $json.Contains('new source')) 'Original official evidence'
     $csv=$encoding.GetString((Read-Entry 'inventory.csv'))
@@ -92,7 +96,7 @@ try{
         $archive.Dispose();$archive=$null
     }finally{if($archive){$archive.Dispose();$archive=$null};$subset.Dispose()}
     # Empty and multi-page filtered streams must verify without leaking records.
-    foreach($scope in @(@{Category='ExceptEqual';Query='no-such-file'},@{Category='ExceptEqual'})){
+    foreach($scope in @(@{Category='ExceptEqual';Query='no-such-file'},@{Category='ExceptEqual'},@{Category='Different';ReviewPriority='ReviewHigh'})){
         $selected=(Get-BcPresentationPage $session @scope -Limit 1).total
         $subset=[IO.MemoryStream]::new()
         try{
@@ -103,7 +107,7 @@ try{
             $m=ConvertFrom-Json ($encoding.GetString((Read-Entry 'manifest.json')))
             Assert-True ($m.contractVersion -eq 2 -and @($m.recordIds).Count -eq $selected -and @($archive.Entries|Where-Object {$_.FullName -cmatch '^pair-[0-9]+\.json$'}).Count -eq $selected) 'Manifest and detail count agree with applied scope'
             if($selected -eq 0){Assert-True ($null -eq $archive.GetEntry('list-1.html')) 'Empty recorte has no list or detail'}
-            else{Assert-True ($null -ne $archive.GetEntry('list-2.html')) 'Filtered export traverses second page'}
+            elseif($selected -gt 1){Assert-True ($null -ne $archive.GetEntry('list-2.html')) 'Filtered export traverses second page'}else{Assert-True ($null -eq $archive.GetEntry('list-2.html')) 'Single filtered record'}
         }finally{if($archive){$archive.Dispose();$archive=$null};$subset.Dispose()}
     }
     # Mutate a copy: same-sized inventory bytes, unchanged manifest.

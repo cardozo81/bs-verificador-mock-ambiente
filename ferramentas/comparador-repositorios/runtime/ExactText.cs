@@ -336,6 +336,30 @@ namespace CentralBC.Comparator {
             }
             spans.Add(new TextSpan{Start=offset,Length=len});
         }
+        // Compare ordered line bodies independently of diff alignment/budget.
+        // Missing final terminator is allowed; adding/removing a blank line is not.
+        internal static bool OnlyLineEndingsDiffer(string a,string b,CancellationToken token) {
+            int i=0,j=0; bool changed=false;
+            while(i<a.Length && j<b.Length) {
+                token.ThrowIfCancellationRequested();
+                while(i<a.Length && j<b.Length && a[i]!='\r' && a[i]!='\n' && b[j]!='\r' && b[j]!='\n') {
+                    if((i&4095)==0)token.ThrowIfCancellationRequested();
+                    if(a[i++]!=b[j++])return false;
+                }
+                if(i<a.Length && a[i]!='\r' && a[i]!='\n')return false;
+                if(j<b.Length && b[j]!='\r' && b[j]!='\n')return false;
+                int endA=ConsumeLineEnding(a,i),endB=ConsumeLineEnding(b,j);
+                int lenA=endA-i,lenB=endB-j;
+                if(lenA!=lenB || (lenA>0 && a[i]!=b[j]))changed=true;
+                i=endA;j=endB;
+            }
+            return changed && i==a.Length && j==b.Length;
+        }
+        private static int ConsumeLineEnding(string s,int i) {
+            if(i==s.Length)return i;
+            if(s[i]=='\r' && i+1<s.Length && s[i+1]=='\n')return i+2;
+            return i+1;
+        }
         private static int BodyLength(string s) {
             int n=s.Length;
             if(n>0&&s[n-1]=='\n') { n--; if(n>0&&s[n-1]=='\r')n--; }

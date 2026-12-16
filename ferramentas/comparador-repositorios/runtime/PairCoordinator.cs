@@ -19,6 +19,7 @@ namespace CentralBC.Comparator {
         public bool? BomB { get; internal set; }
         public DiffResult Diff { get; internal set; }
         public string TextPolicy { get; internal set; }
+        public string FileReview { get; internal set; }
     }
     // Transient original captures; never serialize this object into a workspace.
     public sealed class CapturedPair {
@@ -90,6 +91,14 @@ namespace CentralBC.Comparator {
             result.TextPolicy=ContentPolicy.IsExtensionlessCandidate(relative)?"ExtensionlessStrictDecodeCandidate":"DeclaredTextExtension";
             var compared=TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,token);
             result.TextStatus=compared.Status; result.Diagnostic=compared.Diagnostic; result.Diff=compared.Diff;
+            // Binary difference remains authoritative. Only proven EOL-only changes get lower priority.
+            if(ContentPolicy.IsTextCandidate(relative) || (compared.A!=null && compared.B!=null)) {
+                result.FileReview="ReviewHigh";
+                if(compared.A!=null && compared.B!=null &&
+                   compared.A.EncodingName==compared.B.EncodingName && compared.A.HasBom==compared.B.HasBom &&
+                   ExactText.OnlyLineEndingsDiffer(compared.A.Text,compared.B.Text,token))
+                    result.FileReview="ReviewIdeal";
+            }
             if(compared.A!=null){result.EncodingA=compared.A.EncodingName;result.BomA=compared.A.HasBom;}
             if(compared.B!=null){result.EncodingB=compared.B.EncodingName;result.BomB=compared.B.HasBom;}
             return result;

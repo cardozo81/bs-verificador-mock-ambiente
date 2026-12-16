@@ -88,21 +88,22 @@ function Get-BcPresentationPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Session,[string]$Category,[string]$ContentKind,[string]$Query,
           [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[switch]$IncompleteOnly,
-          [string]$PackageCondition,[switch]$FolderOnly,[string]$Directory='',[switch]$NameOnly,
+          [string]$PackageCondition,[string]$ReviewPriority,[switch]$FolderOnly,[string]$Directory='',[switch]$NameOnly,
           [ValidateSet('Contains','Exact','Starts','Ends')][string]$SearchMode='Contains',[switch]$CaseSensitive)
     Assert-BcReadablePresentationSession $Session
-    $total=$Session.store.QueryCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive)
+    $total=$Session.store.QueryCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$ReviewPriority)
     [pscustomobject]@{sessionId=$Session.id;total=$total;offset=$Offset;limit=$Limit;
-        rows=@($Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$Offset,$Limit))}
+        rows=@($Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$Offset,$Limit,$ReviewPriority))}
 }
 function Get-BcExportFilterSummary([hashtable]$Filter,[int]$Total){
     if($null -eq $Filter){return "Sessão completa: $Total registros."}
     $category=if($Filter.Category){Get-BcFileConditionLabel $Filter.Category}else{'Todos'}
     $kind=if($Filter.ContentKind){Get-BcPresentationLabel $Filter.ContentKind}else{'Todos'}
     $zip=if($Filter.PackageCondition){Get-BcPresentationLabel $Filter.PackageCondition}else{'Todos'}
+    $review=if($Filter.ReviewPriority){Get-BcPresentationLabel $Filter.ReviewPriority}else{'Todos'}
     $folder=if($Filter.FolderOnly){if($Filter.Directory){$Filter.Directory}else{'Raiz'}}else{'Pesquisa global'}
     $search=if($Filter.Query){$mode=switch($Filter.SearchMode){'Exact'{'Exatamente'} 'Starts'{'Começa com'} 'Ends'{'Termina com'} default{'Contém'}}; $field=if($Filter.NameOnly){'Nome'}else{'Caminho'}; $field+' '+$mode+' "'+$Filter.Query+'"'+$(if($Filter.CaseSensitive){' (distingue caixa)'})}else{'Sem pesquisa'}
-    return ("Filtro aplicado: $Total registros (todas as páginas). Condição: $category; tipo: $kind; ZIP: $zip; local: $folder; $search; somente incompletos: "+$(if($Filter.IncompleteOnly){'Sim'}else{'Não'})+'.')
+    return ("Filtro aplicado: $Total registros (todas as páginas). Condição: $category; tipo: $kind; ZIP: $zip; prioridade de revisão: $review; local: $folder; $search; somente incompletos: "+$(if($Filter.IncompleteOnly){'Sim'}else{'Não'})+'.')
 }
 function Get-BcDisplaySegments {
     param([AllowEmptyString()][string]$Original,[int]$BodyLength,[object[]]$Spans,[string]$Kind)
@@ -323,6 +324,11 @@ function Get-BcEvidenceOverview {
         $lines.Add('Binário: '+(Get-BcFileConditionLabel $file.BinaryStatus)+' | Conteúdo: '+(Get-BcPresentationLabel $file.ContentKind)+' | Texto: '+(Get-BcPresentationLabel $file.TextStatus))
         $lines.Add('A bytes: '+$file.SizeA+' | SHA-256: '+$file.Sha256A)
         $lines.Add('B bytes: '+$file.SizeB+' | SHA-256: '+$file.Sha256B)
+        if($file.FileReview){
+            $lines.Add('Prioridade de revisão: '+(Get-BcPresentationLabel $file.FileReview))
+            if($file.FileReview -ceq 'ReviewIdeal'){$lines.Add('Somente EOL: conteúdo, codificação e BOM preservados.')}
+            else{$lines.Add('Diferença não comprovada como exclusivamente EOL.')}
+        }
         if($file.EncodingA -or $file.EncodingB){
             $lines.Add('Codificação A: '+$file.EncodingA+' | BOM: '+$file.BomA)
             $lines.Add('Codificação B: '+$file.EncodingB+' | BOM: '+$file.BomB)

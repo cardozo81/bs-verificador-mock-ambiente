@@ -134,7 +134,7 @@ function Export-BcComparisonBundleToStream {
             $pageNumber=[int]($offset/$PageSize)+1
             [void]$index.Append('<li><a href="list-'+$pageNumber+'.html">Registros '+($offset+1)+'–'+($offset+$page.rows.Count)+'</a></li>')
             $list=[Text.StringBuilder]::new()
-            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th><th>Revisão da Definition</th></tr></thead><tbody>')
+            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th><th>Prioridade de revisão</th></tr></thead><tbody>')
             foreach($row in $page.rows){
                 $CancellationToken.ThrowIfCancellationRequested()
                 $id=$row.Id;$recordIds.Add([int]$id);$selectedCounts[$row.Category]=1+[int]$selectedCounts[$row.Category]
@@ -155,7 +155,7 @@ function Export-BcComparisonBundleToStream {
                 if(($csvBytes+$nextCsvBytes) -gt ($state.maxBytes-$state.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry=inventory.csv.' -f ($state.bytes+$csvBytes),$nextCsvBytes,$state.maxBytes)}
                 $csvBytes+=$nextCsvBytes
                 [void]$csv.AppendLine($csvLine)
-                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.DefinitionReview))+'</td></tr>')
+                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ReviewPriority))+'</td></tr>')
                 Add-BcBundleEntry $archive $state ('pair-'+$id+'.json') $view.json
                 $body=[Text.StringBuilder]::new()
                 [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+' · '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</p>')
@@ -441,7 +441,7 @@ function Export-BcChangedFileList {
         foreach($target in @('Different','OnlyA','OnlyB')){
             $CancellationToken.ThrowIfCancellationRequested()
             $mode=if($Filter.SearchMode){[string]$Filter.SearchMode}else{'Contains'}
-            $paths=$Session.store.ChangedPaths($target,[string]$Filter.Category,[string]$Filter.Query,[string]$Filter.ContentKind,[bool]$Filter.IncompleteOnly,[string]$Filter.PackageCondition,[bool]$Filter.FolderOnly,[string]$Filter.Directory,[bool]$Filter.NameOnly,$mode,[bool]$Filter.CaseSensitive)
+            $paths=$Session.store.ChangedPaths($target,[string]$Filter.Category,[string]$Filter.Query,[string]$Filter.ContentKind,[bool]$Filter.IncompleteOnly,[string]$Filter.PackageCondition,[bool]$Filter.FolderOnly,[string]$Filter.Directory,[bool]$Filter.NameOnly,$mode,[bool]$Filter.CaseSensitive,[string]$Filter.ReviewPriority)
             foreach($path in $paths){$CancellationToken.ThrowIfCancellationRequested();$writer.WriteLine($path);$total++}
         }
         $writer.Dispose();$writer=$null

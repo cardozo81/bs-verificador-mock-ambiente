@@ -224,7 +224,7 @@ try{
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $row=@($controls.Files.Items|Where-Object {$_.Path -ceq 'packaging.zip'})[0]
             Assert-True ($row.SizeA -eq $row.SizeB -and $row.Category -ceq 'Different' -and $row.PackageCondition -ceq 'PackagingOnly') 'Binary difference and packaging distinction'
-            Assert-True ($row.DefinitionReview -ceq 'NoReviewTrigger' -and $row.DefinitionReviewLabel -ceq 'Sem prioridade de revisão' -and @($controls.Files.Columns|Where-Object {$_.Header -ceq 'Revisão da Definition'}).Count -eq 1) 'Review classification travels through session index to the viewer'
+            Assert-True ($row.DefinitionReview -ceq 'NoReviewTrigger' -and $row.ReviewPriorityLabel -ceq 'Sem prioridade de revisão' -and @($controls.Files.Columns|Where-Object {$_.Header -ceq 'Prioridade de revisão'}).Count -eq 1) 'Review classification travels through session index to the viewer'
             $controls.Files.SelectedItem=$row
             Assert-True ($controls.Overview.Text.Contains('Revisão da Definition: Sem prioridade de revisão')) 'Review detail visible'
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
