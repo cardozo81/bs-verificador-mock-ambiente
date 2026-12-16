@@ -19,16 +19,16 @@ No PowerShell, obtenha uma cópia autorizada do repositório:
 ```powershell
 git clone https://github.com/cardozo81/bs-verificador-mock-ambiente.git
 Set-Location .\bs-verificador-mock-ambiente
-.\iniciar.cmd
+Invoke-Item .\index.html
 ```
 
-O menu permite abrir o portal ou executar as ferramentas disponíveis no checkout. Para auditoria, prepare o inventário local a partir de configuracoes/ambientes.example.psd1, sem sobrescrever configurações existentes. O comparador seleciona os diretórios A/B diretamente; sua configuração de limites é opcional.
+Nos checkouts que incluem o menu, execute `.\iniciar.cmd` para abrir o portal ou selecionar uma ferramenta. A execução direta também está documentada. Para auditoria, prepare o inventário local a partir de configuracoes/ambientes.example.psd1, sem sobrescrever configurações existentes. O comparador seleciona os diretórios A/B diretamente; sua configuração de limites é opcional.
 
-A branch main é a referência de instalação. O comparador está disponível na branch feat/comparador-repositorios até integração autorizada; consulte a Issue #4 para o SHA liberado. A homologação técnica não constitui autorização de uso em produção.
+A branch `main` é a referência de instalação. Antes da integração autorizada, o comparador e o menu estão disponíveis na branch `feat/comparador-repositorios`. Para o comparador, consulte a Issue #4 e selecione o checkout correspondente ao SHA liberado. A homologação técnica não constitui autorização de uso em produção.
 
 ## Documentação
 
-Abra o portal local com Invoke-Item .\index.html ou pelo menu. Os links abaixo apontam para os arquivos; use o navegador local para a navegação interativa.
+Abra o portal local com `Invoke-Item .\index.html` ou pelo menu, quando disponível. Os links abaixo apontam para os arquivos; use o navegador local para a navegação interativa.
 
 | Recurso | Conteúdo |
 |---|---|

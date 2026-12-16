@@ -87,9 +87,11 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await trigger.click();
   await term.getByRole('link',{name:'Ver glossário'}).click();
   await page.waitForURL('**/glossario/index.html#*');
-  const expectedTerms=62;
+  const expectedTerms=64;
   assert.equal(await page.locator('#termos article').count(),expectedTerms);
-  for(const id of ['finalidade-mock','nao-aplicavel','emc','xml','uuid','url','json','yaml','html','ci','bom']) assert.equal(await page.locator('#'+id).count(),1,'New glossary term: '+id);
+  assert.match(await page.locator('#cache-formula-excel').textContent(),/não recalcula/);
+  assert.match(await page.locator('#evidencia-celula').textContent(),/sem eliminar a evidência oficial/);
+  for(const id of ['finalidade-mock','nao-aplicavel','emc','xml','uuid','url','json','yaml','html','ci','bom','cache-formula-excel','evidencia-celula']) assert.equal(await page.locator('#'+id).count(),1,'New glossary term: '+id);
   const termSearch=page.getByRole('searchbox',{name:'Pesquisar termos'});
   await termSearch.fill('atributo');
   assert(await page.locator('#termos article:visible').count()>0);
