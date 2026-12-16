@@ -90,7 +90,7 @@ function Export-BcComparisonBundleToStream {
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,500)][int]$PageSize=100,
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress)
+        [switch]$ShowProgress,[hashtable]$Filter)
     $ErrorActionPreference='Stop'
     Assert-BcSealedPresentationSession $Session
     if(-not $Destination.CanWrite -or -not $Destination.CanSeek -or $Destination.Length -ne 0 -or $Destination.Position -ne 0){throw 'Fresh empty writable seekable stream required.'}
@@ -101,7 +101,12 @@ function Export-BcComparisonBundleToStream {
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         $archive=[IO.Compression.ZipArchive]::new($Destination,[IO.Compression.ZipArchiveMode]::Create,$true)
-        $total=$Session.store.Count
+        $filtered=$PSBoundParameters.ContainsKey('Filter')
+        if($filtered -and $null -eq $Filter){throw 'Filter snapshot required.'}
+        $criteria=if($filtered){$Filter.Clone()}else{@{}}
+        $total=(Get-BcPresentationPage $Session @criteria -Limit 1).total
+        $recordIds=New-Object 'System.Collections.Generic.List[int]'
+        $selectedCounts=@{}
         $index=[Text.StringBuilder]::new();$csv=[Text.StringBuilder]::new()
         [void]$csv.AppendLine('"id","path","alternatePath","category","contentKind","sizeA","sizeB","sha256A","sha256B"')
         $csvBytes=[long]$state.encoding.GetByteCount($csv.ToString())
@@ -109,16 +114,18 @@ function Export-BcComparisonBundleToStream {
         [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém os binários originais.</p>')
         [void]$index.Append('<p>A: '+(ConvertTo-BcHtmlText $Session.initial.rootA)+'</p><p>B: '+(ConvertTo-BcHtmlText $Session.initial.rootB)+'</p>')
         [void]$index.Append('<p>Sessão: '+(ConvertTo-BcHtmlText $Session.id)+' | '+$total+' registros</p><p><a href="manifest.json">Manifesto</a> · <a href="inventory.csv">Inventário CSV</a></p><ul>')
+        [void]$index.Append('<li>'+(ConvertTo-BcHtmlText (Get-BcExportFilterSummary $(if($filtered){$criteria}) $total))+'</li>')
         for($offset=0;$offset -lt $total;$offset+=$PageSize){
             if($ShowProgress){Write-Progress -Id 9 -Activity 'Construindo pacote offline' -Status "$offset / $total registros" -PercentComplete ([int](100*$offset/[Math]::Max(1,$total)))}
-            $page=Get-BcPresentationPage $Session -Offset $offset -Limit $PageSize
+            $page=Get-BcPresentationPage $Session @criteria -Offset $offset -Limit $PageSize
             $pageNumber=[int]($offset/$PageSize)+1
             [void]$index.Append('<li><a href="list-'+$pageNumber+'.html">Registros '+($offset+1)+'–'+($offset+$page.rows.Count)+'</a></li>')
             $list=[Text.StringBuilder]::new()
             [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th></tr></thead><tbody>')
             foreach($row in $page.rows){
                 $CancellationToken.ThrowIfCancellationRequested()
-                $id=$row.Id;$view=Get-BcPresentationDetail $Session $id;$record=$view.detail
+                $id=$row.Id;$recordIds.Add([int]$id);$selectedCounts[$row.Category]=1+[int]$selectedCounts[$row.Category]
+                $view=Get-BcPresentationDetail $Session $id;$record=$view.detail
                 $sizeA=$null;$sizeB=$null;$hashA=$null;$hashB=$null
                 if($null -ne $record.file){$sizeA=$record.file.SizeA;$sizeB=$record.file.SizeB;$hashA=$record.file.Sha256A;$hashB=$record.file.Sha256B}
                 elseif($null -ne $record.exclusiveFile){
@@ -202,6 +209,11 @@ function Export-BcComparisonBundleToStream {
             csvPolicy='Spreadsheet formula prefix for risky fields; JSON retains literal data.';
             limitations='Experimental local evidence; no snapshot, signature, original binary files, or certification. Manifest excludes its own hash.';
             components=$state.files.ToArray()}
+        if($filtered){
+            $manifest.contractVersion=2;$manifest.counts=$selectedCounts
+            $manifest.exportScope='Filtered';$manifest.filter=$criteria;$manifest.recordIds=$recordIds.ToArray()
+            $manifest.sessionRecords=$Session.store.Count;$manifest.sessionCounts=$Session.counts
+        }
         Add-BcBundleEntry $archive $state 'manifest.json' (ConvertTo-Json -InputObject $manifest -Depth 100 -Compress -WarningAction Stop) -Manifest
         $archive.Dispose();$archive=$null
         $Destination.Flush();$CancellationToken.ThrowIfCancellationRequested();$completed=$true
@@ -254,17 +266,32 @@ function Test-BcComparisonBundleStream {
             if($manifestMemory.Length -ne $manifestEntry.Length){throw 'Manifest size mismatch.'}
             $manifest=ConvertFrom-Json -InputObject ([Text.UTF8Encoding]::new($false,$true).GetString($manifestMemory.ToArray())) -ErrorAction Stop
         }finally{$manifestMemory.Dispose();$data.Dispose()}
-        if($manifest.contractVersion -ne 1 -or $manifest.sessionId -cne $SessionId -or $manifest.status -cne 'ObservedStable' -or
+        if($manifest.contractVersion -notin @(1,2) -or $manifest.sessionId -cne $SessionId -or $manifest.status -cne 'ObservedStable' -or
            $manifest.publishable -ne $false -or @($manifest.components).Count -ne $index.Count-1){throw 'Bundle manifest contract mismatch.'}
         if(($manifest.records -isnot [int] -and $manifest.records -isnot [long]) -or
            $manifest.records -lt 0 -or $manifest.records -gt 1000000 -or
-           $manifest.records -ne $manifest.initial.pairCount -or 2*[long]$manifest.records -gt $index.Count-3){throw 'Bundle record count mismatch.'}
-        for($id=1;$id -le $manifest.records;$id++){
+           2*[long]$manifest.records -gt $index.Count-3){throw 'Bundle record count mismatch.'}
+        $ids=[Collections.Generic.HashSet[long]]::new()
+        if($manifest.contractVersion -eq 1){
+            if($manifest.records -ne $manifest.initial.pairCount){throw 'Bundle record count mismatch.'}
+            for($id=1;$id -le $manifest.records;$id++){[void]$ids.Add($id)}
+        }else{
+            if($manifest.exportScope -cne 'Filtered' -or $null -eq $manifest.filter -or $manifest.sessionRecords -ne $manifest.initial.pairCount -or $manifest.records -gt $manifest.sessionRecords -or @($manifest.recordIds).Count -ne $manifest.records){throw 'Filtered manifest scope mismatch.'}
+            $sum=0L
+            foreach($prop in $manifest.counts.PSObject.Properties){if(($prop.Value -isnot [int] -and $prop.Value -isnot [long]) -or $prop.Value -lt 0){throw 'Invalid filtered count.'};$sum+=$prop.Value}
+            if($sum -ne $manifest.records){throw 'Filtered manifest count mismatch.'}
+            $last=0L
+            foreach($id in $manifest.recordIds){
+                if(($id -isnot [int] -and $id -isnot [long]) -or $id -le $last -or $id -gt $manifest.sessionRecords -or -not $ids.Add([long]$id)){throw 'Invalid filtered record identity.'}
+                $last=$id
+            }
+        }
+        foreach($id in $ids){
             $CancellationToken.ThrowIfCancellationRequested()
             if(-not $index.ContainsKey('pair-'+$id+'.json') -or -not $index.ContainsKey('pair-'+$id+'.html')){throw 'Missing required record evidence.'}
         }
         foreach($name in $index.Keys){
-            if($name -cmatch '^(pair|diff)-([1-9][0-9]*)[.-]' -and [long]$Matches[2] -gt $manifest.records){throw 'Unexpected record evidence.'}
+            if($name -cmatch '^(pair|diff)-([1-9][0-9]*)[.-]' -and -not $ids.Contains([long]$Matches[2])){throw 'Unexpected record evidence.'}
         }
         $seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $buffer=New-Object byte[] 65536
@@ -301,18 +328,22 @@ function Export-BcComparisonBundle {
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,500)][int]$PageSize=100,
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress)
+        [switch]$ShowProgress,[hashtable]$Filter)
     $ErrorActionPreference='Stop'
     Assert-BcSealedPresentationSession $Session
     $CancellationToken.ThrowIfCancellationRequested()
-    $minimumEntries=2L*$Session.store.Count+[long][Math]::Ceiling($Session.store.Count/[double]$PageSize)+3
+    $filtered=$PSBoundParameters.ContainsKey('Filter')
+    if($filtered -and $null -eq $Filter){throw 'Filter snapshot required.'}
+    $selected=if($filtered){(Get-BcPresentationPage $Session @Filter -Limit 1).total}else{$Session.store.Count}
+    $minimumEntries=2L*$selected+[long][Math]::Ceiling($selected/[double]$PageSize)+3
     if($minimumEntries -gt $MaxEntries){throw ('MaxExportEntries: minimum required={0}; Limit={1}. Diff pages may require additional entries.' -f $minimumEntries,$MaxEntries)}
-    if($Session.store.LogicalPayloadBytes -gt $MaxUncompressedBytes){throw ('MaxExportBytes: evidencias JSON sozinhas excedem o limite expandido. Observado={0}; Limite={1}. HTML e CSV exigem capacidade adicional.' -f $Session.store.LogicalPayloadBytes,$MaxUncompressedBytes)}
+    if(-not $filtered -and $Session.store.LogicalPayloadBytes -gt $MaxUncompressedBytes){throw ('MaxExportBytes: evidencias JSON sozinhas excedem o limite expandido. Observado={0}; Limite={1}. HTML e CSV exigem capacidade adicional.' -f $Session.store.LogicalPayloadBytes,$MaxUncompressedBytes)}
     if([string]::IsNullOrWhiteSpace($Session.initial.rootIdentityA) -or [string]::IsNullOrWhiteSpace($Session.initial.rootIdentityB)){throw 'Source identities required for protected export.'}
     $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
     try{
         $phaseClock=[Diagnostics.Stopwatch]::StartNew()
-        $built=Export-BcComparisonBundleToStream $Session $staging -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -PageSize $PageSize -CancellationToken $CancellationToken -ShowProgress:$ShowProgress
+        $scope=@{};if($filtered){$scope.Filter=$Filter.Clone()}
+        $built=Export-BcComparisonBundleToStream $Session $staging @scope -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -PageSize $PageSize -CancellationToken $CancellationToken -ShowProgress:$ShowProgress
         $buildMs=$phaseClock.Elapsed.TotalMilliseconds;$phaseClock.Restart()
         $verified=Test-BcComparisonBundleStream $staging $Session.id -MaxUncompressedBytes $MaxUncompressedBytes -MaxEntries $MaxEntries -CancellationToken $CancellationToken -ShowProgress:$ShowProgress
         $verifyMs=$phaseClock.Elapsed.TotalMilliseconds;$phaseClock.Restart()

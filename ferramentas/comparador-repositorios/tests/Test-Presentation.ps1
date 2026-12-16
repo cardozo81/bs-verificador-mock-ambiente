@@ -78,6 +78,17 @@ try{
     $csv=$encoding.GetString((Read-Entry 'inventory.csv'))
     Assert-True ($csv.Contains(([string][char]34+" '=danger.skye".TrimStart()+[char]34))) 'CSV formula guard'
     $archive.Dispose();$archive=$null
+    $subset=[IO.MemoryStream]::new()
+    try{
+        $filter=@{Category='ExceptEqual';Query='asset.webp';NameOnly=$true;SearchMode='Exact'}
+        Export-BcComparisonBundleToStream $session $subset -Filter $filter -PageSize 1|Out-Null
+        $verified=Test-BcComparisonBundleStream $subset $session.id
+        Assert-True ($verified.records -eq 1) 'Filtered bundle verification with non-contiguous original ID'
+        $archive=[IO.Compression.ZipArchive]::new($subset,[IO.Compression.ZipArchiveMode]::Read,$true)
+        $m=ConvertFrom-Json ($encoding.GetString((Read-Entry 'manifest.json')))
+        Assert-True ($m.contractVersion -eq 2 -and $m.records -eq 1 -and $m.sessionRecords -eq 2 -and $m.recordIds[0] -eq 2 -and $null -eq $archive.GetEntry('pair-1.json') -and $null -ne $archive.GetEntry('pair-2.json')) 'Filtered ZIP excludes all detail for nonmatching records'
+        $archive.Dispose();$archive=$null
+    }finally{if($archive){$archive.Dispose();$archive=$null};$subset.Dispose()}
     # Mutate a copy: same-sized inventory bytes, unchanged manifest.
     $tampered=[IO.MemoryStream]::new()
     try{
@@ -161,6 +172,8 @@ try{
     $multi=[CentralBC.Comparator.ExactText]::Compare("a`nb","x`ny",100,1000)
     $unaligned=@(Get-BcSplitIndex -Rows @($multi.Rows))
     Assert-True ($unaligned.Count -eq $multi.Rows.Length -and @($unaligned|Where-Object {$_.kind -ceq 'Aligned'}).Count -eq 0) 'Never align unproven multiline blocks'
+    $menu=@(& (Join-Path $PSScriptRoot '../../../menu-ferramentas.ps1') -ListOnly)
+    Assert-True ($menu.Count -ge 3 -and @($menu|Where-Object {$_.Id -ceq 'verificador-mock'}).Count -eq 1 -and @($menu|Where-Object {$_.Id -ceq 'comparador-repositorios'}).Count -eq 1) 'Root launcher catalog includes both tools'
     . (Join-Path $runtime 'comparator-config.ps1')
     $configPath=Join-Path $root 'config.psd1'
     [IO.File]::WriteAllText($configPath,'@{MaxEntries=21;MaxLines=13}')

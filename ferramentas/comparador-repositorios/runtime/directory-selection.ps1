@@ -60,7 +60,7 @@ function Show-BcDirectorySelection {
     param([Parameter(Mandatory)][ValidateSet('Compare','Export')][string]$Mode,
         [string]$RootA,[string]$RootB,[hashtable]$Limits=@{},$Owner,
         [hashtable]$PreviousSelection,[switch]$LockEvidenceLimit,
-        [scriptblock]$EngineeringInteractionTest)
+        [scriptblock]$EngineeringInteractionTest,[string]$ExportSummary,[ValidateSet('ZIP','TXT')][string]$ExportFormat='ZIP')
     if([Threading.Thread]::CurrentThread.GetApartmentState() -ne [Threading.ApartmentState]::STA){throw 'WPF requer uma sessão STA.'}
     Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     $xaml=@'
@@ -153,12 +153,12 @@ function Show-BcDirectorySelection {
             $first=$controls.PathA.Text;$controls.PathA.Text=$controls.PathB.Text;$controls.PathB.Text=$first;$controls.Validation.Text=''
         })
     }else{
-        $window.Title='Central BC - Exportar ZIP'
+        $window.Title='Central BC - Exportar '+$ExportFormat
         $controls.Heading.Text='Exportar resultado'
-        $controls.Intro.Text='O ZIP pode conter dados internos. Confirme o destino autorizado; a exportação é voluntária e não sobrescreve arquivos.'
+        $controls.Intro.Text=$ExportFormat+' pode conter dados internos. Confirme o destino autorizado; a exportação é voluntária e não sobrescreve arquivos.'+$(if($ExportSummary){[Environment]::NewLine+[Environment]::NewLine+$ExportSummary})
         $controls.Sources.Visibility='Collapsed'
         $controls.DestinationLabel.Content='Pasta do _resultado'
-        $controls.Accept.Content='Exportar ZIP'
+        $controls.Accept.Content='Exportar '+$ExportFormat
         if($PreviousSelection -and $PreviousSelection.Directory){$controls.PathDestination.Text=$PreviousSelection.Directory}
     }
     function Update-BcDiskSpace {

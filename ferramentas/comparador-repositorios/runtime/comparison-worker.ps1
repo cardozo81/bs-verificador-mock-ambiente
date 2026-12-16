@@ -65,11 +65,12 @@ function Start-BcExportWorker {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,8589934592)][long]$MaxUncompressedBytes=1073741824,
-        [Threading.CancellationTokenSource]$CancellationSource)
+        [Threading.CancellationTokenSource]$CancellationSource,[hashtable]$Filter)
     if($Session.status -cne 'ObservedStable' -or $null -eq $Session.store -or -not $Session.store.IsSealed){
         throw 'Stable sealed session required for export.'
     }
     $params=@{Session=$Session;Directory=$Directory;MaxEntries=$MaxEntries;MaxUncompressedBytes=$MaxUncompressedBytes;ShowProgress=$true}
+    if($PSBoundParameters.ContainsKey('Filter')){$params.Filter=$Filter.Clone()}
     # Ownership of an optional source is transferred to the worker.
     Start-BcOperationWorker -Operation Export -Arguments $params -CancellationSource $CancellationSource
 }

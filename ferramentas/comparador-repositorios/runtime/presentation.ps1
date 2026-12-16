@@ -5,6 +5,7 @@ function Get-BcPresentationLabel {
     switch -CaseSensitive ($Value){
         '' {''}
         'Equal' {'Igual'}
+        'ExceptEqual' {'Exceto iguais'}
         'Different' {'Diferente'}
         'PackagingOnly' {'Somente empacotamento'}
         'InternalContentDifferent' {'Conteúdo interno diferente'}
@@ -67,6 +68,15 @@ function Get-BcPresentationPage {
     $total=$Session.store.QueryCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive)
     [pscustomobject]@{sessionId=$Session.id;total=$total;offset=$Offset;limit=$Limit;
         rows=@($Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$Offset,$Limit))}
+}
+function Get-BcExportFilterSummary([hashtable]$Filter,[int]$Total){
+    if($null -eq $Filter){return "Sessão completa: $Total registros."}
+    $category=if($Filter.Category){Get-BcPresentationLabel $Filter.Category}else{'Todos'}
+    $kind=if($Filter.ContentKind){Get-BcPresentationLabel $Filter.ContentKind}else{'Todos'}
+    $zip=if($Filter.PackageCondition){Get-BcPresentationLabel $Filter.PackageCondition}else{'Todos'}
+    $folder=if($Filter.FolderOnly){if($Filter.Directory){$Filter.Directory}else{'Raiz'}}else{'Pesquisa global'}
+    $search=if($Filter.Query){$mode=switch($Filter.SearchMode){'Exact'{'Exatamente'} 'Starts'{'Começa com'} 'Ends'{'Termina com'} default{'Contém'}}; $field=if($Filter.NameOnly){'Nome'}else{'Caminho'}; $field+' '+$mode+' "'+$Filter.Query+'"'+$(if($Filter.CaseSensitive){' (distingue caixa)'})}else{'Sem pesquisa'}
+    return ("Filtro aplicado: $Total registros (todas as páginas). Condição: $category; tipo: $kind; ZIP: $zip; local: $folder; $search; somente incompletos: "+$(if($Filter.IncompleteOnly){'Sim'}else{'Não'})+'.')
 }
 function Get-BcDisplaySegments {
     param([AllowEmptyString()][string]$Original,[int]$BodyLength,[object[]]$Spans,[string]$Kind)

@@ -218,7 +218,9 @@ namespace CentralBC.Comparator {
             }
         }
         private static bool Matches(EvidenceIndexRow row,string category,string query,string contentKind,bool incompleteOnly) {
-            if(!String.IsNullOrEmpty(category)&&!String.Equals(category,row.Category,StringComparison.Ordinal)) return false;
+            if(category=="ExceptEqual") {
+                if(row.Category=="Equal"||row.Category=="Directory")return false;
+            } else if(!String.IsNullOrEmpty(category)&&!String.Equals(category,row.Category,StringComparison.Ordinal)) return false;
             if(!String.IsNullOrEmpty(contentKind)&&!String.Equals(contentKind,row.ContentKind,StringComparison.Ordinal)) return false;
             if(incompleteOnly&&!row.Incomplete) return false;
             return String.IsNullOrEmpty(query)||row.Path.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0||

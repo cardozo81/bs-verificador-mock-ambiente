@@ -112,6 +112,7 @@ try{
     Assert-True ($session.status -ceq 'ObservedStable') 'WPF fixture stable'
     Show-BcComparisonViewer $session -EngineeringInteractionTest {
         param($window,$controls)
+        Assert-True ($controls.Category.SelectedItem.Key -ceq 'ExceptEqual' -and $controls.Files.Items.Count -eq 1) 'Default ExceptEqual applied before initial display'
         Assert-True ($controls.Category.Items[1].Key -ceq 'Different' -and $controls.Category.Items[1].Label -ceq 'Diferente') 'Translated filter label retains contract key'
         Assert-True ($controls.ContentKind.Items[5].Key -ceq 'DeclaredText' -and $controls.ContentKind.Items[5].Label -ceq 'Texto') 'Content filter label retains key'
         $controls.Category.SelectedIndex=2

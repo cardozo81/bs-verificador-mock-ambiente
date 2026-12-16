@@ -25,7 +25,7 @@ function Show-BcComparisonViewer {
    <TextBlock Name="Roots" TextWrapping="Wrap" Margin="0,6"/>
    <TextBlock Name="Summary" TextWrapping="Wrap"/>
    <TextBlock Name="SessionNotice" Text="Experimental - sessão atual, sem nova leitura das fontes." Foreground="#57606a" Margin="0,4"/>
-   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Condição dos arquivos" Width="190" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Tipo de conteúdo" Width="200" Margin="6,0"/><TextBlock Text="ZIP" VerticalAlignment="Center"/><ComboBox Name="PackageFilter" DisplayMemberPath="Label" SelectedValuePath="Key" Width="165" Margin="6,0"/><TextBlock Text="Pesquisar" VerticalAlignment="Center"/><ComboBox Name="SearchField" Width="125" Margin="4,0"/><ComboBox Name="SearchMode" Width="115" Margin="4,0"/><TextBox Name="Query" AutomationProperties.Name="Pesquisar arquivo" Width="200" Margin="6,0"/><CheckBox Name="CaseSensitive" Content="Distinguir caixa" VerticalAlignment="Center" Margin="4,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="ClearFilters" Content="Limpar filtros"/><Button Name="Export" Content="Exportar ZIP"/><Button Name="ExportList" Content="Exportar lista TXT"/><CheckBox Name="FilteredList" Content="TXT: somente filtrados" VerticalAlignment="Center" Margin="4,0"/><Button Name="OpenExport" Content="Abrir pasta exportada" IsEnabled="False"/></WrapPanel>
+   <WrapPanel Margin="0,8"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Condição dos arquivos" Width="190" Margin="6,0"/><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Tipo de conteúdo" Width="200" Margin="6,0"/><TextBlock Text="ZIP" VerticalAlignment="Center"/><ComboBox Name="PackageFilter" DisplayMemberPath="Label" SelectedValuePath="Key" Width="165" Margin="6,0"/><TextBlock Text="Pesquisar" VerticalAlignment="Center"/><ComboBox Name="SearchField" Width="125" Margin="4,0"/><ComboBox Name="SearchMode" Width="115" Margin="4,0"/><TextBox Name="Query" AutomationProperties.Name="Pesquisar arquivo" Width="200" Margin="6,0"/><CheckBox Name="CaseSensitive" Content="Distinguir caixa" VerticalAlignment="Center" Margin="4,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/><Button Name="ClearFilters" Content="Limpar filtros"/><Button Name="Export" Content="Exportar ZIP"/><Button Name="ExportList" Content="Exportar lista TXT"/><Button Name="OpenExport" Content="Abrir pasta exportada" IsEnabled="False"/></WrapPanel>
   </StackPanel>
   <TextBlock Name="Status" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,6" Foreground="#57606a"/>
   <Grid>
@@ -71,11 +71,11 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','FilteredList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCondition','WorkbookQuery','WorkbookApply','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCondition','WorkbookQuery','WorkbookApply','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
-    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0}
+    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;appliedFilter=$null}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcPresentationLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -94,14 +94,14 @@ function Show-BcComparisonViewer {
         if($Count -le 0){return "0 de $Total"}
         "$($Offset+1)-$($Offset+$Count) de $Total"
     }
-    $controls.Category.ItemsSource=@(New-BcViewerChoices @('Different','Equal','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive'))
+    $controls.Category.ItemsSource=@(New-BcViewerChoices @('Different','Equal','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive','ExceptEqual'))
     $controls.ContentKind.ItemsSource=@(New-BcViewerChoices @('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified'))
     $controls.PackageFilter.ItemsSource=@(New-BcViewerChoices @('PackagingOnly','InternalContentDifferent','NotEstablished'))
     $controls.PackageFilter.SelectedIndex=0
     $controls.SearchField.ItemsSource=@('Caminho','Nome do arquivo');$controls.SearchField.SelectedIndex=0
     $controls.SearchMode.ItemsSource=@('Contém','Exatamente','Começa com','Termina com');$controls.SearchMode.SelectedIndex=0
     $controls.Mode.ItemsSource=@('Lado a lado','Unificado')
-    $controls.Category.SelectedIndex=0;$controls.ContentKind.SelectedIndex=0;$controls.Mode.SelectedIndex=0
+    $controls.Category.SelectedIndex=$controls.Category.Items.Count-1;$controls.ContentKind.SelectedIndex=0;$controls.Mode.SelectedIndex=0
     $controls.UuidSide.ItemsSource=@([pscustomobject]@{Key='Both';Label='Ambos'},[pscustomobject]@{Key='A';Label='A'},[pscustomobject]@{Key='B';Label='B'})
     $controls.UuidResolution.ItemsSource=@(
         [pscustomobject]@{Key='All';Label='Todas'},
@@ -216,8 +216,8 @@ function Show-BcComparisonViewer {
     }
     function Get-BcViewerFilter {
         @{
-            Category=[string]$controls.Category.SelectedValue;ContentKind=[string]$controls.ContentKind.SelectedValue
-            PackageCondition=[string]$controls.PackageFilter.SelectedValue;Query=$controls.Query.Text
+            Category=[string]$controls.Category.SelectedItem.Key;ContentKind=[string]$controls.ContentKind.SelectedItem.Key
+            PackageCondition=[string]$controls.PackageFilter.SelectedItem.Key;Query=$controls.Query.Text
             IncompleteOnly=[bool]$controls.IncompleteOnly.IsChecked;FolderOnly=[bool]$controls.FolderMode.IsChecked;Directory=$state.directory
             NameOnly=($controls.SearchField.SelectedIndex -eq 1);SearchMode=@('Contains','Exact','Starts','Ends')[$controls.SearchMode.SelectedIndex]
             CaseSensitive=[bool]$controls.CaseSensitive.IsChecked
@@ -227,7 +227,7 @@ function Show-BcComparisonViewer {
         $filter=Get-BcViewerFilter
         $controls.Directory.Text=if($filter.FolderOnly){if($state.directory){$state.directory}else{'Raiz'}}else{'Pesquisa global'}
         $page=Get-BcPresentationPage $Session @filter -Offset $state.offset -Limit $state.limit
-        $state.total=$page.total
+        $state.total=$page.total;$state.appliedFilter=$filter.Clone()
         $controls.Files.ItemsSource=@($page.rows|Select-Object *,@{Name='CategoryLabel';Expression={Get-BcPresentationLabel $_.Category}},@{Name='ContentKindLabel';Expression={Get-BcPresentationLabel $_.ContentKind}},@{Name='PackageConditionLabel';Expression={Get-BcPresentationLabel $_.PackageCondition}})
         $controls.PageInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
         $controls.Next.IsEnabled=($state.offset+$state.limit) -lt $state.total
@@ -292,11 +292,13 @@ function Show-BcComparisonViewer {
         if($diagnosticOnly){return}
         # Explicit destination and warning; never automatic or inside a source.
         try{
-            $selection=Show-BcDirectorySelection -Mode Export -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window -PreviousSelection $(if($state.lastExportDirectory){@{Directory=$state.lastExportDirectory}})
+            $filter=$state.appliedFilter.Clone()
+            $scope=Get-BcExportFilterSummary $filter $state.total
+            $selection=Show-BcDirectorySelection -Mode Export -ExportSummary $scope -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window -PreviousSelection $(if($state.lastExportDirectory){@{Directory=$state.lastExportDirectory}})
             if($null -eq $selection){return}
             $dest=$selection.Directory
             $controls.Export.IsEnabled=$false
-            $worker=Start-BcExportWorker -Session $Session -Directory $dest @ExportLimits
+            $worker=Start-BcExportWorker -Session $Session -Directory $dest -Filter $filter @ExportLimits
             $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...' -Owner $window
             if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | Sessão: '+$Session.id+' | SHA-256: '+$result.sha256;$state.lastExportDirectory=[IO.Path]::GetDirectoryName($result.path);$controls.OpenExport.IsEnabled=$true}
             else{$controls.Status.Text='Exportação não concluída: '+(Get-BcPresentationLabel $result.status)+' | '+$result.diagnostic}
@@ -370,9 +372,10 @@ function Show-BcComparisonViewer {
     })
     $controls.ExportList.Add_Click({
         try{
-            $selection=Show-BcDirectorySelection -Mode Export -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window
+            $filter=$state.appliedFilter.Clone()
+            $scope=(Get-BcExportFilterSummary $filter $state.total)+' TXT: somente arquivos completos Diferente/Somente A/Somente B; demais itens não são incluídos.'
+            $selection=Show-BcDirectorySelection -Mode Export -ExportFormat TXT -ExportSummary $scope -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window
             if($null -eq $selection){return}
-            $filter=if($controls.FilteredList.IsChecked){Get-BcViewerFilter}else{@{}}
             $result=Export-BcChangedFileList -Session $Session -Directory $selection.Directory -Filter $filter
             $controls.Status.Text='TXT exportado: '+$result.path+' | Arquivos: '+$result.records
         }catch{$controls.Status.Text=$_.Exception.Message}
