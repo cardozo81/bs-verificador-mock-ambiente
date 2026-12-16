@@ -166,6 +166,11 @@ try{
     foreach($field in @(@{cell='A1';property='Value'},@{cell='B1';property='Value'},@{cell='C1';property='Formula'},@{cell='A1';property='AppliedStyleReferences'},@{cell='row:1';property='Row/@ht'},@{cell='columns:1-1';property='Column/@width'},@{cell='A1';property='Comment'},@{cell='A1';property='CommentAuthor'},@{cell='xl/threadedComments/threadedComment1.xml';property='ThreadedCommentsXml'})){
         Assert-True (@($book.rows|Where-Object {$_.sheet -ceq 'S' -and $_.cell -ceq $field.cell -and $_.property -ceq $field.property -and $_.condition -ceq 'Different'}).Count -eq 1) ("XLSX evidence missing: "+$field.property)
     }
+    $formulaRow=@($book.rows|Where-Object {$_.sheet -ceq 'S' -and $_.cell -ceq 'C1' -and $_.property -ceq 'Formula'})[0]
+    Assert-True ($formulaRow.formulaA.expression -ceq '1+12' -and $formulaRow.formulaB.expression -ceq '1+13' -and $formulaRow.formulaA.hasCache -and $formulaRow.formulaA.cache -ceq '2' -and $formulaRow.formulaB.cache -ceq '2') 'Formula change retains unchanged cached results on both sides'
+    . (Join-Path $runtime 'presentation.ps1')
+    $formulaPreview=@((Get-BcWorkbookPage -Evidence $book -Query 'C1').rows|Where-Object {$_.property -ceq 'Formula'})[0]
+    Assert-True ($formulaPreview.displayA.Contains('=1+12') -and $formulaPreview.displayB.Contains('=1+13') -and $formulaPreview.displayA.Contains('2') -and $formulaPreview.propertyLabel -ceq 'Fórmula (expressão)') 'Formula preview clearly separates expression and cache'
     Assert-True (@($book.rows|Where-Object {$_.property -ceq 'StyleIndex' -or $_.property -ceq 'AppliedXfXml'}).Count -eq 0) 'Unchanged XF/index must not be marked different'
     $invalid=New-StyledWorkbook 'FFFFFFFF' 'new' '13' 'XFE1'
     $bad=Compare-BcCapturedWorkbook -Path 'styled.xlsx' -A $xa -B $invalid -Limits $limits -CancellationToken $token

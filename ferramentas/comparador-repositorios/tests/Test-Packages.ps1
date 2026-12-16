@@ -42,7 +42,7 @@ try{
     New-FixtureZip (Join-Path $b 'generic.zip') $common 2
     $r=Compare-Fixture 'generic.zip'
     Assert-True ($r.status -ceq 'ObservedInternalBytes' -and $r.packageCondition -ceq 'PackagingOnly' -and $r.entries.Count -eq 3) "Packaging-only: $($r.diagnostic)"
-    Assert-True ($r.definitionA.status -ceq 'NotRecognized') 'Generic ZIP is not an invalid Definition'
+    Assert-True ($r.definitionA.status -ceq 'NotRecognized' -and $r.packageKindA -ceq 'GenericZip' -and $r.diffCoverage -ceq 'NoContentDifference') 'Generic ZIP is not an invalid Definition'
     $limitedCapture=Compare-Fixture 'generic.zip' 1000000 1
     Assert-True ($limitedCapture.status -ceq 'Inconclusive' -and $limitedCapture.packageCondition -ceq 'NotEstablished' -and $limitedCapture.diagnostic -like '*MaxCaptureBytes*') 'Same-size ZIP hash divergence survives capture limit; no false packaging classification'
     $limitedEntries=Compare-Fixture 'generic.zip' 1000000 1000000 @{MaxEntries=1}

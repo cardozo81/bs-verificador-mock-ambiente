@@ -172,6 +172,10 @@ try{
     $multi=[CentralBC.Comparator.ExactText]::Compare("a`nb","x`ny",100,1000)
     $unaligned=@(Get-BcSplitIndex -Rows @($multi.Rows))
     Assert-True ($unaligned.Count -eq $multi.Rows.Length -and @($unaligned|Where-Object {$_.kind -ceq 'Aligned'}).Count -eq 0) 'Never align unproven multiline blocks'
+    $eol=[CentralBC.Comparator.ExactText]::Compare("a`r`nb`r`n","a`nb`n",100,1000)
+    $eolIndex=@(Get-BcSplitIndex -Rows @($eol.Rows))
+    $eolPage=Get-BcSplitPresentationPage -Rows @($eol.Rows) -Index $eolIndex
+    Assert-True ($eolPage.rows.Count -eq 2 -and $eolPage.rows[0].eolOnly -and $eolPage.rows[0].toneA -ceq 'Equal' -and $eolPage.rows[0].endingA -ceq 'CRLF' -and $eolPage.rows[0].endingB -ceq 'LF') 'Only EOL aligned without marking body changed'
     $menu=@(& (Join-Path $PSScriptRoot '../../../menu-ferramentas.ps1') -ListOnly)
     Assert-True ($menu.Count -ge 3 -and @($menu|Where-Object {$_.Id -ceq 'verificador-mock'}).Count -eq 1 -and @($menu|Where-Object {$_.Id -ceq 'comparador-repositorios'}).Count -eq 1) 'Root launcher catalog includes both tools'
     . (Join-Path $runtime 'comparator-config.ps1')

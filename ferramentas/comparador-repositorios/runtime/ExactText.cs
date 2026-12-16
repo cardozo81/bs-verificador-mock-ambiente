@@ -18,6 +18,7 @@ namespace CentralBC.Comparator {
         public TextSpan[] ChangedSpans { get; internal set; }
         public int? AlignedLine { get; internal set; }
         public string InlineStatus { get; internal set; }
+        public bool EolOnly { get; internal set; }
         public string Kind { get; internal set; }
         public int? LineA { get; internal set; }
         public int? LineB { get; internal set; }
@@ -224,7 +225,7 @@ namespace CentralBC.Comparator {
             try {
                 string[] a=Lines(textA,maxLines,token), b=Lines(textB,maxLines,token);
                 DiffResult result=CompareUnits(a,b,maxCells,token);
-                if(result.Status=="Complete") AddInline(result,maxCells,token);
+                if(result.Status=="Complete") { AlignEolBlocks(result,token); AddInline(result,maxCells,token); }
                 token.ThrowIfCancellationRequested();
                 return result;
             } catch(InvalidOperationException ex) { return Partial(ex.Message); }
@@ -335,6 +336,46 @@ namespace CentralBC.Comparator {
             }
             spans.Add(new TextSpan{Start=offset,Length=len});
         }
+        private static int BodyLength(string s) {
+            int n=s.Length;
+            if(n>0&&s[n-1]=='\n') { n--; if(n>0&&s[n-1]=='\r')n--; }
+            else if(n>0&&s[n-1]=='\r')n--;
+            return n;
+        }
+        // Reorder a minimal edit block only if both sequences of line bodies
+        // are ordinally identical. Each side's order and edit cost are preserved.
+        private static void AlignEolBlocks(DiffResult result,CancellationToken token) {
+            DiffRow[] rows=result.Rows;int i=0;
+            while(i<rows.Length) {
+                token.ThrowIfCancellationRequested();
+                if(rows[i].Kind=="Equal"){i++;continue;}
+                int start=i;var a=new List<DiffRow>();var b=new List<DiffRow>();
+                while(i<rows.Length&&rows[i].Kind!="Equal") {
+                    if((i&1023)==0)token.ThrowIfCancellationRequested();
+                    if(rows[i].Kind=="Remove")a.Add(rows[i]);else b.Add(rows[i]);i++;
+                }
+                if(a.Count==0||a.Count!=b.Count)continue;
+                bool matched=true;
+                for(int j=0;j<a.Count;j++){
+                    if((j&1023)==0)token.ThrowIfCancellationRequested();
+                    string x=a[j].Text,y=b[j].Text;int len=BodyLength(x);
+                    if(len!=BodyLength(y)||String.CompareOrdinal(x,0,y,0,len)!=0||Eq(x,y)){matched=false;break;}
+                }
+                if(!matched)continue;
+                for(int j=0;j<a.Count;j++){
+                    if((j&1023)==0)token.ThrowIfCancellationRequested();
+                    DiffRow x=a[j],y=b[j];int n=BodyLength(x.Text);
+                    int p=n,xa=x.Text.Length,yb=y.Text.Length;
+                    while(p<xa&&p<yb&&x.Text[p]==y.Text[p])p++;
+                    while(xa>p&&yb>p&&x.Text[xa-1]==y.Text[yb-1]){xa--;yb--;}
+                    x.ChangedSpans=xa>p?new[]{new TextSpan{Start=p,Length=xa-p}}:new TextSpan[0];
+                    y.ChangedSpans=yb>p?new[]{new TextSpan{Start=p,Length=yb-p}}:new TextSpan[0];
+                    x.AlignedLine=y.LineB;y.AlignedLine=x.LineA;x.EolOnly=y.EolOnly=true;
+                    x.InlineStatus=y.InlineStatus="Complete";
+                    rows[start+2*j]=x;rows[start+2*j+1]=y;
+                }
+            }
+        }
         // Only a single removed/added line within an edit block is aligned.
         // Multi-line blocks are intentionally not guessed: entire rows remain
         // changed, with explicit unaligned status. No semantic line matching.
@@ -345,7 +386,7 @@ namespace CentralBC.Comparator {
             int i=0;
             while(i<rows.Length) {
                 if((i&255)==0)token.ThrowIfCancellationRequested();
-                if(rows[i].Kind=="Equal") { i++; continue; }
+                if(rows[i].Kind=="Equal"||rows[i].EolOnly) { i++; continue; }
                 int start=i, removals=0, additions=0;
                 DiffRow a=null,b=null;
                 while(i<rows.Length && rows[i].Kind!="Equal") {

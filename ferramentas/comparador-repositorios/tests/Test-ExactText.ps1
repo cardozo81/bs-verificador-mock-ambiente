@@ -137,3 +137,10 @@ foreach($case in 0..29){
     $y=$x.Replace([string][char]13,[string][char]10)+$emoji
     Assert-Diff $x $y (Get-EditCost $x $y)
 }
+
+# EOL-only blocks retain the minimum literal edit cost and both original strings.
+$ea="a`r`nb`r`n`r`nc";$eb="a`nb`n`nc`n"
+Assert-Diff $ea $eb 8
+$eol=[CentralBC.Comparator.ExactText]::Compare($ea,$eb,100,1000)
+Assert-True ($eol.Rows.Count -eq 8 -and @($eol.Rows|Where-Object {$_.EolOnly}).Count -eq 8 -and $eol.InlineStatus -ceq 'Complete') 'Only EOL: CRLF/LF and missing final newline'
+for($i=0;$i -lt $eol.Rows.Count;$i+=2){Assert-True ($eol.Rows[$i].Kind -ceq 'Remove' -and $eol.Rows[$i+1].Kind -ceq 'Add' -and $eol.Rows[$i].AlignedLine -eq $eol.Rows[$i+1].LineB) 'EOL adjacent reciprocal pair'}

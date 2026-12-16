@@ -6,10 +6,19 @@ function Get-BcPresentationLabel {
         '' {''}
         'Equal' {'Igual'}
         'ExceptEqual' {'Exceto iguais'}
+        'EolOnly' {'Somente EOL'}
         'Different' {'Diferente'}
         'PackagingOnly' {'Somente empacotamento'}
         'InternalContentDifferent' {'Conteúdo interno diferente'}
         'NotEstablished' {'Não estabelecido'}
+        'GenericZip' {'ZIP genérico (sem Definition reconhecida)'}
+        'DefinitionZip' {'ZIP de Definition'}
+        'DefinitionCandidate' {'Possível Definition não interpretada'}
+        'BinaryOnly' {'Somente evidência binária interna'}
+        'PresenceOnly' {'Somente presença/ausência interna'}
+        'TextOrStructured' {'Diff textual/estrutural disponível'}
+        'MixedCoverage' {'Diff disponível e membros apenas binários/exclusivos'}
+        'NoContentDifference' {'Sem diferença interna comprovada'}
         'OnlyA' {'Somente A'}
         'OnlyB' {'Somente B'}
         'Directory' {'Diretório'}
@@ -116,7 +125,7 @@ function Get-BcDiffPresentationPage {
         $spans=@($row.ChangedSpans|Where-Object {$null -ne $_})
         $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $length -Spans $spans -Kind $row.Kind)
         [pscustomobject]@{index=$i;kind=$row.Kind;lineA=$row.LineA;lineB=$row.LineB;
-            text=$body;ending=$ending;original=$value;
+            text=$body;ending=$ending;original=$value;eolOnly=($row.EolOnly -eq $true);
             textA=$(if($row.Kind -cne 'Add'){$body});textB=$(if($row.Kind -cne 'Remove'){$body});
             endingA=$(if($row.Kind -cne 'Add'){$ending});endingB=$(if($row.Kind -cne 'Remove'){$ending});
             spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cne 'Add'){$segments});segmentsB=@(if($row.Kind -cne 'Remove'){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
@@ -178,6 +187,8 @@ function Get-BcNoTextDiffMessage {
     param($Detail)
     if($null -eq $Detail){return 'Selecione um arquivo para consultar a evidência.'}
     if($Detail.package){
+        if($Detail.package.diffCoverage -ceq 'BinaryOnly'){return 'Conteúdo interno diferente, comprovado por tamanho/SHA-256. Os membros divergentes não possuem diff textual/estrutural suportado. Consulte ZIP; não é igualdade nem falha de integridade.'}
+        if($Detail.package.diffCoverage -ceq 'PresenceOnly'){return 'Diferenças de presença nas entradas internas. Consulte ZIP para os membros exclusivos; não há par textual a comparar.'}
         if($Detail.package.memberCoverage -cne 'VerifiedAllMembers' -and $Detail.package.status -cne 'ObservedInternalBytes'){
             return ('Análise interna incompleta. Ausência de diff não prova igualdade. Consulte Resumo e ZIP. Diagnóstico: '+$Detail.package.diagnostic)
         }
@@ -289,6 +300,7 @@ function Get-BcEvidenceOverview {
         $package=$Detail.package
         $lines.Add('ZIP: '+(Get-BcPresentationLabel $package.packageCondition)+' | '+$package.status)
         $lines.Add('Cobertura dos membros: '+$package.memberCoverage)
+        if($package.packageKindA){$lines.Add('Estrutura ZIP A/B: '+(Get-BcPresentationLabel $package.packageKindA)+' / '+(Get-BcPresentationLabel $package.packageKindB));$lines.Add('Cobertura do diff interno: '+(Get-BcPresentationLabel $package.diffCoverage))}
         if($package.packageCondition -ceq 'PackagingOnly' -and $package.status -ceq 'ObservedInternalBytes'){
             $lines.Add((Get-BcNoTextDiffMessage $Detail))
         }
@@ -331,6 +343,7 @@ function Format-BcEntryEvidence {
     $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
     $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
     $lines.Add('Texto: '+(Get-BcPresentationLabel $Entry.textStatus))
+    if($Entry.condition -ceq 'Different' -and -not $Entry.diff -and -not $Entry.xmlStructure -and -not $Entry.workbook -and $Entry.textStatus -clike 'NotApplicable*'){$lines.Add('Diferença binária interna comprovada; sem leitor de diff detalhado para este formato.')}
     foreach($side in @('A','B')){
         $history=$Entry.('history'+$side)
         if($null -eq $history){continue}
@@ -460,7 +473,7 @@ function Get-BcSplitPresentationPage {
             [pscustomobject]@{kind='Aligned';index=$item.start;lineA=$a.lineA;lineB=$b.lineB;
                 textA=$a.textA;textB=$b.textB;endingA=$a.endingA;endingB=$b.endingB;
                 segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
-                toneA='Remove';toneB='Add'}
+                eolOnly=($a.eolOnly -and $b.eolOnly);toneA=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Remove'});toneB=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Add'})}
         }else{
             $row=if($reuse -and $item.kind -ceq 'Row'){
                 $source=$ProjectedRows[$item.start-$ProjectedStart]
@@ -577,6 +590,35 @@ function Get-BcWorkbookSections($Detail){
     if($Detail.workbook){[pscustomobject]@{label='Arquivo';evidence=$Detail.workbook}}
     foreach($entry in @($Detail.package.entries|Where-Object {$null -ne $_ -and $null -ne $_.workbook})){[pscustomobject]@{label=$entry.path;evidence=$entry.workbook}}
 }
+function Get-BcWorkbookPropertyLabel([string]$Property){
+    switch -CaseSensitive ($Property){
+        'Formula' {'Fórmula (expressão)'}
+        'FormulaTokensHex' {'Fórmula (tokens BIFF)'}
+        'Value' {'Valor / cache'}
+        'FormulaCacheKind' {'Tipo de cache'}
+        'FormulaCacheRecordHex' {'Registro bruto do cache'}
+        'SharedFormulaRecordHex' {'Grupo compartilhado (BIFF)'}
+        'ArrayFormulaRecordHex' {'Grupo matricial (BIFF)'}
+        'Part SHA-256' {'SHA-256 da parte'}
+        'Type' {'Tipo de célula'}
+        'StyleIndex' {'Índice de estilo'}
+        'AppliedXfXml' {'Estilo XF literal'}
+        'AppliedStyleReferences' {'Referências de estilo'}
+        default{if($Property.StartsWith('Formula/@')){'Fórmula: '+$Property.Substring(9)}else{$Property}}
+    }
+}
+function Format-BcWorkbookSide($Row,[string]$Side){
+    $raw=$Row.$Side;$ctx=$Row.('formula'+$Side)
+    if($null -eq $ctx){if($null -eq $raw){return '[ausente]'};return [string]$raw}
+    $expr=if($ctx.kind -ceq 'BIFF8Tokens'){'Tokens BIFF (hex; expressão não reconstruída): '+$ctx.expression}
+        elseif([string]::IsNullOrEmpty($ctx.expression)){'[sem expressão própria; ver atributos do grupo]'}
+        else{'='+$ctx.expression}
+    $cache=if(-not $ctx.hasCache){'[não armazenado]'}elseif([string]::IsNullOrEmpty($ctx.cache)){'[vazio]'}else{[string]$ctx.cache}
+    $lines=@(('Fórmula: '+$expr),('Valor em cache (sem recálculo): '+$cache))
+    if($ctx.cacheKind){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
+    if($Row.property -cnotin @('Formula','FormulaTokensHex','Value')){$lines+=('Campo comparado: '+$(if($null -eq $raw){'[ausente]'}else{[string]$raw}))}
+    return ($lines -join [Environment]::NewLine)
+}
 function Get-BcWorkbookPage {
     param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[ValidateSet('','Different','OnlyA','OnlyB')][string]$Condition='')
     $rows=New-Object 'System.Collections.Generic.List[object]';$total=0
@@ -585,13 +627,13 @@ function Get-BcWorkbookPage {
         if($Condition -and $row.condition -cne $Condition){continue}
         if($Query){
             $match=$false
-            foreach($field in @($row.cell,$row.property,$row.A,$row.B)){
+            foreach($field in @($row.cell,$row.property,$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache)){
                 if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
             }
             if(-not $match){continue}
         }
         if($total -ge $Offset -and $rows.Count -lt $Limit){
-            $rows.Add([pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B})
+            $rows.Add([pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=(Get-BcWorkbookPropertyLabel $row.property);condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=(Format-BcWorkbookSide $row A);displayB=(Format-BcWorkbookSide $row B)})
         }
         $total++
     }

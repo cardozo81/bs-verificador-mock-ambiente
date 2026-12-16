@@ -287,6 +287,20 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
         [pscustomobject]@{fields=$map;parts=$parts}
     }finally{$package.archive.Dispose()}
 }
+function Get-BcWorkbookFormulaContext($Map,$Field){
+    if($null -eq $Field -or -not $Field.sheet -or -not $Field.cell){return}
+    if($Field.property -cnotin @('Formula','FormulaTokensHex','Value','Type') -and -not $Field.property.StartsWith('Formula/@') -and -not $Field.property.StartsWith('FormulaCache')){return}
+    $prefix=$Field.sheet+[char]0+$Field.cell+[char]0
+    $f=$null;$kind='OOXMLExpression'
+    if(-not $Map.TryGetValue(($prefix+'Formula'),[ref]$f)){
+        if(-not $Map.TryGetValue(($prefix+'FormulaTokensHex'),[ref]$f)){return}
+        $kind='BIFF8Tokens'
+    }
+    $cache=$null;$hasCache=$Map.TryGetValue(($prefix+'Value'),[ref]$cache)
+    $cacheKind=$null;$type=$null
+    if(-not $Map.TryGetValue(($prefix+'FormulaCacheKind'),[ref]$cacheKind)){[void]$Map.TryGetValue(($prefix+'Type'),[ref]$type)}
+    [pscustomobject]@{kind=$kind;expression=$f.value;hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value})}
+}
 function Compare-BcCapturedWorkbook {
     param([string]$Path,[byte[]]$A,[byte[]]$B,$Limits,[Threading.CancellationToken]$CancellationToken)
     $ErrorActionPreference='Stop'
@@ -317,7 +331,7 @@ function Compare-BcCapturedWorkbook {
             if($hasA -and $hasB -and [string]::Equals($aField.value,$bField.value,[StringComparison]::Ordinal)){continue}
             if($rows.Count -ge $Limits.MaxPackageRows){throw 'MaxPackageRows: workbook difference budget exceeded.'}
             $field=if($hasA){$aField}else{$bField}
-            $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$field.property;condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$(if($hasA){$aField.value});B=$(if($hasB){$bField.value})})
+            $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$field.property;condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$(if($hasA){$aField.value});B=$(if($hasB){$bField.value});formulaA=(Get-BcWorkbookFormulaContext $left.fields $field);formulaB=(Get-BcWorkbookFormulaContext $right.fields $field)})
         }
         $keys.Clear();$keys.UnionWith($left.parts.Keys);$keys.UnionWith($right.parts.Keys)
         foreach($key in $keys){

@@ -79,6 +79,7 @@ function New-BcBundleDiffHtml($Page,$SplitPage){
         }
         $lc=if($row.toneA -ceq 'Remove'){'remove'}else{''};$rc=if($row.toneB -ceq 'Add'){'add'}else{''}
         $attr=if($row.kind -ceq 'Aligned'){' data-alignment="official"'}else{''}
+        if($row.eolOnly){$left=$left.Replace('</pre>',' <small>(Somente EOL)</small></pre>');$right=$right.Replace('</pre>',' <small>(Somente EOL)</small></pre>')}
         [void]$split.Append('<tr'+$attr+'><td>'+$a+'</td><td class="'+$lc+'">'+$left+'</td><td>'+$b+'</td><td class="'+$rc+'">'+$right+'</td></tr>')
     }
     '<details open><summary>Lado a lado (split)</summary>'+$split.ToString()+'</tbody></table></details><details><summary>Unificado (unified)</summary>'+$unified.ToString()+'</tbody></table></details>'
@@ -178,7 +179,7 @@ function Export-BcComparisonBundleToStream {
                     foreach($wr in $bookPage.rows){
                         $CancellationToken.ThrowIfCancellationRequested()
                         [void]$body.Append('<tr>')
-                        foreach($field in @($wr.sheet,$wr.cell,$wr.property,$wr.A,$wr.B,$wr.conditionLabel)){[void]$body.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
+                        foreach($field in @($wr.sheet,$wr.cell,$wr.propertyLabel,$wr.displayA,$wr.displayB,$wr.conditionLabel)){[void]$body.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
                         [void]$body.Append('</tr>')
                     }
                     [void]$body.Append('</tbody></table><p>Prévia de até 500 diferenças; evidência integral no JSON do arquivo.</p>')

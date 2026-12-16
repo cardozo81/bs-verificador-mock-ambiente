@@ -90,7 +90,7 @@ function Compare-BcCapturedPackage {
     if($null -eq $StageTimings){$StageTimings=@{}}
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
-    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@()}
+    $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@()}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         if($Captured.Evidence.BinaryStatus -ne 'Different' -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
@@ -274,6 +274,22 @@ function Compare-BcCapturedPackage {
             $result.nodeInventoryPolicy='IndependentObservedSides'
         }
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
+        foreach($side in @('A','B')){
+            $definition=$result['definition'+$side]
+            $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} default{'DefinitionCandidate'}}
+        }
+        if($analysisIncomplete){$result.diffCoverage='Partial'}
+        elseif(-not $different){$result.diffCoverage='NoContentDifference'}
+        else{
+            $detailed=0;$binary=0;$exclusive=0
+            foreach($entry in $result.entries){
+                if($entry.condition -cin @('OnlyA','OnlyB')){$exclusive++;continue}
+                if($entry.condition -cne 'Different'){continue}
+                if(@($entry.diff.rows|Where-Object {$null -ne $_}).Count -gt 0 -or @($entry.xmlStructure.differences|Where-Object {$null -ne $_}).Count -gt 0 -or @($entry.workbook.rows|Where-Object {$null -ne $_}).Count -gt 0 -or ($result.xmlStructure -and $entry.role -ceq 'MainXmlCandidate')){$detailed++}
+                else{$binary++}
+            }
+            $result.diffCoverage=if($detailed -gt 0){if($binary -gt 0 -or $exclusive -gt 0){'MixedCoverage'}else{'TextOrStructured'}}elseif($binary -gt 0){'BinaryOnly'}else{'PresenceOnly'}
+        }
         if($analysisIncomplete){
             $reasons=New-Object 'System.Collections.Generic.List[string]'
             foreach($entry in $result.entries){
@@ -299,7 +315,7 @@ function Compare-BcCapturedPackage {
         }
     }catch{
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
-        $result.memberCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null
+        $result.memberCoverage='NotEstablished';$result.packageKindA='NotEstablished';$result.packageKindB='NotEstablished';$result.diffCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null
     }finally{
         if($null -ne $left){$left.archive.Dispose()}
         if($null -ne $right){$right.archive.Dispose()}
