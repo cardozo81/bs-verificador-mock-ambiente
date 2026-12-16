@@ -222,7 +222,7 @@ try {
         $compositionConfig=@{attributeName=$config.attributeName; mockIdentifier=$config.mockIdentifier}
         $result=Invoke-MockAuditComposition -Scope $Scope -EnvironmentName $selectedEnvironment.Name -Roots $roots -UsageDirectories @($uniqueDirectories) -Config $compositionConfig -DirectoryErrors $engineErrors -InitialWarnings $configurationWarnings.ToArray() -Discovery $Discovery -StartedAt $runStartedAt -HistoryMaxMiB $HistoryMaxMiB
     }
-    # Uma única camada consultiva para os dois HTMLs; falha não invalida a auditoria.
+    # Uma única camada consultiva para o resultado; falha não invalida a auditoria.
     try {
         . (Join-Path $scriptDirectory 'remediacao.ps1')
         $suggestionIdentifier = if ($Scope -eq 'Utilizacao') { [string]$usageIdentifier } else { [string]$config.mockIdentifier }
@@ -233,12 +233,18 @@ try {
     }
     $manualHref = '../../../../../manuais/utilizacao-mocks/index.html'
     if ($Legacy) { $manualHref = '../../../manuais/utilizacao-mocks/index.html' }
-    $html = New-HtmlReport -Payload $result -ManualHref $manualHref
+    # Desativação temporária durante homologação. Preservar código e template
+    # do layout anterior até autorização explícita de higienização definitiva.
+    # Para reativar a geração paralela, alterar somente esta chave interna.
+    $generatePreviousReport = $false
     $htmlRedesign = New-HtmlReport -Payload $result -ManualHref $manualHref -Redesign
 
     $timestamp = Get-Date -Format 'yyyyMMdd-HHmmss'
-    $reportStem = 'relatorio-mock-{0}-{1}' -f $safeEnvironmentName, $timestamp
-    $reportPath = Save-HtmlReport -Directory $reportDirectory -Stem $reportStem -Html $html
+    if ($generatePreviousReport) {
+        $html = New-HtmlReport -Payload $result -ManualHref $manualHref
+        $reportStem = 'relatorio-mock-{0}-{1}' -f $safeEnvironmentName, $timestamp
+        $reportPath = Save-HtmlReport -Directory $reportDirectory -Stem $reportStem -Html $html
+    }
     $redesignStem = 'auditoria-mocks-redesign-{0}-{1}' -f $safeEnvironmentName, $timestamp
     $redesignPath = Save-HtmlReport -Directory $reportDirectory -Stem $redesignStem -Html $htmlRedesign
 
@@ -255,7 +261,7 @@ try {
         Write-Host ('Escopo: {0}; situacao: {1}' -f $Scope,$result.executionStatus)
         foreach ($failure in $result.failures) { Write-Warning ('{0}: {1}' -f $failure.engine,$failure.message) }
     }
-    Write-Host ('Relatório de auditoria salvo em: {0}' -f $reportPath)
+    if ($generatePreviousReport) { Write-Host ('Relatório de auditoria salvo em: {0}' -f $reportPath) }
     Write-Host ('Relatório redesenhado (homologação) salvo em: {0}' -f $redesignPath)
     if (-not $NoOpen) {
         Start-Process -FilePath $redesignPath

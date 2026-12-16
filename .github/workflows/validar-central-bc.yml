@@ -134,23 +134,23 @@ jobs:
           $env:BC_TEST_REPORT = Join-Path $env:RUNNER_TEMP 'bc-synthetic-report.html'
           $env:BC_TEST_ENDPOINT_REPORT = Join-Path $env:RUNNER_TEMP 'bc-endpoint-report.html'
           node .\ferramentas\verificador-mock\tests\Test-Portal.cjs
-      - name: Verificar os quatro HTMLs obrigatorios
+      - name: Verificar fixtures de regressão e redesign
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($name in @('bc-synthetic-report.html','bc-synthetic-report.html.sem-dados.html','bc-endpoint-report.html','bc-endpoint-report.html.endpoints.html')) {
+          foreach ($name in @('bc-synthetic-report.html','bc-synthetic-report.html.sem-dados.html','bc-endpoint-report.html','bc-endpoint-report.html.endpoints.html','bc-synthetic-report.html.redesign.html','bc-synthetic-report.html.sem-dados.redesign.html','bc-endpoint-report.html.redesign.html','bc-endpoint-report.html.endpoints.redesign.html')) {
             $file = Get-Item -LiteralPath (Join-Path $env:RUNNER_TEMP $name)
             if ($file.PSIsContainer -or $file.Length -eq 0) { throw "Invalid synthetic report: $name" }
             Write-Host "PASS synthetic report: $name ($($file.Length) bytes)"
           }
-      - name: Publicar somente relatorios sinteticos validados
+      - name: Publicar somente relatorios redesenhados sinteticos validados
         uses: actions/upload-artifact@v4
         with:
           name: bc-relatorios-sinteticos
           path: |
-            ${{ runner.temp }}/bc-synthetic-report.html
-            ${{ runner.temp }}/bc-synthetic-report.html.sem-dados.html
-            ${{ runner.temp }}/bc-endpoint-report.html
-            ${{ runner.temp }}/bc-endpoint-report.html.endpoints.html
+            ${{ runner.temp }}/bc-synthetic-report.html.redesign.html
+            ${{ runner.temp }}/bc-synthetic-report.html.sem-dados.redesign.html
+            ${{ runner.temp }}/bc-endpoint-report.html.redesign.html
+            ${{ runner.temp }}/bc-endpoint-report.html.endpoints.redesign.html
           if-no-files-found: error
           retention-days: 14

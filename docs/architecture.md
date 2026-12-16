@@ -60,6 +60,13 @@ A associação estrutural de comentários é genérica: o elemento XML de origem
 
 ### Homologação do redesign de auditoria de mocks
 
-Durante a homologação do redesign, cada execução de auditoria produz dois HTMLs autossuficientes na mesma pasta de relatórios: `relatorio-mock-<AMBIENTE>-<DATA>.html` (layout atual) e `auditoria-mocks-redesign-<AMBIENTE>-<DATA>.html` (novo layout). Ambos derivam do mesmo resultado, sem nova execução dos motores. Somente o redesign abre automaticamente; `-NoOpen` impede a abertura dos dois. Os arquivos são gravados sem sobrescrever relatórios existentes. O layout anterior permanece disponível até homologação explícita.
+Durante a homologação, cada execução de auditoria gera exclusivamente o HTML autossuficiente `auditoria-mocks-redesign-<AMBIENTE>-<DATA>.html` na pasta de relatórios. O redesign abre automaticamente, salvo com `-NoOpen`. A geração do layout anterior (`relatorio-mock-<AMBIENTE>-<DATA>.html`) está temporariamente desativada por chave interna em `runtime/verificar-mock.ps1`, sem remover seu código ou template. Relatórios históricos são preservados; não há sobrescrita. A desativação evita a segunda renderização, serialização e gravação de HTML, sem alterar a execução dos motores. O ganho de tempo deve ser medido em homologação.
 
 O template `apresentacao/relatorio.redesign.template.html` é derivado do layout aprovado e não contém dados reais. `New-HtmlReport -Redesign` seleciona o template alternativo, preservando o contrato e o renderizador original. A interface mantém os grupos e termos da proposta, os indicadores clicáveis, filtros principais e complementares, tabelas expansíveis e painel modal lateral de inspeção. Nenhum motor é alterado.
+
+
+#### Pendência de higienização após homologação
+
+- Manter `$generatePreviousReport = $false` no entry point até decisão explícita. Reativação temporária: alterar apenas essa chave para `$true`.
+- Após aprovação formal do redesign, avaliar a remoção do ramo desativado, do template anterior, da seleção de template e dos testes/fixtures exclusivos do layout antigo; revisar documentação, referências, empacotamento e atualização local. Não remover componentes compartilhados pelos motores ou pelo redesign.
+- Validar antes/depois com execução nos escopos Utilizacao, Endpoints e Ambos, preservação do contrato e arquivos históricos, geração única e tempo de entrega do HTML. Não assumir ganho percentual sem medição. Enquanto não autorizada a limpeza, o layout anterior permanece coberto por fixtures sintéticas exclusivas de CI, não geradas pelo entry point.

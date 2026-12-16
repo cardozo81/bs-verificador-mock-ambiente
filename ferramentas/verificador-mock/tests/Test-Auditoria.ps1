@@ -483,9 +483,269 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -NoOpen
     Assert-Equal $LASTEXITCODE 2 'Código de saída novo'
     $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
-    Assert-Equal $newReports.Count 2 'Dois relatórios'
-    $newReports=@($newReports | Where-Object Name -like 'relatorio-mock-*')
-    Assert-True ($newReports[0].Name -match '^relatorio-mock-TESTE-\d{8}-\d{6}(?:-\d+)?\.html$') 'Nome primario sem sufixo de versao'
+    Assert-Equal $newReports.Count 1 'Somente o redesign'
+    Assert-True ($newReports[0].Name -match '^auditoria-mocks-redesign-TESTE-\d{8}-\d{6}(?:-\d+)?\.html
+    $new=Read-Payload $newReports[0].FullName
+    Assert-True (-not $new.PSObject.Properties['suggestionError']) 'Camada consultiva executada'
+    Assert-Equal $new.contractVersion 1 'Contrato'
+    Assert-Equal $new.executionStatus 'Parcial' 'Cobertura parcial'
+    Assert-True (@($new.warnings | Where-Object { $_ -like '*politica ZIP*' }).Count -gt 0) 'Extensões ignoradas'
+    Assert-True (-not ([IO.File]::ReadAllText($newReports[0].FullName).Contains($attack))) 'Sem injeção literal no HTML'
+    Assert-Equal (@($new.folders[0].definitions | Where-Object {$_.name -eq 'Injecao'})[0].value) $attack 'Payload preservado'
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
+    $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
+    Assert-Equal $oldReports.Count 1 'Somente o redesign no modo legado'
+    Assert-True ($oldReports[0].Name -match '^auditoria-mocks-redesign-TESTE-\d{8}-\d{6}(?:-\d+)?\.html
+    $legacyResult=Read-Payload $oldReports[0].FullName
+    Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
+    Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
+    $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
+    Assert-Equal $all.Count 2 'Relatórios históricos preservados, um por execução'
+    Assert-True (@($all | Where-Object Name -notlike 'auditoria-mocks-redesign-*').Count -eq 0) 'Nenhum layout anterior gerado'
+    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
+    Assert-Equal $recursive.Count 1 'Relatório recursivo'
+    Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
+    # A gravação com nome já ocupado nunca substitui relatório anterior.
+    . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+    $collisionDir=Join-Path $temp 'colisoes'
+    New-Item -ItemType Directory -Path $collisionDir | Out-Null
+    $first=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'primeiro'
+    $second=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'segundo'
+    $third=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'terceiro'
+    Assert-Equal (Split-Path -Leaf $first) 'relatorio-teste.html' 'Nome inicial'
+    Assert-Equal (Split-Path -Leaf $second) 'relatorio-teste-1.html' 'Primeira colisao'
+    Assert-Equal (Split-Path -Leaf $third) 'relatorio-teste-2.html' 'Segunda colisao'
+    Assert-Equal ([IO.File]::ReadAllText($first)) 'primeiro' 'Historico intacto'
+    Assert-Equal ([IO.File]::ReadAllText($second)) 'segundo' 'Segundo relatorio intacto'
+    Assert-Equal ([IO.File]::ReadAllText($third)) 'terceiro' 'Terceiro relatorio intacto'
+    if ($env:BC_TEST_REPORT) {
+        # Publicar o HTML efetivamente gerado; manter o layout anterior somente
+        # como fixture de regressão do navegador, fora da execução do programa.
+        [IO.File]::Copy($newReports[0].FullName,($env:BC_TEST_REPORT+'.redesign.html'),$false)
+        $encoded=[regex]::Match([IO.File]::ReadAllText($newReports[0].FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>').Groups[1].Value
+        Assert-True (-not [string]::IsNullOrEmpty($encoded)) 'Payload para regressão do layout anterior'
+        $previousTemplate=[IO.File]::ReadAllText((Join-Path $repo "$rt\apresentacao\relatorio.template.html"),[Text.Encoding]::UTF8)
+        [IO.File]::WriteAllText($env:BC_TEST_REPORT,$previousTemplate.Replace('__REPORT_DATA_BASE64__',$encoded),[Text.Encoding]::UTF8)
+        . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+        $emptyReport=New-HtmlReport -Payload $isolated
+        [IO.File]::WriteAllText(($env:BC_TEST_REPORT+'.sem-dados.html'),$emptyReport,[Text.Encoding]::UTF8)
+        $emptyRedesign=New-HtmlReport -Payload $isolated -Redesign
+        [IO.File]::WriteAllText(($env:BC_TEST_REPORT+'.sem-dados.redesign.html'),$emptyRedesign,[Text.Encoding]::UTF8)
+    }
+    # Configuracao persistente e precedencia real no entry point, sem alterar fixtures anteriores.
+    $historyRoot=$largeHistoryDir.Replace("'","''")
+    $historyInventory=Join-Path $sandbox 'configuracoes\ambientes.psd1'
+    [IO.File]::WriteAllText($historyInventory,"@{environments=@{HISTORY=@{definitions=@('$historyRoot')}}}",[Text.Encoding]::UTF8)
+    $historyConfig=Join-Path $sandbox "$rt\config.psd1"
+    $historyReports=Join-Path $sandbox "$rt\relatorios\HISTORY"
+    foreach($case in @(
+        @{settings="@{attributeName='Mock';mockIdentifier='mock'}"; scope='Utilizacao'; cli=@(); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@(); user=''; limited=$true; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Ambos'; cli=@(); user=''; limited=$true; exit=2},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB='invalid'}"; scope='Ambos'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=2}
+    )){
+        [IO.File]::WriteAllText($historyConfig,$case.settings,[Text.Encoding]::UTF8)
+        $before=@()
+        if(Test-Path -LiteralPath $historyReports){$before=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | ForEach-Object {$_.FullName})}
+        $extra=$case.cli
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope $case.scope -NoOpen @extra
+        Assert-Equal $LASTEXITCODE $case.exit 'History configuration entry exit'
+        $added=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | Where-Object {$_.FullName -notin $before})
+        Assert-Equal $added.Count 1 'One new history report'
+        Assert-True ($added[0].Name -like 'auditoria-mocks-redesign-*') 'History uses redesign only'
+        $payload=Read-Payload $added[0].FullName
+        $usage=if($case.scope -eq 'Ambos'){$payload.usage}else{$payload}
+        $historyDef=$usage.folders[0].definitions[0]
+        Assert-Equal ([string]$historyDef.historyUser) $case.user 'Effective history limit and precedence'
+        Assert-Equal ($historyDef.historyStatus -like '*32 MiB*HistoryMaxMiB*') $case.limited 'Effective history warning'
+        Assert-Equal ([IO.File]::ReadAllText($historyConfig)) $case.settings 'Persistent settings preserved'
+    }
+    foreach($invalid in @('0','513','1.5',"'64'",'$true','$null')){
+        [IO.File]::WriteAllText($historyConfig,"@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=$invalid}",[Text.Encoding]::UTF8)
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Utilizacao -ValidatePathsOnly
+        Assert-Equal $LASTEXITCODE 1 "Reject invalid configured history limit: $invalid"
+    }
+    & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Endpoints -ValidatePathsOnly
+    Assert-Equal $LASTEXITCODE 0 'Endpoints ignores history configuration'
+    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 5 'Validation does not generate reports'
+    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura; configuração do histórico.'
+} finally {
+    Remove-Item -LiteralPath $temp -Recurse -Force
+}
+
+# O último processo filho termina com código 2 por design (fixtures inválidas).
+# As asserções passaram; não propagar o código esperado ao runner de CI.
+exit 0
+) 'Nome do redesign'
+    $new=Read-Payload $newReports[0].FullName
+    Assert-True (-not $new.PSObject.Properties['suggestionError']) 'Camada consultiva executada'
+    Assert-Equal $new.contractVersion 1 'Contrato'
+    Assert-Equal $new.executionStatus 'Parcial' 'Cobertura parcial'
+    Assert-True (@($new.warnings | Where-Object { $_ -like '*politica ZIP*' }).Count -gt 0) 'Extensões ignoradas'
+    Assert-True (-not ([IO.File]::ReadAllText($newReports[0].FullName).Contains($attack))) 'Sem injeção literal no HTML'
+    Assert-Equal (@($new.folders[0].definitions | Where-Object {$_.name -eq 'Injecao'})[0].value) $attack 'Payload preservado'
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Legacy -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
+    $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
+    Assert-Equal $oldReports.Count 2 'Dois relatórios legado'
+    $oldReports=@($oldReports | Where-Object Name -like 'relatorio-mock-*')
+    Assert-True ($oldReports[0].Name -notmatch '-v[12](?:-\d+)?\.html$') 'Modo legado gera relatorio primario'
+    $legacyResult=Read-Payload $oldReports[0].FullName
+    Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
+    Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
+    $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
+    Assert-Equal $all.Count 4 'Relatórios históricos preservados'
+    $all=@($all | Where-Object Name -like 'relatorio-mock-*')
+    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
+    Assert-Equal $recursive.Count 1 'Relatório recursivo'
+    Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
+    # A gravação com nome já ocupado nunca substitui relatório anterior.
+    . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+    $collisionDir=Join-Path $temp 'colisoes'
+    New-Item -ItemType Directory -Path $collisionDir | Out-Null
+    $first=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'primeiro'
+    $second=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'segundo'
+    $third=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'terceiro'
+    Assert-Equal (Split-Path -Leaf $first) 'relatorio-teste.html' 'Nome inicial'
+    Assert-Equal (Split-Path -Leaf $second) 'relatorio-teste-1.html' 'Primeira colisao'
+    Assert-Equal (Split-Path -Leaf $third) 'relatorio-teste-2.html' 'Segunda colisao'
+    Assert-Equal ([IO.File]::ReadAllText($first)) 'primeiro' 'Historico intacto'
+    Assert-Equal ([IO.File]::ReadAllText($second)) 'segundo' 'Segundo relatorio intacto'
+    Assert-Equal ([IO.File]::ReadAllText($third)) 'terceiro' 'Terceiro relatorio intacto'
+    if ($env:BC_TEST_REPORT) {
+        [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
+        . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+        $emptyReport=New-HtmlReport -Payload $isolated
+        [IO.File]::WriteAllText(($env:BC_TEST_REPORT+'.sem-dados.html'),$emptyReport,[Text.Encoding]::UTF8)
+    }
+    # Configuracao persistente e precedencia real no entry point, sem alterar fixtures anteriores.
+    $historyRoot=$largeHistoryDir.Replace("'","''")
+    $historyInventory=Join-Path $sandbox 'configuracoes\ambientes.psd1'
+    [IO.File]::WriteAllText($historyInventory,"@{environments=@{HISTORY=@{definitions=@('$historyRoot')}}}",[Text.Encoding]::UTF8)
+    $historyConfig=Join-Path $sandbox "$rt\config.psd1"
+    $historyReports=Join-Path $sandbox "$rt\relatorios\HISTORY"
+    foreach($case in @(
+        @{settings="@{attributeName='Mock';mockIdentifier='mock'}"; scope='Utilizacao'; cli=@(); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@(); user=''; limited=$true; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Ambos'; cli=@(); user=''; limited=$true; exit=2},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB='invalid'}"; scope='Ambos'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=2}
+    )){
+        [IO.File]::WriteAllText($historyConfig,$case.settings,[Text.Encoding]::UTF8)
+        $before=@()
+        if(Test-Path -LiteralPath $historyReports){$before=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | ForEach-Object {$_.FullName})}
+        $extra=$case.cli
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope $case.scope -NoOpen @extra
+        Assert-Equal $LASTEXITCODE $case.exit 'History configuration entry exit'
+        $added=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | Where-Object {$_.FullName -notin $before})
+        Assert-Equal $added.Count 2 'Two new history reports'
+        $added=@($added | Where-Object Name -like 'relatorio-mock-*')
+        $payload=Read-Payload $added[0].FullName
+        $usage=if($case.scope -eq 'Ambos'){$payload.usage}else{$payload}
+        $historyDef=$usage.folders[0].definitions[0]
+        Assert-Equal ([string]$historyDef.historyUser) $case.user 'Effective history limit and precedence'
+        Assert-Equal ($historyDef.historyStatus -like '*32 MiB*HistoryMaxMiB*') $case.limited 'Effective history warning'
+        Assert-Equal ([IO.File]::ReadAllText($historyConfig)) $case.settings 'Persistent settings preserved'
+    }
+    foreach($invalid in @('0','513','1.5',"'64'",'$true','$null')){
+        [IO.File]::WriteAllText($historyConfig,"@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=$invalid}",[Text.Encoding]::UTF8)
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Utilizacao -ValidatePathsOnly
+        Assert-Equal $LASTEXITCODE 1 "Reject invalid configured history limit: $invalid"
+    }
+    & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Endpoints -ValidatePathsOnly
+    Assert-Equal $LASTEXITCODE 0 'Endpoints ignores history configuration'
+    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 10 'Validation does not generate reports'
+    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura; configuração do histórico.'
+} finally {
+    Remove-Item -LiteralPath $temp -Recurse -Force
+}
+
+# O último processo filho termina com código 2 por design (fixtures inválidas).
+# As asserções passaram; não propagar o código esperado ao runner de CI.
+exit 0
+) 'Modo legado usa o redesign'
+    $legacyResult=Read-Payload $oldReports[0].FullName
+    Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
+    Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
+    & $shell -NoProfile -NonInteractive -File $entry -Environment TESTE -Discovery Recursiva -NoOpen
+    Assert-Equal $LASTEXITCODE 2 'Código de saída recursivo'
+    $all=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
+    Assert-Equal $all.Count 4 'Relatórios históricos preservados'
+    $all=@($all | Where-Object Name -like 'relatorio-mock-*')
+    $recursive=@(foreach($report in $all){$p=Read-Payload $report.FullName;if($p.discovery -eq 'Recursiva'){$p}})
+    Assert-Equal $recursive.Count 1 'Relatório recursivo'
+    Assert-Equal $recursive[0].folders.Count 3 'Cobertura recursiva'
+    # A gravação com nome já ocupado nunca substitui relatório anterior.
+    . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+    $collisionDir=Join-Path $temp 'colisoes'
+    New-Item -ItemType Directory -Path $collisionDir | Out-Null
+    $first=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'primeiro'
+    $second=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'segundo'
+    $third=Save-HtmlReport -Directory $collisionDir -Stem 'relatorio-teste' -Html 'terceiro'
+    Assert-Equal (Split-Path -Leaf $first) 'relatorio-teste.html' 'Nome inicial'
+    Assert-Equal (Split-Path -Leaf $second) 'relatorio-teste-1.html' 'Primeira colisao'
+    Assert-Equal (Split-Path -Leaf $third) 'relatorio-teste-2.html' 'Segunda colisao'
+    Assert-Equal ([IO.File]::ReadAllText($first)) 'primeiro' 'Historico intacto'
+    Assert-Equal ([IO.File]::ReadAllText($second)) 'segundo' 'Segundo relatorio intacto'
+    Assert-Equal ([IO.File]::ReadAllText($third)) 'terceiro' 'Terceiro relatorio intacto'
+    if ($env:BC_TEST_REPORT) {
+        [IO.File]::Copy($newReports[0].FullName,$env:BC_TEST_REPORT,$false)
+        . (Join-Path $repo "$rt\apresentacao\relatorio.ps1")
+        $emptyReport=New-HtmlReport -Payload $isolated
+        [IO.File]::WriteAllText(($env:BC_TEST_REPORT+'.sem-dados.html'),$emptyReport,[Text.Encoding]::UTF8)
+    }
+    # Configuracao persistente e precedencia real no entry point, sem alterar fixtures anteriores.
+    $historyRoot=$largeHistoryDir.Replace("'","''")
+    $historyInventory=Join-Path $sandbox 'configuracoes\ambientes.psd1'
+    [IO.File]::WriteAllText($historyInventory,"@{environments=@{HISTORY=@{definitions=@('$historyRoot')}}}",[Text.Encoding]::UTF8)
+    $historyConfig=Join-Path $sandbox "$rt\config.psd1"
+    $historyReports=Join-Path $sandbox "$rt\relatorios\HISTORY"
+    foreach($case in @(
+        @{settings="@{attributeName='Mock';mockIdentifier='mock'}"; scope='Utilizacao'; cli=@(); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@(); user=''; limited=$true; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Utilizacao'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=0},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=32}"; scope='Ambos'; cli=@(); user=''; limited=$true; exit=2},
+        @{settings="@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB='invalid'}"; scope='Ambos'; cli=@('-HistoryMaxMiB','64'); user='FixtureLarge'; limited=$false; exit=2}
+    )){
+        [IO.File]::WriteAllText($historyConfig,$case.settings,[Text.Encoding]::UTF8)
+        $before=@()
+        if(Test-Path -LiteralPath $historyReports){$before=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | ForEach-Object {$_.FullName})}
+        $extra=$case.cli
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope $case.scope -NoOpen @extra
+        Assert-Equal $LASTEXITCODE $case.exit 'History configuration entry exit'
+        $added=@(Get-ChildItem -LiteralPath $historyReports -Filter '*.html' | Where-Object {$_.FullName -notin $before})
+        Assert-Equal $added.Count 2 'Two new history reports'
+        $added=@($added | Where-Object Name -like 'relatorio-mock-*')
+        $payload=Read-Payload $added[0].FullName
+        $usage=if($case.scope -eq 'Ambos'){$payload.usage}else{$payload}
+        $historyDef=$usage.folders[0].definitions[0]
+        Assert-Equal ([string]$historyDef.historyUser) $case.user 'Effective history limit and precedence'
+        Assert-Equal ($historyDef.historyStatus -like '*32 MiB*HistoryMaxMiB*') $case.limited 'Effective history warning'
+        Assert-Equal ([IO.File]::ReadAllText($historyConfig)) $case.settings 'Persistent settings preserved'
+    }
+    foreach($invalid in @('0','513','1.5',"'64'",'$true','$null')){
+        [IO.File]::WriteAllText($historyConfig,"@{attributeName='Mock';mockIdentifier='mock';historyMaxMiB=$invalid}",[Text.Encoding]::UTF8)
+        & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Utilizacao -ValidatePathsOnly
+        Assert-Equal $LASTEXITCODE 1 "Reject invalid configured history limit: $invalid"
+    }
+    & $shell -NoProfile -NonInteractive -File $entry -Environment HISTORY -Scope Endpoints -ValidatePathsOnly
+    Assert-Equal $LASTEXITCODE 0 'Endpoints ignores history configuration'
+    Assert-Equal @(Get-ChildItem -LiteralPath $historyReports -Filter '*.html').Count 10 'Validation does not generate reports'
+    Write-Host 'PASS: parse, fixtures, caminhos, discovery, payload do relatório e equivalência baseline/legado/novo; migração segura; configuração do histórico.'
+} finally {
+    Remove-Item -LiteralPath $temp -Recurse -Force
+}
+
+# O último processo filho termina com código 2 por design (fixtures inválidas).
+# As asserções passaram; não propagar o código esperado ao runner de CI.
+exit 0
+) 'Nome do redesign'
     $new=Read-Payload $newReports[0].FullName
     Assert-True (-not $new.PSObject.Properties['suggestionError']) 'Camada consultiva executada'
     Assert-Equal $new.contractVersion 1 'Contrato'

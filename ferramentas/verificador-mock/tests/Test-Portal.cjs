@@ -734,11 +734,8 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.goto(pathToFileURL(path.join(root,'manuais/utilizacao-mocks/index.html')).href);
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+2),'manual sem overflow horizontal');
   // Remediação: ícone do portal, quebra apenas visual e cópia literal nos dois HTMLs offline.
-  const suggestionFixture=integrated+'.suggestion-redesign.html';
-  const sourceForSuggestion=fs.readFileSync(integrated,'utf8');
-  const embeddedForSuggestion=sourceForSuggestion.match(/id="report-data">([A-Za-z0-9+/=]+)<\/script>/);
-  assert(embeddedForSuggestion);
-  fs.writeFileSync(suggestionFixture,fs.readFileSync(path.join(root,'ferramentas/verificador-mock/runtime/apresentacao/relatorio.redesign.template.html'),'utf8').replace('__REPORT_DATA_BASE64__',embeddedForSuggestion[1]));
+  const suggestionFixture=integrated+'.redesign.html';
+  assert(fs.existsSync(suggestionFixture),'Redesign gerado pela execução real da fixture');
   try{
     const raw="%if(Synthetic.Mock->rawValue=='ALL' OR Synthetic.Mock->rawValue=='01','http://localhost:8443/apis/Mock"+'LongOperation'.repeat(90)+"','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['Original']}')";
     for(const [file,redesign] of [[integrated,false],[suggestionFixture,true]]){
@@ -775,7 +772,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
       await button.click();
       await page.waitForFunction(value=>window.__fallbackCopied===value,raw);
     }
-  }finally{fs.rmSync(suggestionFixture,{force:true});}
+  }finally{ /* Preservar o redesign efetivamente gerado para publicação em CI. */ }
   await ctx.close();
   const touch=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   await touch.route('http**',route=>{external.push(route.request().url());return route.abort();});

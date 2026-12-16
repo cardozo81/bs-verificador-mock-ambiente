@@ -372,7 +372,8 @@ try {
         & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope $scope -NoOpen
         Assert-EndpointTest ($LASTEXITCODE -eq 2) ('Partial exit code: '+$scope)
         $reports=@(Get-ChildItem -LiteralPath $out -Filter '*.html')
-        $latest=$reports | Where-Object Name -like 'relatorio-mock-*' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        Assert-EndpointTest (@($reports | Where-Object Name -notlike 'auditoria-mocks-redesign-*').Count -eq 0) 'Only redesigned reports emitted'
+        $latest=$reports | Where-Object Name -like 'auditoria-mocks-redesign-*' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
         $reportText=[IO.File]::ReadAllText($latest.FullName)
         $match=[regex]::Match($reportText,'id="report-data">([A-Za-z0-9+/=]+)</script>')
         Assert-EndpointTest $match.Success 'Embedded safe payload'
@@ -384,11 +385,15 @@ try {
         Assert-EndpointTest ($external.name -ceq 'MockLogicalOutside' -and $external.modelType -ceq 'API' -and $external.eligible -and $external.endpoints.Count -eq 1 -and $external.classification -eq 'Critico') 'Artifact external API identity and severity'
         $unknown=@($allDefinitions | Where-Object {$_.zipName -eq 'UnknownIdentity.zip'})[0]
         Assert-EndpointTest ($unknown.name -eq '' -and $unknown.status -eq 'Parcial') 'Artifact unknown identity'
-        if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 4) 'Both motors, two reports per run'}
-        else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 2) 'Endpoints only'}
+        if($scope -eq 'Ambos'){Assert-EndpointTest ($null -ne $payload.usage -and $reports.Count -eq 2) 'Both motors, one redesign per run'}
+        else{Assert-EndpointTest ($null -eq $payload.usage -and $reports.Count -eq 1) 'Endpoints only, one redesign'}
         if($env:BC_TEST_ENDPOINT_REPORT){
             $fixturePath=if($scope -eq 'Ambos'){$env:BC_TEST_ENDPOINT_REPORT}else{$env:BC_TEST_ENDPOINT_REPORT+'.endpoints.html'}
-            Copy-Item -LiteralPath $latest.FullName -Destination $fixturePath
+            # A fixture anterior existe somente para regressão em CI.
+            $redesignFixture=if($scope -eq 'Ambos'){$env:BC_TEST_ENDPOINT_REPORT+'.redesign.html'}else{$env:BC_TEST_ENDPOINT_REPORT+'.endpoints.redesign.html'}
+            Copy-Item -LiteralPath $latest.FullName -Destination $redesignFixture
+            $previousTemplate=[IO.File]::ReadAllText((Join-Path $repo "$runtime\apresentacao\relatorio.template.html"),[Text.Encoding]::UTF8)
+            [IO.File]::WriteAllText($fixturePath,$previousTemplate.Replace('__REPORT_DATA_BASE64__',$match.Groups[1].Value),[Text.Encoding]::UTF8)
         }
     }
     # Verify a shared inventory override through the actual entry, not just helper functions.
@@ -400,7 +405,7 @@ try {
     $settingsBefore=(Get-FileHash -LiteralPath $settings -Algorithm SHA256).Hash
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Endpoints -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 0) 'Endpoints ignores unrelated attribute and honors override'
-    $latest=Get-ChildItem -LiteralPath $out -Filter 'relatorio-mock-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-ChildItem -LiteralPath $out -Filter 'auditoria-mocks-redesign-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Override report payload'
     $overridePayload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
@@ -412,7 +417,7 @@ try {
     & $shell -NoProfile -NonInteractive -File $entry -Environment SYNTHETIC -Scope Ambos -NoOpen
     Assert-EndpointTest ($LASTEXITCODE -eq 2) 'Isolated configuration failure must not stop usage'
     # Verify the actual composition payload, not only the exit code.
-    $latest=Get-ChildItem -LiteralPath $out -Filter 'relatorio-mock-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+    $latest=Get-ChildItem -LiteralPath $out -Filter 'auditoria-mocks-redesign-*.html' | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     $match=[regex]::Match([IO.File]::ReadAllText($latest.FullName),'id="report-data">([A-Za-z0-9+/=]+)</script>')
     Assert-EndpointTest $match.Success 'Partial report payload'
     $payload=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($match.Groups[1].Value)) | ConvertFrom-Json
