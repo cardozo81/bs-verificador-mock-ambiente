@@ -8,6 +8,7 @@ $files = @(
     "$rt\verificar-mock.ps1",
     "$rt\motores\utilizacao\motor.ps1",
     "$rt\motores\json-validation.ps1",
+    "$rt\diagnosticar-comentario.ps1",
     "$rt\motores\utilizacao\auditoria.ps1",
     "$rt\motores\endpoints\motor.ps1",
     "$rt\motores\endpoints\auditoria.ps1",
@@ -275,6 +276,39 @@ try {
         if(-not $currentResult.DefinitionRead -and -not $baselineResult.DefinitionRead){Assert-Equal $currentResult.DefinitionName '' 'Unread identity must not be inferred';$baselineResult.DefinitionName=''}
         Assert-Equal (ConvertTo-Json $currentResult -Depth 12 -Compress) (ConvertTo-Json $baselineResult -Depth 12 -Compress) "Equivalência baseline: $($fixture.Name)"
     }
+    # Controlled synthetic probe. SyntheticField is a fixture, not a Canvas storage mapping.
+    $probeBeforeDir=Join-Path $temp 'probe-before'
+    $probeAfterDir=Join-Path $temp 'probe-after'
+    $probeAmbiguousDir=Join-Path $temp 'probe-ambiguous'
+    New-Item -ItemType Directory -Path $probeBeforeDir,$probeAfterDir,$probeAmbiguousDir | Out-Null
+    $marker='BC_D22_synthetic_12345678'
+    $synthetic=New-InvokerXml 'SameName' 'https://example.invalid/a'
+    $marked=$synthetic.Replace('</ProductPolicyAttribute>',('<SyntheticField>'+ $marker + ' PRIVATE_FIXTURE_TEXT</SyntheticField></ProductPolicyAttribute>'))
+    $beforeProbe=New-Fixture $probeBeforeDir 'Probe' ($synthetic+'<ProductBrick name="Other">'+$synthetic+'</ProductBrick>')
+    $afterProbe=New-Fixture $probeAfterDir 'Probe' ($synthetic+'<ProductBrick name="Other">'+$marked+'</ProductBrick>')
+    $ambiguousProbe=New-Fixture $probeAmbiguousDir 'Probe' ($marked+'<ProductBrick name="Other">'+$marked+'</ProductBrick>')
+    $archive=[IO.Compression.ZipFile]::Open($afterProbe.FullName,[IO.Compression.ZipArchiveMode]::Update)
+    try{
+        $writer=New-Object IO.StreamWriter($archive.CreateEntry('Editor/History.log').Open(),[Text.Encoding]::UTF8)
+        try{$writer.Write('<History><Entry NewStr="'+$marker+'"/></History>')}finally{$writer.Dispose()}
+    }finally{$archive.Dispose()}
+    $probeScript=Join-Path $repo "$rt\diagnosticar-comentario.ps1"
+    $hashBefore=(Get-FileHash -LiteralPath $beforeProbe.FullName).Hash
+    $hashAfter=(Get-FileHash -LiteralPath $afterProbe.FullName).Hash
+    $probe=& $probeScript -Before $beforeProbe.FullName -After $afterProbe.FullName -Marker $marker
+    Assert-Equal $probe.status 'DirectStructuralCandidate' 'D22 direct owner candidate, not schema assertion'
+    Assert-Equal @($probe.afterCandidates | Where-Object {-not $_.history}).Count 1 'Only one source marker candidate'
+    Assert-Equal @($probe.afterCandidates | Where-Object {$_.history}).Count 1 'History separate'
+    $candidate=@($probe.afterCandidates | Where-Object {-not $_.history})[0]
+    Assert-True ($candidate.ownerPath -like '*ProductBrick*' -and $candidate.path -like '*SyntheticField*') 'Repeated name resolved by structural path, not by name'
+    $probeJson=ConvertTo-Json $probe -Depth 10 -Compress
+    Assert-True (-not $probeJson.Contains($marker) -and -not $probeJson.Contains('PRIVATE_FIXTURE_TEXT')) 'Probe excludes marker and comment values'
+    Assert-Equal (Get-FileHash -LiteralPath $beforeProbe.FullName).Hash $hashBefore 'Probe preserves before ZIP'
+    Assert-Equal (Get-FileHash -LiteralPath $afterProbe.FullName).Hash $hashAfter 'Probe preserves after ZIP'
+    $ambiguous=& $probeScript -Before $beforeProbe.FullName -After $ambiguousProbe.FullName -Marker $marker
+    Assert-Equal $ambiguous.status 'AssociationUnresolved' 'Multiple structural matches are not guessed'
+    $already=& $probeScript -Before $afterProbe.FullName -After $afterProbe.FullName -Marker $marker
+    Assert-Equal $already.status 'MarkerAlreadyPresent' 'Marker must be newly inserted'
     $identityDir=Join-Path $temp 'identity'
     New-Item -ItemType Directory -Path $identityDir -Force | Out-Null
     $identity=New-Fixture $identityDir 'Physical' '<Product name="Logical" modelType="api"><ProductPolicyAttribute name="Mock"><DefaultValue>ALL</DefaultValue></ProductPolicyAttribute></Product>' -Raw
