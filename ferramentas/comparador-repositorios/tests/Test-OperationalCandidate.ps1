@@ -165,6 +165,8 @@ try{
         }finally{$archive.Dispose();$file.Dispose();$file=$null}
         $txt=Export-BcChangedFileList -Session $ns -Directory $nd -Filter $filter
         Assert-True ($txt.records -eq 1 -and [IO.File]::ReadAllText($txt.path).Trim() -ceq 'outer.zip') 'Filtered TXT contains top-level relative path only'
+        $emptyTxt=Export-BcChangedFileList -Session $ns -Directory $nd -Filter @{NameOnly=$true;SearchMode='Exact';Query='absent.zip'}
+        Assert-True ($emptyTxt.records -eq 0 -and [IO.File]::ReadAllText($emptyTxt.path).Length -eq 0) 'Empty filtered TXT has no headings or blank lines'
     }finally{Close-BcCurrentComparisonController $nestedController}
     Write-Host 'PASS worker, navigation, protected export and verification'
 }finally{

@@ -370,12 +370,10 @@ function Export-BcChangedFileList {
         if($Session.status -ceq 'Partial'){$writer.WriteLine('[DIAGNOSTICO PARCIAL - apenas registros completos observados; nao representa comparacao integral]')}
         $total=0
         foreach($target in @('Different','OnlyA','OnlyB')){
-            $header=switch -CaseSensitive ($target){'Different'{'[DIFERENTES]'} 'OnlyA'{'[SOMENTE A]'} 'OnlyB'{'[SOMENTE B]'}}
-            $writer.WriteLine($header)
+            $CancellationToken.ThrowIfCancellationRequested()
             $mode=if($Filter.SearchMode){[string]$Filter.SearchMode}else{'Contains'}
             $paths=$Session.store.ChangedPaths($target,[string]$Filter.Category,[string]$Filter.Query,[string]$Filter.ContentKind,[bool]$Filter.IncompleteOnly,[string]$Filter.PackageCondition,[bool]$Filter.FolderOnly,[string]$Filter.Directory,[bool]$Filter.NameOnly,$mode,[bool]$Filter.CaseSensitive)
             foreach($path in $paths){$CancellationToken.ThrowIfCancellationRequested();$writer.WriteLine($path);$total++}
-            $writer.WriteLine()
         }
         $writer.Dispose();$writer=$null
         $published=[CentralBC.Comparator.TemporaryWorkspace]::PublishVerifiedText($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,$Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,$CancellationToken)
