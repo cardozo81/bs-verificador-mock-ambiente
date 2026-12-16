@@ -266,6 +266,54 @@ try{
             Assert-True ($viewerState.total -eq 1 -and $viewerState.appliedFilter.PackageCondition -ceq 'PackagingOnly' -and $viewerState.appliedFilter.ContentKind -ceq 'Zip') 'Combined case, query, content and package conditions'
         }
     }finally{if($zipSession.store){$zipSession.store.Dispose()}}
+    # Multi-member review and actual TXT worker/modal handler in one fresh session.
+    foreach($side in @('A','B')){
+        $dir=if($side -ceq 'A'){$a}else{$b}
+        $stream=[IO.File]::Open((Join-Path $dir 'review.zip'),[IO.FileMode]::CreateNew)
+        $zip=$null
+        try{
+            $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+            foreach($name in @('one.skye','two.txt','binary.bin')){
+                $entry=$zip.CreateEntry($name);$data=$entry.Open()
+                try{
+                    $bytes=if($name -ceq 'binary.bin'){[byte[]]@(0,255,$(if($side -ceq 'A'){1}else{2}))}else{[Text.Encoding]::UTF8.GetBytes("value=$side")}
+                    $data.Write($bytes,0,$bytes.Length)
+                }finally{$data.Dispose()}
+            }
+            if($side -ceq 'A'){$entry=$zip.CreateEntry('exclusive.txt');$data=$entry.Open();try{$data.WriteByte(65)}finally{$data.Dispose()}}
+        }finally{if($zip){$zip.Dispose()}else{$stream.Dispose()}}
+    }
+    $reviewSession=New-BcComparisonSession -A $a -B $b -WorkspaceDirectory $workspace
+    try{
+        Assert-True ($reviewSession.status -ceq 'ObservedStable') 'Multi-member review fixture stable'
+        $exportDir=Join-Path $root 'Review TXT';[void][IO.Directory]::CreateDirectory($exportDir)
+        Show-BcComparisonViewer $reviewSession -EngineeringExportSelection {param($scope) @{Directory=$exportDir}} -EngineeringInteractionTest {
+            param($window,$controls,$viewerState)
+            $controls.Query.Text='review.zip'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($viewerState.memberPendingCount -eq 4 -and $viewerState.memberWithoutText -eq 2 -and $viewerState.reviewableCount -eq 2 -and $controls.SectionPosition.Text -ceq '1 de 2') "Review coverage and initial position: $($controls.ReviewInfo.Text) / $($controls.Status.Text)"
+            Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.SectionNext.IsEnabled) 'Selection is not a review'
+            $controls.MarkReviewed.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.reviewed.Count -eq 1 -and $controls.Sections.SelectedItem.reviewLabel.StartsWith('[Revisada]') -and $controls.ReviewInfo.Text.Contains('1/2')) 'Explicit mark and count'
+            $controls.SectionNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.SectionPosition.Text -ceq '2 de 2' -and $controls.SectionPrev.IsEnabled -and -not $controls.SectionNext.IsEnabled -and $viewerState.reviewed.Count -eq 1) 'Sequential navigation never marks'
+            $controls.ExportList.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $txt=@(Get-ChildItem -LiteralPath $exportDir -Filter '*.txt')
+            Assert-True ($txt.Count -eq 1 -and [IO.File]::ReadAllText($txt[0].FullName).Trim() -ceq 'review.zip' -and $controls.Status.Text.StartsWith('TXT exportado:') -and $controls.GlobalFilters.IsEnabled -and -not $viewerState.exportListBusy) "Actual TXT export and controls restored: $($controls.Status.Text)"
+            $controls.Category.SelectedIndex=2
+            Assert-True ($viewerState.total -eq 0 -and $controls.FilterInfo.Text.Contains('0 registros')) 'Change condition immediately after TXT'
+            $controls.ClearFilters.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.total -eq 3 -and $controls.Files.Items.Count -eq 3) 'Clear filters after TXT'
+            $controls.Query.Text='review.zip'
+            Assert-True ($controls.FilterInfo.Text.Contains('Pesquisa editada')) 'Pending query is explicit'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.ReviewInfo.Text.Contains('1/2') -and $viewerState.reviewed.Count -eq 1) 'Marks survive filter and reselection'
+            $controls.MarkReviewed.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.ReviewInfo.Text.Contains('0/2')) 'Review reversible'
+        }
+    }finally{if($reviewSession.store){$reviewSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
     $excelSession=$null
     try{

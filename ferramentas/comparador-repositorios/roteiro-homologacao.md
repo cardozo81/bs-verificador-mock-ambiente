@@ -26,7 +26,7 @@ Verificar root.skye em Lado a lado (Split)/Unificado (Unified), CRLF/LF e cópia
 
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\runtime\verificar-pacote-comparacao.ps1 -Path 'C:\destino\comparacao-EXEMPLO.zip' -SessionId '<id de 32 caracteres>' -ExpectedSha256 '<hash de 64 caracteres>'
 
-Esperado: JSON com code=0, status=VerifiedExperimental, records=22 e SHA-256 coincidente. Hash/ID incorreto deve resultar em code=1. O HTML exportado agrupa os mesmos pares alinhados do Split WPF, inclusive com paginação mínima; Unified mantém todas as linhas originais. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
+Esperado: JSON com code=0, status=VerifiedExperimental, records=22 se exportado com Todos, 20 no filtro padrão ou 18 em Arquivos diferentes (sem outros filtros), e SHA-256 coincidente. Hash/ID incorreto deve resultar em code=1. O HTML exportado agrupa os mesmos pares alinhados do Split WPF, inclusive com paginação mínima; Unified mantém todas as linhas originais. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
 
 ## CLI interativa (mesma massa, nova leitura)
 
@@ -226,3 +226,10 @@ Homologar com fixture sintética e depois amostras reais isoladas; o gate automa
 ### Nomenclatura vigente dos filtros de repositório — Onda 19
 
 **Todas as divergências e pendências** (`ExceptEqual`, padrão): inclui arquivos diferentes, exclusivos A/B, conflitos arquivo/diretório e inconclusivos; exclui iguais e diretórios comuns. **Arquivos diferentes** (`Different`): apenas pares de arquivos A/B com diferença binária comprovada. As chaves internas, critérios, contagens e recortes permanecem inalterados. Rótulos específicos de membros ZIP e células Excel continuam genéricos.
+
+
+### Onda 20 — navegação de diferenças e retorno da exportação TXT
+
+- Caminho e Entrada ZIP exibem tooltip com valor integral da célula. O seletor Diferenças indica seção atual/total, anterior/próxima e marcas explícitas [Pendente]/[Revisada]/[Sem diff]. Seleção automática não conta como revisão. Marcas reversíveis por ID do registro e da seção, somente na janela/sessão de visualização; preservadas ao refiltrar/reselecionar, não exportadas nem usadas como aceite.
+- Faixa de cobertura distingue membros ZIP não iguais/pendentes capturados (inclusive contêineres aninhados), membros sem diff textual consultável e seções textuais revisadas. Conferir as demais abas para evidência binária/estrutural, exclusivos, Excel e limitações; contagens não representam itens desconhecidos por limites de cobertura.
+- TXT usa worker modal cancelável, mantém o último recorte aplicado, restaura controles e foco em finally e exibe resumo do filtro aplicado e pesquisa ainda não aplicada. Limpar filtros evita atualizações intermediárias. Regressão WPF usa exportação efetiva e altera condição/pesquisa depois. Causa da ocorrência real ainda não confirmada; revalidar localmente. Gate de entrada 49776695634 verde; novo gate obrigatório. Nenhuma alteração em motores, critérios, fontes ou contrato de exportação.

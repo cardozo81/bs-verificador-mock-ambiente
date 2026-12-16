@@ -507,3 +507,10 @@ Homologar com fixture sintética e depois amostras reais isoladas; o gate automa
 ### Nomenclatura vigente dos filtros de repositório — Onda 19
 
 **Todas as divergências e pendências** (`ExceptEqual`, padrão): inclui arquivos diferentes, exclusivos A/B, conflitos arquivo/diretório e inconclusivos; exclui iguais e diretórios comuns. **Arquivos diferentes** (`Different`): apenas pares de arquivos A/B com diferença binária comprovada. As chaves internas, critérios, contagens e recortes permanecem inalterados. Rótulos específicos de membros ZIP e células Excel continuam genéricos.
+
+
+### Onda 20 — navegação de diferenças e retorno da exportação TXT
+
+- Caminho e Entrada ZIP exibem tooltip com valor integral da célula. O seletor Diferenças indica seção atual/total, anterior/próxima e marcas explícitas [Pendente]/[Revisada]/[Sem diff]. Seleção automática não conta como revisão. Marcas reversíveis por ID do registro e da seção, somente na janela/sessão de visualização; preservadas ao refiltrar/reselecionar, não exportadas nem usadas como aceite.
+- Faixa de cobertura distingue membros ZIP não iguais/pendentes capturados (inclusive contêineres aninhados), membros sem diff textual consultável e seções textuais revisadas. Conferir as demais abas para evidência binária/estrutural, exclusivos, Excel e limitações; contagens não representam itens desconhecidos por limites de cobertura.
+- TXT usa worker modal cancelável, mantém o último recorte aplicado, restaura controles e foco em finally e exibe resumo do filtro aplicado e pesquisa ainda não aplicada. Limpar filtros evita atualizações intermediárias. Regressão WPF usa exportação efetiva e altera condição/pesquisa depois. Causa da ocorrência real ainda não confirmada; revalidar localmente. Gate de entrada 49776695634 verde; novo gate obrigatório. Nenhuma alteração em motores, critérios, fontes ou contrato de exportação.
