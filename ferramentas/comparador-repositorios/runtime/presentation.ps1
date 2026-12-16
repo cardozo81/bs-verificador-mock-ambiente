@@ -609,9 +609,12 @@ function Get-BcWorkbookPropertyLabel([string]$Property){
 }
 function Format-BcWorkbookSide($Row,[string]$Side){
     $raw=$Row.$Side;$ctx=$Row.('formula'+$Side)
-    if($null -eq $ctx){
+    # Field presence is defined by the evidence condition, not by host-specific
+    # representation of JSON null. Context objects have explicit discriminators.
+    if(($Side -ceq 'A' -and $Row.condition -ceq 'OnlyB') -or ($Side -ceq 'B' -and $Row.condition -ceq 'OnlyA')){$raw=$null}
+    if($ctx.kind -cnotin @('OOXMLExpression','BIFF8Tokens')){
         $literal=$Row.('literal'+$Side)
-        if($null -ne $literal){
+        if($literal.hasValue -is [bool]){
             $value=if(-not $literal.hasValue){'[não armazenado]'}elseif([string]::IsNullOrEmpty($literal.value)){'[vazio]'}else{[string]$literal.value}
             $lines=@('Fórmula: [ausente]',('Valor literal: '+$value))
             if($literal.type){$lines+=('Tipo de célula: '+$literal.type)}
