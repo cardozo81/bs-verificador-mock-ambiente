@@ -631,7 +631,6 @@ function Format-BcWorkbookSide($Row,[string]$Side){
         if($ctx.decodedExpression){'='+$ctx.decodedExpression+' [expressão derivada dos tokens; não é o texto original]'}
         else{'[expressão não reconstruída]'}
     }
-        elseif($ctx.decodedExpression){'='+$ctx.decodedExpression+' [expressão derivada da âncora; não é o texto original]'}
         elseif([string]::IsNullOrEmpty($ctx.expression)){'[sem expressão própria; ver atributos do grupo]'}
         else{'='+$ctx.expression}
     $cache=if(-not $ctx.hasCache){'[não armazenado]'}elseif([string]::IsNullOrEmpty($ctx.cache)){'[vazio]'}else{[string]$ctx.cache}
@@ -639,6 +638,7 @@ function Format-BcWorkbookSide($Row,[string]$Side){
     if($ctx.kind -ceq 'BIFF8Tokens'){$lines+=('Tokens BIFF (hex): '+$ctx.expression)}
     if($ctx.cacheKind){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
     if($ctx.kind -ceq 'OOXMLExpression'){
+        if($ctx.decodedExpression){$lines+=('Expressão derivada da âncora (não é o texto original): ='+$ctx.decodedExpression)}
         if($ctx.formulaType){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
         if($null -ne $ctx.sharedIndex -and [string]$ctx.sharedIndex -cne ''){$lines+=('Grupo compartilhado (si): '+$ctx.sharedIndex)}
         if($ctx.range){$lines+=('Intervalo declarado (ref): '+$ctx.range)}

@@ -241,7 +241,7 @@ try{
     $row=@($group.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'Value'})[0]
     Assert-True ($group.status -ceq 'ObservedWorkbookFields' -and $row.formulaA.formulaType -ceq 'shared' -and $row.formulaB.sharedIndex -ceq '0' -and $row.formulaB.expression -ceq '' -and $row.formulaB.cache -ceq '4') 'Shared follower cache with unexpanded literal group identity'
     $preview=Format-BcWorkbookSide (ConvertFrom-Json (ConvertTo-Json $row -Depth 8)) B
-    Assert-True ($preview.Contains('Grupo compartilhado (si): 0') -and $preview.Contains('sem expressão própria')) 'Shared follower presentation survives JSON without invented expression'
+    Assert-True ($preview.Contains('Grupo compartilhado (si): 0') -and $preview.Contains('sem expressão própria') -and $preview.Contains('Expressão derivada da âncora (não é o texto original): =$A$1+B2')) 'Shared follower presentation survives JSON and distinguishes absent original from derived expression'
     Assert-True ($row.formulaB.decodedExpression -ceq '$A$1+B2' -and $row.formulaB.groupAnchor -ceq 'C1' -and $row.formulaB.groupStatus -ceq 'DerivedLocalA1') 'Shared follower translation preserves absolute coordinates'
     Assert-True ((Format-BcWorkbookSide $row 'B').Contains('$A$1+B2')) 'Derived expression displayed by shared presenter'
     $changedAnchor=$sharedA.Replace('$A$1+A2','$A1+A$2')
@@ -256,6 +256,8 @@ try{
     $groupUnsupported=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $unsupported) -Limits $limits -CancellationToken $token
     $badRow=@($groupUnsupported.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaGroupStatus'})[0]
     Assert-True ($badRow.B -ceq 'UnsupportedExpressionOrBounds' -and $null -eq $badRow.formulaB.decodedExpression) 'Unsupported shared grammar remains literal'
+    $previewUnsupported=Format-BcWorkbookSide (ConvertFrom-Json (ConvertTo-Json $badRow -Depth 8)) B
+    Assert-True ($previewUnsupported.Contains('sem expressão própria') -and -not $previewUnsupported.Contains('Expressão derivada da âncora (não é o texto original):')) 'Unsupported follower does not display an invented expression after JSON roundtrip'
     $matrixA='<c r="C1"><f t="array" ref="C1:D1">SUM($A$1:A2)</f><v>2</v></c>'
     $matrixB=$matrixA.Replace('SUM($A$1:A2)','SUM($A$1:A3)')
     $ma=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $matrixA
