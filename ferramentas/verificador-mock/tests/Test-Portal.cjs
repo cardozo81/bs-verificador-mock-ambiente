@@ -33,8 +33,10 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   await page.locator('#nav').getByText('Instalação e atualização',{exact:true}).click();
   await page.waitForURL('**/instalacao/index.html');
   assert.equal(await page.locator('h1').textContent(),'Instalação e atualização');
-  assert.equal(await page.locator('pre[data-copy]').count(),8);
-  assert.equal(await page.locator('.copy-button').count(),8);
+  assert.equal(await page.locator('pre[data-copy]').count(),9);
+  assert.equal(await page.locator('.copy-button').count(),9);
+  assert.equal(await page.getByRole('button',{name:'Copiar atualização protegida da branch atual',exact:true}).count(),1);
+  assert.match(await page.locator('pre[data-copy-label="Copiar atualização protegida da branch atual"]').textContent(),/git merge --ff-only/);
   assert.match(await page.locator('main').textContent(),/git pull --ff-only origin main/);
   assert.match(await page.locator('main').textContent(),/git ls-files/);
   assert.equal(await page.locator('pre[data-copy]').filter({hasText:'if (-not (Test-Path -LiteralPath'}).count(),2);

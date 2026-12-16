@@ -262,10 +262,10 @@ try {
         foreach ($failure in $result.failures) { Write-Warning ('{0}: {1}' -f $failure.engine,$failure.message) }
     }
     if ($generatePreviousReport) { Write-Host ('Relatório de auditoria salvo em: {0}' -f $reportPath) }
-    Write-Host ('Relatório redesenhado (homologação) salvo em: {0}' -f $redesignPath)
+    Write-Host ('Relatório de auditoria salvo em: {0}' -f $redesignPath)
     if (-not $NoOpen) {
         Start-Process -FilePath $redesignPath
-        Write-Host 'Relatório redesenhado aberto no navegador padrão.'
+        Write-Host 'Relatório aberto no navegador padrão.'
     }
 
     if ($Scope -ne 'Utilizacao') { exit $result.exitCode }
