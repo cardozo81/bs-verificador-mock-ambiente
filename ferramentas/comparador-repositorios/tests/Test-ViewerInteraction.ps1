@@ -121,16 +121,16 @@ try{
     Assert-True ($session.status -ceq 'ObservedStable') 'WPF fixture stable'
     Show-BcComparisonViewer $session -EngineeringInteractionTest {
         param($window,$controls)
-        Assert-True ($controls.Category.SelectedItem.Key -ceq 'ExceptEqual' -and $controls.Files.Items.Count -eq 1) 'Default ExceptEqual applied before initial display'
-        Assert-True ($controls.Category.Items[1].Key -ceq 'Different' -and $controls.Category.Items[1].Label -ceq 'Diferente') 'Translated filter label retains contract key'
+        Assert-True ($controls.Category.SelectedItem.Key -ceq 'ExceptEqual' -and $controls.Category.SelectedItem.Label -ceq 'Todas as divergências e pendências' -and $controls.Files.Items.Count -eq 1) 'Default ExceptEqual applied before initial display'
+        Assert-True ($controls.Category.Items[1].Key -ceq 'Different' -and $controls.Category.Items[1].Label -ceq 'Arquivos diferentes') 'Translated filter label retains contract key'
         Assert-True ($controls.ContentKind.Items[5].Key -ceq 'DeclaredText' -and $controls.ContentKind.Items[5].Label -ceq 'Texto') 'Content filter label retains key'
         $controls.Category.SelectedIndex=2
         $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($controls.Files.Items.Count -eq 0) 'Equal filter uses key, not translated value'
         $controls.Category.SelectedIndex=1
         $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-        Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Category -ceq 'Different' -and $controls.Files.Items[0].CategoryLabel -ceq 'Diferente') 'Localized row retains official category'
-        Assert-True ($controls.Files.Items[0].ContentKindLabel -ceq 'Texto' -and $controls.Summary.Text.Contains('Diferente: 1') -and $controls.PageInfo.Text -ceq '1-1 de 1') 'Localized summary and page range'
+        Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Category -ceq 'Different' -and $controls.Files.Items[0].CategoryLabel -ceq 'Arquivos diferentes') 'Localized row retains official category'
+        Assert-True ($controls.Files.Items[0].ContentKindLabel -ceq 'Texto' -and $controls.Summary.Text.Contains('Arquivos diferentes: 1') -and $controls.PageInfo.Text -ceq '1-1 de 1') 'Localized summary and page range'
         $controls.FolderMode.IsChecked=$true
         $controls.FolderMode.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         $controls.SearchField.SelectedIndex=1;$controls.SearchMode.SelectedIndex=1;$controls.Query.Text='sample.skye'

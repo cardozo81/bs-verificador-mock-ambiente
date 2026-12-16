@@ -72,6 +72,8 @@ try{
     Assert-True ($html.Contains('&lt;script&gt;') -and -not $html.Contains('<script>') -and $html.Contains('split') -and $html.Contains('unified') -and $html.Contains('CRLF')) 'Inert offline diff'
     Assert-True ($html.Contains('Conteúdo A') -and $html.Contains('Conteúdo B')) 'Neutral A/B headings'
     Assert-True ((Get-BcPresentationLabel 'Different') -ceq 'Diferente' -and (Get-BcPresentationLabel 'UnknownContractValue') -ceq 'UnknownContractValue') 'Display-only mapping and unknown literal'
+    Assert-True ((Get-BcFileConditionLabel 'Different') -ceq 'Arquivos diferentes' -and (Get-BcFileConditionLabel 'ExceptEqual') -ceq 'Todas as divergências e pendências' -and (Get-BcFileConditionLabel 'OnlyA') -ceq 'Somente A') 'Repository-level labels are contextual and retain other conditions'
+    Assert-True ((Get-BcExportFilterSummary @{Category='ExceptEqual'} 5).Contains('Condição: Todas as divergências e pendências') -and (Get-BcExportFilterSummary @{Category='Different'} 1).Contains('Condição: Arquivos diferentes')) 'Export scope labels match repository filters'
     Assert-True ($html.Contains('data-alignment="official"') -and $html.Contains('CRLF') -and $html.Contains('[LF]') -and $null -eq $archive.GetEntry('diff-1-0-2.html')) 'Aligned pair kept together even at PageSize 1; Unified has both originals'
     $json=$encoding.GetString((Read-Entry 'pair-1.json'))
     Assert-True ($json -ceq $view.json -and -not $json.Contains('new source')) 'Original official evidence'

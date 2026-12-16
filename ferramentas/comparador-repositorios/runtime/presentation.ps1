@@ -58,6 +58,15 @@ function Get-BcPresentationLabel {
         default {$Value}
     }
 }
+# Repository-level file categories only; workbook and ZIP member labels remain generic.
+function Get-BcFileConditionLabel {
+    param([AllowNull()][AllowEmptyString()][string]$Value)
+    switch -CaseSensitive ($Value){
+        'ExceptEqual' {'Todas as divergências e pendências'}
+        'Different' {'Arquivos diferentes'}
+        default {Get-BcPresentationLabel $Value}
+    }
+}
 function Assert-BcSealedPresentationSession {
     param($Session)
     if($null -eq $Session -or $Session.status -cne 'ObservedStable' -or
@@ -83,7 +92,7 @@ function Get-BcPresentationPage {
 }
 function Get-BcExportFilterSummary([hashtable]$Filter,[int]$Total){
     if($null -eq $Filter){return "Sessão completa: $Total registros."}
-    $category=if($Filter.Category){Get-BcPresentationLabel $Filter.Category}else{'Todos'}
+    $category=if($Filter.Category){Get-BcFileConditionLabel $Filter.Category}else{'Todos'}
     $kind=if($Filter.ContentKind){Get-BcPresentationLabel $Filter.ContentKind}else{'Todos'}
     $zip=if($Filter.PackageCondition){Get-BcPresentationLabel $Filter.PackageCondition}else{'Todos'}
     $folder=if($Filter.FolderOnly){if($Filter.Directory){$Filter.Directory}else{'Raiz'}}else{'Pesquisa global'}
@@ -302,11 +311,11 @@ function Get-BcFolderPresentationPage {
 function Get-BcEvidenceOverview {
     param([Parameter(Mandatory)]$Detail)
     $lines=New-Object 'System.Collections.Generic.List[string]'
-    $lines.Add('Condição: '+(Get-BcPresentationLabel $Detail.identity.Condition))
+    $lines.Add('Condição: '+(Get-BcFileConditionLabel $Detail.identity.Condition))
     if($null -ne $Detail.file){
         $file=$Detail.file
         $lines.Add('Caminho físico: '+$file.RelativePath)
-        $lines.Add('Binário: '+(Get-BcPresentationLabel $file.BinaryStatus)+' | Conteúdo: '+(Get-BcPresentationLabel $file.ContentKind)+' | Texto: '+(Get-BcPresentationLabel $file.TextStatus))
+        $lines.Add('Binário: '+(Get-BcFileConditionLabel $file.BinaryStatus)+' | Conteúdo: '+(Get-BcPresentationLabel $file.ContentKind)+' | Texto: '+(Get-BcPresentationLabel $file.TextStatus))
         $lines.Add('A bytes: '+$file.SizeA+' | SHA-256: '+$file.Sha256A)
         $lines.Add('B bytes: '+$file.SizeB+' | SHA-256: '+$file.Sha256B)
         if($file.EncodingA -or $file.EncodingB){
