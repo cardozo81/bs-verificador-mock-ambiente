@@ -1,6 +1,6 @@
 ﻿# Renderização pura: consome contrato de dados; sem regras de auditoria.
 function New-HtmlReport {
-    param([System.Collections.IDictionary]$Payload,[string]$ManualHref)
+    param([System.Collections.IDictionary]$Payload,[string]$ManualHref,[switch]$Redesign)
     $view = [ordered]@{}
     foreach ($key in $Payload.Keys) { $view[$key] = $Payload[$key] }
     $view['manualHref'] = $ManualHref
@@ -12,7 +12,8 @@ function New-HtmlReport {
     }
     $json = ConvertTo-Json -InputObject $view -Depth 20 -Compress
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($json))
-    $templatePath = Join-Path $PSScriptRoot 'relatorio.template.html'
+    $templateName = if ($Redesign) { 'relatorio.redesign.template.html' } else { 'relatorio.template.html' }
+    $templatePath = Join-Path $PSScriptRoot $templateName
     $template = [System.IO.File]::ReadAllText($templatePath, [System.Text.Encoding]::UTF8)
     return $template.Replace('__REPORT_DATA_BASE64__', $encoded)
 }
