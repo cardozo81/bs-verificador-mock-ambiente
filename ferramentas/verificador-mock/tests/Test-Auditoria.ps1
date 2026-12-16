@@ -484,7 +484,7 @@ try {
     Assert-Equal $LASTEXITCODE 2 'Código de saída novo'
     $newReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox "$rt\relatorios\TESTE") -Filter '*.html')
     Assert-Equal $newReports.Count 1 'Somente o redesign'
-    Assert-True ($newReports[0].Name -match '^auditoria-mocks-redesign-TESTE-\d{8}-\d{6}(?:-\d+)?\.html
+    Assert-True ($newReports[0].Name -match '^auditoria-mocks-redesign-TESTE-\d{8}-\d{6}(?:-\d+)?\.html$') 'Nome do redesign'
     $new=Read-Payload $newReports[0].FullName
     Assert-True (-not $new.PSObject.Properties['suggestionError']) 'Camada consultiva executada'
     Assert-Equal $new.contractVersion 1 'Contrato'
@@ -496,7 +496,7 @@ try {
     Assert-Equal $LASTEXITCODE 2 'Código de saída legado'
     $oldReports=@(Get-ChildItem -LiteralPath (Join-Path $sandbox 'runtime\relatorios\TESTE') -Filter '*.html')
     Assert-Equal $oldReports.Count 1 'Somente o redesign no modo legado'
-    Assert-True ($oldReports[0].Name -match '^auditoria-mocks-redesign-TESTE-\d{8}-\d{6}(?:-\d+)?\.html
+    Assert-True ($oldReports[0].Name -match '^auditoria-mocks-redesign-TESTE-\d{8}-\d{6}(?:-\d+)?\.html$') 'Modo legado usa o redesign'
     $legacyResult=Read-Payload $oldReports[0].FullName
     Assert-Equal (ConvertTo-Json $new.counts -Compress) (ConvertTo-Json $legacyResult.counts -Compress) 'Contagens equivalentes'
     Assert-Equal (ConvertTo-Json $new.folders[0].definitions -Depth 12 -Compress) (ConvertTo-Json $legacyResult.folders[0].definitions -Depth 12 -Compress) 'Definitions equivalentes'
