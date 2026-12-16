@@ -755,6 +755,8 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
       },{raw,redesign});
       const panel=page.locator('#test-suggestion-panel');
       assert.equal(await panel.locator('.suggestion-copy').count(),2,'Only copyable suggestions have an icon');
+      assert(!(await panel.textContent()).includes(raw+'original'),'Service URL remediation must not repeat current expression');
+      assert((await panel.textContent()).includes('/original'),'Other fields retain current value');
       const button=panel.getByRole('button',{name:'Copiar Service > URL sugerido',exact:true});
       assert.equal(await button.locator('svg').getAttribute('aria-hidden'),'true');
       for(const width of [1366,390]){

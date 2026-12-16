@@ -265,7 +265,7 @@ function suggestionSection(items,current={}){
  const section=h('section',{class:'suggestion-section'},h('h4',{},'Sugestões de adequação'));
  for(const s of items){
   const box=h('div',{class:'iss'},h('b',{},s.field),h('div',{class:'sm'},s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística'),h('p',{},s.guidance));
-  if(Object.prototype.hasOwnProperty.call(current,s.field))box.append(h('div',{class:'sm'},'Conteúdo atual'),h('pre',{},current[s.field]??'Não identificado'));
+  if(s.field!=='Service > URL'&&Object.prototype.hasOwnProperty.call(current,s.field))box.append(h('div',{class:'sm'},'Conteúdo atual'),h('pre',{},current[s.field]??'Não identificado'));
   if(s.state!=='Indeterminado'&&typeof s.value==='string'){
    if(s.field==='Input type')box.append(h('b',{},s.value),h('div',{class:'sm'},'Selecionar no BC.'));
    else box.append(h('div',{class:'sm'},'Conteúdo sugerido para o BC'),suggestionCode(s.value,s.field));

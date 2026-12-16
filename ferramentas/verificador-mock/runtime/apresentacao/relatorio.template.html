@@ -467,7 +467,7 @@ function buildSuggestions(items,current={}){
  for(const s of items){
   const row=el('div','detail-grid');
   row.append(detail(s.field,el('p','note',s.state==='Indeterminado'?'Padrão não determinístico':s.state==='Dependente'?'Sugestão com dependências':'Sugestão determinística')),detail('Orientação para o BC',el('p','',s.guidance),true));
-  if(Object.prototype.hasOwnProperty.call(current,s.field))row.append(detail('Conteúdo atual',el('pre','',current[s.field]??'Não identificado'),true));
+  if(s.field!=='Service > URL'&&Object.prototype.hasOwnProperty.call(current,s.field))row.append(detail('Conteúdo atual',el('pre','',current[s.field]??'Não identificado'),true));
   if(s.state!=='Indeterminado'&&typeof s.value==='string'){
    row.append(detail('Conteúdo sugerido para o BC',s.field==='Input type'?append(el('div'),el('pre','',s.value),el('p','note','Selecionar no BC.')):suggestionCode(s.value,s.field),true));
   }

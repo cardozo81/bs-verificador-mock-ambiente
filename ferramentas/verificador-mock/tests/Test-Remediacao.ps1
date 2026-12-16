@@ -20,8 +20,10 @@ $end=[ordered]@{engine='endpoints';mockIdentifier='Sim';folders=@([ordered]@{def
 $payload=[ordered]@{engine='composicao';usage=$usage;endpoints=$end}
 Add-BcMockSuggestions -Payload $payload -MockIdentifier 'Sim'
 Assert-Suggestion ($def.suggestions.Count -eq 3) 'Expected three control suggestions'
-Assert-Suggestion ($def.invokers[0].suggestions[0].value -ceq "%if(Synthetic.Flag->rawValue=='ALL' OR Synthetic.Flag->rawValue=='01','http://localhost:8443/apis/SimProductOp','%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['Original']}')") 'Preserve numeric lexeme and YAML key'
-Assert-Suggestion ($def.invokers[1].suggestions[0].state -eq 'Indeterminado') 'Missing number must not be invented'
+Assert-Suggestion ($def.invokers[0].suggestions[0].value -ceq "%if(Synthetic.Flag->rawValue=='ALL' OR Synthetic.Flag->rawValue=='01', 'http://localhost:8443/apis/SimProductOp', '%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['Original']}')") 'Preserve numeric lexeme and YAML key'
+Assert-Suggestion ($def.invokers[1].suggestions[0].state -eq 'Dependente') 'Documented initial convention needs human confirmation'
+Assert-Suggestion ($def.invokers[1].suggestions[0].value -ceq "%if(Synthetic.Flag->rawValue=='ALL' OR Synthetic.Flag->rawValue=='0', 'http://localhost:8443/apis/SimProductOp', '%{SkyeConfigurationProperty['Basic']}%{SkyeConfigurationProperty['Original']}')") 'Use documented initial convention and preserve known destinations'
+Assert-Suggestion ($def.invokers[1].suggestions[0].guidance -like '*não como valor identificado*') 'Do not present 0 as extracted evidence'
 Assert-Suggestion ($def.invokers[2].suggestions[0].state -eq 'Indeterminado') 'Direct mock must not invent YAML'
 Assert-Suggestion ($def.invokers[3].suggestions[0].value -ceq $def.invokers[0].suggestions[0].value) 'Reorder ALL'
 Assert-Suggestion ($ep.suggestions[0].value -ceq 'SimProductOp') 'Endpoint name'

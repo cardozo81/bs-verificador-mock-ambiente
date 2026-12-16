@@ -87,7 +87,13 @@ function Get-BcUsageServiceSuggestion {
     }
     $nums=@($m.Groups['n'].Captures | ForEach-Object { $_.Value } | Where-Object { Test-NonNegativeNumber $_ })
     $other=@($m.Groups['n'].Captures | ForEach-Object { $_.Value } | Where-Object { -not (Test-NonNegativeNumber $_) -and $_ -ine 'ALL' })
-    if ($reverse -or $nums.Count -ne 1 -or $other.Count -gt 0 -or @($m.Groups['op'].Captures | Where-Object { $_.Value -ne '==' }).Count -gt 0) {
+    $conditions=@($m.Groups['n'].Captures | ForEach-Object { $_.Value })
+    # Manual: 0 é a condição inicial convencional, não um valor inferido do
+    # Default value. Só propô-lo quando o IF antigo compara exclusivamente
+    # vazio e os dois destinos foram reconhecidos. A mudança é dependente
+    # de homologação funcional; não é equivalência comprovada.
+    $initialConvention=$conditions.Count -eq 1 -and $conditions[0] -ceq ''
+    if (-not $initialConvention -and ($reverse -or $nums.Count -ne 1 -or $other.Count -gt 0 -or @($m.Groups['op'].Captures | Where-Object { $_.Value -ne '==' }).Count -gt 0)) {
         $guide='Identifique o número individual de acionamento e valide a inversão dos ramos, se existente. Não derive o número do Default value. Use ALL OR número, o mock no ramo verdadeiro e o destino original no falso. Rota identificada: '+$route+'. Propriedade YAML identificada: '+$m.Groups['property'].Value+'.'+$routeGuide
         return New-BcSuggestion 'Service > URL' $null $guide
     }
@@ -98,11 +104,19 @@ function Get-BcUsageServiceSuggestion {
         return New-BcSuggestion 'Service > URL' $null ('Confirme a rota mockada aderente no inventário. Não altere o nome ou a capitalização da rota sem comprovar o RESTEndpoint correspondente. Rota atual: '+$route+'.')
     }
     $reference=$Definition.name+'.'+$Attribute+'->rawValue'
-    $candidate="%if($reference=='ALL' OR $reference=='$($nums[0])','http://localhost:8443/apis/$route','$($m.Groups['real'].Value)')"
+    $number=if ($initialConvention) { '0' } else { $nums[0] }
+    # Mesmo modelo literal da documentação, com substituição apenas dos
+    # componentes identificados e a condição inicial explicitamente documentada.
+    $candidate="%if($reference=='ALL' OR $reference=='$number', 'http://localhost:8443/apis/$route', '$($m.Groups['real'].Value)')"
     $minor=@()
     $critical=@(Get-HttpInvokerCriticalConfigurationReasons -ServiceText $candidate -ProductName $Definition.name -AttributeName $Attribute -MockIdentifier $Identifier -MinorReasons ([ref]$minor))
     if ($critical.Count -gt 0 -or $minor.Count -gt 0) { return New-BcSuggestion 'Service > URL' $null 'A reconstrução não passou pelo validador vigente. Revise manualmente o Service.' }
-    $guide='Substitua o Service > URL completo. Foram preservados o número lexical, a propriedade original e a rota identificada (ou sua adequação vinculada). Confirme o acionamento por ALL e a equivalência funcional.'+$routeGuide
+    if ($initialConvention) {
+        $dependent=$true
+        $guide='Substitua o Service > URL completo somente após validar a intenção de acionamento. O IF anterior não declara número individual: foi proposto 0 como condição inicial convencional do manual, não como valor identificado. A expressão muda a lógica de acionamento anterior; confirme se deve utilizar 0 ou outro número seletivo e valide os ramos mock e original.'+$routeGuide
+    } else {
+        $guide='Substitua o Service > URL completo. Foram preservados o número lexical, a propriedade original e a rota identificada (ou sua adequação vinculada). Confirme o acionamento por ALL e a equivalência funcional.'+$routeGuide
+    }
     if ($Definition.attributeNameStatus -eq 'DesvioLeve') { $guide+=' Adeque também o nome do atributo de controle na root e as referências existentes.' }
     New-BcSuggestion 'Service > URL' $candidate $guide -Dependent:$dependent
 }
