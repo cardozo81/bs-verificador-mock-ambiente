@@ -151,6 +151,39 @@ try{
         Assert-True ($review.definitionReview.priority -ceq $case.expected -and $review.definitionReview.triggers.Count -eq $case.count) "Review priority: $($case.name)"
         Assert-True (@($review.entries|Where-Object {$_.path -ceq 'other/Comment.txt' -and $_.condition -ceq 'Different'}).Count -eq 1) 'Unrelated difference retained'
     }
+    # Proven editor comment storage: preserve byte evidence and the existing priority hierarchy.
+    $commentsA='<Comments><Comment Uuid="11111111-1111-4111-8111-111111111111"><Content>old</Content></Comment></Comments>'
+    $commentsB=$commentsA.Replace('old','new')
+    $pluralCases=@(
+        @{name='review-comments.xml-diff.zip';path='Editor/Comments.xml';left=$commentsA;right=$commentsB;xml=$xmlA;history=$histA;priority='ReviewPoint';count=1;condition='Different'},
+        @{name='review-comments.xml-added.zip';path='Editor/Comments.xml';left=$null;right=$commentsB;xml=$xmlA;history=$histA;priority='ReviewPoint';count=1;condition='OnlyB'},
+        @{name='review-comments.xml-removed.zip';path='Editor/Comments.xml';left=$commentsA;right=$null;xml=$xmlA;history=$histA;priority='ReviewPoint';count=1;condition='OnlyA'},
+        @{name='review-comments.xml-history.zip';path='Editor/Comments.xml';left=$commentsA;right=$commentsB;xml=$xmlA;history=$histB;priority='ReviewIdeal';count=2;condition='Different'},
+        @{name='review-comments.xml-all.zip';path='Editor/Comments.xml';left=$commentsA;right=$commentsB;xml=$xmlB;history=$histB;priority='ReviewHigh';count=3;condition='Different'},
+        @{name='review-comments.xml-nested.zip';path='Editor/nested/Comments.xml';left=$commentsA;right=$commentsB;xml=$xmlA;history=$histA;priority='NoReviewTrigger';count=0;condition='Different'},
+        @{name='review-comments.xml-other.zip';path='other/Comments.xml';left=$commentsA;right=$commentsB;xml=$xmlA;history=$histA;priority='NoReviewTrigger';count=0;condition='Different'},
+        @{name='review-comments.xml-backup.zip';path='Editor/Comments.xml.bak';left=$commentsA;right=$commentsB;xml=$xmlA;history=$histA;priority='NoReviewTrigger';count=0;condition='Different'}
+    )
+    foreach($case in $pluralCases){
+        $leftMembers=@((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' $histA))
+        $rightMembers=@((Entry 'Definition_Synthetic.xml' $case.xml),(Entry 'Editor/History.log' $case.history))
+        if($null -ne $case.left){$leftMembers+=Entry $case.path $case.left}
+        if($null -ne $case.right){$rightMembers+=Entry $case.path $case.right}
+        New-FixtureZip (Join-Path $a $case.name) $leftMembers
+        New-FixtureZip (Join-Path $b $case.name) $rightMembers
+        $review=Compare-Fixture $case.name
+        Assert-True ($review.memberCoverage -ceq 'VerifiedAllMembers' -and $review.definitionReview.priority -ceq $case.priority -and $review.definitionReview.triggers.Count -eq $case.count) "Plural comment review priority: $($case.name)"
+        Assert-True (@($review.entries|Where-Object {$_.path -ceq $case.path -and $_.condition -ceq $case.condition}).Count -eq 1) "Plural comment member evidence: $($case.name)"
+        if($case.count -gt 0){
+            Assert-True (@($review.definitionReview.triggers|Where-Object {$_.path -ceq $case.path -and $_.rank -eq 1 -and $_.condition -ceq $case.condition}).Count -eq 1) "Plural comment trigger retained: $($case.name)"
+        }
+    }
+    $limitedComments=Compare-Fixture 'review-comments.xml-diff.zip' 1000000 1000000 @{MaxEntries=1}
+    Assert-True ($null -eq $limitedComments.definitionReview) 'No plural comment priority with unverified coverage'
+    New-FixtureZip (Join-Path $a 'generic-comments.xml.zip') @((Entry 'Editor/Comments.xml' $commentsA))
+    New-FixtureZip (Join-Path $b 'generic-comments.xml.zip') @((Entry 'Editor/Comments.xml' $commentsB))
+    $genericComments=Compare-Fixture 'generic-comments.xml.zip'
+    Assert-True ($genericComments.packageKindA -ceq 'GenericZip' -and $genericComments.packageKindB -ceq 'GenericZip' -and $null -eq $genericComments.definitionReview) 'Plural comment path alone does not identify Definition'
     New-FixtureZip (Join-Path $a 'review-rename.zip') @((Entry 'Definition_A.xml' $xmlA))
     New-FixtureZip (Join-Path $b 'review-rename.zip') @((Entry 'Definition_B.xml' $xmlB))
     $renamedReview=Compare-Fixture 'review-rename.zip'
