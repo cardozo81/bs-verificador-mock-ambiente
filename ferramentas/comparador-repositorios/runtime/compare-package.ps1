@@ -285,7 +285,7 @@ function Compare-BcCapturedPackage {
             foreach($entry in $result.entries){
                 if($entry.condition -cin @('OnlyA','OnlyB')){$exclusive++;continue}
                 if($entry.condition -cne 'Different'){continue}
-                if(@($entry.diff.rows|Where-Object {$null -ne $_}).Count -gt 0 -or @($entry.xmlStructure.differences|Where-Object {$null -ne $_}).Count -gt 0 -or @($entry.workbook.rows|Where-Object {$null -ne $_}).Count -gt 0 -or ($result.xmlStructure -and $entry.role -ceq 'MainXmlCandidate')){$detailed++}
+                if(($null -ne $entry.diff -and $entry.diff.rows.Count -gt 0) -or ($null -ne $entry.xmlStructure -and $entry.xmlStructure.differences.Count -gt 0) -or ($null -ne $entry.workbook -and $entry.workbook.rows.Count -gt 0) -or ($result.xmlStructure -and $entry.role -ceq 'MainXmlCandidate')){$detailed++}
                 else{$binary++}
             }
             $result.diffCoverage=if($detailed -gt 0){if($binary -gt 0 -or $exclusive -gt 0){'MixedCoverage'}else{'TextOrStructured'}}elseif($binary -gt 0){'BinaryOnly'}else{'PresenceOnly'}

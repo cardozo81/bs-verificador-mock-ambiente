@@ -39,7 +39,7 @@ jobs:
           $changed = @(git diff --name-only $base HEAD)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect baseline' }
           foreach ($path in $changed) {
-            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','iniciar.ps1','compartilhado/recursos-tecnicos/gerenciador.ps1','compartilhado/definitions/leitor-definition.ps1','dependencias/manifestos/comparador-repositorios.psd1','portal/catalogo.js','README.md','instalacao/index.html','glossario/termos.js','manuais/comparador-repositorios/index.html','ferramentas/verificador-mock/tests/Test-Portal.cjs')) {
+            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','iniciar.ps1','iniciar.cmd','menu-ferramentas.ps1','ferramentas/verificador-mock/launcher.psd1','ferramentas/verificador-mock/index.html','compartilhado/recursos-tecnicos/gerenciador.ps1','compartilhado/definitions/leitor-definition.ps1','dependencias/manifestos/comparador-repositorios.psd1','portal/catalogo.js','README.md','instalacao/index.html','glossario/termos.js','manuais/comparador-repositorios/index.html','ferramentas/verificador-mock/tests/Test-Portal.cjs')) {
               throw "Change outside initial isolated scope: $path"
             }
           }
