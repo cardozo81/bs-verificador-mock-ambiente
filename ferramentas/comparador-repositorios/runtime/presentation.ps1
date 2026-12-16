@@ -627,9 +627,15 @@ function Get-BcWorkbookPropertyLabel([string]$Property){
         'FormulaTokensHex' {'Fórmula (tokens BIFF)'}
         'FormulaTokenLength' {'Comprimento dos tokens (BIFF)'}
         'FormulaFlags' {'Flags da fórmula (BIFF)'}
-        'FormulaDerived' {'Expressão derivada (OOXML)'}
-        'FormulaGroupAnchor' {'Âncora compartilhada (OOXML)'}
-        'FormulaGroupStatus' {'Cobertura do grupo (OOXML)'}
+        'FormulaDerived' {'Expressão derivada'}
+        'FormulaGroupAnchor' {'Âncora de grupo de fórmula'}
+        'FormulaGroupStatus' {'Cobertura do grupo de fórmula'}
+        'FormulaGroupRange' {'Intervalo de grupo (BIFF)'}
+        'FormulaGroupKind' {'Tipo de grupo (BIFF)'}
+        'FormulaGroupRecordStatus' {'Cobertura do registro de grupo (BIFF)'}
+        'ArrayGroupAnchor' {'Âncora da matriz (OOXML)'}
+        'ArrayGroupRange' {'Intervalo da matriz (OOXML)'}
+        'ArrayGroupStatus' {'Cobertura da matriz (OOXML)'}
         'Value' {'Valor / cache'}
         'FormulaCacheKind' {'Tipo de cache'}
         'FormulaCacheRecordHex' {'Registro bruto do cache'}
@@ -648,7 +654,7 @@ function Format-BcWorkbookSide($Row,[string]$Side){
     # Field presence is defined by the evidence condition, not by host-specific
     # representation of JSON null. Context objects have explicit discriminators.
     if(($Side -ceq 'A' -and $Row.condition -ceq 'OnlyB') -or ($Side -ceq 'B' -and $Row.condition -ceq 'OnlyA')){$raw=$null}
-    if($ctx.kind -cnotin @('OOXMLExpression','BIFF8Tokens')){
+    if($ctx.kind -cnotin @('OOXMLExpression','BIFF8Tokens','OOXMLArrayMember')){
         $literal=$Row.('literal'+$Side)
         if($literal.hasValue -is [bool]){
             $value=if(-not $literal.hasValue){'[não armazenado]'}elseif([string]::IsNullOrEmpty($literal.value)){'[vazio]'}else{[string]$literal.value}
@@ -667,9 +673,13 @@ function Format-BcWorkbookSide($Row,[string]$Side){
         else{'='+$ctx.expression}
     $cache=if(-not $ctx.hasCache){'[não armazenado]'}elseif([string]::IsNullOrEmpty($ctx.cache)){'[vazio]'}else{[string]$ctx.cache}
     $lines=@(('Fórmula: '+$expr),('Valor em cache (sem recálculo): '+$cache))
-    if($ctx.kind -ceq 'BIFF8Tokens'){$lines+=('Tokens BIFF (hex): '+$ctx.expression)}
+    if($ctx.kind -ceq 'BIFF8Tokens'){
+        $lines+=('Tokens BIFF (hex): '+$ctx.expression)
+        if($ctx.groupAnchor){$lines+=('Âncora BIFF: '+$ctx.groupAnchor+' | Grupo: '+$ctx.formulaType+' | Intervalo: '+$ctx.range)}
+        if($ctx.groupStatus){$lines+=('Cobertura do grupo: '+$ctx.groupStatus)}
+    }
     if($ctx.cacheKind){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
-    if($ctx.kind -ceq 'OOXMLExpression'){
+    if($ctx.kind -cin @('OOXMLExpression','OOXMLArrayMember')){
         if($ctx.decodedExpression){$lines+=('Expressão derivada da âncora (não é o texto original): ='+$ctx.decodedExpression)}
         if($ctx.formulaType){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
         if($null -ne $ctx.sharedIndex -and [string]$ctx.sharedIndex -cne ''){$lines+=('Grupo compartilhado (si): '+$ctx.sharedIndex)}
@@ -678,6 +688,9 @@ function Format-BcWorkbookSide($Row,[string]$Side){
         if($ctx.groupStatus){
             $groupLabel=switch -CaseSensitive ($ctx.groupStatus){
                 'ObservedAnchor' {'Âncora observada'}
+                'ObservedArrayAnchor' {'Âncora matricial observada'}
+                'ObservedArrayMember' {'Célula armazenada da matriz; sem fórmula própria'}
+                'ArrayRangeNotEnumerated' {'Intervalo matricial excede orçamento de associação'}
                 'DerivedLocalA1' {'Expressão local derivada'}
                 'UnsupportedExpressionOrBounds' {'Expressão ou deslocamento não suportado'}
                 'InvalidSharedIndex' {'Índice de grupo inválido'}

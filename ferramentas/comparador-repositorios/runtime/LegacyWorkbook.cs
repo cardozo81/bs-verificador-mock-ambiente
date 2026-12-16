@@ -56,8 +56,28 @@ namespace CentralBC.Comparator {
         static string FormulaError(int code){
             switch(code){case 0:return "#NULL!";case 7:return "#DIV/0!";case 15:return "#VALUE!";case 23:return "#REF!";case 29:return "#NAME?";case 36:return "#NUM!";case 42:return "#N/A";default:return null;}
         }
+
+        // MS-XLS RgceLocRel / RgceAreaRel: signed offsets, wrapped in the BIFF8 grid.
+        static string SharedAddress(int row,int cflags,int originRow,int originCol){
+            int col=cflags&0x3fff;
+            if((cflags&0x4000)!=0){
+                if((col&0x2000)!=0)col-=0x4000;
+                if(col < -255 || col > 255)return null;
+                col=(originCol+col+256)%256;
+            }else if(col>255)return null;
+            if((cflags&0x8000)!=0)row=(originRow+(short)row+65536)%65536;
+            return FormulaAddress(row,(cflags&0xc000)|col);
+        }
         public static string DescribeFormulaTokens(string hex,int tokenLength,int flags){
-            if(String.IsNullOrEmpty(hex)||tokenLength<1||tokenLength>512||hex.Length!=2*tokenLength||(flags&8)!=0)return null;
+            if((flags&8)!=0)return null;
+            return DescribeTokens(hex,tokenLength,-1,-1);
+        }
+        public static string DescribeSharedFormulaTokens(string hex,int tokenLength,int row,int col){
+            if(row<0||row>65535||col<0||col>255)return null;
+            return DescribeTokens(hex,tokenLength,row,col);
+        }
+        static string DescribeTokens(string hex,int tokenLength,int originRow,int originCol){
+            if(String.IsNullOrEmpty(hex)||tokenLength<1||tokenLength>512||hex.Length!=2*tokenLength)return null;
             byte[] b=new byte[tokenLength];
             for(int i=0;i<b.Length;i++)if(!Byte.TryParse(hex.Substring(2*i,2),NumberStyles.AllowHexSpecifier,CultureInfo.InvariantCulture,out b[i]))return null;
             var stack=new Stack<string>();
@@ -86,6 +106,17 @@ namespace CentralBC.Comparator {
                     if(p>b.Length-8)return null;
                     string first=FormulaAddress(U16(b,p),U16(b,p+4));
                     string last=FormulaAddress(U16(b,p+2),U16(b,p+6));p+=8;
+                    if(first==null||last==null)return null;
+                    stack.Push(first+":"+last);
+                }else if(op==0x2c||op==0x4c||op==0x6c){
+                    if(originRow<0||p>b.Length-4)return null;
+                    string address=SharedAddress(U16(b,p),U16(b,p+2),originRow,originCol);p+=4;
+                    if(address==null)return null;
+                    stack.Push(address);
+                }else if(op==0x2d||op==0x4d||op==0x6d){
+                    if(originRow<0||p>b.Length-8)return null;
+                    string first=SharedAddress(U16(b,p),U16(b,p+4),originRow,originCol);
+                    string last=SharedAddress(U16(b,p+2),U16(b,p+6),originRow,originCol);p+=8;
                     if(first==null||last==null)return null;
                     stack.Push(first+":"+last);
                 }else if(op==0x17){
@@ -229,6 +260,45 @@ namespace CentralBC.Comparator {
             readonly List<LegacyWorkbookField> fields=new List<LegacyWorkbookField>();
             readonly HashSet<string> keys=new HashSet<string>(StringComparer.Ordinal);
             readonly List<string> sst=new List<string>();
+
+            sealed class FormulaLink {public int row,col,anchorRow,anchorCol;public bool shared;}
+            sealed class FormulaGroup {
+                public int firstRow,lastRow,firstCol,lastCol,expected,length;
+                public bool shared,valid;
+                public string range,hex;
+                public readonly List<FormulaLink> members=new List<FormulaLink>();
+            }
+            void LinkGroups(string sheet,List<FormulaLink> links,Dictionary<string,FormulaGroup> groups){
+                foreach(FormulaLink link in links){
+                    token.ThrowIfCancellationRequested();
+                    FormulaGroup group;
+                    if(groups.TryGetValue(Address(link.anchorRow,link.anchorCol),out group)){
+                        group.members.Add(link);
+                        if(link.shared!=group.shared||link.row<group.firstRow||link.row>group.lastRow||link.col<group.firstCol||link.col>group.lastCol)group.valid=false;
+                    }
+                }
+                foreach(FormulaGroup group in groups.Values){
+                    token.ThrowIfCancellationRequested();
+                    if(group.shared&&group.members.Count!=group.expected)group.valid=false;
+                }
+                foreach(FormulaLink link in links){
+                    token.ThrowIfCancellationRequested();
+                    string cell=Address(link.row,link.col),anchor=Address(link.anchorRow,link.anchorCol);
+                    FormulaGroup group;
+                    if(!groups.TryGetValue(anchor,out group)||!group.valid){
+                        Add(sheet,cell,"FormulaGroupStatus","AmbiguousOrIncomplete");
+                        continue;
+                    }
+                    Add(sheet,cell,"FormulaGroupAnchor",anchor);
+                    Add(sheet,cell,"FormulaGroupRange",group.range);
+                    Add(sheet,cell,"FormulaGroupKind",group.shared?"shared":"array");
+                    string derived=null;
+                    if(group.shared)derived=DescribeSharedFormulaTokens(group.hex,group.length,link.row,link.col);
+                    else if(cell==anchor)derived=DescribeFormulaTokens(group.hex,group.length,0);
+                    if(derived!=null)Add(sheet,cell,"FormulaDerived",derived);
+                    Add(sheet,cell,"FormulaGroupStatus",derived!=null?"DerivedGroupTokens":(!group.shared&&cell!=anchor?"ObservedArrayMember":"UnsupportedExpressionOrBounds"));
+                }
+            }
             sealed class Sheet {public string name;public int start;public byte state;}
             readonly List<Sheet> sheets=new List<Sheet>();
             public Reader(byte[] stream,int max,CancellationToken ct){b=stream;limit=max;token=ct;}
@@ -343,8 +413,13 @@ namespace CentralBC.Comparator {
                     Add(s.name,"","Visibility",s.state==0?"visible":s.state==1?"hidden":"veryHidden");
                     int t=s.start;int stop=b.Length;foreach(int other in starts)if(other>t&&other<stop)stop=other;
                     q=Record(ref t,out type,out end);Need(type==0x0809&&t<=stop,"Sheet BOF missing.");Bof(q,end,0x0010);
+
                     eof=false;string pendingString=null;
+                    var links=new List<FormulaLink>();
+                    var groups=new Dictionary<string,FormulaGroup>(StringComparer.Ordinal);
+                    FormulaLink previousFormula=null;
                     while(t<stop){
+                        FormulaLink preceding=previousFormula;previousFormula=null;
                         q=Record(ref t,out type,out end);Need(t<=stop,"BIFF sheet overlaps next substream.");int n=end-q;
                         if(type==0x000a){Need(n==0&&pendingString==null,"Invalid sheet EOF or missing formula string cache.");eof=true;break;}
                         if(pendingString!=null&&type!=0x0207&&type!=0x0221&&type!=0x04bc)throw new InvalidDataException("Missing BIFF formula string cache.");
@@ -374,6 +449,14 @@ namespace CentralBC.Comparator {
                                 Add(s.name,address,"FormulaTokenLength",len.ToString(CultureInfo.InvariantCulture));
                                 Add(s.name,address,"FormulaFlags",U16(b,q+14).ToString(CultureInfo.InvariantCulture));
                                 Cell(s.name,row,col,xf,"formula",value,Hex(b,q+22,n-22));
+                                // PtgExp is a group pointer, not a standalone expression.
+                                if(len==5&&n==27&&b[q+22]==1){
+                                    int ar=U16(b,q+23),ac=U16(b,q+25);
+                                    if(ac<256){
+                                        previousFormula=new FormulaLink{row=row,col=col,anchorRow=ar,anchorCol=ac,shared=(U16(b,q+14)&8)!=0};
+                                        links.Add(previousFormula);
+                                    }else Add(s.name,address,"FormulaGroupStatus","AmbiguousOrIncomplete");
+                                }
                             }
                         }else if(type==0x00bd||type==0x00be){
                             int stride=type==0x00bd?6:2;
@@ -393,18 +476,32 @@ namespace CentralBC.Comparator {
                             Need(cursor.Pos==cursor.End&&cursor.Next<=stop,"Invalid formula string continuation.");
                             t=cursor.Next;Add(s.name,pendingString,"Value",value);pendingString=null;
                         }else if(type==0x0221||type==0x04bc){
-                            // Preserve group ranges and record bytes only; never expand shared/array expressions.
+                            // Preserve raw group evidence even when the pointer/anchor is invalid.
                             int header=type==0x0221?14:10;
                             Need(n>=header,"Truncated BIFF formula group.");
                             int firstRow=U16(b,q),lastRow=U16(b,q+2),firstCol=b[q+4],lastCol=b[q+5];
                             Need(firstRow<=lastRow&&firstCol<=lastCol&&U16(b,q+header-2)<=n-header,"Invalid BIFF formula group range or tokens.");
                             string range=Address(firstRow,firstCol)+":"+Address(lastRow,lastCol);
                             Add(s.name,range,type==0x0221?"ArrayFormulaRecordHex":"SharedFormulaRecordHex",Hex(b,q,n));
+                            bool shared=type==0x04bc;
+                            int length=U16(b,q+header-2);
+                            bool valid=preceding!=null&&preceding.row==preceding.anchorRow&&preceding.col==preceding.anchorCol&&
+                                preceding.row>=firstRow&&preceding.row<=lastRow&&preceding.col>=firstCol&&preceding.col<=lastCol&&preceding.shared==shared&&
+                                (shared?(b[q+6]==0&&b[q+7]>0):(preceding.row==firstRow&&preceding.col==firstCol));
+                            Add(s.name,range,"FormulaGroupRecordStatus",valid?"ObservedAnchor":"AmbiguousOrIncomplete");
+                            if(valid){
+                                string anchor=Address(preceding.row,preceding.col);
+                                FormulaGroup existing;
+                                if(groups.TryGetValue(anchor,out existing))existing.valid=false;
+                                else groups.Add(anchor,new FormulaGroup{firstRow=firstRow,lastRow=lastRow,firstCol=firstCol,lastCol=lastCol,
+                                    shared=shared,valid=true,expected=shared?b[q+7]:0,range=range,length=length,hex=Hex(b,q+header,n-header)});
+                            }
                         }else if(type==0x0204||type==0x00d6){
                             throw new InvalidDataException("Unsupported BIFF cell/string record: "+type.ToString("X4",CultureInfo.InvariantCulture));
                         }
                     }
                     Need(eof,"Worksheet EOF missing.");
+                    LinkGroups(s.name,links,groups);
                 }
                 return fields.ToArray();
             }

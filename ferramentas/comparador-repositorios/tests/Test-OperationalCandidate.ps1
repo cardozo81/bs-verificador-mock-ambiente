@@ -119,6 +119,53 @@ try{
         [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path $runtime $name),[ref]$tokens,[ref]$errors)
         Assert-True ($errors.Count -eq 0) "Parse $name"
     }
+    # Independent nested ZIP export scenario after the original session checks.
+    function New-NestedFixtureBytes([string]$Member,[byte[]]$Bytes){
+        $stream=[IO.MemoryStream]::new()
+        $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$true)
+        try{
+            $entry=$archive.CreateEntry($Member,[IO.Compression.CompressionLevel]::NoCompression)
+            $es=$entry.Open()
+            try{$es.Write($Bytes,0,$Bytes.Length)}finally{$es.Dispose()}
+        }finally{$archive.Dispose()}
+        try{return ,$stream.ToArray()}finally{$stream.Dispose()}
+    }
+    $na=Join-Path $root 'NestedA';$nb=Join-Path $root 'NestedB';$nd=Join-Path $root 'NestedOutput'
+    foreach($dir in @($na,$nb,$nd)){[void][IO.Directory]::CreateDirectory($dir)}
+    foreach($side in @(@{path=$na;text='left'},@{path=$nb;text='right'})){
+        $inner=New-NestedFixtureBytes 'inside.skye' ([Text.Encoding]::UTF8.GetBytes($side.text))
+        [IO.File]::WriteAllBytes((Join-Path $side.path 'outer.zip'),(New-NestedFixtureBytes 'inner.zip' $inner))
+        [IO.File]::WriteAllText((Join-Path $side.path 'excluded.txt'),$side.text)
+    }
+    $nestedController=New-BcCurrentComparisonController
+    try{
+        $nestedAttempt=Invoke-BcCurrentComparison -Controller $nestedController -A $na -B $nb
+        Assert-True ($nestedAttempt.replaced -and $nestedController.current.status -ceq 'ObservedStable') 'Nested ZIP operational session'
+        $ns=$nestedController.current
+        $filter=@{NameOnly=$true;SearchMode='Exact';Query='outer.zip'}
+        $page=Get-BcPresentationPage $ns @filter
+        $nv=Get-BcPresentationDetail $ns $page.rows[0].Id
+        Assert-True ($page.total -eq 1 -and $nv.diffSections[0].label -ceq 'inner.zip > inside.skye') 'Nested official presentation path'
+        $exportNested=Export-BcComparisonBundle $ns $nd -Filter $filter
+        $file=[IO.File]::OpenRead($exportNested.path)
+        $verifiedNested=Test-BcComparisonBundleStream $file $ns.id
+        Assert-True ($verifiedNested.status -ceq 'VerifiedExperimental') 'Nested filtered bundle manifest verification'
+        $file.Position=0
+        $archive=[IO.Compression.ZipArchive]::new($file,[IO.Compression.ZipArchiveMode]::Read,$true)
+        try{
+            function Read-ExportEntry([string]$Name){
+                $reader=[IO.StreamReader]::new($archive.GetEntry($Name).Open())
+                try{$reader.ReadToEnd()}finally{$reader.Dispose()}
+            }
+            $id=$page.rows[0].Id
+            $manifest=Read-ExportEntry 'manifest.json'|ConvertFrom-Json
+            $html=Read-ExportEntry ('pair-'+$id+'.html')
+            $json=Read-ExportEntry ('pair-'+$id+'.json')|ConvertFrom-Json
+            Assert-True ($manifest.records -eq 1 -and $manifest.recordIds[0] -eq $id -and $html.Contains('inner.zip &gt; inside.skye') -and $json.package.entries[0].nestedPackage.entries[0].path -ceq 'inside.skye') 'Filtered HTML/JSON hierarchy and original record ID'
+        }finally{$archive.Dispose();$file.Dispose();$file=$null}
+        $txt=Export-BcChangedFileList -Session $ns -Directory $nd -Filter $filter
+        Assert-True ($txt.records -eq 1 -and [IO.File]::ReadAllText($txt.path).Trim() -ceq 'outer.zip') 'Filtered TXT contains top-level relative path only'
+    }finally{Close-BcCurrentComparisonController $nestedController}
     Write-Host 'PASS worker, navigation, protected export and verification'
 }finally{
     if($file){$file.Dispose()}

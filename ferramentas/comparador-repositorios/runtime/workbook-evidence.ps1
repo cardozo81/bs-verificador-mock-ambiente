@@ -76,8 +76,11 @@ function Get-BcWorkbookGridPoint([string]$Address){
 }
 function Convert-BcWorkbookSharedExpression([string]$Expression,$Anchor,$Target){
     if([string]::IsNullOrEmpty($Expression) -or $Expression.Length -gt 512){return}
-    $operand='(?:\$?[A-Z]{1,3}\$?[1-9][0-9]{0,6}|[0-9]+(?:\.[0-9]+)?)'
-    if(-not [regex]::IsMatch($Expression,('\A'+$operand+'(?:[+*/^-]'+$operand+')*\z'))){return}
+    $ref='\$?[A-Z]{1,3}\$?[1-9][0-9]{0,6}'
+    $operand='(?:'+$ref+'(?::'+$ref+')?|[0-9]+(?:\.[0-9]+)?)'
+    $call='(?:SUM|AVERAGE|MIN|MAX|COUNT)\('+$operand+'(?:,'+$operand+')*\)'
+    $term='(?:'+$operand+'|'+$call+')'
+    if(-not [regex]::IsMatch($Expression,('\A'+$term+'(?:[+*/^-]'+$term+')*\z'))){return}
     $matches=[regex]::Matches($Expression,'(\$?)([A-Z]{1,3})(\$?)([1-9][0-9]{0,6})')
     $sb=[Text.StringBuilder]::new();$pos=0
     foreach($m in $matches){
@@ -135,6 +138,54 @@ function Add-BcWorkbookSharedGroupEvidence($Map,[string]$Sheet,$Groups,$Limits,[
             }
             Add-BcWorkbookField $Map $Sheet $member.address 'FormulaGroupStatus' $state $Limits.MaxPackageRows
         }
+    }
+}
+# Array membership is projected only for cells physically present in the declared
+# rectangle. No formula is fabricated for a follower; its stored value stays literal.
+function Add-BcWorkbookArrayGroupEvidence($Map,[string]$Sheet,$Groups,$Seen,$Limits,[Threading.CancellationToken]$Token){
+    $owners=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    [long]$remaining=$Limits.MaxPackageRows
+    foreach($group in $Groups){
+        $Token.ThrowIfCancellationRequested()
+        $group.state='AmbiguousOrIncomplete'
+        $range=$group.formula.GetAttribute('ref').Split(':')
+        if($range.Count -gt 2 -or -not $group.formula.InnerText){continue}
+        $first=Get-BcWorkbookGridPoint $range[0];$last=Get-BcWorkbookGridPoint $range[$range.Count-1]
+        if($null -eq $first -or $null -eq $last -or $first.col -gt $last.col -or $first.row -gt $last.row -or $range[0] -cne $group.address){continue}
+        [long]$area=([long]$last.col-$first.col+1)*([long]$last.row-$first.row+1)
+        if($area -gt $remaining){$group.state='ArrayRangeNotEnumerated';continue}
+        $remaining-=$area
+        $group.state='ObservedArrayAnchor'
+        for($col=$first.col;$col -le $last.col;$col++){
+            $Token.ThrowIfCancellationRequested()
+            $letters=''
+            for($x=$col;$x -gt 0;$x=[int][math]::Floor(($x-1)/26)){$letters=([char](65+(($x-1)%26))).ToString()+$letters}
+            for($row=$first.row;$row -le $last.row;$row++){
+                $Token.ThrowIfCancellationRequested()
+                $address=$letters+$row.ToString([Globalization.CultureInfo]::InvariantCulture)
+                if(-not $Seen.Contains($address)){continue}
+                if($owners.ContainsKey($address)){
+                    $owners[$address].state='AmbiguousOrIncomplete';$group.state='AmbiguousOrIncomplete'
+                }else{$owners.Add($address,$group)}
+                if($address -cne $group.address -and $Map.ContainsKey($Sheet+[char]0+$address+[char]0+'Formula')){$group.state='AmbiguousOrIncomplete'}
+            }
+        }
+    }
+    # A group with an unenumerated range prevents claiming unambiguous ownership
+    # of other arrays on the same sheet.
+    if(@($Groups|Where-Object {$_.state -ceq 'ArrayRangeNotEnumerated'}).Count){
+        foreach($group in $Groups){if($group.state -ceq 'ObservedArrayAnchor'){$group.state='AmbiguousOrIncomplete'}}
+    }
+    foreach($group in $Groups){
+        Add-BcWorkbookField $Map $Sheet $group.address 'ArrayGroupStatus' $group.state $Limits.MaxPackageRows
+    }
+    foreach($address in $owners.Keys){
+        $Token.ThrowIfCancellationRequested()
+        $group=$owners[$address]
+        if($group.state -cne 'ObservedArrayAnchor'){continue}
+        Add-BcWorkbookField $Map $Sheet $address 'ArrayGroupAnchor' $group.address $Limits.MaxPackageRows
+        Add-BcWorkbookField $Map $Sheet $address 'ArrayGroupRange' $group.formula.GetAttribute('ref') $Limits.MaxPackageRows
+        if($address -cne $group.address){Add-BcWorkbookField $Map $Sheet $address 'ArrayGroupStatus' 'ObservedArrayMember' $Limits.MaxPackageRows}
     }
 }
 function Get-BcWorkbookXfReferences($Xf,$Tables,$Formats,[bool]$IncludeBase){
@@ -288,6 +339,7 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
             }
             $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
             $sharedGroups=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+            $arrayGroups=[Collections.Generic.List[object]]::new()
             foreach($cell in $doc.DocumentElement.SelectNodes("./*[local-name()='sheetData']/*[local-name()='row']/*[local-name()='c']")){
                 $Token.ThrowIfCancellationRequested()
                 $address=$cell.GetAttribute('r')
@@ -313,6 +365,9 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                 if($formulas.Count){
                     Add-BcWorkbookField $map $name $address 'Formula' $formulas[0].InnerText $Limits.MaxPackageRows
                     foreach($attr in $formulas[0].Attributes){Add-BcWorkbookField $map $name $address ('Formula/@'+$attr.Name) $attr.Value $Limits.MaxPackageRows}
+                    if($formulas[0].NamespaceURI -ceq $ns -and $formulas[0].GetAttribute('t') -ceq 'array'){
+                        $arrayGroups.Add([pscustomobject]@{address=$address;formula=$formulas[0];state=''})
+                    }
                     if($formulas[0].NamespaceURI -ceq $ns -and $formulas[0].GetAttribute('t') -ceq 'shared'){
                         $si=[uint32]0
                         if(-not [uint32]::TryParse($formulas[0].GetAttribute('si'),[Globalization.NumberStyles]::None,[Globalization.CultureInfo]::InvariantCulture,[ref]$si)){
@@ -339,6 +394,7 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
                 }
             }
             Add-BcWorkbookSharedGroupEvidence $map $name $sharedGroups $Limits $Token
+            Add-BcWorkbookArrayGroupEvidence $map $name $arrayGroups $seen $Limits $Token
             # Comments are related from this worksheet, not guessed by part filename.
             $slash=$sheetPart.LastIndexOf('/')
             $sheetRels=if($slash -ge 0){$sheetPart.Substring(0,$slash+1)+'_rels/'+$sheetPart.Substring($slash+1)+'.rels'}else{'_rels/'+$sheetPart+'.rels'}
@@ -382,18 +438,21 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
 }
 function Get-BcWorkbookFormulaContext($Map,$Field){
     if($null -eq $Field -or -not $Field.sheet -or -not $Field.cell){return}
-    if($Field.property -cnotin @('Value','Type') -and -not $Field.property.StartsWith('Formula',[StringComparison]::Ordinal)){return}
+    if($Field.property -cnotin @('Value','Type') -and -not $Field.property.StartsWith('Formula',[StringComparison]::Ordinal) -and -not $Field.property.StartsWith('ArrayGroup',[StringComparison]::Ordinal)){return}
     $prefix=$Field.sheet+[char]0+$Field.cell+[char]0
     $f=$null;$kind='OOXMLExpression'
     if(-not $Map.TryGetValue(($prefix+'Formula'),[ref]$f)){
-        if(-not $Map.TryGetValue(($prefix+'FormulaTokensHex'),[ref]$f)){return}
-        $kind='BIFF8Tokens'
+        if(-not $Map.TryGetValue(($prefix+'FormulaTokensHex'),[ref]$f)){
+            $arrayMember=$null
+            if(-not $Map.TryGetValue(($prefix+'ArrayGroupAnchor'),[ref]$arrayMember)){return}
+            $kind='OOXMLArrayMember'
+        }else{$kind='BIFF8Tokens'}
     }
     $cache=$null;$hasCache=$Map.TryGetValue(($prefix+'Value'),[ref]$cache)
     $cacheKind=$null;$type=$null
     if(-not $Map.TryGetValue(($prefix+'FormulaCacheKind'),[ref]$cacheKind)){[void]$Map.TryGetValue(($prefix+'Type'),[ref]$type)}
     $formulaType=$null;$sharedIndex=$null;$range=$null;$decoded=$null;$length=$null;$flags=$null;$groupAnchor=$null;$groupStatus=$null
-    if($kind -ceq 'OOXMLExpression'){
+    if($kind -ceq 'OOXMLExpression' -or $kind -ceq 'OOXMLArrayMember'){
         [void]$Map.TryGetValue(($prefix+'Formula/@t'),[ref]$formulaType)
         [void]$Map.TryGetValue(($prefix+'Formula/@si'),[ref]$sharedIndex)
         [void]$Map.TryGetValue(($prefix+'Formula/@ref'),[ref]$range)
@@ -401,12 +460,21 @@ function Get-BcWorkbookFormulaContext($Map,$Field){
         [void]$Map.TryGetValue(($prefix+'FormulaGroupStatus'),[ref]$groupStatus)
         $derived=$null
         if($Map.TryGetValue(($prefix+'FormulaDerived'),[ref]$derived)){$decoded=$derived.value}
+        if($null -eq $groupStatus){[void]$Map.TryGetValue(($prefix+'ArrayGroupStatus'),[ref]$groupStatus)}
+        if($null -eq $groupAnchor){[void]$Map.TryGetValue(($prefix+'ArrayGroupAnchor'),[ref]$groupAnchor)}
+        if($null -eq $range){[void]$Map.TryGetValue(($prefix+'ArrayGroupRange'),[ref]$range)}
     }else{
         if($Map.TryGetValue(($prefix+'FormulaTokenLength'),[ref]$length) -and $Map.TryGetValue(($prefix+'FormulaFlags'),[ref]$flags)){
             $decoded=[CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens($f.value,[int]$length.value,[int]$flags.value)
         }
+        [void]$Map.TryGetValue(($prefix+'FormulaGroupAnchor'),[ref]$groupAnchor)
+        [void]$Map.TryGetValue(($prefix+'FormulaGroupStatus'),[ref]$groupStatus)
+        [void]$Map.TryGetValue(($prefix+'FormulaGroupRange'),[ref]$range)
+        [void]$Map.TryGetValue(($prefix+'FormulaGroupKind'),[ref]$formulaType)
+        $derived=$null
+        if($Map.TryGetValue(($prefix+'FormulaDerived'),[ref]$derived)){$decoded=$derived.value}
     }
-    [pscustomobject]@{kind=$kind;expression=$f.value;hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value});formulaType=$(if($formulaType){$formulaType.value});sharedIndex=$(if($sharedIndex){$sharedIndex.value});range=$(if($range){$range.value});decodedExpression=$decoded;groupAnchor=$(if($groupAnchor){$groupAnchor.value});groupStatus=$(if($groupStatus){$groupStatus.value});tokenLength=$(if($length){[int]$length.value});formulaFlags=$(if($flags){[int]$flags.value})}
+    [pscustomobject]@{kind=$kind;expression=$(if($null -ne $f){$f.value});hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value});formulaType=$(if($formulaType){$formulaType.value});sharedIndex=$(if($sharedIndex){$sharedIndex.value});range=$(if($range){$range.value});decodedExpression=$decoded;groupAnchor=$(if($groupAnchor){$groupAnchor.value});groupStatus=$(if($groupStatus){$groupStatus.value});tokenLength=$(if($length){[int]$length.value});formulaFlags=$(if($flags){[int]$flags.value})}
 }
 # Context only: preserve the compared field and its condition independently.
 function Get-BcWorkbookLiteralContext($Map,$Field){
@@ -461,7 +529,7 @@ function Compare-BcCapturedWorkbook {
             $rows.Add([pscustomobject]@{sheet='';cell=$key;property='Part SHA-256';condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$ha;B=$hb})
         }
         $result.rows=$rows.ToArray();$result.status='ObservedWorkbookFields'
-        $result.diagnostic=if($legacy){'BIFF8: valores/cache reconhecidos, tokens e grupos de fórmulas em hexadecimal; expressão derivada apenas para sequência simples reconhecida integralmente. Outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado e hashes de referências explícitas, linhas/colunas, comentários clássicos, XML de comentários modernos e metadados. Tema, rich text, autores modernos e layout não interpretados integralmente. Hashes de partes separados. Grupos compartilhados: associação validada e expressão derivada somente na gramática local A1; demais casos conservam evidência literal.'}
+        $result.diagnostic=if($legacy){'BIFF8: valores/cache reconhecidos, tokens e grupos de fórmulas em hexadecimal; expressão derivada apenas para sequência simples reconhecida integralmente. Outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado e hashes de referências explícitas, linhas/colunas, comentários clássicos, XML de comentários modernos e metadados. Tema, rich text, autores modernos e layout não interpretados integralmente. Hashes de partes separados. Grupos compartilhados: associação e derivação local A1 limitada; matrizes: associação apenas de células armazenadas em intervalo verificável, sem fórmula individual inferida. Demais casos conservam evidência literal.'}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $result.status='Inconclusive';$result.diagnostic=$_.Exception.Message

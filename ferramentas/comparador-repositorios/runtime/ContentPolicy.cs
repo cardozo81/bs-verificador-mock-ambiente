@@ -6,7 +6,8 @@ namespace CentralBC.Comparator {
     public static class ContentPolicy {
         private static readonly HashSet<string> TextExtensions=new HashSet<string>(
             new string[]{".skye",".txt",".css",".js",".cjs",".mjs",".html",".htm",".xml",".json",".yaml",".yml",
-                ".properties",".log",".sql",".ps1",".psd1",".psm1",".cs",".java",".md",".csv",".svg",".ini",".config",".bat",".cmd",".sh"},
+                ".properties",".log",".sql",".ps1",".psd1",".psm1",".cs",".java",".md",".csv",".svg",".ini",".config",".bat",".cmd",".sh",
+                ".ts",".tsx",".jsx",".scss",".sass",".less",".toml",".conf",".env",".tsv",".py",".rb",".php",".go",".rs",".c",".h",".cpp",".hpp",".vb",".vue",".svelte",".xaml",".xsd",".xsl",".xslt",".wsdl"},
             StringComparer.OrdinalIgnoreCase);
         // Extension is a dispatch hint, not a claim of valid image encoding.
         private static readonly HashSet<string> BinaryImageExtensions=new HashSet<string>(
@@ -20,7 +21,11 @@ namespace CentralBC.Comparator {
             return String.Equals(Path.GetExtension(name),".svg",StringComparison.OrdinalIgnoreCase);
         }
         public static bool IsXmlCandidate(string name) {
-            return IsSvgCandidate(name)||String.Equals(Path.GetExtension(name),".xml",StringComparison.OrdinalIgnoreCase);
+            string ext=Path.GetExtension(name);
+            return IsSvgCandidate(name)||String.Equals(ext,".xml",StringComparison.OrdinalIgnoreCase)||
+                String.Equals(ext,".xaml",StringComparison.OrdinalIgnoreCase)||String.Equals(ext,".xsd",StringComparison.OrdinalIgnoreCase)||
+                String.Equals(ext,".xsl",StringComparison.OrdinalIgnoreCase)||String.Equals(ext,".xslt",StringComparison.OrdinalIgnoreCase)||
+                String.Equals(ext,".wsdl",StringComparison.OrdinalIgnoreCase);
         }
         public static string Kind(string name) {
             if(IsSvgCandidate(name))return "SvgXml";

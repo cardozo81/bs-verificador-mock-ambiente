@@ -123,6 +123,25 @@ try{
     Assert-True (@($f.Fields|Where-Object {$_.Cell -ceq 'C1' -and $_.Property -ceq 'Value' -and $_.Value -ceq 'text'}).Count -eq 1) 'BIFF formula text cache'
     Assert-True (@($f.Fields|Where-Object {$_.Cell -ceq 'C1:D1' -and $_.Property -ceq 'SharedFormulaRecordHex'}).Count -eq 1) 'BIFF shared formula group literal'
     Assert-True (@($f.Fields|Where-Object {$_.Cell -ceq 'A2:A3' -and $_.Property -ceq 'ArrayFormulaRecordHex'}).Count -eq 1) 'BIFF array formula group literal'
+    # Shared group: preceding Formula with PtgExp, ShrFmla cUse=2, follower PtgExp.
+    $linked=[byte[]]$left.Clone();$at=1641
+    function Write-LinkedFormula($buf,[int]$pos,[int]$column,[int]$anchorColumn,[int]$flags){
+        Set-U16 $buf $pos 6;Set-U16 $buf ($pos+2) 27;Set-U16 $buf ($pos+6) $column
+        [Array]::Copy([BitConverter]::GetBytes([double]2),0,$buf,$pos+10,8)
+        Set-U16 $buf ($pos+18) $flags;Set-U16 $buf ($pos+24) 5
+        $buf[$pos+26]=1;Set-U16 $buf ($pos+29) $anchorColumn
+    }
+    Write-LinkedFormula $linked $at 2 2 8;$at+=31
+    Set-U16 $linked $at 1212;Set-U16 $linked ($at+2) 15
+    $linked[$at+8]=2;$linked[$at+9]=3;$linked[$at+11]=2;Set-U16 $linked ($at+12) 5
+    [Array]::Copy([byte[]]@(0x4c,0,0,0xff,0xff),0,$linked,$at+14,5)
+    $at+=19;Write-LinkedFormula $linked $at 3 2 8;$at+=31;Set-U16 $linked $at 10
+    $linkedFields=[CentralBC.Comparator.LegacyWorkbook]::Observe($linked,1000000,1000,$token).Fields
+    Assert-True (@($linkedFields|Where-Object {$_.Cell -ceq 'C1' -and $_.Property -ceq 'FormulaDerived' -and $_.Value -ceq 'B1'}).Count -eq 1 -and @($linkedFields|Where-Object {$_.Cell -ceq 'D1' -and $_.Property -ceq 'FormulaDerived' -and $_.Value -ceq 'C1'}).Count -eq 1) 'BIFF shared PtgExp anchor and signed relative reference'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeSharedFormulaTokens('4CFFFFffff',5,0,0) -ceq 'IV65536') 'BIFF relative wrapping'
+    $badLink=[byte[]]$linked.Clone();$badLink[1683]=3
+    $badFields=[CentralBC.Comparator.LegacyWorkbook]::Observe($badLink,1000000,1000,$token).Fields
+    Assert-True (@($badFields|Where-Object {$_.Property -ceq 'FormulaDerived'}).Count -eq 0 -and @($badFields|Where-Object {$_.Property -ceq 'FormulaGroupStatus' -and $_.Value -ceq 'AmbiguousOrIncomplete'}).Count -eq 2) 'BIFF inconsistent cUse never derives expressions'
     $missing=[byte[]]$formula.Clone();Set-U16 $missing 1668 10;Set-U16 $missing 1670 0
     $bad=Compare-BcCapturedWorkbook -Path 'test.xls' -A $formula -B $missing -Limits $limits -CancellationToken $token
     Assert-True ($bad.status -ceq 'Inconclusive' -and $bad.rows.Count -eq 0) 'Missing formula cache fails closed'
@@ -252,7 +271,11 @@ try{
     $groupBad=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $ambiguous) -Limits $limits -CancellationToken $token
     $badRow=@($groupBad.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaGroupStatus'})[0]
     Assert-True ($badRow.B -ceq 'AmbiguousOrIncomplete' -and $null -eq $badRow.formulaB.decodedExpression) 'Out of range follower never inferred'
-    $unsupported=$sharedA.Replace('$A$1+A2','SUM(A1:A2)')
+    $supportedRange=$sharedA.Replace('$A$1+A2','SUM(A1:A2,$A$1)')
+    $rangeGroup=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $supportedRange) -Limits $limits -CancellationToken $token
+    $rangeRow=@($rangeGroup.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaDerived'})[0]
+    Assert-True ($rangeRow.B -ceq 'SUM(B1:B2,$A$1)') 'Shared local function and area translation'
+    $unsupported=$sharedA.Replace('$A$1+A2','SUM(Table1[Value])')
     $groupUnsupported=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $unsupported) -Limits $limits -CancellationToken $token
     $badRow=@($groupUnsupported.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaGroupStatus'})[0]
     Assert-True ($badRow.B -ceq 'UnsupportedExpressionOrBounds' -and $null -eq $badRow.formulaB.decodedExpression) 'Unsupported shared grammar remains literal'
@@ -266,6 +289,16 @@ try{
     $row=@($matrix.rows|Where-Object {$_.cell -ceq 'C1' -and $_.property -ceq 'Formula'})[0]
     Assert-True ($matrix.status -ceq 'ObservedWorkbookFields' -and $row.formulaA.range -ceq 'C1:D1' -and $row.formulaB.formulaType -ceq 'array' -and $row.formulaB.expression -ceq 'SUM($A$1:A3)' -and $row.formulaB.cache -ceq '2') 'Array formula retains literal range and unchanged cache'
     Assert-True ((Format-BcWorkbookSide $row B).Contains('Intervalo declarado (ref): C1:D1')) 'Array interval visible even when unchanged'
+    $matrixFollowerA=$matrixA+'<c r="D1"><v>4</v></c>'
+    $matrixFollowerB=$matrixFollowerA.Replace('<v>4</v>','<v>5</v>')
+    $mf=Compare-BcCapturedWorkbook -Path 'array.xlsx' -A (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $matrixFollowerA) -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $matrixFollowerB) -Limits $limits -CancellationToken $token
+    $follower=@($mf.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'Value'})[0]
+    Assert-True ($follower.formulaB.kind -ceq 'OOXMLArrayMember' -and $follower.formulaB.groupAnchor -ceq 'C1' -and $follower.formulaB.range -ceq 'C1:D1' -and $null -eq $follower.formulaB.expression -and $follower.formulaB.cache -ceq '5') 'Array follower observed value without invented formula'
+    Assert-True ((Format-BcWorkbookSide $follower B).Contains('sem expressão própria')) 'Array follower presentation'
+    foreach($name in @('source.ts','source.tsx','source.toml','source.py','source.vue','source.tsv','schema.xsd','view.xaml')){
+        Assert-True ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($name)) "Explicit text policy: $name"
+    }
+    Assert-True ([CentralBC.Comparator.ContentPolicy]::IsXmlCandidate('schema.xsd') -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate('view.xaml')) 'XML-family policy'
     $invalid=New-StyledWorkbook 'FFFFFFFF' 'new' '13' 'XFE1'
     $bad=Compare-BcCapturedWorkbook -Path 'styled.xlsx' -A $xa -B $invalid -Limits $limits -CancellationToken $token
     Assert-True ($bad.status -ceq 'Inconclusive' -and $bad.rows.Count -eq 0) 'Out-of-grid XLSX address rejected'
