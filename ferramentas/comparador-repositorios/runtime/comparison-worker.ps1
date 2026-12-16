@@ -85,7 +85,8 @@ function Complete-BcComparisonWorker {
         $output=$Worker.powerShell.EndInvoke($Worker.async)
         $errors=@($Worker.powerShell.Streams.Error)
         if($output.Count -ne 1 -or $errors.Count -ne 0){
-            throw ("Worker {0}: invalid result (outputs={1}; errors={2})." -f $Worker.operation,$output.Count,$errors.Count)
+            $detail=if($errors.Count){' Primeiro erro: '+$errors[0].Exception.Message}else{''}
+            throw ("Worker {0}: invalid result (outputs={1}; errors={2}).{3}" -f $Worker.operation,$output.Count,$errors.Count,$detail)
         }
         $result=$output[0]
         # HadErrors also reflects terminating errors handled inside the pipeline.

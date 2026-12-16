@@ -494,3 +494,11 @@ Onda 17 — candidato: paginação integral dos registros capturados de Excel e 
 | Sem extensão / binário desconhecido | Identidade binária; tentativa de decodificação estrita apenas para sem extensão | Sem inferência de formato ou semântica |
 
 Homologar com fixture sintética e depois amostras reais isoladas; o gate automatizado não equivale ao aceite. Não utilizar um HEAD pendente/vermelho.
+
+
+### Onda 18 — ergonomia WPF e repetição da varredura
+
+- A janela de resultados inicia maximizada. O painel de arquivos usa proporção inicial 25/75, com separador ajustável; **Recolher arquivos** amplia a evidência sem ocultar filtros. **Expandir visualização** (F11; Esc restaura) oculta navegação e filtros globais e preserva arquivo, seção, página e estado anterior. Avisos diagnósticos parciais permanecem visíveis.
+- Filtros e ações agrupados por finalidade: redimensionar em janela normal e testar resoluções e DPI distintos. Os grupos passam juntos para a linha seguinte; barras de rolagem automáticas ficam dentro dos grids/quadros de evidência, não em um scroll global. Diff sem quebra utiliza largura do conteúdo e scroll horizontal comum; **Quebrar linhas** altera somente apresentação. Zoom de 10 a 24 DIP (botões ou Ctrl+roda na evidência), 100% restaura 13 DIP. A lista de arquivos conserva sua própria navegação/rolagem.
+- Repetir duas vezes consecutivas com os mesmos A/B/pasta temporária, fechar a primeira visualização, responder Sim e conferir novo resultado; sessão anterior é retida até substituição válida conforme contrato existente. Exceção inesperada do worker ou da visualização deve abrir diagnóstico copiável, com fase e causa, sem transmissão automática nem apresentar tentativa falha como sucesso. Sanitizar antes de compartilhar.
+- Gate de entrada 49697249337 aprovado. Nova certificação e validação visual/real obrigatórias; a causa da ocorrência real relatada ainda não foi reproduzida. Sem alteração em motores, algoritmos, fontes ou exportações. Janela independente e persistência de preferências entre processos não incluídas nesta onda.

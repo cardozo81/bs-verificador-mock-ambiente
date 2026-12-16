@@ -29,7 +29,7 @@ function Show-BcWorkerProgress {
         $timer.Add_Tick({
             if($Worker.async.IsCompleted){
                 $timer.Stop()
-                try{$state.result=Complete-BcComparisonWorker $Worker}catch{$state.error=$_.Exception.Message}
+                try{$state.result=Complete-BcComparisonWorker $Worker}catch{$state.error=$_}
                 $state.done=$true;$window.Close();return
             }
             if(-not $state.cancelled){
@@ -76,6 +76,21 @@ function Show-BcWorkerProgress {
     }
     if($state.error){throw $state.error}
     $state.result
+}
+
+# Error details remain local and are copied only on explicit user action.
+function Format-BcOperationFailure {
+    param([Parameter(Mandatory)][string]$Phase,[Parameter(Mandatory)][System.Management.Automation.ErrorRecord]$ErrorRecord)
+    $lines=[System.Collections.Generic.List[string]]::new()
+    $lines.Add('Falha técnica durante: '+$Phase)
+    $lines.Add('Identificador: '+$ErrorRecord.FullyQualifiedErrorId)
+    $cause=$ErrorRecord.Exception
+    for($depth=0;$null -ne $cause -and $depth -lt 8;$depth++){
+        $lines.Add($cause.GetType().FullName+': '+$cause.Message);$cause=$cause.InnerException
+    }
+    if($ErrorRecord.ScriptStackTrace){$lines.Add('Local técnico: '+$ErrorRecord.ScriptStackTrace)}
+    $lines.Add('A tentativa não foi apresentada como um novo resultado válido. Copie este diagnóstico para análise, removendo dados sensíveis antes de compartilhar.')
+    $lines -join [Environment]::NewLine
 }
 
 # Deliberate copy action only; no clipboard polling or automatic transmission.

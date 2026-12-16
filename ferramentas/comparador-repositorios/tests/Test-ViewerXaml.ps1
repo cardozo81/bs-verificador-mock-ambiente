@@ -15,8 +15,13 @@ $literal=$assignment.Right.Find({param($node) $node -is [System.Management.Autom
 if($null -eq $literal -or -not $literal.Value.StartsWith('<Window')){throw 'Static XAML literal missing'}
 $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($literal.Value))
 try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
-foreach($name in @('Files','Split','Unified','Export','BrowseRoot','FolderMode','ChangeNext','Raw','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine')){
+foreach($name in @('Files','Split','Unified','Export','BrowseRoot','FolderMode','ChangeNext','Raw','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','ToggleSidebar','ToggleFocus','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','EvidencePanel','WrapLines','ZoomIn','ZoomOut','ZoomReset')){
     if($null -eq $window.FindName($name)){throw "Missing native control $name"}
+}
+if($window.WindowState -ne [Windows.WindowState]::Maximized){throw 'Expected maximized startup'}
+foreach($name in @('Split','Unified','WorkbookRows','Members','UuidRows')){
+    $grid=$window.FindName($name)
+    if([Windows.Controls.ScrollViewer]::GetHorizontalScrollBarVisibility($grid) -ne [Windows.Controls.ScrollBarVisibility]::Auto -or [Windows.Controls.ScrollViewer]::GetVerticalScrollBarVisibility($grid) -ne [Windows.Controls.ScrollBarVisibility]::Auto -or -not $grid.EnableRowVirtualization){throw "Local auto scrolling and row virtualization missing: $name"}
 }
 $window.Close()
 Write-Host 'PASS static WPF XAML construction (not interactive or visual homologation)'

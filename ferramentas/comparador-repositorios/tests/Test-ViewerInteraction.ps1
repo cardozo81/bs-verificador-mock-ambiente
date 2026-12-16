@@ -97,6 +97,15 @@ try{
         $rejected=$false
         try{Show-BcWorkerProgress -Worker $worker -Owner 'invalid owner'|Out-Null}catch{$rejected=$true}
         Assert-True ($rejected -and $worker.completed -and @(Get-ChildItem -LiteralPath $output -Force).Count -eq 1) 'Modal setup failure joins worker and publishes no additional ZIP'
+        $firstId=$controller.current.id
+        Show-BcComparisonViewer $controller.current -EngineeringInteractionTest {param($w,$c) Assert-True ($c.Files.Items.Count -eq 1) 'First view opened before repeat'}
+        $worker=Start-BcComparisonWorker -Controller $controller -A $a -B $b -WorkspaceDirectory $workspace
+        $attempt=Show-BcWorkerProgress $worker
+        Assert-True ($worker.completed -and $attempt.replaced -and -not $controller.busy -and $controller.current.id -cne $firstId) 'Repeat same A/B/workspace after viewer close produces a fresh stable session'
+        Show-BcComparisonViewer $controller.current -EngineeringInteractionTest {param($w,$c) Assert-True ($c.Files.Items.Count -eq 1) 'Second view reopened'}
+        $failureText=$null
+        try{throw [IO.IOException]::new('synthetic-repeat-failure')}catch{$failureText=Format-BcOperationFailure -Phase 'Varredura' -ErrorRecord $_}
+        Assert-True ($failureText.Contains('synthetic-repeat-failure') -and $failureText.Contains('Varredura') -and $failureText.Contains('IOException')) 'Unexpected worker errors have a copyable diagnostic'
         Assert-True ((Get-FileHash -LiteralPath (Join-Path $a 'sample.skye')).Hash -ceq $hashA -and (Get-FileHash -LiteralPath (Join-Path $b 'sample.skye')).Hash -ceq $hashB) 'Modal operations preserve sources'
     }finally{
         if($worker -and -not $worker.completed){
@@ -142,6 +151,23 @@ try{
         $aligned=@($controls.Split.ItemsSource|Where-Object {$_.kind -ceq 'Aligned'})
         Assert-True ($aligned.Count -eq 1 -and $aligned[0].textA -ceq 'before' -and $aligned[0].textB -ceq 'after') 'Native split official aligned pair'
         Assert-True (-not $controls.Split.CanUserReorderColumns) 'Split columns fixed to preserve side identity'
+        $selected=$controls.Files.SelectedItem;$source=$controls.Split.ItemsSource;$section=$controls.Sections.SelectedItem
+        $controls.ToggleSidebar.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.NavigationPanel.Visibility -eq 'Collapsed' -and $controls.FileColumn.Width.Value -eq 0 -and $controls.GlobalFilters.Visibility -eq 'Visible') 'Compact layout collapses only file navigation'
+        $controls.ToggleFocus.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.GlobalFilters.Visibility -eq 'Collapsed' -and $controls.HeaderDetails.Visibility -eq 'Collapsed') 'Focus removes global controls'
+        $controls.ToggleFocus.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.NavigationPanel.Visibility -eq 'Collapsed' -and $controls.GlobalFilters.Visibility -eq 'Visible') 'Focus restores prior compact state'
+        $controls.ToggleSidebar.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.NavigationPanel.Visibility -eq 'Visible' -and $controls.FileColumn.MinWidth -eq 200 -and [object]::ReferenceEquals($source,$controls.Split.ItemsSource) -and [object]::ReferenceEquals($selected,$controls.Files.SelectedItem) -and [object]::ReferenceEquals($section,$controls.Sections.SelectedItem)) 'Restore preserves selected file, section and evidence page'
+        $controls.WrapLines.IsChecked=$true;$controls.WrapLines.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Split.Tag -ceq 'Wrap' -and $controls.Split.Columns[1].Width.IsStar -and [object]::ReferenceEquals($source,$controls.Split.ItemsSource)) 'Visual wrapping does not reproject evidence'
+        $controls.WrapLines.IsChecked=$false;$controls.WrapLines.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Split.Columns[1].Width.IsSizeToCells -and $controls.Split.Tag -ceq 'Scroll') 'Long line mode uses content width with local scrolling'
+        $controls.ZoomIn.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Split.FontSize -eq 14 -and $controls.WorkbookRows.FontSize -eq 14) 'Evidence zoom applies across tabs'
+        $controls.ZoomReset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        Assert-True ($controls.Split.FontSize -eq 13 -and $controls.ZoomReset.Content -ceq '100%') 'Zoom reset'
         $controls.ChangeNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($controls.Split.CurrentCell.IsValid -and $controls.Split.CurrentCell.Item.kind -ceq 'Aligned') "Split change navigation: $($controls.Status.Text)"
         $controls.Mode.SelectedIndex=1

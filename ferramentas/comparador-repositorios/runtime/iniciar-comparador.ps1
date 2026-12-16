@@ -32,10 +32,14 @@ try{
         $params=@{Controller=$controller;RetainDiagnosticPartial=$true}
         foreach($key in $limits.Keys){$params[$key]=$limits[$key]}
         foreach($key in $selection.Keys){$params[$key]=$selection[$key]}
+        $phase='Iniciar ou concluir varredura'
+        try{
         $attempt=Show-BcWorkerProgress (Start-BcComparisonWorker @params)
         if($attempt.replaced){
+            $phase='Exibir resultado da varredura concluída'
             Show-BcComparisonViewer $controller.current -ExportLimits $exportLimits
         }else{
+            $phase='Exibir diagnóstico da tentativa'
             if($attempt.diagnosticReady){
                 try{Show-BcComparisonViewer $controller.diagnosticSession -ExportLimits $exportLimits}
                 finally{Close-BcDiagnosticComparison $controller}
@@ -45,6 +49,8 @@ try{
             [void]$diagnostic.AppendLine('Tentativa: '+$failure.status)
             [void]$diagnostic.AppendLine([string]$failure.diagnostic)
             if($failure.failureKind){[void]$diagnostic.AppendLine('Categoria técnica: '+$failure.failureKind)}
+            if($failure.failurePhase){[void]$diagnostic.AppendLine('Fase: '+$failure.failurePhase)}
+            if($failure.failurePath){[void]$diagnostic.AppendLine('Arquivo: '+$failure.failurePath)}
             if($failure.parameters){[void]$diagnostic.AppendLine('Limites efetivos: '+(ConvertTo-Json $failure.parameters -Compress -Depth 5))}
             if($null -ne $failure.plannedCount){[void]$diagnostic.AppendLine(('Itens armazenados: {0}/{1}' -f $failure.observedCount,$failure.plannedCount))}
             if($null -ne $failure.maxEvidenceBytes){
@@ -60,6 +66,9 @@ try{
             if($controller.current -and [Windows.MessageBox]::Show('Consultar resultado anterior? Ele não representa a nova tentativa.','Resultado anterior','YesNo','Question') -eq [Windows.MessageBoxResult]::Yes){
                 Show-BcComparisonViewer $controller.current -ExportLimits $exportLimits
             }
+        }
+        }catch{
+            Show-BcFailureDiagnostic -Text (Format-BcOperationFailure -Phase $phase -ErrorRecord $_)
         }
     }while([Windows.MessageBox]::Show('Executar nova comparação?','Central BC','YesNo','Question') -eq [Windows.MessageBoxResult]::Yes)
 }finally{Close-BcCurrentComparisonController $controller}
