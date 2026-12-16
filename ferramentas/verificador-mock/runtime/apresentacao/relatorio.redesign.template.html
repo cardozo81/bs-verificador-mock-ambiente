@@ -11,6 +11,7 @@ aside{position:fixed;inset:0 auto 0 0;width:250px;background:var(--side);color:#
 aside h1{font-size:16px;margin:0 18px 2px;color:#fff}aside .sub{margin:0 18px 16px;font-size:12px;color:#9db6c8}
 aside .grp{margin:14px 18px 4px;font-size:12px;color:#9db6c8;font-weight:600}
 aside button{display:block;width:100%;text-align:left;background:none;border:0;border-left:3px solid transparent;color:#dbe7ef;padding:7px 18px 7px 25px}
+aside a.central-link{display:block;text-align:left;color:#dbe7ef;text-decoration:none;border-left:3px solid transparent;padding:7px 18px 7px 25px;font-weight:600}aside a.central-link:hover{background:#21465f;color:#fff}aside a.central-link:focus-visible{outline-color:#5ec3d6;outline-offset:-2px}
 aside button:hover{background:#21465f}aside button[aria-current=true]{background:#21465f;border-color:#5ec3d6;color:#fff;font-weight:600}
 main{margin-left:250px;padding:22px 28px 60px;max-width:1500px}
 h2{font-size:20px;margin:0 0 4px}h3{font-size:15px;margin:26px 0 8px}.lead{color:var(--mut);margin:0 0 14px;max-width:90ch}
@@ -135,6 +136,8 @@ function run(t){const s=S.st[t.id],fs=flt(t),dF=fs.filter(f=>f.lv==='Definition'
  return res}
 /* ---------- UI ---------- */
 function nav(){const n=$('#nav');n.replaceChildren(h('h1',{},'Central BC'),h('p',{class:'sub'},'Auditoria de mocks · '+(D.environment||'')));
+ const centralPaths={'../../../../../manuais/utilizacao-mocks/index.html':'../../../../../index.html','../../../manuais/utilizacao-mocks/index.html':'../../../index.html'};
+ if(Object.prototype.hasOwnProperty.call(centralPaths,D.manualHref))n.append(h('a',{class:'central-link',href:centralPaths[D.manualHref],target:'_blank',rel:'noopener',title:'Abrir a Central BC em nova aba'},'⌂ Central BC'));
  const items={u:[['ind','Indicadores'],['dir','Diretórios'],['defs','Definitions e Attributes'],['diag','Diagnóstico e correção']],e:[['ind','Indicadores'],['defs','Definitions e Endpoints'],['cov','Cobertura e diagnósticos'],['diag','Diagnóstico e correção']]};
  for(const t of Object.values(T)){n.append(h('div',{class:'grp'},t.name));for(const[k,l]of items[t.id])n.append(h('button',{'aria-current':S.tool===t.id&&S.sec===k,onclick:()=>go(t.id,k)},l))}}
 const $=s=>document.querySelector(s);
