@@ -40,7 +40,7 @@ function Get-SharedMockConfiguration {
     if ($inventory.environments -isnot [hashtable] -or $inventory.environments.Count -eq 0) { throw 'environments deve ser uma tabela nao vazia.' }
     $toolPath = Join-Path $ProjectDirectory 'ferramentas\verificador-mock\runtime\config.psd1'
     $attribute = 'Mock'
-    $identifier = 'mock'
+    $identifier = 'Mock'
     $historyLimit = 128
     $overrides = @{}
     if (Test-Path -LiteralPath $toolPath -PathType Leaf) {

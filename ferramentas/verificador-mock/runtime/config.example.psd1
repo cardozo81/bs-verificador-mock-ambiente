@@ -1,7 +1,7 @@
 ﻿@{
     attributeName = 'Mock'
     # Identificador literal de nomenclatura do motor de endpoints (independente de attributeName).
-    mockIdentifier = 'mock'
+    mockIdentifier = 'Mock'
     # Opcional: teto do Editor/History.log em MiB descomprimidos (1 a 512). Padrao: 128.
     # O parametro -HistoryMaxMiB prevalece nesta execucao; nao altera outros limites.
     historyMaxMiB = 128

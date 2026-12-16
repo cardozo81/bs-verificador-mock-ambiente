@@ -118,7 +118,8 @@ try {
         Assert-Equal $structuralResult.AttributeInputType '' 'No inferred InputType'
     }
     Assert-True (Test-ValidMockDefaultValue 'ALL') 'ALL válido'
-    Assert-True (Test-ValidMockDefaultValue '2.5') 'Número válido'
+    foreach($v in @('','0','01','001','100','123456789012345678901234567890')) { Assert-True (Test-ValidMockDefaultValue $v) "D07 valid: $v" }
+    foreach($v in @('+1','-0','-1','2.5','1.0','1,5','1e2','1+2','1-2','1*2','1/2',' 1','1 ',([string][char]0x0661),("1"+[char]10))) { Assert-True (-not (Test-ValidMockDefaultValue $v)) "D07 invalid: $v" }
     Assert-True (-not (Test-ValidMockDefaultValue 'all')) 'all inválido'
     Assert-True (-not (Test-ValidMockDefaultValue ' ')) 'Espaço inválido'
     $f=New-Fixture $data 'Ausente' ''

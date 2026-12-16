@@ -619,6 +619,8 @@ applyFilters(); if(report.engine!=='composicao')updateNav();
    const raw=String(property.value),toolbar=node('div','filter-foot'),status=node('span','note'),search=node('input'),pre=node('pre','endpoint-code'),original=node('button','','Original'),formatted=node('button','','Formatado'),copyOriginal=node('button','','Copiar original'),copyFormatted=node('button','','Copiar formatado');search.type='search';search.placeholder='Pesquisar no conteúdo';search.setAttribute('aria-label','Pesquisar no responseBody');status.setAttribute('aria-live','polite');
    // XML mixed content and significant whitespace are never rewritten. JSON formatting is bounded.
    let canFormat=ep.responseFormat==='JSON'&&raw.length<=1000000;
+   // Never reflow potential JSONC or Skye expressions: preserve original and full copy.
+   if(canFormat&&/\/\/|\/\*|%\{/.test(raw.replace(/"(?:\\.|[^"\\])*"/g,'')))canFormat=false;
    let pretty=raw; if(canFormat){try{pretty=formatJson(raw);}catch{canFormat=false;}}let current=raw;
    if(!canFormat){formatted.disabled=true;copyFormatted.disabled=true;status.textContent='Original preservado; formatação indisponível para este conteúdo.';}
    function paint(){pre.replaceChildren();const term=search.value.toLocaleLowerCase();let hits=0;

@@ -225,7 +225,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await link.locator('.nav-num').textContent(),ordinal);
     assert.equal(await link.textContent(),ordinal+label);
   }
-  assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: mock/);
+  assert.match(await page.locator('#endpoint-status').textContent(),/Identificador: Mock/);
   const metrics=await page.locator('#endpoint-metrics').textContent();
   // Keyboard entry, visible focus and named landmarks/controls.
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -300,7 +300,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     await findingFilter.selectOption(mode);
     assert(await page.locator('#endpoint-results .endpoint-definition').count()>0,'Finding filter: '+mode);
     assert.equal(await page.locator('#endpoint-metrics').textContent(),metrics);
-    assert.equal(await page.locator('#endpoint-results article.invoker').filter({hasText:'MockOperation1'}).count(),0,'Adherent endpoint excluded');
+    assert.equal(await page.locator('#endpoint-results article.invoker').filter({hasText:'MockSyntheticOperation1'}).count(),0,'Adherent endpoint excluded');
   }
   await page.locator('#endpoint-clear').click();
   assert.equal(await findingFilter.inputValue(),'');
@@ -326,11 +326,11 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await page.locator('#endpoint-results-count').textContent(),initialCount);
   }
   await page.locator('#endpoint-filter-definition').fill('MockSynthetic');
-  await page.locator('#endpoint-filter-path').fill('/mock/operation1');
+  await page.locator('#endpoint-filter-path').fill('/MockSyntheticOperation1');
   assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),1);
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),1);
   await page.locator('#endpoint-clear').click();
-  await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
+  await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation1');
   assert.equal(await page.locator('#endpoint-results .endpoint-definition').count(),1);
   await page.locator('#endpoint-results .endpoint-definition summary').first().click();
   await page.locator('#endpoint-results .service summary').click();
@@ -378,7 +378,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   }finally{fs.rmSync(centralTemp,{recursive:true,force:true});}
   const stress=JSON.parse(Buffer.from(payloadMatch[1],'base64').toString('utf8'));
   const definition=stress.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
-  const endpoint=definition.endpoints.find(e=>e.name==='MockOperation1');
+  const endpoint=definition.endpoints.find(e=>e.name==='MockSyntheticOperation1');
   const longLine='x'.repeat(100000);
   const raw=Array.from({length:10000},(_,i)=>i===9999?'needle-last-line':i===5000?longLine:'line-'+i).join('\n');
   endpoint.properties.responseBody={state:'Presente',value:raw};
@@ -386,7 +386,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   fs.writeFileSync(stressPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(stress),'utf8').toString('base64')));
   try{
     await page.goto(pathToFileURL(stressPath).href);
-    await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
+    await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation1');
     await page.locator('#endpoint-results .endpoint-definition summary').first().click();
     await page.locator('#endpoint-results .service summary').click();
     await page.locator('#endpoint-results .endpoint-code').waitFor();
@@ -408,7 +408,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   const fidelityDef=fidelity.endpoints.folders.flatMap(f=>f.definitions).find(d=>d.name==='MockSynthetic');
   const jsonRaw='{"n":123456789012345678901,"n":2,"s":"<img src=x onerror=alert(1)>"}';
   const xmlRaw='<root>before <b/> after &amp; <script>alert(1)</script></root>';
-  for(const [name,value,format] of [['MockOperation1',jsonRaw,'JSON'],['MockOperation2',xmlRaw,'XML']]){
+  for(const [name,value,format] of [['MockSyntheticOperation1',jsonRaw,'JSON'],['MockSyntheticOperation2',xmlRaw,'XML']]){
     const ep=fidelityDef.endpoints.find(e=>e.name===name);
     ep.properties.responseBody={state:'Presente',value};
     ep.responseFormat=format;
@@ -416,7 +416,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   fs.writeFileSync(fidelityPath,source.replace(payloadMatch[1],Buffer.from(JSON.stringify(fidelity),'utf8').toString('base64')));
   try{
     await page.goto(pathToFileURL(fidelityPath).href);
-    await page.locator('#endpoint-filter-endpoint').fill('MockOperation1');
+    await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation1');
     await page.locator('#endpoint-results .endpoint-definition summary').first().focus();
     await page.keyboard.press('Enter');
     await page.locator('#endpoint-results .service summary').focus();
@@ -438,7 +438,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
     assert.equal(await manualCopy.inputValue(),jsonRaw);
     assert.equal(await manualCopy.evaluate(e=>e.selectionEnd-e.selectionStart),jsonRaw.length);
 
-    await page.locator('#endpoint-filter-endpoint').fill('MockOperation2');
+    await page.locator('#endpoint-filter-endpoint').fill('MockSyntheticOperation2');
     await page.locator('#endpoint-results .endpoint-definition summary').first().click();
     await page.locator('#endpoint-results .service summary').click();
     await page.locator('#endpoint-results .endpoint-code').waitFor();
@@ -495,7 +495,7 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   const filterStart=Date.now();
   await page.locator('#endpoint-filter-definition').fill('MockPerf200');
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),10);
-  await page.locator('#endpoint-filter-endpoint').fill('MockOperation10');
+  await page.locator('#endpoint-filter-endpoint').fill('MockPerf200Operation10');
   assert.equal(await page.locator('#endpoint-results article.invoker').count(),1);
   const filterMs=Date.now()-filterStart;
   const clearStart=Date.now();

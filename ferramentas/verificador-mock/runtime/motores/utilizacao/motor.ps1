@@ -63,33 +63,13 @@ function Get-ServiceTextHtml {
 
 function Test-NonNegativeNumber {
     param([AllowNull()][string]$Value)
-
-    if ([string]::IsNullOrEmpty($Value)) {
-        return $false
-    }
-
-    if (-not [System.Text.RegularExpressions.Regex]::IsMatch(
-            $Value,
-            '^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$',
-            [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
-        )) {
-        return $false
-    }
-
-    $number = 0.0
-    $parsed = [double]::TryParse(
-        $Value,
-        [System.Globalization.NumberStyles]::Float,
-        [System.Globalization.CultureInfo]::InvariantCulture,
-        [ref]$number
-    )
-    return $parsed -and $number -ge 0
+    return -not [string]::IsNullOrEmpty($Value) -and [regex]::IsMatch($Value,'\A[0-9]+\z',[Text.RegularExpressions.RegexOptions]::CultureInvariant)
 }
 
 function Test-ValidMockDefaultValue {
     param([AllowNull()][string]$Value)
 
-    return ($Value -ceq 'ALL') -or (Test-NonNegativeNumber -Value $Value)
+    return [string]::IsNullOrEmpty($Value) -or ($Value -ceq 'ALL') -or (Test-NonNegativeNumber -Value $Value)
 }
 
 function Get-DefaultValueExplanation {
@@ -109,7 +89,7 @@ function Get-DefaultValueExplanation {
 
     if ($ContainsWhitespace) {
         return 'Default value inválido para ativar mock: contém espaços em branco (' +
-            $VisibleValue + '). Use ALL (maiúsculo) ou um número >= 0.'
+            $VisibleValue + '). Use ALL (maiúsculo) ou um inteiro não negativo (dígitos de 0 a 9).'
     }
 
     if (Test-NonNegativeNumber -Value $Value) {
@@ -128,10 +108,10 @@ function Get-DefaultValueExplanation {
         [ref]$number
     )
     if ($parsedNumber -and $number -lt 0) {
-        return 'Default value inválido para ativar mock: número negativo. Use ALL (maiúsculo) ou um número >= 0.'
+        return 'Default value inválido para ativar mock: número negativo. Use ALL (maiúsculo) ou um inteiro não negativo (dígitos de 0 a 9).'
     }
 
-    return 'Default value inválido para ativar mock: use ALL (maiúsculo) ou um número >= 0.'
+    return 'Default value inválido para ativar mock: use ALL (maiúsculo) ou um inteiro não negativo (dígitos de 0 a 9).'
 }
 
 function Get-HttpInvokerCriticalConfigurationReasons {
@@ -183,7 +163,7 @@ function Get-HttpInvokerCriticalConfigurationReasons {
         }
 
         if ($allCount -ne 1 -or $validNumberCount -ne 1) {
-            $reasons.Add("As condições devem comparar 'ALL' (em maiúsculas) e um número maior ou igual a 0.")
+            $reasons.Add("As condições devem comparar 'ALL' (em maiúsculas) e um inteiro não negativo (dígitos de 0 a 9).")
         }
 
         $mockEndpoint = $match.Groups['mockEndpoint'].Value

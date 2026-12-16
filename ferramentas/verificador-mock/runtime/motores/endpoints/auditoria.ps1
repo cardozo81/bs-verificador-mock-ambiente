@@ -7,7 +7,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 function Invoke-MockEndpointAudit {
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$EnvironmentName,[Parameter(Mandatory)][string[]]$Directories,[string]$MockIdentifier='mock')
+    param([Parameter(Mandatory)][string]$EnvironmentName,[Parameter(Mandatory)][string[]]$Directories,[string]$MockIdentifier='Mock')
     if ([string]::IsNullOrWhiteSpace($MockIdentifier)) { throw 'mockIdentifier must not be empty.' }
     $start=[DateTimeOffset]::Now
     $timer=[Diagnostics.Stopwatch]::StartNew()

@@ -1,14 +1,25 @@
 # Independent static endpoint rules. No execution of extracted content.
 function Get-EndpointNameCheck {
-    param([string]$Value,[string]$Identifier,[string]$PresenceRule,[string]$PrefixRule,[switch]$Route)
+    param([string]$Value,[string]$Identifier,[string]$PresenceRule,[string]$PrefixRule,[switch]$Route,[string]$ExpectedPrefix,[string]$ExpectedName)
     $comparison = [StringComparison]::OrdinalIgnoreCase
     $candidate = $Value
     if ($Route -and $candidate.StartsWith('/')) { $candidate = $candidate.Substring(1) }
     if ($candidate.IndexOf($Identifier,$comparison) -lt 0) {
         return [ordered]@{ classification='Critico'; rule=$PresenceRule; value=$Value; guidance="Inclua '$Identifier' no identificador." }
     }
-    if (-not $candidate.StartsWith($Identifier,$comparison)) {
-        return [ordered]@{ classification='DesvioLeve'; rule=$PrefixRule; value=$Value; guidance="Posicione '$Identifier' no inicio." }
+    $exact = [StringComparison]::Ordinal
+    if ($Route -and $PSBoundParameters.ContainsKey('ExpectedName') -and [string]::IsNullOrWhiteSpace($ExpectedName)) {
+        return [ordered]@{ classification='Indeterminado'; rule=$null; value=$Value; guidance='Nome RESTEndpoint nao identificado para comparar a rota.' }
+    }
+    $valid = $candidate.StartsWith($Identifier,$exact)
+    if ($Route -and $PSBoundParameters.ContainsKey('ExpectedName')) {
+        $valid = $candidate.IndexOf($Identifier,$exact) -ge 0 -and [string]::Equals($candidate,$ExpectedName,$exact)
+    } elseif (-not $Route) {
+        $prefix = if ($PSBoundParameters.ContainsKey('ExpectedPrefix')) { $ExpectedPrefix } else { $Identifier }
+        $valid = $valid -and $candidate.StartsWith($prefix,$exact) -and $candidate.Length -gt $prefix.Length
+    }
+    if (-not $valid) {
+        return [ordered]@{ classification='DesvioLeve'; rule=$PrefixRule; value=$Value; guidance="Revise a composicao, a capitalizacao e a correspondencia literal do identificador '$Identifier'." }
     }
     [ordered]@{ classification='Aderente'; rule=$null; value=$Value; guidance='' }
 }
@@ -94,10 +105,10 @@ function Get-EndpointDefinitionResult {
             $pathHasMock = $properties.servicePath.state -eq 'Presente' -and ([string]$properties.servicePath.value).IndexOf($Identifier,[StringComparison]::OrdinalIgnoreCase) -ge 0
             if ($nameHasMock) { $result.evidence += [ordered]@{ endpoint=$name; endpointIndex=$endpointIndex; property='name'; value=$name } }
             if ($pathHasMock) { $result.evidence += [ordered]@{ endpoint=$name; endpointIndex=$endpointIndex; property='servicePath'; value=$properties.servicePath.value } }
-            $nameCheck = Get-EndpointNameCheck $name $Identifier 'EMC-003' 'EMC-004'
+            $nameCheck = Get-EndpointNameCheck $name $Identifier 'EMC-003' 'EMC-004' -ExpectedPrefix $result.name
             $pathCheck = if ($properties.servicePath.state -in @('Duplicado','EstruturaDesconhecida')) {
                 [ordered]@{ classification='Indeterminado'; rule=$null; value=$null; guidance='Resolva a ambiguidade de servicePath.' }
-            } else { Get-EndpointNameCheck ([string]$properties.servicePath.value) $Identifier 'EMC-005' 'EMC-006' -Route }
+            } else { Get-EndpointNameCheck ([string]$properties.servicePath.value) $Identifier 'EMC-005' 'EMC-006' -Route -ExpectedName $name }
             if (-not $hasIdentifier) {
                 $nameCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$name;guidance=''}
                 if ($pathCheck.classification -ne 'Indeterminado') { $pathCheck = [ordered]@{classification='NaoAplicavel';rule=$null;value=$properties.servicePath.value;guidance=''} }
@@ -159,18 +170,24 @@ function Get-EndpointBodyFormat {
         } catch { return 'XMLInvalido' } finally { $source.Dispose() }
     }
     # JSON grammar validation without conversion, duplicate-key loss or numeric coercion.
-    if ($trim -match '^[{\["0-9-]|^(true|false|null)(\s|$)') {
-        $tokenPattern='\G[ \t\r\n]*(?:"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
+    if ($trim -cmatch '^[{\["0-9-]|^(true|false|null)(\s|$)|^//|^/\*') {
+        $tokenPattern='\G[ \t\r\n]*(?://[^\r\n]*|/\*[\s\S]*?\*/|%\{[A-Za-z_][A-Za-z0-9_]*\}|"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null|[{}\[\],:])'
         $regex=New-Object Text.RegularExpressions.Regex($tokenPattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
         $stack=New-Object 'System.Collections.Generic.Stack[string]'
         $state='Value'
         $pos=0
         try {
             while ($pos -lt $trim.Length) {
+                if ($trim.Substring($pos) -cmatch '\A[ \t\r\n]*\z') { break }
                 $match=$regex.Match($trim,$pos)
-                if (-not $match.Success -or $match.Index -ne $pos) { return 'JSONInvalido' }
+                if (-not $match.Success -or $match.Index -ne $pos) {
+                    if ($state -eq 'Value' -and $stack.Count -gt 0 -and $stack.Peek() -eq 'Object' -and $trim.Substring($pos) -cmatch '\A[ \t\r\n]*%\{') { return 'JSONIndeterminado' }
+                    return 'JSONInvalido'
+                }
                 $token=$match.Value.Trim()
                 $pos+=$match.Length
+                if ($token.StartsWith('//') -or $token.StartsWith('/*')) { continue }
+                if ($token.StartsWith('%{') -and ($state -ne 'Value' -or $stack.Count -eq 0 -or $stack.Peek() -ne 'Object')) { return 'JSONInvalido' }
                 if ($state -in @('Value','ArrayFirst')) {
                     if ($state -eq 'ArrayFirst' -and $token -eq ']') {
                         $null=$stack.Pop()
