@@ -222,6 +222,11 @@ try{
             param($window,$controls,$viewerState)
             $controls.Category.SelectedIndex=1
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.ReviewFilter.SelectedValue='NoReviewTrigger'
+            Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Path -ceq 'packaging.zip' -and $viewerState.appliedFilter.ReviewPriority -ceq 'NoReviewTrigger') 'Review selector applies global filter'
+            $controls.ReviewFilter.SelectedValue='ReviewHigh'
+            Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].ReviewPriority -ceq 'ReviewHigh') 'High review selector includes standalone text'
+            $controls.ReviewFilter.SelectedIndex=0
             $row=@($controls.Files.Items|Where-Object {$_.Path -ceq 'packaging.zip'})[0]
             Assert-True ($row.SizeA -eq $row.SizeB -and $row.Category -ceq 'Different' -and $row.PackageCondition -ceq 'PackagingOnly') 'Binary difference and packaging distinction'
             Assert-True ($row.DefinitionReview -ceq 'NoReviewTrigger' -and $row.ReviewPriorityLabel -ceq 'Sem prioridade de revisão' -and @($controls.Files.Columns|Where-Object {$_.Header -ceq 'Prioridade de revisão'}).Count -eq 1) 'Review classification travels through session index to the viewer'
