@@ -275,6 +275,29 @@ try{
     $rangeGroup=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $supportedRange) -Limits $limits -CancellationToken $token
     $rangeRow=@($rangeGroup.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaDerived'})[0]
     Assert-True ($rangeRow.B -ceq 'SUM(B1:B2,$A$1)') 'Shared local function and area translation'
+    # Independent synthetic formula: strings that look like addresses are not translated.
+    $complex='IF(A1="A1",0,COUNTIFS($A$1:$A$9,A1,$B$1:$B$9,"<="&B1)-2)'
+    $derived=Convert-BcWorkbookSharedExpression $complex (Get-BcWorkbookGridPoint 'C1') (Get-BcWorkbookGridPoint 'D1')
+    Assert-True ($derived -ceq 'IF(B1="A1",0,COUNTIFS($A$1:$A$9,B1,$B$1:$B$9,"<="&C1)-2)') 'Nested local functions, strings and mixed references'
+    $escaped=[Security.SecurityElement]::Escape($complex)
+    $complexGroup=$sharedA.Replace('$A$1+A2',$escaped)
+    $complexExplicit='<c r="C1"><f>'+$escaped+'</f><v>2</v></c><c r="D1"><f>'+[Security.SecurityElement]::Escape($derived)+'</f><v>3</v></c>'
+    $ca=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $complexGroup
+    $cb=New-StyledWorkbook 'FFFFFFFF' 'old' '12' 'A1' $complexExplicit
+    $content=Compare-BcCapturedWorkbook -Path 'content.xlsx' -A $ca -B $cb -Limits $limits -CancellationToken $token
+    Assert-True ($content.contentStatus -ceq 'Observed' -and (Get-BcWorkbookPage -Evidence $content -Category Content).total -eq 0 -and $content.rows.Count -gt 0) ('Shared versus explicit formula is representation only; style evidence retained: '+$content.contentDiagnostic)
+    $modified=$complexExplicit.Replace('-2)</f><v>3','-3)</f><v>3')
+    $cc=New-StyledWorkbook 'FFFFFFFF' 'new' '12' 'A1' $modified
+    $content=Compare-BcCapturedWorkbook -Path 'content.xlsx' -A $ca -B $cc -Limits $limits -CancellationToken $token
+    $page=Get-BcWorkbookPage -Evidence $content -Category Content
+    Assert-True ($content.contentStatus -ceq 'Observed' -and $page.total -eq 3 -and (Get-BcWorkbookPage -Evidence $content -Category Formulas -Query 'D1' -ExactCell).total -eq 1) 'Two literal cells and one formula change isolated from style'
+    Assert-True ((Get-BcWorkbookPage -Evidence $content -Category Formulas).rows[0].displayA.Contains('=IF(B1="A1"')) 'Complete derived expression remains visible'
+    Assert-True ((Get-BcWorkbookPage -Evidence $group -Category Cache).total -eq 1 -and (Get-BcWorkbookPage -Evidence $group -Category Content).total -eq 0) 'Cache-only change is not content'
+    $textMapA=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    $textMapB=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach($map in @($textMapA,$textMapB)){Add-BcWorkbookField $map 'S' 'A1' 'Cell' 'present' 100;Add-BcWorkbookField $map 'S' 'A1' 'Value' 'same' 100}
+    Add-BcWorkbookField $textMapA 'S' 'A1' 'Type' 's' 100;Add-BcWorkbookField $textMapB 'S' 'A1' 'Type' 'inlineStr' 100
+    Assert-True ((Get-BcWorkbookContentProjection $textMapA $textMapB 100 $token).Count -eq 0) 'Text storage representation does not become a content change'
     $unsupported=$sharedA.Replace('$A$1+A2','SUM(Table1[Value])')
     $groupUnsupported=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $unsupported) -Limits $limits -CancellationToken $token
     $badRow=@($groupUnsupported.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaGroupStatus'})[0]

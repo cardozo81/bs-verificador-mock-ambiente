@@ -177,6 +177,28 @@ function Export-BcComparisonBundleToStream {
                 foreach($book in @(Get-BcWorkbookSections $record)){
                     $bookNumber++
                     $bookTotal=@($book.evidence.rows|Where-Object {$null -ne $_}).Count
+                    if($book.evidence.contentStatus -ceq 'Observed'){
+                        $contentTotal=$book.evidence.contentRows.Count
+                        [void]$body.Append('<h2>Conteúdo, cache e pendências - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>Células distintas: '+$contentTotal+'. Consulte também a evidência técnica integral.</p><ul>')
+                        for($co=0;$co -lt $contentTotal;$co+=$PageSize){
+                            $CancellationToken.ThrowIfCancellationRequested()
+                            $number=[int]($co/$PageSize)+1
+                            $name='workbook-content-'+$id+'-'+$bookNumber+'-'+$number+'.html'
+                            [void]$body.Append('<li><a href="'+$name+'">Células '+($co+1)+'–'+[Math]::Min($contentTotal,$co+$PageSize)+'</a></li>')
+                            $part=[Text.StringBuilder]::new()
+                            [void]$part.Append('<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav><table><thead><tr><th>Planilha</th><th>Célula</th><th>Alteração / pendência</th><th>A</th><th>B</th><th>Condição</th></tr></thead><tbody>')
+                            for($ci=$co;$ci -lt [Math]::Min($contentTotal,$co+$PageSize);$ci++){
+                                $CancellationToken.ThrowIfCancellationRequested()
+                                $wr=ConvertTo-BcWorkbookDisplayRow $book.evidence.contentRows[$ci]
+                                [void]$part.Append('<tr>')
+                                foreach($field in @($wr.sheet,$wr.cell,$wr.propertyLabel,$wr.displayA,$wr.displayB,$wr.conditionLabel)){[void]$part.Append('<td><pre>'+(ConvertTo-BcHtmlText $field)+'</pre></td>')}
+                                [void]$part.Append('</tr>')
+                            }
+                            [void]$part.Append('</tbody></table>')
+                            Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($book.label+' · Conteúdo '+$number) ($part.ToString()))
+                        }
+                        [void]$body.Append('</ul>')
+                    }else{[void]$body.Append('<p>Projeção de conteúdo não estabelecida: '+(ConvertTo-BcHtmlText $book.evidence.contentDiagnostic)+'</p>')}
                     [void]$body.Append('<h2>Planilhas - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>'+(ConvertTo-BcHtmlText ($book.evidence.status+' - '+$book.evidence.diagnostic))+' | '+$bookTotal+' diferenças</p><ul>')
                     for($bookOffset=0;$bookOffset -lt $bookTotal;$bookOffset+=$PageSize){
                         $CancellationToken.ThrowIfCancellationRequested()
@@ -271,7 +293,7 @@ function Test-BcComparisonBundleStream {
         $total=[long]0
         foreach($entry in $archive.Entries){
             $CancellationToken.ThrowIfCancellationRequested()
-            if($entry.FullName -cnotmatch '^(index\.html|inventory\.csv|manifest\.json|list-[1-9][0-9]*\.html|pair-[1-9][0-9]*\.(html|json)|diff-[1-9][0-9]*-[0-9]+-[1-9][0-9]*\.html|workbook-[1-9][0-9]*-[1-9][0-9]*-[1-9][0-9]*\.html|members-[1-9][0-9]*-[1-9][0-9]*\.html)$' -or $index.ContainsKey($entry.FullName)){throw 'Invalid bundle member identity.'}
+            if($entry.FullName -cnotmatch '^(index\.html|inventory\.csv|manifest\.json|list-[1-9][0-9]*\.html|pair-[1-9][0-9]*\.(html|json)|diff-[1-9][0-9]*-[0-9]+-[1-9][0-9]*\.html|workbook-(?:content-)?[1-9][0-9]*-[1-9][0-9]*-[1-9][0-9]*\.html|members-[1-9][0-9]*-[1-9][0-9]*\.html)$' -or $index.ContainsKey($entry.FullName)){throw 'Invalid bundle member identity.'}
             if($entry.Length -gt $MaxUncompressedBytes-$total){throw 'Bundle expansion limit exceeded.'}
             $total+=$entry.Length;$index.Add($entry.FullName,$entry)
         }
@@ -316,7 +338,7 @@ function Test-BcComparisonBundleStream {
             if(-not $index.ContainsKey('pair-'+$id+'.json') -or -not $index.ContainsKey('pair-'+$id+'.html')){throw 'Missing required record evidence.'}
         }
         foreach($name in $index.Keys){
-            if($name -cmatch '^(pair|diff|workbook|members)-([1-9][0-9]*)[.-]' -and -not $ids.Contains([long]$Matches[2])){throw 'Unexpected record evidence.'}
+            if($name -cmatch '^(pair|diff|workbook(?:-content)?|members)-([1-9][0-9]*)[.-]' -and -not $ids.Contains([long]$Matches[2])){throw 'Unexpected record evidence.'}
         }
         $seen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $buffer=New-Object byte[] 65536

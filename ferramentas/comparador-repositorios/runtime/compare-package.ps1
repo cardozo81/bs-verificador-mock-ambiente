@@ -253,8 +253,8 @@ function Compare-BcCapturedPackage {
             if($condition -ceq 'Different' -and [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx')){
                 $workbookLimits=@{MaxZipEntries=$MaxEntries;MaxZipEntryBytes=$MaxEntryBytes;MaxZipTotalBytes=$MaxTotalBytes;MaxXmlBytes=$MaxXmlBytes;MaxXmlCharacters=$MaxXmlCharacters;MaxPackageRows=[Math]::Max(1,$Budget.remainingRows);ZipBudget=$Budget}
                 $workbook=Compare-BcCapturedWorkbook -Path $key -A $x.bytes -B $y.bytes -Limits $workbookLimits -CancellationToken $CancellationToken
-                if($workbook.status -ceq 'Inconclusive' -or $workbook.rows.Count -gt $Budget.remainingRows){$analysisIncomplete=$true;if($workbook.rows.Count -gt $Budget.remainingRows){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
-                else{$Budget.remainingRows-=$workbook.rows.Count}
+                if($workbook.status -ceq 'Inconclusive' -or ($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$analysisIncomplete=$true;if(($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.contentRows=@();$workbook.contentStatus='NotEstablished';$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
+                else{$Budget.remainingRows-=($workbook.rows.Count+$workbook.contentRows.Count)}
             }
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested})
         }

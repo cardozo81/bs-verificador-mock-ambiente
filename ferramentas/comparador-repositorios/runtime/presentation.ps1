@@ -732,16 +732,41 @@ function Format-BcWorkbookSide($Row,[string]$Side){
     if($Row.property -cnotin @('Formula','FormulaTokensHex','Value')){$lines+=('Campo comparado: '+$(if($null -eq $raw){'[ausente]'}else{[string]$raw}))}
     return ($lines -join [Environment]::NewLine)
 }
+function Get-BcWorkbookTechnicalCategory([string]$Property){
+    if($Property -cin @('StyleIndex','AppliedXfXml','AppliedStyleReferences','StyleXml','XF','Style')){return 'Style'}
+    if($Property -cin @('Sheet','Order','Visibility','Merge','ColumnRange') -or $Property.StartsWith('Row/@',[StringComparison]::Ordinal) -or $Property.StartsWith('Column/@',[StringComparison]::Ordinal)){return 'Structure'}
+    if($Property -cin @('Comment','CommentAuthor','ThreadedCommentsXml')){return 'Comments'}
+    return 'Internal'
+}
+function Get-BcWorkbookCategoryChoices($Evidence){
+    $definitions=@(
+        @{Key='Content';Label='Alterações de conteúdo + pendências'},@{Key='Values';Label='Valores'},@{Key='Formulas';Label='Fórmulas e referências'},@{Key='Cache';Label='Resultados em cache'},@{Key='Pending';Label='Pendências de interpretação'},
+        @{Key='Style';Label='Formatação e estilos'},@{Key='Structure';Label='Estrutura da planilha'},@{Key='Comments';Label='Comentários'},@{Key='Internal';Label='Registros internos do Excel'},@{Key='All';Label='Todas as diferenças técnicas'}
+    )
+    $counts=@{}
+    foreach($choice in $definitions){$counts[$choice.Key]=0}
+    foreach($row in $Evidence.rows){if($null -eq $row){continue};$counts['All']++;$counts[(Get-BcWorkbookTechnicalCategory $row.property)]++}
+    foreach($row in $Evidence.contentRows){
+        if($null -eq $row){continue}
+        foreach($category in $row.categories){$counts[$category]++}
+        if($row.categories -ccontains 'Pending' -and $row.categories -cnotcontains 'Content'){$counts['Content']++}
+    }
+    foreach($choice in $definitions){
+        if($choice.Key -cin @('Content','Values','Formulas','Cache','Pending') -and $Evidence.contentStatus -cne 'Observed'){[pscustomobject]@{Key=$choice.Key;Label=$choice.Label+' (indisponível)'};continue}
+        [pscustomobject]@{Key=$choice.Key;Label=$choice.Label+' ('+$counts[$choice.Key]+')'}
+    }
+}
 function ConvertTo-BcWorkbookDisplayRow($row){
-    [pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=(Get-BcWorkbookPropertyLabel $row.property);condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=(Format-BcWorkbookSide $row A);displayB=(Format-BcWorkbookSide $row B)}
+    [pscustomobject]@{sheet=$row.sheet;cell=$row.cell;property=$row.property;propertyLabel=$(if($row.contentLabel){$row.contentLabel}else{Get-BcWorkbookPropertyLabel $row.property});condition=$row.condition;conditionLabel=(Get-BcPresentationLabel $row.condition);A=$row.A;B=$row.B;displayA=(Format-BcWorkbookSide $row A);displayB=(Format-BcWorkbookSide $row B);categories=$row.categories}
 }
 function Get-BcWorkbookPage {
-    param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[ValidateSet('','Different','OnlyA','OnlyB')][string]$Condition='')
+    param($Evidence,[string]$Sheet,[string]$Query,[int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[ValidateSet('','Different','OnlyA','OnlyB','Inconclusive')][string]$Condition='',[ValidateSet('All','Content','Values','Formulas','Cache','Pending','Style','Structure','Comments','Internal')][string]$Category='All',[switch]$ExactCell)
     $rows=New-Object 'System.Collections.Generic.List[object]';$total=0
+    $projected=$Category -cin @('Content','Values','Formulas','Cache','Pending')
+    $source=if($projected){,$Evidence.contentRows}else{,$Evidence.rows}
     # The official workbook rows are dense. Unfiltered export can index a page
     # directly rather than scan the entire workbook again for every HTML page.
-    if(-not $Sheet -and -not $Query -and -not $Condition){
-        $source=$Evidence.rows
+    if($Category -ceq 'All' -and -not $Sheet -and -not $Query -and -not $Condition){
         if($null -eq $source){$source=@()}
         $total=$source.Count
         for($i=$Offset;$i -lt [Math]::Min($total,$Offset+$Limit);$i++){
@@ -749,10 +774,26 @@ function Get-BcWorkbookPage {
         }
         return [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
     }
-    foreach($row in @($Evidence.rows|Where-Object {$null -ne $_})){
+    foreach($row in $source){
+        if($null -eq $row){continue}
+        if($projected){if($row.categories -cnotcontains $Category -and -not ($Category -ceq 'Content' -and $row.categories -ccontains 'Pending')){continue}}
+        elseif($Category -cne 'All' -and (Get-BcWorkbookTechnicalCategory $row.property) -cne $Category){continue}
         if($Sheet -and $row.sheet -cne $Sheet){continue}
         if($Condition -and $row.condition -cne $Condition){continue}
-        if($Query){
+        if($Query -and $ExactCell){if($row.cell -ine $Query.Replace('$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache,$row.formulaA.decodedExpression,$row.formulaB.decodedExpression,$row.literalA.value,$row.literalB.value)){
+                if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
+            }
+            if(-not $match){continue}
+        }
+        if($total -ge $Offset -and $rows.Count -lt $Limit){
+            $rows.Add((ConvertTo-BcWorkbookDisplayRow $row))
+        }
+        $total++
+    }
+    [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
+}
+,'')){continue}}
+        elseif($Query){
             $match=$false
             foreach($field in @($row.cell,$row.property,$row.A,$row.B,$row.formulaA.expression,$row.formulaB.expression,$row.formulaA.cache,$row.formulaB.cache,$row.formulaA.decodedExpression,$row.formulaB.decodedExpression,$row.literalA.value,$row.literalB.value)){
                 if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}

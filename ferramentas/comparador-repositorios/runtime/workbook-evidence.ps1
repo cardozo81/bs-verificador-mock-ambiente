@@ -74,29 +74,57 @@ function Get-BcWorkbookGridPoint([string]$Address){
     foreach($ch in $m.Groups[1].Value.ToCharArray()){$col=$col*26+([int]$ch-64)}
     [pscustomobject]@{col=$col;row=[int]$m.Groups[2].Value}
 }
+# Limited, fully consumed token grammar: no evaluation, names or external references.
+# Quoted strings are indivisible, including escaped double quotes.
 function Convert-BcWorkbookSharedExpression([string]$Expression,$Anchor,$Target){
-    if([string]::IsNullOrEmpty($Expression) -or $Expression.Length -gt 512){return}
-    $ref='\$?[A-Z]{1,3}\$?[1-9][0-9]{0,6}'
-    $operand='(?:'+$ref+'(?::'+$ref+')?|[0-9]+(?:\.[0-9]+)?)'
-    $call='(?:SUM|AVERAGE|MIN|MAX|COUNT)\('+$operand+'(?:,'+$operand+')*\)'
-    $term='(?:'+$operand+'|'+$call+')'
-    if(-not [regex]::IsMatch($Expression,('\A'+$term+'(?:[+*/^-]'+$term+')*\z'))){return}
-    $matches=[regex]::Matches($Expression,'(\$?)([A-Z]{1,3})(\$?)([1-9][0-9]{0,6})')
-    $sb=[Text.StringBuilder]::new();$pos=0
-    foreach($m in $matches){
-        $point=Get-BcWorkbookGridPoint ($m.Groups[2].Value+$m.Groups[4].Value)
-        if($null -eq $point){return}
-        $col=$point.col;$row=$point.row
-        if(-not $m.Groups[1].Value){$col+=$Target.col-$Anchor.col}
-        if(-not $m.Groups[3].Value){$row+=$Target.row-$Anchor.row}
-        if($col -lt 1 -or $col -gt 16384 -or $row -lt 1 -or $row -gt 1048576){return}
-        $letters=''
-        for($x=$col;$x -gt 0;$x=[int][math]::Floor(($x-1)/26)){$letters=([char](65+(($x-1)%26))).ToString()+$letters}
-        [void]$sb.Append($Expression.Substring($pos,$m.Index-$pos))
-        [void]$sb.Append($m.Groups[1].Value+$letters+$m.Groups[3].Value+$row.ToString([Globalization.CultureInfo]::InvariantCulture))
-        $pos=$m.Index+$m.Length
+    if([string]::IsNullOrEmpty($Expression) -or $Expression.Length -gt 512 -or $null -eq $Anchor -or $null -eq $Target){return}
+    $pattern='\G(?:(?<str>"(?:[^"]|"")*")|(?<fn>(?:IF|COUNTIFS|COUNTIF|SUMIFS|SUMIF|SUM|AVERAGE|MIN|MAX|COUNT|AND|OR|NOT|IFERROR))(?=\()|(?<ref>\$?[A-Z]{1,3}\$?[1-9][0-9]{0,6})(?![A-Z0-9_.])|(?<num>[0-9]+(?:\.[0-9]+)?(?:[Ee][+-]?[0-9]+)?)|(?<op><=|>=|<>|[=<>+*/^&%-])|(?<pun>[(),:]))'
+    $rx=[regex]::new($pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant)
+    $stack=[Collections.Generic.Stack[bool]]::new()
+    $sb=[Text.StringBuilder]::new();$pos=0;$needOperand=$true;$functionPending=$false;$lastRef=$false;$rangePending=$false
+    while($pos -lt $Expression.Length){
+        $m=$rx.Match($Expression,$pos)
+        if(-not $m.Success -or $m.Index -ne $pos -or $m.Length -eq 0){return}
+        $t=$m.Value;$out=$t
+        if($functionPending -and $t -cne '('){return}
+        if($rangePending -and -not $m.Groups['ref'].Success){return}
+        if($m.Groups['fn'].Success){
+            if(-not $needOperand){return};$functionPending=$true;$lastRef=$false
+        }elseif($t -ceq '('){
+            if(-not $needOperand -or $stack.Count -ge 32){return}
+            $stack.Push($functionPending);$functionPending=$false;$lastRef=$false
+        }elseif($t -ceq ')'){
+            if($needOperand -or $stack.Count -eq 0){return};[void]$stack.Pop();$lastRef=$false
+        }elseif($t -ceq ','){
+            if($needOperand -or $stack.Count -eq 0 -or -not $stack.Peek()){return}
+            $needOperand=$true;$lastRef=$false
+        }elseif($t -ceq ':'){
+            if($needOperand -or -not $lastRef){return}
+            $needOperand=$true;$rangePending=$true;$lastRef=$false
+        }elseif($m.Groups['op'].Success){
+            if($needOperand -and $t -cnotin @('+','-')){return}
+            if($t -ceq '%'){if($needOperand){return}}else{$needOperand=$true}
+            $lastRef=$false
+        }else{
+            if(-not $needOperand){return}
+            $lastRef=$m.Groups['ref'].Success -and -not $rangePending
+            if($m.Groups['ref'].Success){
+                $ref=[regex]::Match($t,'\A(\$?)([A-Z]{1,3})(\$?)([1-9][0-9]{0,6})\z')
+                $point=Get-BcWorkbookGridPoint ($ref.Groups[2].Value+$ref.Groups[4].Value)
+                if($null -eq $point){return}
+                $col=$point.col;$row=$point.row
+                if(-not $ref.Groups[1].Value){$col+=$Target.col-$Anchor.col}
+                if(-not $ref.Groups[3].Value){$row+=$Target.row-$Anchor.row}
+                if($col -lt 1 -or $col -gt 16384 -or $row -lt 1 -or $row -gt 1048576){return}
+                $letters=''
+                for($x=$col;$x -gt 0;$x=[int][math]::Floor(($x-1)/26)){$letters=([char](65+(($x-1)%26))).ToString()+$letters}
+                $out=$ref.Groups[1].Value+$letters+$ref.Groups[3].Value+$row.ToString([Globalization.CultureInfo]::InvariantCulture)
+            }
+            $needOperand=$false;$rangePending=$false
+        }
+        [void]$sb.Append($out);$pos+=$m.Length
     }
-    [void]$sb.Append($Expression.Substring($pos))
+    if($needOperand -or $stack.Count -ne 0 -or $functionPending -or $rangePending){return}
     $sb.ToString()
 }
 function Add-BcWorkbookSharedGroupEvidence($Map,[string]$Sheet,$Groups,$Limits,[Threading.CancellationToken]$Token){
@@ -486,11 +514,72 @@ function Get-BcWorkbookLiteralContext($Map,$Field){
     [void]$Map.TryGetValue(($prefix+'Type'),[ref]$type)
     [pscustomobject]@{hasValue=$hasValue;value=$(if($hasValue){$value.value});type=$(if($type){$type.value})}
 }
+# Additive view of the full captured inventory. Style-only cells are not values.
+function Get-BcWorkbookContentSide($Map,$Field){
+    $literal=Get-BcWorkbookLiteralContext $Map $Field
+    $formula=Get-BcWorkbookFormulaContext $Map $Field
+    if($null -eq $formula -and ($null -eq $literal -or -not $literal.hasValue)){return}
+    $kind='Value';$known=$true;$expression=$null;$type=$null;$value=$null;$hasCache=$false;$cache=$null;$cacheType=$null
+    if($formula){
+        $kind='Formula';$hasCache=$formula.hasCache;$cache=$formula.cache;$cacheType=$formula.cacheKind
+        if($formula.kind -ceq 'OOXMLArrayMember'){$known=$false}
+        elseif($formula.kind -ceq 'BIFF8Tokens'){
+            if($formula.decodedExpression){$expression=$formula.decodedExpression}else{$known=$false}
+        }elseif($formula.expression){$expression=$formula.expression}
+        elseif($formula.decodedExpression){$expression=$formula.decodedExpression}
+        else{$known=$false}
+        if($formula.formulaType -ceq 'shared' -and $formula.groupStatus -cnotin @('ObservedAnchor','DerivedLocalA1')){$known=$false}
+        if($cacheType -cin @('s','str','inlineStr','string')){$cacheType='text'}
+    }else{
+        $type=$literal.type;$value=$literal.value
+        if($type -cin @('s','str','inlineStr')){$type='text'}
+    }
+    [pscustomobject]@{kind=$kind;known=$known;expression=$expression;type=$type;value=$value;hasCache=$hasCache;cache=$cache;cacheType=$cacheType;formula=$formula;literal=$literal}
+}
+function Get-BcWorkbookContentProjection($Left,$Right,[int]$Limit,[Threading.CancellationToken]$Token){
+    $keys=[Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    foreach($map in @($Left,$Right)){
+        foreach($f in $map.Values){$Token.ThrowIfCancellationRequested();if($f.property -ceq 'Cell'){[void]$keys.Add($f.sheet+[char]0+$f.cell+[char]0+'Cell')}}
+    }
+    $rows=[Collections.Generic.List[object]]::new()
+    foreach($key in $keys){
+        $Token.ThrowIfCancellationRequested()
+        $field=$null;if(-not $Left.TryGetValue($key,[ref]$field)){[void]$Right.TryGetValue($key,[ref]$field)}
+        $context=[pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property='Value'}
+        $a=Get-BcWorkbookContentSide $Left $context;$b=Get-BcWorkbookContentSide $Right $context
+        if($null -eq $a -and $null -eq $b){continue}
+        $cats=[Collections.Generic.List[string]]::new();$property='Value';$label='Valor'
+        $formula=$a.kind -ceq 'Formula' -or $b.kind -ceq 'Formula'
+        $unknown=($a.kind -ceq 'Formula' -and -not $a.known) -or ($b.kind -ceq 'Formula' -and -not $b.known)
+        if($unknown){$cats.Add('Pending')}
+        if($formula){
+            $property='Formula';$label='Fórmula'
+            if($a.kind -cne $b.kind -or (-not $unknown -and -not [string]::Equals($a.expression,$b.expression,[StringComparison]::Ordinal))){$cats.Add('Formulas');$cats.Add('Content')}
+            if($a.kind -ceq 'Value' -or $b.kind -ceq 'Value'){$cats.Add('Values')}
+            if($a.kind -ceq 'Formula' -and $b.kind -ceq 'Formula' -and ($a.hasCache -ne $b.hasCache -or ($a.hasCache -and ($a.cacheType -cne $b.cacheType -or -not [string]::Equals($a.cache,$b.cache,[StringComparison]::Ordinal))))){$cats.Add('Cache')}
+            if(-not $cats.Contains('Content')){
+                if($cats.Contains('Pending')){$label='Fórmula — interpretação pendente'}
+                elseif($cats.Contains('Cache')){$label='Resultado em cache';$property='Value'}
+            }elseif($a.kind -cne $b.kind){$label='Fórmula / conteúdo'}
+            if($cats.Contains('Content') -and $cats.Contains('Cache')){$label+=' + cache'}
+        }elseif($null -eq $a -or $null -eq $b -or $a.type -cne $b.type -or -not [string]::Equals($a.value,$b.value,[StringComparison]::Ordinal)){
+            $cats.Add('Values');$cats.Add('Content')
+            if($a -and $b -and $a.type -cne $b.type){$label='Valor / tipo lógico'}
+        }
+        if($cats.Count -eq 0){continue}
+        if($rows.Count -ge $Limit){throw 'MaxPackageRows: content projection budget exceeded.'}
+        $rawA=if($a.kind -ceq 'Formula'){if($property -ceq 'Value'){$a.cache}else{$a.expression}}elseif($a){$a.value}
+        $rawB=if($b.kind -ceq 'Formula'){if($property -ceq 'Value'){$b.cache}else{$b.expression}}elseif($b){$b.value}
+        $condition=if($null -eq $a){'OnlyB'}elseif($null -eq $b){'OnlyA'}elseif($cats.Contains('Content') -or $cats.Contains('Cache')){'Different'}else{'Inconclusive'}
+        $rows.Add([pscustomobject]@{sheet=$field.sheet;cell=$field.cell;property=$property;contentLabel=$label;categories=$cats.ToArray();condition=$condition;A=$rawA;B=$rawB;formulaA=$a.formula;formulaB=$b.formula;literalA=$(if($b.kind -ceq 'Formula' -and $a.kind -ceq 'Value'){$a.literal});literalB=$(if($a.kind -ceq 'Formula' -and $b.kind -ceq 'Value'){$b.literal});contentTypeA=$a.type;contentTypeB=$b.type})
+    }
+    return ,$rows.ToArray()
+}
 function Compare-BcCapturedWorkbook {
     param([string]$Path,[byte[]]$A,[byte[]]$B,$Limits,[Threading.CancellationToken]$CancellationToken)
     $ErrorActionPreference='Stop'
     $format=[IO.Path]::GetExtension($Path)
-    $result=[ordered]@{status='NotEstablished';format=$format;rows=@();diagnostic=$null;coverage='Literal sheet/cell fields and SHA-256 of all OPC parts; no recalculation or semantic style equivalence.'}
+    $result=[ordered]@{status='NotEstablished';format=$format;rows=@();contentVersion=1;contentStatus='NotEstablished';contentRows=@();contentDiagnostic=$null;diagnostic=$null;coverage='Literal sheet/cell fields and SHA-256 of all OPC parts; no recalculation or semantic style equivalence.'}
     $legacy=$format -ieq '.xls'
     if($null -eq $A -or $null -eq $B){$result.status='Inconclusive';$result.diagnostic='MaxCaptureBytes: workbook capture unavailable.';return [pscustomobject]$result}
     $zipA=$A.Length -ge 4 -and $A[0] -eq 80 -and $A[1] -eq 75
@@ -529,6 +618,12 @@ function Compare-BcCapturedWorkbook {
             $rows.Add([pscustomobject]@{sheet='';cell=$key;property='Part SHA-256';condition=$(if(-not $hasA){'OnlyB'}elseif(-not $hasB){'OnlyA'}else{'Different'});A=$ha;B=$hb})
         }
         $result.rows=$rows.ToArray();$result.status='ObservedWorkbookFields'
+        try{
+            $result.contentRows=Get-BcWorkbookContentProjection $left.fields $right.fields ($Limits.MaxPackageRows-$rows.Count) $CancellationToken
+            $result.contentStatus='Observed'
+        }catch{
+            $CancellationToken.ThrowIfCancellationRequested();$result.contentStatus='NotEstablished';$result.contentDiagnostic=$_.Exception.Message
+        }
         $result.diagnostic=if($legacy){'BIFF8: valores/cache reconhecidos, tokens e grupos de fórmulas em hexadecimal; expressão derivada apenas para sequência simples reconhecida integralmente. Outros registros e streams não interpretados. Sem equivalência semântica.'}else{'Campos literais selecionados; XF aplicado e hashes de referências explícitas, linhas/colunas, comentários clássicos, XML de comentários modernos e metadados. Tema, rich text, autores modernos e layout não interpretados integralmente. Hashes de partes separados. Grupos compartilhados: associação e derivação local A1 limitada; matrizes: associação apenas de células armazenadas em intervalo verificável, sem fórmula individual inferida. Demais casos conservam evidência literal.'}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()

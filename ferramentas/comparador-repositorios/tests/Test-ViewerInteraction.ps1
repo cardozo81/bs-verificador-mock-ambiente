@@ -325,6 +325,7 @@ try{
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
             Assert-True ($controls.WorkbookTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.EvidenceTabs.SelectedItem -eq $controls.WorkbookTab) "Excel preview automatically visible: $($controls.Status.Text)"
+            Assert-True ($controls.WorkbookCategory.SelectedValue -ceq 'Content') 'Excel defaults to content and pending interpretation'
             $controls.WorkbookSheet.SelectedIndex=1;$controls.WorkbookQuery.Text='A1'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 1 -and $controls.WorkbookRows.Items[0].A -ceq '1' -and $controls.WorkbookRows.Items[0].B -ceq '2') 'Excel WPF cell filter and values'
@@ -335,6 +336,7 @@ try{
             $controls.WorkbookQuery.Text='not-found'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.WorkbookRows.Items.Count -eq 0) 'Excel WPF no stale rows'
+            $controls.WorkbookCategory.SelectedValue='All'
             $controls.WorkbookQuery.Text='B1'
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $formula=@($controls.WorkbookRows.Items|Where-Object {$_.property -ceq 'Formula'})[0]

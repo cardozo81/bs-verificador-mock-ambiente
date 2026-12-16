@@ -56,7 +56,7 @@ function Show-BcComparisonViewer {
         <DataGrid.Columns><DataGridTextColumn Header="A" Binding="{Binding lineA}" Width="40"/><DataGridTextColumn Header="B" Binding="{Binding lineB}" Width="40"/><DataGridTextColumn Header="Tipo" Binding="{Binding kindLabel}" Width="85"/><DataGridTemplateColumn Header="Texto" Width="SizeToCells" MinWidth="140"><DataGridTemplateColumn.CellTemplate><DataTemplate><ItemsControl ItemsSource="{Binding segments}" Style="{StaticResource DiffSegmentsStyle}" ItemTemplate="{StaticResource DiffSegmentTemplate}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="EOL" Binding="{Binding ending}" Width="50"/></DataGrid.Columns>
        </DataGrid></Grid></TabItem>
      <TabItem Name="WorkbookTab" Header="Planilhas" Visibility="Collapsed"><DockPanel>
-       <StackPanel DockPanel.Dock="Top"><TextBlock Name="WorkbookNotice" TextWrapping="Wrap" Margin="4"/><WrapPanel><StackPanel Orientation="Horizontal"><ComboBox Name="WorkbookSource" DisplayMemberPath="label" Width="165" Margin="4" AutomationProperties.Name="Arquivo Excel"/><ComboBox Name="WorkbookSheet" DisplayMemberPath="label" SelectedValuePath="key" Width="150" Margin="4" AutomationProperties.Name="Planilha"/></StackPanel><StackPanel Orientation="Horizontal"><ComboBox Name="WorkbookCondition" DisplayMemberPath="Label" SelectedValuePath="Key" Width="120" Margin="4" AutomationProperties.Name="Condição da planilha"/><TextBox Name="WorkbookQuery" Width="145" Margin="4" AutomationProperties.Name="Pesquisar célula ou conteúdo"/><Button Name="WorkbookApply" Content="Filtrar"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="WorkbookPrev" Content="Anterior"/><Button Name="WorkbookNext" Content="Próxima"/><TextBlock Name="WorkbookInfo" VerticalAlignment="Center"/></StackPanel></WrapPanel></StackPanel>
+       <StackPanel DockPanel.Dock="Top"><TextBlock Name="WorkbookNotice" TextWrapping="Wrap" Margin="4"/><WrapPanel><StackPanel Orientation="Horizontal"><ComboBox Name="WorkbookSource" DisplayMemberPath="label" Width="165" Margin="4" AutomationProperties.Name="Arquivo Excel"/><ComboBox Name="WorkbookSheet" DisplayMemberPath="label" SelectedValuePath="key" Width="150" Margin="4" AutomationProperties.Name="Planilha"/></StackPanel><StackPanel Orientation="Horizontal"><ComboBox Name="WorkbookCategory" DisplayMemberPath="Label" SelectedValuePath="Key" Width="245" Margin="4" AutomationProperties.Name="Categoria de diferenças Excel"/><ComboBox Name="WorkbookCondition" DisplayMemberPath="Label" SelectedValuePath="Key" Width="120" Margin="4" AutomationProperties.Name="Condição da planilha"/><TextBox Name="WorkbookQuery" Width="145" Margin="4" AutomationProperties.Name="Pesquisar célula ou conteúdo"/><Button Name="WorkbookApply" Content="Filtrar"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="WorkbookPrev" Content="Anterior"/><Button Name="WorkbookNext" Content="Próxima"/><TextBlock Name="WorkbookInfo" VerticalAlignment="Center"/></StackPanel></WrapPanel></StackPanel>
        <DataGrid Name="WorkbookRows" AutomationProperties.Name="Diferenças de planilha" SelectionMode="Single"><DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding condition}" Value="Different"><Setter Property="Background" Value="#fff8df"/></DataTrigger><DataTrigger Binding="{Binding condition}" Value="OnlyA"><Setter Property="Background" Value="#fff0ee"/></DataTrigger><DataTrigger Binding="{Binding condition}" Value="OnlyB"><Setter Property="Background" Value="#edf6ff"/></DataTrigger><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#0969da"/><Setter Property="Foreground" Value="White"/></Trigger></Style.Triggers></Style></DataGrid.RowStyle><DataGrid.Columns><DataGridTextColumn Header="Planilha" Binding="{Binding sheet}" Width="100"/><DataGridTextColumn Header="Célula / parte" Binding="{Binding cell}" Width="120"/><DataGridTextColumn Header="Propriedade" Binding="{Binding propertyLabel}" Width="160"/><DataGridTextColumn Header="Conteúdo A" Binding="{Binding displayA}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="VerticalAlignment" Value="Top"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn><DataGridTextColumn Header="Conteúdo B" Binding="{Binding displayB}" Width="*"><DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="VerticalAlignment" Value="Top"/></Style></DataGridTextColumn.ElementStyle></DataGridTextColumn><DataGridTextColumn Header="Condição" Binding="{Binding conditionLabel}" Width="90"/></DataGrid.Columns></DataGrid>
       </DockPanel></TabItem>
       <TabItem Name="OverviewTab" Header="Resumo"><TextBox Name="Overview" AutomationProperties.Name="Resumo da evidência" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
@@ -77,11 +77,11 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCondition','WorkbookQuery','WorkbookApply','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookQuery','WorkbookApply','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
-    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
+    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -268,11 +268,348 @@ function Show-BcComparisonViewer {
     $controls.MemberQuery.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{Apply-BcMemberFilter;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
     $controls.MemberPrev.Add_Click({try{$state.memberOffset=[Math]::Max(0,$state.memberOffset-100);Update-BcMemberPage}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.MemberNext.Add_Click({try{if($state.memberOffset+100 -lt $state.memberTotal){$state.memberOffset+=100;Update-BcMemberPage}}catch{$controls.Status.Text=$_.Exception.Message}})
-    $controls.WorkbookCondition.ItemsSource=@(New-BcViewerChoices @('Different','OnlyA','OnlyB'));$controls.WorkbookCondition.SelectedIndex=0
+    $controls.WorkbookCondition.ItemsSource=@(New-BcViewerChoices @('Different','OnlyA','OnlyB','Inconclusive'));$controls.WorkbookCondition.SelectedIndex=0
     function Update-BcWorkbookPage {
         $source=$controls.WorkbookSource.SelectedItem
         if($null -eq $source){$controls.WorkbookRows.ItemsSource=$null;$controls.WorkbookInfo.Text='';$state.workbookTotal=0;return}
-        $page=Get-BcWorkbookPage -Evidence $source.evidence -Sheet ([string]$controls.WorkbookSheet.SelectedValue) -Query $controls.WorkbookQuery.Text -Offset $state.workbookOffset -Condition ([string]$controls.WorkbookCondition.SelectedItem.Key)
+        $page=Get-BcWorkbookPage -Evidence $source.evidence -Sheet ([string]$controls.WorkbookSheet.SelectedValue) -Query $state.workbookQuery -Offset $state.workbookOffset -Condition ([string]$controls.WorkbookCondition.SelectedItem.Key) -Category $(if($controls.WorkbookCategory.SelectedValue){[string]$controls.WorkbookCategory.SelectedValue}else{'All'}) -ExactCell:($state.workbookQuery -match '^\$?[A-Za-z]{1,3}\$?[1-9][0-9]{0,6}
+        $state.workbookTotal=$page.total;$controls.WorkbookRows.ItemsSource=@($page.rows)
+        $controls.WorkbookInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
+        $controls.WorkbookPrev.IsEnabled=$state.workbookOffset -gt 0;$controls.WorkbookNext.IsEnabled=$state.workbookOffset+100 -lt $page.total
+    }
+    $controls.WorkbookSource.Add_SelectionChanged({
+        try{
+            $state.workbookOffset=0;$source=$controls.WorkbookSource.SelectedItem
+            $choices=New-Object 'System.Collections.Generic.List[object]';$choices.Add([pscustomobject]@{key='';label='Todas as planilhas / partes'})
+            if($source){
+                foreach($name in @($source.evidence.rows|ForEach-Object {$_.sheet}|Where-Object {$_}|Sort-Object -CaseSensitive -Unique)){$choices.Add([pscustomobject]@{key=$name;label=$name})}
+                $controls.WorkbookNotice.Text='Fórmula e valor em cache são evidências distintas; não há recálculo. XLS mostra tokens BIFF quando não há expressão reconstruída. '+$source.evidence.diagnostic
+            }else{$controls.WorkbookNotice.Text=''}
+            if($source){
+                $controls.WorkbookCategory.ItemsSource=@(Get-BcWorkbookCategoryChoices $source.evidence)
+                $controls.WorkbookCategory.SelectedValue=if($source.evidence.contentStatus -ceq 'Observed'){'Content'}else{'All'}
+                if($source.evidence.contentStatus -cne 'Observed'){$controls.WorkbookNotice.Text+=' | Projeção de conteúdo indisponível: '+$source.evidence.contentDiagnostic}
+                else{$controls.WorkbookNotice.Text+=' | Conteúdo: células únicas; categorias técnicas: campos. Pendências não significam alteração comprovada.'}
+            }else{$controls.WorkbookCategory.ItemsSource=$null}
+            $controls.WorkbookSheet.ItemsSource=$choices.ToArray();$controls.WorkbookSheet.SelectedIndex=0;Update-BcWorkbookPage
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.WorkbookCategory.Add_SelectionChanged({try{$state.workbookOffset=0;Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookCondition.Add_SelectionChanged({try{$state.workbookOffset=0;Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookSheet.Add_SelectionChanged({try{$state.workbookOffset=0;Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookApply.Add_Click({try{$state.workbookQuery=$controls.WorkbookQuery.Text;$state.workbookOffset=0;Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookQuery.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{$state.workbookQuery=$controls.WorkbookQuery.Text;$state.workbookOffset=0;Update-BcWorkbookPage;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
+    $controls.WorkbookPrev.Add_Click({try{$state.workbookOffset=[Math]::Max(0,$state.workbookOffset-100);Update-BcWorkbookPage}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.WorkbookNext.Add_Click({try{if($state.workbookOffset+100 -lt $state.workbookTotal){$state.workbookOffset+=100;Update-BcWorkbookPage}}catch{$controls.Status.Text=$_.Exception.Message}})
+    function Get-BcActiveDiffIndex($section){
+        if($controls.FoldContext.IsChecked){
+            if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows @($section.rows))}
+            if($controls.Mode.SelectedIndex -eq 1){return ,$state.contextIndex}
+            if($null -eq $state.splitFolded){$state.splitFolded=@(Get-BcSplitIndex -Rows @($section.rows) -ContextIndex $state.contextIndex)}
+            return ,$state.splitFolded
+        }
+        if($controls.Mode.SelectedIndex -eq 1){return $null}
+        if($null -eq $state.splitFull){$state.splitFull=@(Get-BcSplitIndex -Rows @($section.rows))}
+        return ,$state.splitFull
+    }
+    function Update-BcViewerDiff {
+        $section=$controls.Sections.SelectedItem
+        if($null -eq $section){
+            $controls.Split.ItemsSource=$null;$controls.Unified.ItemsSource=$null
+            $controls.DiffInfo.Text='Sem diff textual';$state.diffTotal=0
+            $controls.NoDiff.Text=$state.noTextDiffMessage;$controls.NoDiff.Visibility='Visible'
+            $controls.DiffPrev.IsEnabled=$false;$controls.DiffNext.IsEnabled=$false;return
+        }
+        $controls.NoDiff.Visibility='Collapsed'
+        $index=Get-BcActiveDiffIndex $section
+        if($controls.Mode.SelectedIndex -eq 1){
+            if($controls.FoldContext.IsChecked){$page=Get-BcDiffContextPage -Rows @($section.rows) -Index $index -Offset $state.diffOffset -Limit $state.limit}
+            else{$page=Get-BcDiffPresentationPage -Rows @($section.rows) -Offset $state.diffOffset -Limit $state.limit}
+            $controls.Unified.ItemsSource=@($page.rows|Select-Object *,@{Name='kindLabel';Expression={if($_.eolOnly){'Somente EOL'}else{Get-BcPresentationLabel $_.kind}}});$controls.Split.ItemsSource=$null
+        }else{
+            $page=Get-BcSplitPresentationPage -Rows @($section.rows) -Index $index -Offset $state.diffOffset -Limit $state.limit
+            $controls.Split.ItemsSource=@($page.rows);$controls.Unified.ItemsSource=$null
+        }
+        $state.diffTotal=$page.total
+        $controls.DiffInfo.Text=(Format-BcViewerRange $page.offset $page.rows.Count $page.total)+" itens | $(@($section.rows).Count) linhas de evidência | "+(Get-BcPresentationLabel $section.inlineStatus)
+        $controls.DiffPrev.IsEnabled=$state.diffOffset -gt 0
+        $controls.DiffNext.IsEnabled=($state.diffOffset+$state.limit) -lt $state.diffTotal
+    }
+    function Move-BcViewerToOriginal([int]$Index){
+        $section=$controls.Sections.SelectedItem
+        if($null -eq $section -or $Index -lt 0 -or $Index -ge @($section.rows).Count){return}
+        $state.changeIndex=$Index;$displayIndex=$Index
+        $projection=Get-BcActiveDiffIndex $section
+        if($null -ne $projection){
+            $j=Find-BcProjectedIndex -Index $projection -OriginalIndex $Index
+            if($j -lt 0){throw 'Original line is missing from the projection.'}
+            if($projection[$j].kind -ceq 'Context'){
+                $controls.FoldContext.IsChecked=$false
+                $projection=Get-BcActiveDiffIndex $section
+                if($null -ne $projection){
+                    $displayIndex=Find-BcProjectedIndex -Index $projection -OriginalIndex $Index
+                    if($displayIndex -lt 0){throw 'Original line is missing from the expanded projection.'}
+                }
+            }else{$displayIndex=$j}
+        }
+        $state.diffOffset=[int]([Math]::Floor($displayIndex/$state.limit)*$state.limit)
+        Update-BcViewerDiff
+        $active=if($controls.Mode.SelectedIndex -eq 1){$controls.Unified}else{$controls.Split}
+        $position=$displayIndex-$state.diffOffset
+        if($position -ge 0 -and $position -lt $active.Items.Count){
+            $item=$active.Items[$position]
+            if($controls.Mode.SelectedIndex -eq 0){
+                $column=if($section.rows[$Index].Kind -ceq 'Add'){$active.Columns[4]}else{$active.Columns[1]}
+                $active.CurrentCell=[Windows.Controls.DataGridCellInfo]::new($item,$column)
+                $active.SelectedCells.Clear();$active.SelectedCells.Add($active.CurrentCell)
+                $active.ScrollIntoView($item,$column)
+            }else{$active.SelectedIndex=$position;$active.ScrollIntoView($item)}
+        }
+    }
+    function Get-BcViewerFilter {
+        @{
+            Category=[string]$controls.Category.SelectedItem.Key;ContentKind=[string]$controls.ContentKind.SelectedItem.Key
+            PackageCondition=[string]$controls.PackageFilter.SelectedItem.Key;Query=$controls.Query.Text
+            IncompleteOnly=[bool]$controls.IncompleteOnly.IsChecked;FolderOnly=[bool]$controls.FolderMode.IsChecked;Directory=$state.directory
+            NameOnly=($controls.SearchField.SelectedIndex -eq 1);SearchMode=@('Contains','Exact','Starts','Ends')[$controls.SearchMode.SelectedIndex]
+            CaseSensitive=[bool]$controls.CaseSensitive.IsChecked
+        }
+    }
+    function Update-BcFilterInfo {
+        if($null -eq $state.appliedFilter){return}
+        $controls.FilterInfo.Text=Get-BcExportFilterSummary $state.appliedFilter $state.total
+        if($controls.Query.Text -cne [string]$state.appliedFilter.Query){$controls.FilterInfo.Text+=' | Pesquisa editada: clique Filtrar ou pressione Enter para aplicar.'}
+    }
+    function Update-BcViewerList {
+        param([switch]$UseAppliedFilter)
+        if($state.exportListBusy -or $state.resettingFilters){return}
+        $filter=if($UseAppliedFilter -and $state.appliedFilter){$state.appliedFilter.Clone()}else{Get-BcViewerFilter}
+        $controls.Directory.Text=if($filter.FolderOnly){if($state.directory){$state.directory}else{'Raiz'}}else{'Pesquisa global'}
+        $page=Get-BcPresentationPage $Session @filter -Offset $state.offset -Limit $state.limit
+        $state.total=$page.total;$state.appliedFilter=$filter.Clone()
+        $controls.Files.ItemsSource=@($page.rows|Select-Object *,@{Name='CategoryLabel';Expression={Get-BcFileConditionLabel $_.Category}},@{Name='ContentKindLabel';Expression={Get-BcPresentationLabel $_.ContentKind}},@{Name='PackageConditionLabel';Expression={Get-BcPresentationLabel $_.PackageCondition}})
+        $controls.PageInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
+        $controls.Next.IsEnabled=($state.offset+$state.limit) -lt $state.total
+        $controls.Previous.IsEnabled=$state.offset -gt 0
+        Update-BcFilterInfo
+    }
+    function New-BcTreeFolder([string]$Directory,[string]$Label){
+        $node=[Windows.Controls.TreeViewItem]::new()
+        $node.Header=$Label;$node.Tag=[pscustomobject]@{kind='Folder';directory=$Directory;loaded=$false}
+        $placeholder=[Windows.Controls.TreeViewItem]::new();$placeholder.Header='...';$placeholder.IsEnabled=$false
+        [void]$node.Items.Add($placeholder)
+        $node.Add_Expanded({
+            param($sender,$eventArgs)
+            if(-not [object]::ReferenceEquals($eventArgs.OriginalSource,$sender) -or $sender.Tag.loaded){return}
+            try{
+                $sender.Items.Clear()
+                Add-BcTreeFolderPage $sender 0
+                $sender.Tag.loaded=$true
+            }catch{$controls.Status.Text=$_.Exception.Message}
+        })
+        $node
+    }
+    function Add-BcTreeFolderPage($Parent,[int]$Offset){
+        $page=Get-BcFolderPresentationPage $Session -Directory $Parent.Tag.directory -Offset $Offset -Limit 100
+        foreach($row in $page.rows){
+            $last=$row.Path.LastIndexOf([char]92)
+            $label=$row.Path.Substring($last+1)
+            [void]$Parent.Items.Add((New-BcTreeFolder $row.Path $label))
+        }
+        $next=$Offset+$page.rows.Count
+        if($next -lt $page.total){
+            $more=[Windows.Controls.TreeViewItem]::new()
+            $more.Header='Carregar mais...';$more.Tag=[pscustomobject]@{kind='More';parent=$Parent;offset=$next}
+            [void]$Parent.Items.Add($more)
+        }
+    }
+    $controls.Folders.Add_SelectedItemChanged({
+        try{
+            $node=$controls.Folders.SelectedItem
+            if($null -eq $node -or $null -eq $node.Tag){return}
+            if($node.Tag.kind -ceq 'More'){
+                $parent=$node.Tag.parent;$offset=$node.Tag.offset
+                Add-BcTreeFolderPage $parent $offset
+                $parent.Items.Remove($node);return
+            }
+            if($node.Tag.kind -ceq 'Folder'){
+                $state.directory=$node.Tag.directory;$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList
+            }
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.FolderMode.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.BrowseRoot.Add_Click({try{$state.directory='';$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.BrowseUp.Add_Click({try{$index=$state.directory.LastIndexOf([char]92);$state.directory=if($index -ge 0){$state.directory.Substring(0,$index)}else{''};$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Files.Add_MouseDoubleClick({
+        try{
+            $row=$controls.Files.SelectedItem
+            if($null -ne $row -and $row.HasDirectory){
+                $state.directory=$row.Path;$state.offset=0;$controls.FolderMode.IsChecked=$true;Update-BcViewerList
+            }
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.Export.Add_Click({
+        if($diagnosticOnly){return}
+        # Explicit destination and warning; never automatic or inside a source.
+        try{
+            $filter=$state.appliedFilter.Clone()
+            $scope=Get-BcExportFilterSummary $filter $state.total
+            $selection=Show-BcDirectorySelection -Mode Export -ExportSummary $scope -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window -PreviousSelection $(if($state.lastExportDirectory){@{Directory=$state.lastExportDirectory}})
+            if($null -eq $selection){return}
+            $dest=$selection.Directory
+            $controls.Export.IsEnabled=$false
+            $worker=Start-BcExportWorker -Session $Session -Directory $dest -Filter $filter @ExportLimits
+            $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação em execução' -InitialMessage 'Preparando pacote...' -Owner $window
+            if($result.status -ceq 'ExportedExperimental'){$controls.Status.Text='ZIP exportado: '+$result.path+' | Sessão: '+$Session.id+' | SHA-256: '+$result.sha256;$state.lastExportDirectory=[IO.Path]::GetDirectoryName($result.path);$controls.OpenExport.IsEnabled=$true}
+            else{$controls.Status.Text='Exportação não concluída: '+(Get-BcPresentationLabel $result.status)+' | '+$result.diagnostic}
+        }catch{$controls.Status.Text=$_.Exception.Message}
+        finally{$controls.Export.IsEnabled=$true}
+    })
+    $controls.OpenExport.Add_Click({
+        if($diagnosticOnly -or -not $state.lastExportDirectory){return}
+        try{
+            $dest=Resolve-BcSelectedFolder $state.lastExportDirectory 'Pasta exportada'
+            $check=[CentralBC.Comparator.DestinationPolicy]::Observe($Session.initial.rootA,$Session.initial.rootB,$dest)
+            if($check.Status -cne 'ObservedDisjoint'){throw 'Destino não está mais validado.'}
+            $info=[Diagnostics.ProcessStartInfo]::new();$info.FileName=$dest;$info.UseShellExecute=$true
+            $opened=[Diagnostics.Process]::Start($info);if($opened){$opened.Dispose()}
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.DiffFind.Add_Click({
+        try{
+            $section=$controls.Sections.SelectedItem
+            if($null -eq $section -or [string]::IsNullOrEmpty($controls.DiffQuery.Text)){return}
+            $index=Find-BcDiffLine -Rows @($section.rows) -Query $controls.DiffQuery.Text -After $state.changeIndex
+            if($index -lt 0){$controls.Status.Text='Nenhuma ocorrência posterior nesta seção.';return}
+            Move-BcViewerToOriginal $index
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.DiffQuery.Add_TextChanged({$state.changeIndex=-1})
+    $controls.FoldContext.Add_Click({try{$state.diffOffset=0;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.CopyLine.Add_Click({
+        if($diagnosticOnly){return}
+        try{
+            $active=if($controls.Mode.SelectedIndex -eq 1){$controls.Unified}else{$controls.Split}
+            $literal=if($controls.Mode.SelectedIndex -eq 1){
+                if($null -eq $active.SelectedItem){throw 'Selecione uma linha de evidência.'}
+                Get-BcCapturedLineForCopy $active.SelectedItem
+            }else{
+                if(-not $active.CurrentCell.IsValid -or $active.SelectedCells.Count -ne 1){throw 'Selecione uma célula A ou B.'}
+                $side=if($active.CurrentColumn.DisplayIndex -lt 3){'A'}else{'B'}
+                Get-BcSplitCapturedLineForCopy $active.CurrentCell.Item -Side $side
+            }
+            if($literal.Length -eq 0){throw 'Linha sem conteúdo copiável.'}
+            [Windows.Clipboard]::SetText($literal,[Windows.TextDataFormat]::UnicodeText)
+            $controls.Status.Text='Linha capturada copiada. O aplicativo de destino pode normalizar terminadores.'
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.ChangePrev.Add_Click({
+        try{$section=$controls.Sections.SelectedItem;if($section){
+            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows @($section.rows) -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex -Previous}else{Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex -Previous}
+            if($index -ge 0){Move-BcViewerToOriginal $index}
+        }}catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.ChangeNext.Add_Click({
+        try{$section=$controls.Sections.SelectedItem;if($section){
+            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows @($section.rows) -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex}else{Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex}
+            if($index -ge 0){Move-BcViewerToOriginal $index}
+        }}catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.Query.Add_TextChanged({Update-BcFilterInfo})
+    $controls.Query.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{$state.offset=0;Update-BcViewerList;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
+    $controls.IncompleteOnly.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Apply.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
+    foreach($selector in @($controls.Category,$controls.ContentKind,$controls.PackageFilter,$controls.SearchField,$controls.SearchMode)){
+        $selector.Add_SelectionChanged({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
+    }
+    $controls.CaseSensitive.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.ClearFilters.Add_Click({
+        try{
+            $state.resettingFilters=$true
+            try{
+                $controls.Category.SelectedIndex=0;$controls.ContentKind.SelectedIndex=0;$controls.PackageFilter.SelectedIndex=0
+                $controls.SearchField.SelectedIndex=0;$controls.SearchMode.SelectedIndex=0;$controls.Query.Clear()
+                $controls.CaseSensitive.IsChecked=$false;$controls.IncompleteOnly.IsChecked=$false
+            }finally{$state.resettingFilters=$false}
+            $state.offset=0;Update-BcViewerList
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.ExportList.Add_Click({
+        if($state.exportListBusy){return}
+        $wasEnabled=$controls.GlobalFilters.IsEnabled
+        try{
+            $filter=$state.appliedFilter.Clone()
+            $scope=(Get-BcExportFilterSummary $filter $state.total)+' TXT: somente registros completos das condições Arquivos diferentes/Somente A/Somente B; demais itens não são incluídos.'
+            $selection=if($EngineeringExportSelection){& $EngineeringExportSelection $scope}else{Show-BcDirectorySelection -Mode Export -ExportFormat TXT -ExportSummary $scope -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $window}
+            if($null -eq $selection){return}
+            $state.exportListBusy=$true;$controls.GlobalFilters.IsEnabled=$false
+            $worker=Start-BcListExportWorker -Session $Session -Directory $selection.Directory -Filter $filter
+            $owner=if($window.IsVisible){$window}else{$null}
+            $result=Show-BcWorkerProgress -Worker $worker -Title 'Exportação TXT em execução' -InitialMessage 'Preparando lista filtrada...' -Owner $owner
+            if($result.status -ceq 'ListExported'){$controls.Status.Text='TXT exportado: '+$result.path+' | Arquivos: '+$result.records}
+            else{$controls.Status.Text='Exportação TXT não concluída: '+(Get-BcPresentationLabel $result.status)+' | '+$result.diagnostic}
+        }catch{$controls.Status.Text='Falha na exportação TXT: '+$_.Exception.Message}
+        finally{
+            $state.exportListBusy=$false;$controls.GlobalFilters.IsEnabled=$wasEnabled
+            Update-BcFilterInfo
+            if($window.IsVisible){[void]$controls.Apply.Focus()}
+        }
+    })
+    $controls.Previous.Add_Click({try{$state.offset=[Math]::Max(0,$state.offset-$state.limit);Update-BcViewerList -UseAppliedFilter}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Next.Add_Click({try{if(($state.offset+$state.limit) -lt $state.total){$state.offset+=$state.limit;Update-BcViewerList -UseAppliedFilter}}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Files.Add_SelectionChanged({
+        try{
+            $row=$controls.Files.SelectedItem
+            $state.reviewRecordId=if($null -ne $row){[int]$row.Id}else{0}
+            $state.reviewableCount=0;$state.memberPendingCount=0;$state.memberWithoutText=0
+            $controls.WorkbookSource.ItemsSource=$null;$controls.WorkbookQuery.Clear();$state.workbookQuery='';$controls.WorkbookCondition.SelectedIndex=0;$controls.WorkbookTab.Visibility='Collapsed';$state.package=$null;$state.uuidOffset=0;$controls.UuidTab.Visibility='Collapsed';Update-BcUuidPage
+            $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$state.memberEntries=@();$controls.MemberQuery.Clear();$controls.MemberCondition.SelectedIndex=0;Apply-BcMemberFilter;$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
+            if($null -ne $row){
+                $view=Get-BcPresentationDetail $Session $row.Id
+                $controls.Selected.Text=$row.Path;$controls.Raw.Text=$view.json
+                $controls.Overview.Text=$view.overview.summary
+                $state.noTextDiffMessage=$view.noTextDiffMessage
+                $books=@(Get-BcWorkbookSections $view.detail)
+                if($books.Count){$controls.WorkbookTab.Visibility='Visible';$controls.WorkbookSource.ItemsSource=$books;$controls.WorkbookSource.SelectedIndex=0}
+                $state.package=$view.detail.package
+                if($state.package.definitionA.inventory -or $state.package.definitionB.inventory){$controls.UuidTab.Visibility='Visible';Update-BcUuidPage}
+                if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure -or $null -ne $view.detail.package.definitionA.inventory -or $null -ne $view.detail.package.definitionB.inventory){$controls.Structure.Text=Format-BcXmlEvidence $view.detail;$controls.StructureTab.Visibility='Visible'}
+                $state.memberEntries=@($view.overview.entries);Apply-BcMemberFilter
+                if($null -ne $view.detail.package){$controls.MembersTab.Visibility='Visible'}
+                Initialize-BcReviewSections $view
+                $firstWithRows=-1
+                for($i=0;$i -lt $view.diffSections.Count;$i++){if(@($view.diffSections[$i].rows|Where-Object {$null -ne $_}).Count -gt 0){$firstWithRows=$i;break}}
+                if($firstWithRows -ge 0){$controls.Sections.SelectedIndex=$firstWithRows;$controls.EvidenceTabs.SelectedIndex=0}
+                elseif($books.Count){$controls.EvidenceTabs.SelectedItem=$controls.WorkbookTab}
+                else{$controls.EvidenceTabs.SelectedItem=$controls.OverviewTab}
+            }
+            Update-BcViewerDiff;Update-BcReviewNotice
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.Members.Add_SelectionChanged({
+        try{
+            $entry=$controls.Members.SelectedItem;$controls.MemberEvidence.Text=''
+            if($null -ne $entry){$controls.MemberEvidence.Text=Format-BcEntryEvidence $entry}
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $controls.Sections.Add_SelectionChanged({if($state.reviewRefresh){return};try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null;Update-BcViewerDiff;Update-BcReviewNotice}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.DiffPrev.Add_Click({try{$state.diffOffset=[Math]::Max(0,$state.diffOffset-$state.limit);Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.DiffNext.Add_Click({try{if(($state.diffOffset+$state.limit) -lt $state.diffTotal){$state.diffOffset+=$state.limit;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Mode.Add_SelectionChanged({
+        if($controls.Mode.SelectedIndex -eq 1){$controls.Split.Visibility='Collapsed';$controls.Unified.Visibility='Visible'}
+        else{$controls.Split.Visibility='Visible';$controls.Unified.Visibility='Collapsed'}
+        try{if($state.changeIndex -ge 0){Move-BcViewerToOriginal $state.changeIndex}else{$state.diffOffset=0;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}
+    })
+    $rootNode=New-BcTreeFolder '' 'Raiz'
+    [void]$controls.Folders.Items.Add($rootNode)
+    $rootNode.IsExpanded=$true
+    Update-BcViewerList
+    if($null -ne $EngineeringInteractionTest){
+        try{& $EngineeringInteractionTest $window $controls $state}
+        finally{$window.Close()}
+    }else{[void]$window.ShowDialog()}
+}
+)
         $state.workbookTotal=$page.total;$controls.WorkbookRows.ItemsSource=@($page.rows)
         $controls.WorkbookInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
         $controls.WorkbookPrev.IsEnabled=$state.workbookOffset -gt 0;$controls.WorkbookNext.IsEnabled=$state.workbookOffset+100 -lt $page.total
