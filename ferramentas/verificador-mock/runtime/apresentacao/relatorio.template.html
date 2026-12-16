@@ -225,7 +225,7 @@ window.addEventListener('scroll',e=>{
 function reportCodeLine(number){
  const row=document.createElement('div');row.className='endpoint-code-line';
  const gutter=document.createElement('span');gutter.className='endpoint-line-number';gutter.textContent=String(number);
- gutter.setAttribute('aria-hidden','true');row.append(gutter);
+ row.append(gutter);
  return row;
 }
  function copyText(text,status){
@@ -396,6 +396,20 @@ function displayValue(d) {
 function usageSeverityLabel(value){return ({Critico:'Crítico',Indeterminado:'Indeterminado',DesvioLeve:'Desvio leve',Aderente:'Aderente',NaoAplicavel:'Não aplicável'})[value]||'Não informado';}
 function usageSeverityClass(value){return ({Critico:'danger',DesvioLeve:'warn',Aderente:'good'})[value]||'';}
 // The engine supplies UTF-16 offsets into the original comment, not an exact syntax-error position.
+function commentMessage(text){
+  const labels={
+    'Estrutura de armazenamento do comentario nao comprovada.':'Estrutura de armazenamento do comentário não comprovada.',
+    'Comentario ausente ou vazio.':'Comentário ausente ou vazio.',
+    'Comentario sem bloco JSON reconhecido.':'Comentário sem bloco JSON reconhecido.',
+    'Ao menos um bloco JSON comprovadamente invalido.':'Ao menos um bloco JSON comprovadamente inválido.',
+    'Evidencia estrutural insuficiente.':'Evidência estrutural insuficiente.',
+    'JSON valido.':'JSON válido.',
+    'Erro de sintaxe JSON.':'Erro de sintaxe JSON.',
+    'Limite estrutural ou expressao Skye nao comprovados.':'Limite estrutural ou expressão Skye não comprovados.',
+    'Limite de reconhecimento do candidato.':'Limite de reconhecimento do candidato.'
+  };
+  return Object.prototype.hasOwnProperty.call(labels,text)?labels[text]:text;
+}
 function validCommentRange(block,raw){
   return Number.isSafeInteger(block.offset)&&Number.isSafeInteger(block.length)&&block.offset>=0&&block.length>0&&block.offset+block.length<=raw.length;
 }
@@ -490,14 +504,14 @@ function buildCommentDetail(i){
     box.append(el('p','note','Estrutura de armazenamento não comprovada; não é evidência de comentário ausente ou inválido.'));
     return box;
   }
-  if(c.guidance)box.append(el('p','note',c.guidance));
+  if(c.guidance)box.append(el('p','note',commentMessage(c.guidance)));
   if(c.evidenceState==='Present'||c.evidenceState==='Missing'){
     box.append(el('p','note','Blocos: '+count(c.blockCount)+' · válidos: '+count(c.validCount)+' · inválidos: '+count(c.invalidCount)+' · indeterminados: '+count(c.unknownCount)));
     const viewer=c.evidenceState==='Present'&&typeof c.original==='string'?makeCommentViewer(c):null;
     const findings=el('div','comment-block-list');
     for(const b of c.blocks||[]){
       const finding=el('div','comment-block-finding');
-      finding.append(pill('Bloco '+b.index+' · '+usageSeverityLabel(b.classification),usageSeverityClass(b.classification)),el('p','',b.reason));
+      finding.append(pill('Bloco '+b.index+' · '+usageSeverityLabel(b.classification),usageSeverityClass(b.classification)),el('p','',commentMessage(b.reason)));
       if(viewer&&validCommentRange(b,c.original)){
         const jump=el('button','','Ir ao bloco '+b.index);jump.type='button';jump.onclick=()=>viewer.goToBlock(b);finding.append(jump);
       }
@@ -551,7 +565,7 @@ function buildDefinition(d, folderIndex, group) {
   if((d.counts.HttpInvokerCommentCritical??0)>0)badges.append(pill(count(d.counts.HttpInvokerCommentCritical)+' comentários críticos','danger'));
   if((d.counts.HttpInvokerCommentMinor??0)>0)badges.append(pill(count(d.counts.HttpInvokerCommentMinor)+' comentários com desvio leve','warn'));
   if((d.counts.HttpInvokerCommentUnknown??0)>0)badges.append(pill(count(d.counts.HttpInvokerCommentUnknown)+' comentários indeterminados'));
-  if(d.counts.HttpInvokerCriticalConfigurationErrors>0) badges.append(pill(count(d.counts.HttpInvokerCriticalConfigurationErrors)+' críticos','danger'));
+  if(d.counts.HttpInvokerCriticalConfigurationErrors>0) badges.append(pill(count(d.counts.HttpInvokerCriticalConfigurationErrors)+' configurações críticas','danger'));
   if(d.locationErrors.length>0) badges.append(pill('Fora da raiz','danger'));
   if(d.inputTypeStatus==='Critico') badges.append(pill('Input type crítico','danger'));
   if(d.inputTypeStatus==='Indeterminado') badges.append(pill('Input type não identificado','warn'));
