@@ -24,7 +24,7 @@ Verificar root.skye em Lado a lado (Split)/Unificado (Unified), CRLF/LF e cópia
 
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\runtime\verificar-pacote-comparacao.ps1 -Path 'C:\destino\comparacao-EXEMPLO.zip' -SessionId '<id de 32 caracteres>' -ExpectedSha256 '<hash de 64 caracteres>'
 
-Esperado: JSON com code=0, status=VerifiedExperimental, records=22 se exportado com Todos, 20 no filtro padrão ou 18 em Arquivos diferentes (sem outros filtros), e SHA-256 coincidente. Hash/ID incorreto deve resultar em code=1. O HTML exportado agrupa os mesmos pares alinhados do Split WPF, inclusive com paginação mínima; Unified mantém todas as linhas originais. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
+Esperado: JSON com code=0 (verificação concluída com sucesso), publishable=false, records=22 se exportado com Todos, 20 no filtro padrão ou 18 em Arquivos diferentes (sem outros filtros), e SHA-256 coincidente. Hash/ID incorreto deve resultar em code=1. O HTML exportado agrupa os mesmos pares alinhados do Split WPF, inclusive com paginação mínima; Unified mantém todas as linhas originais. Fechar sessão; verificar ausência de gravação em A/B e descarte normal do workspace.
 
 ## CLI interativa (mesma massa, nova leitura)
 
