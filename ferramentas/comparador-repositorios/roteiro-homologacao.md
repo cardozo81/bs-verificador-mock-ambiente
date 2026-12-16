@@ -4,19 +4,17 @@ Use este roteiro em um checkout autorizado, com os três checks obrigatórios co
 
 ## Preparação e teste sintético
 
-Da raiz da cópia confiável da branch feat/comparador-repositorios, em Windows:
+Da raiz da cópia confiável, em Windows. Use a versão certificada; para homologação de código ainda não integrado à main, siga exclusivamente as instruções da Issue #4:
 
     git status --short
     git fetch origin
-    git switch feat/comparador-repositorios
-    git pull --ff-only origin feat/comparador-repositorios
     git rev-parse HEAD
 
 Conferir o SHA com o registro de liberação na issue. Interromper se houver alterações locais não conciliadas, erro de comando Git ou SHA diferente. Conferir também se `ferramentas/comparador-repositorios/runtime/config.psd1` existe: limites locais prevalecem sobre defaults e não devem ser sobrescritos. Registrar os limites usados. Após a conferência:
 
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\New-HomologationFixture.ps1
 
-Não descartar alterações locais para forçar a troca de branch. Anotar os caminhos A, B, workspace e root retornados. O gerador cria pasta temporária nova, sem receber caminhos de repositórios. A pasta Output é irmã de A/B.
+Não descartar alterações locais para forçar a atualização. Anotar os caminhos A, B, workspace e root retornados. O gerador cria pasta temporária nova, sem receber caminhos de repositórios. A pasta Output é irmã de A/B.
 
     powershell.exe -NoProfile -STA -File .\iniciar.ps1 -Comparador
 

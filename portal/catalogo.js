@@ -42,7 +42,7 @@ window.BC_CATALOGO = [
   {
     "id": "manual-comparador-repositorios",
     "tipo": "manual",
-    "titulo": "Comparação de repositórios (experimental)",
+    "titulo": "Comparação de repositórios",
     "categoria": "Manuais",
     "pagina": "manuais/comparador-repositorios/index.html",
     "descricao": "Premissas, operação, análise de diferenças, segurança e limites do comparador.",
@@ -64,10 +64,10 @@ window.BC_CATALOGO = [
   {
     "id": "comparador-repositorios",
     "tipo": "ferramenta",
-    "titulo": "Comparador de Repositórios (experimental)",
+    "titulo": "Comparador de Repositórios",
     "categoria": "Ferramentas",
     "pagina": "ferramentas/comparador-repositorios/index.html",
-    "descricao": "Comparação local A/B, somente leitura, com evidências de integridade e conteúdo. Disponibilidade controlada.",
+    "descricao": "Comparação local A/B, somente leitura, com evidências de integridade e conteúdo.",
     "relacoes": ["manual-comparador-repositorios"]
   },
   {

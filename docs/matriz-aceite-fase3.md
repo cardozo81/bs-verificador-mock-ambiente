@@ -7,7 +7,7 @@ Referências intermediárias: CI 71, 73, 74 e 76 (SHA a9198364e91e538bdbc328eeaa
 | CA3-01 | Nova branch derivada diretamente da baseline homologada. | Git: refs e ancestralidade | Test-Baseline.ps1 / consulta refs | 71 + refs | Atendido e comprovado |
 | CA3-02 | Main preservada. | Git: refs e ancestralidade | Test-Baseline.ps1 / consulta refs | 71 + refs | Atendido e comprovado |
 | CA3-03 | Branch de origem homologada preservada. | Git: refs e ancestralidade | Test-Baseline.ps1 / consulta refs | 71 + refs | Atendido e comprovado |
-| CA3-04 | Branch estudo/portal-padroes-bc preservada. | Git: refs e ancestralidade | Test-Baseline.ps1 / consulta refs | 71 + refs | Atendido e comprovado |
+| CA3-04 | Referência de origem protegida preservada. | Git: refs e ancestralidade | Test-Baseline.ps1 / consulta refs | 71 + refs | Atendido e comprovado |
 | CA3-05 | Motor estrutural independente. | leitor-definition.ps1 | Test-Definitions.ps1 | 71 | Atendido e comprovado |
 | CA3-06 | Contrato estrutural versionado. | leitor-definition.ps1 | Test-Definitions.ps1 | 71 | Atendido e comprovado |
 | CA3-07 | Inventário dos arquivos internos. | leitor-definition.ps1 | Test-Definitions.ps1 | 71 | Atendido e comprovado |

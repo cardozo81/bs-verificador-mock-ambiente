@@ -18,16 +18,16 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   page.on('dialog',async d=>{errors.push('Diálogo inesperado');await d.dismiss();});
   await page.goto(pathToFileURL(path.join(root,'index.html')).href);
   assert.equal(await page.locator('#nav a').count(),9);
-  await page.locator('#nav').getByText('Comparador de Repositórios (experimental)',{exact:true}).click();
+  await page.locator('#nav').getByText('Comparador de Repositórios',{exact:true}).click();
   await page.waitForURL('**/ferramentas/comparador-repositorios/index.html');
-  assert.match(await page.locator('main').textContent(),/não homologado/);
+  assert.match(await page.locator('main').textContent(),/não constitui autorização de uso em produção/);
   // The comparator now offers two real entrypoints. Assert both exact commands.
   assert.equal(await page.locator('pre[data-copy]').count(),2);
   assert.equal(await page.locator('pre[data-copy]').nth(0).textContent(),'powershell.exe -NoProfile -STA -File .\\ferramentas\\comparador-repositorios\\runtime\\iniciar-comparador.ps1');
   assert.equal(await page.locator('pre[data-copy]').nth(1).textContent(),'powershell.exe -NoProfile -File .\\ferramentas\\comparador-repositorios\\runtime\\iniciar-comparador-cli.ps1');
   assert.equal(await page.locator('.copy-button').count(),2);
   assert.ok(fs.existsSync(path.join(root,'ferramentas/comparador-repositorios/runtime/iniciar-comparador-cli.ps1')));
-  await page.locator('#nav').getByText('Comparação de repositórios (experimental)',{exact:true}).click();
+  await page.locator('#nav').getByText('Comparação de repositórios',{exact:true}).click();
   await page.waitForURL('**/manuais/comparador-repositorios/index.html');
   assert.match(await page.locator('main').textContent(),/SHA-256/);
   await page.locator('#nav').getByText('Instalação e atualização',{exact:true}).click();

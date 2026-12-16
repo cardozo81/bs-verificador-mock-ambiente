@@ -2,7 +2,7 @@
 
 ## Atualização
 
-O procedimento vigente está em [Instalação e atualização](../instalacao/index.html). Faça backup externo das configurações e dos relatórios, verifique a integridade da cópia e o estado do Git, e atualize somente a branch autorizada por fast-forward. Não descarte alterações locais nem sobrescreva configurações efetivas. Para checkout do comparador, confira o SHA liberado na Issue #4 antes de executar. A atualização não executa auditorias.
+O procedimento vigente está em [Instalação e atualização](../instalacao/index.html). Faça backup externo das configurações e dos relatórios, verifique a integridade da cópia e o estado do Git, e atualize a main por fast-forward. Não descarte alterações locais nem sobrescreva configurações efetivas. Para homologar uma versão específica, confira o SHA liberado na issue correspondente. A atualização não executa auditorias.
 
 ## Atalhos locais
 ~~~powershell

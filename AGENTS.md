@@ -9,7 +9,7 @@ Leia docs/architecture.md, docs/business-rules.md, docs/baseline.md e docs/ai-ag
 - Motor de configuração de endpoints: seguir regras EMC documentadas; manter isolado do motor de utilização.
 - Adicione módulos via portal/catalogo.js, páginas HTML locais, links estáveis, glossário centralizado. Não use CDN ou servidor obrigatório.
 - Teste com fixtures sintéticas, parse 5.1, regressão com baseline e navegação offline. Declare testes não executados; não confunda ausência de crítico com aderência nem análise estática com runtime.
-- Atualize documentação e a issue de implementação; preserve main, estudo/portal-padroes-bc e estudo/auditoria-configuracao-endpoints-mock durante trabalho exclusivo na branch estudo/interpretacao-estrutural-definitions.
+- Atualize a documentação e a issue de implementação; preserve a main e as referências protegidas conforme a governança registrada na issue correspondente.
 
 - Concluir as melhorias independentes e executar CI com fixtures antes de solicitar homologação real. A fase 2 possui material específico; não ampliar as regras sem autorização. Solicitar apenas validação visual/estrutural do HTML sintético após a CI.
 
@@ -23,6 +23,6 @@ Leia docs/architecture.md, docs/business-rules.md, docs/baseline.md e docs/ai-ag
 
 - Documentação é parte do entregável: a cada evolução atualizar Markdown técnico e, quando houver impacto operacional, HTML correspondente. Na Issue #4 integrar manual do Comparador à coleção existente e ao catálogo, README, instalação, configuração e glossário; documentar premissas, execução, análise, evidências e limitações conforme comportamento real. Reutilizar navegação, CSS/JS, clipboard e testes offline; não publicar comandos/telas fictícios. A certificação documental do HEAD é gate de liberação, conforme docs/comparador-repositorios-arquitetura.md.
 
-- Issue #4: antes de modificar o comparador, conferir os três checks obrigatórios do HEAD exato. Corrigir falhas pela causa raiz, preservar main e baseline e certificar a entrega consolidada. Planejamento, histórico de implementação, SHA, CI, limitações e escopo residual ficam exclusivamente na issue; Markdown e HTML descrevem contratos e uso vigentes, sem cronologia de entregas.
+- Issue #4: antes de modificar o comparador, conferir os três checks obrigatórios do HEAD exato. Corrigir falhas pela causa raiz, preservar main e baseline e certificar a entrega consolidada. Planejamento, histórico de implementação, SHA, CI, limitações e escopo residual ficam exclusivamente na issue; Markdown e HTML descrevem contratos e uso vigentes, sem cronologia de entregas nem nomes de branches além de main. Referências de desenvolvimento e instruções específicas de homologação ficam na issue correspondente.
 
 - No gate do comparador, os três checks obrigatórios são `precision (powershell)`, `precision (pwsh)` e `portal`. Preservar `fetch-depth: 0` nos jobs que executam regressão histórica Git. Não substituir a baseline histórica por uma referência recente para facilitar a CI. O benchmark Smoke não equivale à certificação Reference, nem o check verde equivale à homologação.

@@ -1,7 +1,7 @@
 name: Validar Comparador de Repositorios
 on:
   push:
-    branches: [feat/comparador-repositorios]
+    branches: [main, feat/comparador-repositorios]
   workflow_dispatch:
     inputs:
       reference_benchmark:
@@ -16,7 +16,7 @@ permissions:
   contents: read
 jobs:
   precision:
-    if: github.ref_name == 'feat/comparador-repositorios'
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios')
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -31,6 +31,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Verify scope and baseline
+        if: github.ref_name == 'feat/comparador-repositorios'
         run: |
           $ErrorActionPreference = 'Stop'
           $base = 'c955280ebe91fce58e6adc2cd7896aad73c5fe3c'
@@ -39,8 +40,19 @@ jobs:
           $changed = @(git diff --name-only $base HEAD)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect baseline' }
           foreach ($path in $changed) {
-            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','docs/contrato-interpretacao-definitions.md','docs/contrato-motores.md','docs/matriz-aceite-fase3.md','docs/roteiro-operacional-fase3.md','atualizar-central-bc-fase3.ps1','index.html','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','iniciar.ps1','iniciar.cmd','menu-ferramentas.ps1','ferramentas/verificador-mock/launcher.psd1','ferramentas/verificador-mock/index.html','compartilhado/recursos-tecnicos/gerenciador.ps1','compartilhado/definitions/leitor-definition.ps1','dependencias/manifestos/comparador-repositorios.psd1','portal/catalogo.js','README.md','instalacao/index.html','glossario/termos.js','manuais/comparador-repositorios/index.html','ferramentas/verificador-mock/tests/Test-Portal.cjs')) {
+            if ($path -notlike 'ferramentas/comparador-repositorios/*' -and $path -notin @('docs/comparador-repositorios-base.md','docs/comparador-repositorios-arquitetura.md','docs/contrato-interpretacao-definitions.md','docs/contrato-motores.md','docs/matriz-aceite-fase3.md','docs/baseline.md','docs/roteiro-operacional-fase3.md','atualizar-central-bc-fase3.ps1','index.html','.github/workflows/validar-comparador.yml','.gitignore','AGENTS.md','iniciar.ps1','iniciar.cmd','menu-ferramentas.ps1','ferramentas/verificador-mock/launcher.psd1','ferramentas/verificador-mock/index.html','compartilhado/recursos-tecnicos/gerenciador.ps1','compartilhado/definitions/leitor-definition.ps1','dependencias/manifestos/comparador-repositorios.psd1','portal/catalogo.js','README.md','instalacao/index.html','glossario/termos.js','manuais/comparador-repositorios/index.html','ferramentas/verificador-mock/tests/Test-Portal.cjs')) {
               throw "Change outside initial isolated scope: $path"
+            }
+          }
+      - name: Verify documentation governance
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $docs = @(git ls-files -- '*.md' '*.html')
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate documentation' }
+          foreach ($path in $docs) {
+            $content = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+            if ($content -match '\b(?:feat|estudo|feature|fix|hotfix|release|develop)/[A-Za-z0-9][A-Za-z0-9._/-]*' -or $content -match '\bondas?\b') {
+              throw "Development chronology or branch name in documentation: $path"
             }
           }
       - name: Parse all comparator PowerShell scripts
@@ -124,7 +136,7 @@ jobs:
         run: .\ferramentas\verificador-mock\tests\Test-AuditoriaEndpoints.ps1
 
   reference:
-    if: github.ref_name == 'feat/comparador-repositorios' && ((github.event_name == 'workflow_dispatch' && inputs.reference_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reference-benchmark]')))
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios') && ((github.event_name == 'workflow_dispatch' && inputs.reference_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[reference-benchmark]')))
     runs-on: windows-latest
     needs: precision
     timeout-minutes: 90
@@ -136,7 +148,7 @@ jobs:
         shell: pwsh
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12
   zip563:
-    if: github.ref_name == 'feat/comparador-repositorios' && ((github.event_name == 'workflow_dispatch' && inputs.zip563_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-benchmark]')))
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios') && ((github.event_name == 'workflow_dispatch' && inputs.zip563_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-benchmark]')))
     needs: [precision, portal]
     runs-on: windows-latest
     timeout-minutes: 90
@@ -155,7 +167,7 @@ jobs:
       - name: Synthetic Zip563 controlled load
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers ${{ matrix.workers }} -DiskEvidenceBytes 8589934592 | ConvertTo-Json -Depth 12
   zip563_dense:
-    if: github.ref_name == 'feat/comparador-repositorios' && github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-dense]')
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios') && github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-dense]')
     needs: [precision, portal]
     runs-on: windows-latest
     timeout-minutes: 90
