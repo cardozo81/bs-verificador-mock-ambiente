@@ -45,7 +45,7 @@ Abra o portal local com `Invoke-Item .\index.html` ou pelo menu. Os links abaixo
 | [Manual do comparador](manuais/comparador-repositorios/index.html) | Operação, formatos, filtros, exportação e limites. |
 | [Glossário](glossario/index.html) | Terminologia técnica. |
 
-Os manuais de utilização e de configuração de endpoints distinguem o padrão técnico aprovado das verificações efetivamente disponíveis na versão instalada. Consulte as [regras aprovadas](docs/business-rules.md#padrão-técnico-aprovado--evolução-da-auditoria-de-mocks); a documentação do padrão não certifica a implementação automática.
+Os manuais de utilização e de configuração de endpoints distinguem o padrão técnico aprovado das verificações efetivamente disponíveis na versão instalada. Consulte as [regras aprovadas](docs/business-rules.md#padrão-técnico-aprovado--evolução-da-auditoria-de-mocks); a documentação do padrão não certifica a implementação automática. Para investigar a origem estrutural dos comentários dos HTTPInvokers, consulte o [diagnóstico local de marcador](manuais/utilizacao-mocks/index.html#diagnostico-origem-comentario); ele identifica candidatos em exportações controladas, sem alterar os ZIPs.
 
 ## Atualização
 

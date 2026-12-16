@@ -17,12 +17,12 @@ Use esta skill para explicar ou verificar o comportamento do analisador em ZIPs 
 
 ## Procedimento
 
-1. Determine o nome da definition pelo nome do ZIP sem `.zip`.
-2. Confirme que existe exatamente uma `Definition_*.xml` na raiz do ZIP e que o nó raiz é `Product`, com `name` igual ao nome esperado.
+1. Preserve o nome físico do ZIP separadamente da identidade lógica.
+2. Confirme que existe exatamente uma `Definition_*.xml` na raiz do ZIP e que o nó raiz é `Product`; o nome lógico vem de `Product/@name`, sem inferência pelo ZIP.
 3. Localize o `attributeName` na brick root e verifique separadamente se há ocorrências em `ProductBrick` internas.
 4. Resolva o default value usando `DefaultValue` explícito ou as relações UUID para `ProductValue`; preserve exatamente o conteúdo, incluindo espaços.
 5. Para cada `HTTPInvokerServiceDelegate`, leia `Skye.httpInvoker.url` e determine a relação com o atributo pela referência `<ProdutoRaiz>.<attributeName>->`.
-6. Aplique a sintaxe condicional estrita somente aos HTTPInvokers relacionados; analise a regra de endpoint local conforme as regras documentadas.
+6. Aplique a sintaxe condicional estrita somente aos HTTPInvokers relacionados; ALL literal e inteiro lexical não negativo, ordem invertida válida como desvio leve. Analise endpoint local pelo `mockIdentifier` configurado. Classifique comentários somente com associação estrutural comprovada; sem essa evidência, Indeterminado. Use o diagnóstico local de duas exportações controladas para encontrar candidatos, sem inferir esquema.
 7. Explique a diferença entre: ausência de erro crítico; aderência da sintaxe relacionada; endpoint localhost aderente; mock direto crítico.
 8. Ao validar filtros, diferencie filtros de linha, filtro de mock ativo e pesquisa por nome. Se possível, confirme no HTML renderizado.
 
@@ -37,4 +37,4 @@ Use esta skill para explicar ou verificar o comportamento do analisador em ZIPs 
 
 ## Motor independente de configuração de endpoints
 
-O procedimento anterior se aplica somente à utilização. Para configuração de endpoints, consulte docs/contrato-motores.md e as regras EMC em docs/business-rules.md. Use Product/@name (não o nome do ZIP) e Product/@modelType api; audite RESTEndpoint somente na estrutura definition(s)/API, registre EMC-007 para nomes mockados fora dela e diagnostique modelType ausente. O identificador mockIdentifier é literal, parametrizável e independente de attributeName. Não imponha valores a httpMethod, contentType, serviceAction ou responseBody. Preserve achados independentes, conteúdo original e cobertura indeterminada. Nunca execute endpoints. Use Test-AuditoriaEndpoints.ps1 para fixtures sintéticas e preserve os blobs de utilização.
+O procedimento anterior se aplica somente à utilização. Para configuração de endpoints, consulte docs/contrato-motores.md e as regras EMC em docs/business-rules.md. Use Product/@name (não o nome do ZIP) e Product/@modelType api; audite RESTEndpoint nas raízes autorizadas, independentemente da estrutura definition(s)/API, registre EMC-007 para nomes mockados fora dela e diagnostique modelType ausente. O identificador mockIdentifier é literal, parametrizável e independente de attributeName. Não imponha valores a httpMethod, contentType, serviceAction ou responseBody. Preserve achados independentes, conteúdo original e cobertura indeterminada. Nunca execute endpoints. Use Test-AuditoriaEndpoints.ps1 para fixtures sintéticas e preserve os blobs de utilização.

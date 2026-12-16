@@ -71,7 +71,7 @@
         <label><span class="label">Diretório</span><select id="dir"><option value="">Todos os diretórios</option></select></label>
         <label><span class="label">Status do mock / leitura</span><select id="status"><option value="">Todos os status</option><option>Mock ativo</option><option>Mock inativo</option><option>Sem atributo</option><option>Erro de leitura</option></select></label>
         <label><span class="label">Achados da Definition</span><select id="usage-findings"><option value="">Todos</option><option value="critical">Somente erros críticos</option><option value="review">Erros e pontos a revisar</option><option value="inputType">Input type crítico</option><option value="inputUnknown">Input type não identificado</option></select></label>
-        <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="minor">Desvio leve de configuração</option><option value="commentCritical">Comentário crítico</option><option value="commentMinor">Comentário com desvio leve</option><option value="commentAdherent">Comentário aderente</option><option value="commentUnknown">Comentário indeterminado</option><option value="commentNotApplicable">Comentário não aplicável</option><option value="identifierUnknown">Identificador indeterminado</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
+        <label><span class="label">HTTPInvokers exibidos</span><select id="invfilter"><option value="">Todos</option><option value="critical">Com erro crítico</option><option value="noncritical">Sem erro crítico</option><option value="minor">Desvio leve de configuração</option><option value="commentCritical">Comentário crítico</option><option value="commentMinor">Comentário com desvio leve</option><option value="commentAdherent">Comentário aderente</option><option value="commentUnknown">Comentário indeterminado</option><option value="commentNotApplicable">Comentário não aplicável</option><option value="identifierUnknown">Identificador indeterminado</option><option value="mockUnknown">Classificação geral indeterminada</option><option value="mockMinor">Classificação geral com desvio leve</option><option value="mockAdherent">Classificação geral aderente</option><option value="mockNotApplicable">Classificação geral não aplicável</option><option value="local">Endpoint local aderente</option><option value="direct">Mock direto crítico</option><option value="related">Relacionados ao atributo</option><option value="unrelated">Sem relação com o atributo</option></select></label>
       </div>
       <div class="filter-foot">
         <label><input id="location" type="checkbox"> Atributo fora da brick root</label>
@@ -80,7 +80,7 @@
         <button class="quick" id="active-shortcut" type="button">Mocks ativos</button>
         <button class="primary quick" id="critical-shortcut" type="button">HTTPInvokers críticos</button>
       </div>
-      <p class="note">Os filtros combinam entre si (E). O filtro de HTTPInvoker mantém apenas definitions com linhas correspondentes. Achados da Definition considera o atributo e os HTTPInvokers sem modificar os totais. Os dois botões de atalho substituem os filtros atuais.</p>
+      <p class="note">Os filtros combinam entre si (E). O filtro de HTTPInvoker mantém apenas definitions com linhas correspondentes. A opção com erro crítico inclui configuração ou comentário crítico; sem erro crítico não significa aderência geral. Achados da Definition considera o atributo e os HTTPInvokers sem modificar os totais. Os dois botões de atalho substituem os filtros atuais.</p>
     </div>
     <div class="results-head"><strong id="result-count" aria-live="polite"></strong><div><button id="expand" type="button">Expandir visíveis</button><button id="collapse" type="button">Recolher visíveis</button></div></div>
     <div id="results"></div>
@@ -247,7 +247,12 @@ function configurationRows(c) {return [
 function invokerRows(c) {return [
   ['Relacionados',c.HttpInvokersRelated],['Sem relação',c.HttpInvokersUnrelated],
   ['Endpoint local aderente',c.HttpInvokerDirectEndpointCompliant,'good'],
-  ['Mock direto crítico',c.HttpInvokerDirectMockErrors,'danger']
+  ['Mock direto crítico',c.HttpInvokerDirectMockErrors,'danger'],
+  ['Classificação geral crítica',c.HttpInvokerMockCritical??0,'danger'],
+  ['Classificação geral indeterminada',c.HttpInvokerMockUnknown??0],
+  ['Classificação geral com desvio leve',c.HttpInvokerMockMinor??0,'warn'],
+  ['Classificação geral aderente',c.HttpInvokerMockAdherent??0,'good'],
+  ['Classificação geral não aplicável',c.HttpInvokerMockNotApplicable??0]
 ];}
 function problemRows(c) {return [
   ['HTTPInvokers críticos',c.HttpInvokerCriticalConfigurationErrors,'danger'],
@@ -510,6 +515,10 @@ function matchesInvoker(i,filter) {
     case 'commentAdherent':return i.commentClassification==='Aderente';
     case 'commentNotApplicable':return i.commentClassification==='NaoAplicavel';
     case 'identifierUnknown':return !!i.identifierUnknown;
+    case 'mockUnknown':return i.mockClassification==='Indeterminado';
+    case 'mockMinor':return i.mockClassification==='DesvioLeve';
+    case 'mockAdherent':return i.mockClassification==='Aderente';
+    case 'mockNotApplicable':return i.mockClassification==='NaoAplicavel';
     case 'local':return i.localCompliant;
     case 'direct':return i.directMock;
     case 'related':return i.related;

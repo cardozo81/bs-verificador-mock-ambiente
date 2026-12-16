@@ -212,6 +212,53 @@ if(!report) throw Error('BC_TEST_REPORT deve apontar somente para fixture gerada
   assert.equal(new URL(page.url()).hash,'#help-if');
   assert.equal(await page.locator('#help-if').isVisible(),true);
   await page.locator('#clear').click();
+  // Real synthetic runtime evidence: unknown storage is neither absence nor adherence.
+  await page.locator('#invfilter').selectOption('commentUnknown');
+  await page.locator('#expand').click();
+  assert(await page.locator('#results .definition:visible .invoker:visible').count()>0);
+  assert.match(await page.locator('#results .definition:visible .invoker:visible').first().textContent(),/Estrutura de armazenamento não comprovada/);
+  await page.locator('#clear').click();
+  await page.locator('#invfilter').selectOption('mockUnknown');
+  assert(await page.locator('#results .definition:visible').count()>0);
+  await page.locator('#clear').click();
+  // Browser-only contract fixture: no real source association is asserted.
+  const commentView=report+'.comment-contract.html';
+  const usageHtml=fs.readFileSync(report,'utf8');
+  const usagePayloadMatch=usageHtml.match(/id="report-data">([A-Za-z0-9+/=]+)<\/script>/);
+  assert(usagePayloadMatch);
+  const commentPayload=JSON.parse(Buffer.from(usagePayloadMatch[1],'base64').toString('utf8'));
+  const commentFolder=commentPayload.folders.find(f=>f.definitions.some(d=>d.name==='Invoker'));
+  const commentDefinition=commentFolder.definitions.find(d=>d.name==='Invoker');
+  const commentInvoker=commentDefinition.invokers.find(i=>i.id==='Valido');
+  assert.equal(commentInvoker.commentClassification,'Indeterminado');
+  assert.equal(commentInvoker.mockClassification,'Indeterminado');
+  assert.equal(commentInvoker.critical,false);
+  const commentRaw='codstatus 200 {"x":"<img src=x onerror=alert(1)>"}\ncodstatus 500 {"x":1,}';
+  commentInvoker.commentClassification='Critico';
+  commentInvoker.mockClassification='Critico';
+  commentInvoker.comment={classification:'Critico',evidenceState:'Present',original:commentRaw,blockCount:2,validCount:1,invalidCount:1,unknownCount:0,guidance:'Um bloco inválido.',blocks:[{index:1,classification:'Aderente',reason:'JSON válido'},{index:2,classification:'Critico',reason:'Vírgula excedente'}]};
+  for(const counts of [commentPayload.counts,commentFolder.counts,commentDefinition.counts]){
+    counts.HttpInvokerCommentUnknown--;counts.HttpInvokerCommentCritical++;
+    counts.HttpInvokerMockUnknown--;counts.HttpInvokerMockCritical++;
+  }
+  fs.writeFileSync(commentView,usageHtml.replace(usagePayloadMatch[1],Buffer.from(JSON.stringify(commentPayload),'utf8').toString('base64')));
+  try{
+    await page.goto(pathToFileURL(commentView).href);
+    await page.locator('#invfilter').selectOption('commentCritical');
+    assert.equal(await page.locator('#results .definition:visible').count(),1);
+    await page.locator('#expand').click();
+    const commentCard=page.locator('#results .definition:visible .invoker:visible');
+    assert.equal(await commentCard.count(),1);
+    assert.match(await commentCard.textContent(),/Blocos: 2 · válidos: 1 · inválidos: 1 · indeterminados: 0/);
+    assert.match(await commentCard.textContent(),/Bloco 2 · Crítico · Vírgula excedente/);
+    await commentCard.getByText('Consultar comentário original',{exact:true}).click();
+    assert.equal(await commentCard.locator('details').filter({hasText:'Consultar comentário original'}).locator('pre').textContent(),commentRaw);
+    assert.equal(await commentCard.locator('img[src="x"]').count(),0,'Comment original is never rendered as HTML');
+    const originalOverview=await page.locator('#overview').textContent();
+    await page.locator('#critical-shortcut').click();
+    assert(await page.locator('#results .definition:visible').filter({hasText:'Invoker'}).count()>0);
+    assert.equal(await page.locator('#overview').textContent(),originalOverview,'Comment filter does not recalculate metrics');
+  }finally{fs.rmSync(commentView,{force:true});}
   const integrated=process.env.BC_TEST_ENDPOINT_REPORT;
   assert(integrated,'Fixture integrada obrigatória');
   await page.goto(pathToFileURL(integrated).href);
