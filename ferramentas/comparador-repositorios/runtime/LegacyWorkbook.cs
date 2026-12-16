@@ -32,6 +32,30 @@ namespace CentralBC.Comparator {
         // Only complete, small, standalone RPN sequences in this allowlist are
         // rendered. Parentheses make the token tree explicit, not original text.
         // Never evaluate, follow references, or interpret unknown/extra tokens.
+        static string FormulaAddress(int row,int cflags){
+            int col=cflags&0x3fff;
+            if(col>255)return null;
+            string letters="";
+            for(int x=col+1;x>0;x=(x-1)/26)letters=(char)('A'+(x-1)%26)+letters;
+            return ((cflags&0x4000)==0?"$":"")+letters+((cflags&0x8000)==0?"$":"")+(row+1).ToString(CultureInfo.InvariantCulture);
+        }
+        // MS-XLS Ftab: explicitly supported fixed and variable arities, not a general evaluator.
+        static string FixedFunction(int id,out int count){
+            count=1;
+            switch(id){
+                case 2:return "ISNA";case 3:return "ISERROR";
+                case 20:return "SQRT";case 24:return "ABS";case 25:return "INT";case 26:return "SIGN";
+                case 27:count=2;return "ROUND";case 32:return "LEN";case 38:return "NOT";
+                default:return null;
+            }
+        }
+        static string VariableFunction(int id,int count){
+            if(count<1||count>30)return null;
+            switch(id){case 0:return "COUNT";case 4:return "SUM";case 5:return "AVERAGE";case 6:return "MIN";case 7:return "MAX";default:return null;}
+        }
+        static string FormulaError(int code){
+            switch(code){case 0:return "#NULL!";case 7:return "#DIV/0!";case 15:return "#VALUE!";case 23:return "#REF!";case 29:return "#NAME?";case 36:return "#NUM!";case 42:return "#N/A";default:return null;}
+        }
         public static string DescribeFormulaTokens(string hex,int tokenLength,int flags){
             if(String.IsNullOrEmpty(hex)||tokenLength<1||tokenLength>512||hex.Length!=2*tokenLength||(flags&8)!=0)return null;
             byte[] b=new byte[tokenLength];
@@ -55,11 +79,48 @@ namespace CentralBC.Comparator {
                     stack.Push(b[p++]==0?"FALSE":"TRUE");
                 }else if(op==0x24||op==0x44||op==0x64){
                     if(p>b.Length-4)return null;
-                    int row=U16(b,p),cflags=U16(b,p+2),col=cflags&0x3fff;p+=4;
-                    if(col>255)return null;
-                    string letters="";
-                    for(int x=col+1;x>0;x=(x-1)/26)letters=(char)('A'+(x-1)%26)+letters;
-                    stack.Push(((cflags&0x4000)==0?"$":"")+letters+((cflags&0x8000)==0?"$":"")+(row+1).ToString(CultureInfo.InvariantCulture));
+                    string address=FormulaAddress(U16(b,p),U16(b,p+2));p+=4;
+                    if(address==null)return null;
+                    stack.Push(address);
+                }else if(op==0x25||op==0x45||op==0x65){
+                    if(p>b.Length-8)return null;
+                    string first=FormulaAddress(U16(b,p),U16(b,p+4));
+                    string last=FormulaAddress(U16(b,p+2),U16(b,p+6));p+=8;
+                    if(first==null||last==null)return null;
+                    stack.Push(first+":"+last);
+                }else if(op==0x17){
+                    if(p>b.Length-2)return null;
+                    int chars=b[p++],options=b[p++];
+                    if(options>1)return null;
+                    int bytes=chars*(options==1?2:1);
+                    if(p>b.Length-bytes)return null;
+                    string value;
+                    if(options==1){
+                        try{value=new UnicodeEncoding(false,false,true).GetString(b,p,bytes);}
+                        catch(DecoderFallbackException){return null;}
+                    }else{
+                        char[] decoded=new char[chars];
+                        for(int i=0;i<chars;i++)decoded[i]=(char)b[p+i];
+                        value=new string(decoded);
+                    }
+                    p+=bytes;
+                    foreach(char ch in value)if(Char.IsControl(ch))return null;
+                    stack.Push("\""+value.Replace("\"","\"\"")+"\"");
+                }else if(op==0x1c){
+                    if(p>=b.Length)return null;
+                    string error=FormulaError(b[p++]);
+                    if(error==null)return null;
+                    stack.Push(error);
+                }else if(op==0x21||op==0x41||op==0x61||op==0x22||op==0x42||op==0x62){
+                    bool variable=(op&0x1f)==2;
+                    if(p>b.Length-(variable?3:2))return null;
+                    int count=variable?b[p++]:0;
+                    int id=U16(b,p);p+=2;
+                    string name=variable?VariableFunction(id,count):FixedFunction(id,out count);
+                    if(name==null||stack.Count<count)return null;
+                    string[] args=new string[count];
+                    for(int i=count-1;i>=0;i--)args[i]=stack.Pop();
+                    stack.Push(name+"("+String.Join(",",args)+")");
                 }else if(op>=0x03&&op<=0x0e){
                     if(stack.Count<2)return null;
                     string right=stack.Pop(),left=stack.Pop();
@@ -69,6 +130,7 @@ namespace CentralBC.Comparator {
                     string value=stack.Pop();
                     stack.Push(op==0x12?"(+"+value+")":op==0x13?"(-"+value+")":op==0x14?"("+value+"%)":"("+value+")");
                 }else return null;
+                if(stack.Count>128||stack.Peek().Length>4096)return null;
             }
             return stack.Count==1?stack.Pop():null;
         }

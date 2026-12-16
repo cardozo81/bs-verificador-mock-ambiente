@@ -631,6 +631,7 @@ function Format-BcWorkbookSide($Row,[string]$Side){
         if($ctx.decodedExpression){'='+$ctx.decodedExpression+' [expressão derivada dos tokens; não é o texto original]'}
         else{'[expressão não reconstruída]'}
     }
+        elseif($ctx.decodedExpression){'='+$ctx.decodedExpression+' [expressão derivada da âncora; não é o texto original]'}
         elseif([string]::IsNullOrEmpty($ctx.expression)){'[sem expressão própria; ver atributos do grupo]'}
         else{'='+$ctx.expression}
     $cache=if(-not $ctx.hasCache){'[não armazenado]'}elseif([string]::IsNullOrEmpty($ctx.cache)){'[vazio]'}else{[string]$ctx.cache}
@@ -641,6 +642,18 @@ function Format-BcWorkbookSide($Row,[string]$Side){
         if($ctx.formulaType){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
         if($null -ne $ctx.sharedIndex -and [string]$ctx.sharedIndex -cne ''){$lines+=('Grupo compartilhado (si): '+$ctx.sharedIndex)}
         if($ctx.range){$lines+=('Intervalo declarado (ref): '+$ctx.range)}
+        if($ctx.groupAnchor){$lines+=('Âncora do grupo: '+$ctx.groupAnchor)}
+        if($ctx.groupStatus){
+            $groupLabel=switch -CaseSensitive ($ctx.groupStatus){
+                'ObservedAnchor' {'Âncora observada'}
+                'DerivedLocalA1' {'Expressão local derivada'}
+                'UnsupportedExpressionOrBounds' {'Expressão ou deslocamento não suportado'}
+                'InvalidSharedIndex' {'Índice de grupo inválido'}
+                'AmbiguousOrIncomplete' {'Grupo ambíguo ou incompleto'}
+                default {'Não interpretado'}
+            }
+            $lines+=('Cobertura do grupo: '+$groupLabel)
+        }
     }
     if($Row.property -cnotin @('Formula','FormulaTokensHex','Value')){$lines+=('Campo comparado: '+$(if($null -eq $raw){'[ausente]'}else{[string]$raw}))}
     return ($lines -join [Environment]::NewLine)

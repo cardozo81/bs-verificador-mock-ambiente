@@ -132,6 +132,14 @@ try{
     Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('2404000100',5,0) -ceq '$B$5') 'Absolute BIFF8 reference'
     Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('4404000140',5,0) -ceq 'B$5') 'Mixed BIFF8 reference'
     Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('1E02001E03001E04000503',11,0) -ceq '(2+(3*4))') 'BIFF8 RPN preserves operand order and precedence'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('450000020000C001C042010400',13,0) -ceq 'SUM(A1:B3)') 'BIFF8 local area and variable SUM'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('1E0200411800',6,0) -ceq 'ABS(2)') 'BIFF8 fixed ABS'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('170300412242',6,0) -ceq '"A""B"') 'BIFF8 compressed text and quote escaping'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('170101A903',5,0) -ceq ('"'+[char]937+'"')) 'BIFF8 Unicode text'
+    Assert-True ([CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens('1C07',2,0) -ceq '#DIV/0!') 'BIFF8 error constant'
+    foreach($badHex in @('1702014100','17010100D8','17010241','1CFF','450000020000C0000142010400','1E020042010480','1E020042020400','1E0200410400','410000')){
+        Assert-True ($null -eq [CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens($badHex,($badHex.Length/2),0)) "BIFF8 unsupported or malformed tokens: $badHex"
+    }
     foreach($case in @(@{hex='1E';len=1;flags=0},@{hex='1E01001E0200';len=6;flags=0},@{hex='1E010000';len=3;flags=0},@{hex='1E0100';len=3;flags=8},@{hex='3A000000000000';len=7;flags=0},@{hex='0100000000';len=5;flags=0})){
         Assert-True ($null -eq [CentralBC.Comparator.LegacyWorkbook]::DescribeFormulaTokens($case.hex,$case.len,$case.flags)) 'No inferred expression for truncated, extra, shared, external or unsupported tokens'
     }
@@ -234,6 +242,20 @@ try{
     Assert-True ($group.status -ceq 'ObservedWorkbookFields' -and $row.formulaA.formulaType -ceq 'shared' -and $row.formulaB.sharedIndex -ceq '0' -and $row.formulaB.expression -ceq '' -and $row.formulaB.cache -ceq '4') 'Shared follower cache with unexpanded literal group identity'
     $preview=Format-BcWorkbookSide (ConvertFrom-Json (ConvertTo-Json $row -Depth 8)) B
     Assert-True ($preview.Contains('Grupo compartilhado (si): 0') -and $preview.Contains('sem expressão própria')) 'Shared follower presentation survives JSON without invented expression'
+    Assert-True ($row.formulaB.decodedExpression -ceq '$A$1+B2' -and $row.formulaB.groupAnchor -ceq 'C1' -and $row.formulaB.groupStatus -ceq 'DerivedLocalA1') 'Shared follower translation preserves absolute coordinates'
+    Assert-True ((Format-BcWorkbookSide $row 'B').Contains('$A$1+B2')) 'Derived expression displayed by shared presenter'
+    $changedAnchor=$sharedA.Replace('$A$1+A2','$A1+A$2')
+    $groupChanged=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $changedAnchor) -Limits $limits -CancellationToken $token
+    $derivedRow=@($groupChanged.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaDerived'})[0]
+    Assert-True ($derivedRow.A -ceq '$A$1+B2' -and $derivedRow.B -ceq '$A1+B$2' -and $derivedRow.formulaB.expression -ceq '') 'Derived follower diff with unchanged literal and cache'
+    $ambiguous=$sharedA.Replace('ref="C1:D1"','ref="C1"')
+    $groupBad=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $ambiguous) -Limits $limits -CancellationToken $token
+    $badRow=@($groupBad.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaGroupStatus'})[0]
+    Assert-True ($badRow.B -ceq 'AmbiguousOrIncomplete' -and $null -eq $badRow.formulaB.decodedExpression) 'Out of range follower never inferred'
+    $unsupported=$sharedA.Replace('$A$1+A2','SUM(A1:A2)')
+    $groupUnsupported=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B (New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $unsupported) -Limits $limits -CancellationToken $token
+    $badRow=@($groupUnsupported.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'FormulaGroupStatus'})[0]
+    Assert-True ($badRow.B -ceq 'UnsupportedExpressionOrBounds' -and $null -eq $badRow.formulaB.decodedExpression) 'Unsupported shared grammar remains literal'
     $matrixA='<c r="C1"><f t="array" ref="C1:D1">SUM($A$1:A2)</f><v>2</v></c>'
     $matrixB=$matrixA.Replace('SUM($A$1:A2)','SUM($A$1:A3)')
     $ma=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $matrixA
