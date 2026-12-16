@@ -203,6 +203,24 @@ try{
         $row=@($changed.rows|Where-Object {$_.cell -ceq 'C1' -and $_.property -ceq 'Value'})[0]
         Assert-True ($changed.status -ceq 'ObservedWorkbookFields' -and $row.formulaB.expression -ceq '$A$1+A2' -and $row.formulaB.cacheKind -ceq $case.kind -and $row.formulaB.hasCache -eq $case.present -and [object]::Equals($row.formulaB.cache,$case.cache)) 'Unchanged expression with changed cache type/value/presence'
     }
+    # OOXML shared anchor/follower: retain the literal group context even when only cache changes.
+    $sharedA='<c r="C1"><f t="shared" si="0" ref="C1:D1">$A$1+A2</f><v>2</v></c><c r="D1"><f t="shared" si="0"/><v>3</v></c>'
+    $sharedB=$sharedA.Replace('<v>3</v>','<v>4</v>')
+    $ga=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $sharedA
+    $gb=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $sharedB
+    $group=Compare-BcCapturedWorkbook -Path 'shared.xlsx' -A $ga -B $gb -Limits $limits -CancellationToken $token
+    $row=@($group.rows|Where-Object {$_.cell -ceq 'D1' -and $_.property -ceq 'Value'})[0]
+    Assert-True ($group.status -ceq 'ObservedWorkbookFields' -and $row.formulaA.formulaType -ceq 'shared' -and $row.formulaB.sharedIndex -ceq '0' -and $row.formulaB.expression -ceq '' -and $row.formulaB.cache -ceq '4') 'Shared follower cache with unexpanded literal group identity'
+    $preview=Format-BcWorkbookSide (ConvertFrom-Json (ConvertTo-Json $row -Depth 8)) B
+    Assert-True ($preview.Contains('Grupo compartilhado (si): 0') -and $preview.Contains('sem expressão própria')) 'Shared follower presentation survives JSON without invented expression'
+    $matrixA='<c r="C1"><f t="array" ref="C1:D1">SUM($A$1:A2)</f><v>2</v></c>'
+    $matrixB=$matrixA.Replace('SUM($A$1:A2)','SUM($A$1:A3)')
+    $ma=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $matrixA
+    $mb=New-StyledWorkbook 'FF000000' 'old' '12' 'A1' $matrixB
+    $matrix=Compare-BcCapturedWorkbook -Path 'array.xlsx' -A $ma -B $mb -Limits $limits -CancellationToken $token
+    $row=@($matrix.rows|Where-Object {$_.cell -ceq 'C1' -and $_.property -ceq 'Formula'})[0]
+    Assert-True ($matrix.status -ceq 'ObservedWorkbookFields' -and $row.formulaA.range -ceq 'C1:D1' -and $row.formulaB.formulaType -ceq 'array' -and $row.formulaB.expression -ceq 'SUM($A$1:A3)' -and $row.formulaB.cache -ceq '2') 'Array formula retains literal range and unchanged cache'
+    Assert-True ((Format-BcWorkbookSide $row B).Contains('Intervalo declarado (ref): C1:D1')) 'Array interval visible even when unchanged'
     $invalid=New-StyledWorkbook 'FFFFFFFF' 'new' '13' 'XFE1'
     $bad=Compare-BcCapturedWorkbook -Path 'styled.xlsx' -A $xa -B $invalid -Limits $limits -CancellationToken $token
     Assert-True ($bad.status -ceq 'Inconclusive' -and $bad.rows.Count -eq 0) 'Out-of-grid XLSX address rejected'

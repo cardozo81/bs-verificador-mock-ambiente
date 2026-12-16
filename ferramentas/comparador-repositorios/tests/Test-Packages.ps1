@@ -16,7 +16,7 @@ function New-FixtureZip([string]$Path,[object[]]$Entries,[int]$Day=1){
             $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$Day,0,0,0,[TimeSpan]::Zero)
             $entryStream=$entry.Open()
             try{
-                [byte[]]$bytes=[Text.Encoding]::UTF8.GetBytes($spec.text)
+                if($null -ne $spec.bytes){[byte[]]$bytes=$spec.bytes}else{[byte[]]$bytes=[Text.Encoding]::UTF8.GetBytes($spec.text)}
                 $entryStream.Write($bytes,0,$bytes.Length)
             }finally{$entryStream.Dispose()}
         }
@@ -53,6 +53,25 @@ try{
     Assert-True ($limitedTotal.status -ceq 'Inconclusive' -and $limitedTotal.diagnostic -like '*MaxZipTotalBytes*') 'ZIP cumulative expansion diagnostic'
     Assert-True ((Get-BcNoTextDiffMessage ([pscustomobject]@{package=$limitedCapture})) -like '*MaxCaptureBytes*') 'No-diff diagnostic carries actual limit'
 
+    # Nested ZIPs are verified as outer members, without claiming recursive integrity.
+    $innerA=Join-Path $root 'inner-a.zip';$innerB=Join-Path $root 'inner-b.zip'
+    New-FixtureZip $innerA @((Entry 'item.txt' 'left'))
+    New-FixtureZip $innerB @((Entry 'item.txt' 'rght'))
+    $nestedA=[pscustomobject]@{name='nested.zip';bytes=[IO.File]::ReadAllBytes($innerA)}
+    $nestedB=[pscustomobject]@{name='nested.zip';bytes=[IO.File]::ReadAllBytes($innerB)}
+    New-FixtureZip (Join-Path $a 'outer-binary.zip') @($nestedA)
+    New-FixtureZip (Join-Path $b 'outer-binary.zip') @($nestedB)
+    $nested=Compare-Fixture 'outer-binary.zip'
+    $member=$nested.entries[0]
+    Assert-True ($nested.status -ceq 'ObservedInternalBytes' -and $nested.memberCoverage -ceq 'VerifiedAllMembers' -and $nested.packageKindA -ceq 'GenericZip' -and $nested.diffCoverage -ceq 'BinaryOnly' -and $member.condition -ceq 'Different' -and $member.sizeA -eq $member.sizeB -and $member.sha256A -cne $member.sha256B -and $member.textStatus -ceq 'NotApplicableNestedZip' -and $null -eq $member.diff) 'Nested ZIP member is verified binary evidence, not recursive integrity'
+    New-FixtureZip (Join-Path $a 'outer-mixed.zip') @($nestedA,(Entry 'changed.txt' 'old'),(Entry 'only-a.txt' 'a'))
+    New-FixtureZip (Join-Path $b 'outer-mixed.zip') @($nestedB,(Entry 'changed.txt' 'new'),(Entry 'only-b.txt' 'b'))
+    $mixedZip=Compare-Fixture 'outer-mixed.zip'
+    Assert-True ($mixedZip.status -ceq 'ObservedInternalBytes' -and $mixedZip.diffCoverage -ceq 'MixedCoverage' -and $mixedZip.packageCondition -ceq 'InternalContentDifferent' -and @($mixedZip.entries|Where-Object {$_.condition -ceq 'Different'}).Count -eq 2 -and @($mixedZip.entries|Where-Object {$_.condition -cin @('OnlyA','OnlyB')}).Count -eq 2) 'Generic ZIP distinguishes mixed coverage from partial analysis'
+    New-FixtureZip (Join-Path $a 'outer-presence.zip') @((Entry 'only-a.txt' 'a'))
+    New-FixtureZip (Join-Path $b 'outer-presence.zip') @((Entry 'only-b.txt' 'b'))
+    $presence=Compare-Fixture 'outer-presence.zip'
+    Assert-True ($presence.status -ceq 'ObservedInternalBytes' -and $presence.diffCoverage -ceq 'PresenceOnly' -and $presence.packageCondition -ceq 'InternalContentDifferent') 'Generic ZIP presence-only coverage'
     $xmlA='<Product name="Synthetic" modelType="api"><n xmlns="urn:a" id="one"> a </n><!--old--><![CDATA[value]]></Product>'
     $xmlB='<Product name="Synthetic" modelType="api"><n xmlns="urn:b" id="one"> b </n><!--new--><![CDATA[other]]></Product>'
     New-FixtureZip (Join-Path $a 'definition.zip') @((Entry 'Definition_Synthetic.xml' $xmlA),(Entry 'Editor/History.log' ('record 1'+[char]10+'record 2')),(Entry 'nested/inside.skye' 'one'),(Entry 'only-a.txt' 'left'))

@@ -224,7 +224,8 @@ function Show-BcComparisonViewer {
         }
     }
     function Update-BcViewerList {
-        $filter=Get-BcViewerFilter
+        param([switch]$UseAppliedFilter)
+        $filter=if($UseAppliedFilter -and $state.appliedFilter){$state.appliedFilter.Clone()}else{Get-BcViewerFilter}
         $controls.Directory.Text=if($filter.FolderOnly){if($state.directory){$state.directory}else{'Raiz'}}else{'Pesquisa global'}
         $page=Get-BcPresentationPage $Session @filter -Offset $state.offset -Limit $state.limit
         $state.total=$page.total;$state.appliedFilter=$filter.Clone()
@@ -380,8 +381,8 @@ function Show-BcComparisonViewer {
             $controls.Status.Text='TXT exportado: '+$result.path+' | Arquivos: '+$result.records
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
-    $controls.Previous.Add_Click({try{$state.offset=[Math]::Max(0,$state.offset-$state.limit);Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
-    $controls.Next.Add_Click({try{if(($state.offset+$state.limit) -lt $state.total){$state.offset+=$state.limit;Update-BcViewerList}}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Previous.Add_Click({try{$state.offset=[Math]::Max(0,$state.offset-$state.limit);Update-BcViewerList -UseAppliedFilter}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Next.Add_Click({try{if(($state.offset+$state.limit) -lt $state.total){$state.offset+=$state.limit;Update-BcViewerList -UseAppliedFilter}}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Files.Add_SelectionChanged({
         try{
             $row=$controls.Files.SelectedItem
@@ -428,7 +429,7 @@ function Show-BcComparisonViewer {
     $rootNode.IsExpanded=$true
     Update-BcViewerList
     if($null -ne $EngineeringInteractionTest){
-        try{& $EngineeringInteractionTest $window $controls}
+        try{& $EngineeringInteractionTest $window $controls $state}
         finally{$window.Close()}
     }else{[void]$window.ShowDialog()}
 }

@@ -299,7 +299,13 @@ function Get-BcWorkbookFormulaContext($Map,$Field){
     $cache=$null;$hasCache=$Map.TryGetValue(($prefix+'Value'),[ref]$cache)
     $cacheKind=$null;$type=$null
     if(-not $Map.TryGetValue(($prefix+'FormulaCacheKind'),[ref]$cacheKind)){[void]$Map.TryGetValue(($prefix+'Type'),[ref]$type)}
-    [pscustomobject]@{kind=$kind;expression=$f.value;hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value})}
+    $formulaType=$null;$sharedIndex=$null;$range=$null
+    if($kind -ceq 'OOXMLExpression'){
+        [void]$Map.TryGetValue(($prefix+'Formula/@t'),[ref]$formulaType)
+        [void]$Map.TryGetValue(($prefix+'Formula/@si'),[ref]$sharedIndex)
+        [void]$Map.TryGetValue(($prefix+'Formula/@ref'),[ref]$range)
+    }
+    [pscustomobject]@{kind=$kind;expression=$f.value;hasCache=$hasCache;cache=$(if($hasCache){$cache.value});cacheKind=$(if($cacheKind){$cacheKind.value}elseif($type){$type.value});formulaType=$(if($formulaType){$formulaType.value});sharedIndex=$(if($sharedIndex){$sharedIndex.value});range=$(if($range){$range.value})}
 }
 # Context only: preserve the compared field and its condition independently.
 function Get-BcWorkbookLiteralContext($Map,$Field){

@@ -45,6 +45,7 @@ function Get-BcPresentationLabel {
         'NotApplicable' {'Não aplicável'}
         'NotApplicableBinaryImage' {'Não aplicável: imagem binária'}
         'NotApplicableBinaryDocument' {'Não aplicável: documento binário'}
+        'NotApplicableNestedZip' {'ZIP interno: somente evidência binária do membro'}
         'Add' {'Adição'}
         'Remove' {'Remoção'}
         'Context' {'Contexto'}
@@ -343,7 +344,8 @@ function Format-BcEntryEvidence {
     $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
     $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
     $lines.Add('Texto: '+(Get-BcPresentationLabel $Entry.textStatus))
-    if($Entry.condition -ceq 'Different' -and -not $Entry.diff -and -not $Entry.xmlStructure -and -not $Entry.workbook -and $Entry.textStatus -clike 'NotApplicable*'){$lines.Add('Diferença binária interna comprovada; sem leitor de diff detalhado para este formato.')}
+    if($Entry.condition -ceq 'Different' -and $Entry.textStatus -ceq 'NotApplicableNestedZip'){$lines.Add('ZIP aninhado: tamanho e SHA-256 do membro verificados; conteúdo interno do ZIP aninhado não inspecionado.')}
+    elseif($Entry.condition -ceq 'Different' -and -not $Entry.diff -and -not $Entry.xmlStructure -and -not $Entry.workbook -and $Entry.textStatus -clike 'NotApplicable*'){$lines.Add('Diferença binária interna comprovada; sem leitor de diff detalhado para este formato.')}
     foreach($side in @('A','B')){
         $history=$Entry.('history'+$side)
         if($null -eq $history){continue}
@@ -629,6 +631,11 @@ function Format-BcWorkbookSide($Row,[string]$Side){
     $cache=if(-not $ctx.hasCache){'[não armazenado]'}elseif([string]::IsNullOrEmpty($ctx.cache)){'[vazio]'}else{[string]$ctx.cache}
     $lines=@(('Fórmula: '+$expr),('Valor em cache (sem recálculo): '+$cache))
     if($ctx.cacheKind){$lines+=('Tipo de cache: '+$ctx.cacheKind)}
+    if($ctx.kind -ceq 'OOXMLExpression'){
+        if($ctx.formulaType){$lines+=('Tipo de fórmula (atributo t): '+$ctx.formulaType)}
+        if($null -ne $ctx.sharedIndex -and [string]$ctx.sharedIndex -cne ''){$lines+=('Grupo compartilhado (si): '+$ctx.sharedIndex)}
+        if($ctx.range){$lines+=('Intervalo declarado (ref): '+$ctx.range)}
+    }
     if($Row.property -cnotin @('Formula','FormulaTokensHex','Value')){$lines+=('Campo comparado: '+$(if($null -eq $raw){'[ausente]'}else{[string]$raw}))}
     return ($lines -join [Environment]::NewLine)
 }

@@ -189,7 +189,7 @@ try{
     try{
         Assert-True ($zipSession.status -ceq 'ObservedStable') 'ZIP presentation fixture stable'
         Show-BcComparisonViewer $zipSession -EngineeringInteractionTest {
-            param($window,$controls)
+            param($window,$controls,$viewerState)
             $controls.Category.SelectedIndex=1
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $row=@($controls.Files.Items|Where-Object {$_.Path -ceq 'packaging.zip'})[0]
@@ -201,6 +201,28 @@ try{
             $controls.UuidApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.UuidRows.Items.Count -eq 1 -and $controls.UuidRows.Items[0].side -ceq 'B' -and $controls.UuidRows.Items[0].value -ceq 'external') 'UUID filter event uses captured literal evidence'
             Assert-True ($controls.UuidRows.Items[0].resolutionLabel -ceq 'Não localizada' -and -not $controls.UuidRows.AutoGenerateColumns) 'UUID labels localized without changing literal keys or duplicating columns'
+            # Page navigation must use the last applied scope, not a pending query edit.
+            $viewerState.limit=1
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.total -eq 2 -and $controls.Next.IsEnabled) 'Two filtered rows span two pages'
+            $controls.Query.Text='pending-no-match'
+            $controls.Next.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.total -eq 2 -and $viewerState.offset -eq 1 -and -not $viewerState.appliedFilter.Query -and $controls.Query.Text -ceq 'pending-no-match' -and $controls.Files.Items.Count -eq 1) 'Next page preserves applied filter snapshot and pending text'
+            $controls.Previous.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.offset -eq 0 -and $viewerState.total -eq 2 -and -not $viewerState.appliedFilter.Query) 'Previous page preserves applied filter snapshot'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.total -eq 0 -and $viewerState.appliedFilter.Query -ceq 'pending-no-match') 'Explicit Apply commits edited query'
+            $viewerState.limit=100
+            $controls.Query.Text='PACKAGING.ZIP'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.total -eq 1) 'Default case-insensitive filename search'
+            $controls.CaseSensitive.IsChecked=$true
+            $controls.CaseSensitive.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($viewerState.total -eq 0) 'Case-sensitive search rejects different case'
+            $controls.Query.Text='packaging.zip'
+            $controls.ContentKind.SelectedItem=@($controls.ContentKind.Items|Where-Object {$_.Key -ceq 'Zip'})[0]
+            $controls.PackageFilter.SelectedItem=@($controls.PackageFilter.Items|Where-Object {$_.Key -ceq 'PackagingOnly'})[0]
+            Assert-True ($viewerState.total -eq 1 -and $viewerState.appliedFilter.PackageCondition -ceq 'PackagingOnly' -and $viewerState.appliedFilter.ContentKind -ceq 'Zip') 'Combined case, query, content and package conditions'
         }
     }finally{if($zipSession.store){$zipSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
