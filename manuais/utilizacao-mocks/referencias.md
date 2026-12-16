@@ -29,3 +29,5 @@ A seção [Padrão aprovado do manual](index.html#padrao-aprovado) e as [regras 
 O diagnóstico local `runtime/diagnosticar-comentario.ps1` compara duas exportações controladas com marcador sintético e informa apenas candidatos e metadados estruturais. A evidência de associação ainda precisa ser confirmada; não trate um resultado candidato como prova da propriedade de comentário.
 
 A seção [Explorar os comentários no relatório](index.html#explorar-comentarios) descreve os filtros por classificação, indicadores, badges, linhas numeradas, pesquisa integral, paginação, cópia e navegação por bloco. A interface usa o intervalo do motor para destacar o bloco completo; não afirma conhecer a posição exata de um erro sintático nem substitui a comprovação da origem real.
+
+O [layout de consulta](index.html#layout-consulta) apresenta o nome divergente como desvio leve explícito, filtros principais e complementares, tags removíveis e quantidades de atributos exibidos/total, mantendo o histórico exclusivo do Default value. O controle Comentário original informa a classificação na própria linha expansível.
