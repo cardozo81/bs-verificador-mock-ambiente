@@ -430,15 +430,6 @@ function Get-HistoryAudit {
     }
 }
 
-# Consolidate the applicable checks without turning unknown evidence into adherence.
-function Get-MockInvokerSeverity {
-    param([string[]]$Checks)
-    foreach($level in @('Critico','Indeterminado','DesvioLeve','Aderente')){
-        if($Checks -contains $level){return $level}
-    }
-    'NaoAplicavel'
-}
-
 function Get-HttpInvokers {
     param(
         [System.Xml.XmlDocument]$DefinitionDocument,
@@ -530,7 +521,7 @@ function Get-HttpInvokers {
             -not $serviceContainsMock -and
             $criticalReasons.Count -eq 0
 
-        $commentCheck=Get-BcMockCommentCheck -EvidenceState Unknown -Applicable ($relatedToAttribute -or $directMockConfigurationError -or $identifierUnknown)
+        $commentCheck=Get-BcAttributeCommentCheck -Attribute $attributeNode -Applicable ($relatedToAttribute -or $directMockConfigurationError -or $identifierUnknown)
         $configurationClassification=if($criticalReasons.Count -gt 0){'Critico'}elseif($identifierUnknown){'Indeterminado'}elseif($minorReasons.Count -gt 0){'DesvioLeve'}elseif($relatedToAttribute){'Aderente'}else{'NaoAplicavel'}
         $httpInvokers.Add([pscustomobject]@{
             Id = $attributeNode.GetAttribute('name')
@@ -548,7 +539,7 @@ function Get-HttpInvokers {
             ConfigurationClassification = $configurationClassification
             CommentClassification = $commentCheck.classification
             CommentCheck = $commentCheck
-            MockClassification = Get-MockInvokerSeverity @($configurationClassification,$commentCheck.classification)
+            MockClassification = Get-BcMockSeverity @($configurationClassification,$commentCheck.classification)
         })
     }
 

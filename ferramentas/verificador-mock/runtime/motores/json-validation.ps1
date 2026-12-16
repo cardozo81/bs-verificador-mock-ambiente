@@ -101,7 +101,12 @@ function Get-BcJsonCandidateEnd {
 function Get-BcMockCommentCheck {
     param([AllowNull()][AllowEmptyString()][string]$Text,[ValidateSet('Unknown','Missing','Present')][string]$EvidenceState='Unknown',[bool]$Applicable=$true)
     $result=[ordered]@{classification='Indeterminado';evidenceState=$EvidenceState;original=$Text;blockCount=0;validCount=0;invalidCount=0;unknownCount=0;blocks=@();guidance='Estrutura de armazenamento do comentario nao comprovada.'}
-    if(-not $Applicable){$result.classification='NaoAplicavel';$result.evidenceState='NaoAplicavel';$result.original=$null;$result.guidance='';return $result}
+    if(-not $Applicable){
+        $result.classification='NaoAplicavel';$result.guidance='Validacao JSON nao aplicavel a este atributo.'
+        # Applicability does not suppress a structurally verified original.
+        if($EvidenceState -ne 'Present'){$result.original=$null}
+        return $result
+    }
     if($EvidenceState -eq 'Unknown'){$result.original=$null;return $result}
     if($EvidenceState -eq 'Missing' -or [string]::IsNullOrWhiteSpace($Text)){
         $result.classification='DesvioLeve';$result.guidance='Comentario ausente ou vazio.';return $result
@@ -160,4 +165,18 @@ function Get-BcMockCommentCheck {
     elseif($result.validCount -gt 0){$result.classification='Aderente';$result.guidance=''}
     else{$result.classification='DesvioLeve';$result.guidance='Comentario sem bloco JSON reconhecido.'}
     $result
+}
+
+# Single structural boundary for both attribute types. No guessed XML paths.
+# Replace Unknown only after the exact ownership/storage schema is demonstrated.
+function Get-BcAttributeCommentCheck {
+    param([Parameter(Mandatory)][Xml.XmlElement]$Attribute,[bool]$Applicable=$true)
+    Get-BcMockCommentCheck -EvidenceState Unknown -Applicable $Applicable
+}
+function Get-BcMockSeverity {
+    param([string[]]$Checks)
+    foreach($level in @('Critico','Indeterminado','DesvioLeve','Aderente')){
+        if($Checks -contains $level){return $level}
+    }
+    'NaoAplicavel'
 }

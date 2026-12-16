@@ -126,7 +126,11 @@ function Get-EndpointDefinitionResult {
             if ([string]::IsNullOrWhiteSpace($name)) { $result.warnings += "EMC-008: RESTEndpoint #$endpointIndex name missing." }
             if ($properties.servicePath.state -ne 'Presente' -or [string]::IsNullOrWhiteSpace([string]$properties.servicePath.value)) { $result.warnings += "EMC-008: RESTEndpoint #$endpointIndex servicePath incomplete ($($properties.servicePath.state))." }
             $checks = @($nameCheck,$pathCheck)
-            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; endpointIndex=$endpointIndex; mockRulesApplicable=$hasIdentifier; classification=(Get-EndpointSeverity $checks); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
+            $configurationClassification=Get-EndpointSeverity $checks
+            # Only this attribute's evidence makes its comment applicable. Never spread EMC-001 to conventional siblings.
+            $commentApplicable=$hasIdentifier -or $nameHasMock -or $pathHasMock -or $identityMissing -or $configurationClassification -eq 'Indeterminado'
+            $commentCheck=Get-BcAttributeCommentCheck -Attribute $attribute -Applicable $commentApplicable
+            $result.endpoints += [ordered]@{ name=$name; type='RESTEndpoint'; properties=$properties; responseFormat=(Get-EndpointBodyFormat $properties.responseBody); nameCheck=$nameCheck; pathCheck=$pathCheck; endpointIndex=$endpointIndex; mockRulesApplicable=$hasIdentifier; classification=$configurationClassification; configurationClassification=$configurationClassification; commentClassification=$commentCheck.classification; comment=$commentCheck; mockClassification=(Get-BcMockSeverity @($configurationClassification,$commentCheck.classification)); findings=@($checks | Where-Object { $_.rule }); diagnostics=$diagnostics }
         }
         if (-not $identityMissing -and -not $hasIdentifier) {
             if ($result.evidence.Count -gt 0) {
