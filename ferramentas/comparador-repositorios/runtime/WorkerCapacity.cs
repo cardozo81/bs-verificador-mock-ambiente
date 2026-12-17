@@ -140,7 +140,8 @@ namespace CentralBC.Comparator {
             string path=item.A[0].RelativePath;
             if(!ContentPolicy.IsZipCandidate(path)&&!path.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase))return 0;
             long a=item.A[0].Size.GetValueOrDefault(-1),b=item.B[0].Size.GetValueOrDefault(-1);
-            long limit=Math.Min(maxCaptureBytes,16*MiB);
+            // The caller admits the complete capture reserve before reading.
+            long limit=Math.Min(maxCaptureBytes,64*MiB);
             if(a<0||b<0||a>limit||b>limit)return 0;
             return 768*MiB+2*(a+b);
         }

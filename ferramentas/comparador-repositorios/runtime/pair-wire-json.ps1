@@ -1,8 +1,19 @@
 # Accelerate only explicit native wire fragments. PowerShell remains the
 # serializer of the envelope and every unsupported shape. No new dependency.
+function Get-BcNativeTypedSlot($Owner,[string]$Name,[string]$Kind,[type]$Type){
+    if($null -eq $Owner){return}
+    $value=$Owner.$Name
+    if($null -ne $value -and $value -is [array] -and $value.Length -ge 256 -and $value.GetType().GetElementType() -eq $Type){
+        [pscustomobject]@{owner=$Owner;name=$Name;kind=$Kind}
+    }
+}
 function Get-BcNativeXmlDeltaSlot($Structure){
     if($null -ne $Structure -and $Structure.differences -is [CentralBC.Comparator.XmlObservedDifference[]] -and $Structure.differences.Length -ge 256){
         [pscustomobject]@{owner=$Structure;name='differences';kind='XmlDelta'}
+    }
+    if($Structure){
+        Get-BcNativeTypedSlot $Structure.xmlComments 'A' 'XmlComments' ([CentralBC.Comparator.XmlObservedComment])
+        Get-BcNativeTypedSlot $Structure.xmlComments 'B' 'XmlComments' ([CentralBC.Comparator.XmlObservedComment])
     }
 }
 function Get-BcNativeJsonSlots($Package){
@@ -10,6 +21,9 @@ function Get-BcNativeJsonSlots($Package){
     Get-BcNativeXmlDeltaSlot $Package.xmlStructure
     foreach($side in @('A','B')){
         $d=$Package.('definition'+$side)
+        if($null -ne $d -and $d.inventory -is [CentralBC.Comparator.DefinitionInventory] -and ($d.inventory.uuidDeclarations.Length+$d.inventory.uuidReferences.Length) -ge 256){
+            [pscustomobject]@{owner=$d;name='inventory';kind='UuidInventory'}
+        }
         if($null -ne $d -and $d.independentNodes -is [CentralBC.Comparator.XmlInventoryRecord[]] -and $d.independentNodes.Length -ge 256){
             [pscustomobject]@{owner=$d;name='independentNodes';kind='Inventory'}
         }
@@ -21,6 +35,12 @@ function Get-BcNativeJsonSlots($Package){
             if($h -is [Collections.Specialized.OrderedDictionary] -and $h.records -is [object[]] -and $h.records.Length -ge 256){
                 [pscustomobject]@{owner=$e;name=$name;kind='History'}
             }
+        }
+        # Package text rows originate from the native exact text motor.
+        if($e.diff -and $e.diff.rows.Count -ge 256){
+            $typed=$true
+            foreach($row in $e.diff.rows){if($row -isnot [CentralBC.Comparator.DiffRow]){$typed=$false;break}}
+            if($typed){[pscustomobject]@{owner=$e.diff;name='rows';kind='DiffRows'}}
         }
         Get-BcNativeXmlDeltaSlot $e.xmlStructure
         Get-BcNativeJsonSlots $e.nestedPackage
@@ -50,6 +70,9 @@ function ConvertTo-BcPairWireJson {
     $slots=@()
     if(-not $ReferenceOnly){
         $slots=@(Get-BcNativeXmlDeltaSlot $Pair.xmlStructure)
+        if($Pair.file -is [CentralBC.Comparator.PairEvidence] -and $Pair.file.Diff.Rows.Length -ge 256){
+            $slots+=@([pscustomobject]@{owner=$Pair;name='file';kind='FileDiff'})
+        }
         if($null -ne $Pair.package){$slots+=@(Get-BcNativeJsonSlots $Pair.package)}
     }
     if(-not $ReferenceOnly -and $null -ne $Pair.exclusiveFile.packagePreview){
@@ -58,7 +81,11 @@ function ConvertTo-BcPairWireJson {
     if($slots.Count -eq 0 -or -not (Test-BcNativeJsonHost)){
         return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
     }
-    $t='Newtonsoft.Json.JsonConvert' -as [type]
+    $serializerType='Newtonsoft.Json.JsonSerializer' -as [type]
+    if(-not $serializerType){
+        return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
+    }
+    $serializer=$serializerType::CreateDefault()
     $prefix='BCWIRE'+[guid]::NewGuid().ToString('N')+'_'
     $parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     $restore=New-Object 'System.Collections.Generic.List[object]'
@@ -75,7 +102,19 @@ function ConvertTo-BcPairWireJson {
                 if($cached.kind -ceq $slot.kind -and [object]::ReferenceEquals($cached.value,$value)){$raw=$cached.json;break}
             }
             $fresh=$null -eq $raw
-            if($fresh){$raw=$t::SerializeObject($value.PSObject.BaseObject)}
+            if($fresh){
+                $writer=[CentralBC.Comparator.BoundedJsonTextWriter]::new([int](16777216-$chars),$Token)
+                try{
+                    $nativeValue=$value.PSObject.BaseObject
+                    if($slot.kind -ceq 'DiffRows'){$nativeValue=[CentralBC.Comparator.DiffRow[]]$value}
+                    $serializer.Serialize($writer,$nativeValue)
+                    $raw=$writer.ToString()
+                }catch{
+                    $Token.ThrowIfCancellationRequested()
+                    if($writer.LimitExceeded){break}
+                    throw
+                }finally{$writer.Dispose()}
+            }
             # First actual fragment of each known native type must also match
             # its reference wire exactly before enabling that type in this runspace.
             if(-not $script:BcNativeJsonKinds.ContainsKey($slot.kind)){

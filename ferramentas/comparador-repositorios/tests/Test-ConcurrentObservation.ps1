@@ -37,6 +37,8 @@ try{
     [IO.File]::WriteAllText((Join-Path $a 'same.txt'),'same');[IO.File]::WriteAllText((Join-Path $b 'same.txt'),'same')
     [IO.File]::WriteAllText((Join-Path $a 'only.skye'),'exclusive')
     [IO.File]::WriteAllText((Join-Path $a 'diff.skye'),'A');[IO.File]::WriteAllText((Join-Path $b 'diff.skye'),'B')
+    $denseA=('old'+[char]10)*300;$denseB=('new'+[char]10)*300
+    [IO.File]::WriteAllText((Join-Path $a 'dense.txt'),$denseA);[IO.File]::WriteAllText((Join-Path $b 'dense.txt'),$denseB)
     [IO.File]::WriteAllText((Join-Path $a 'small.xml'),$xmlA);[IO.File]::WriteAllText((Join-Path $b 'small.xml'),$xmlB)
     $plan=[CentralBC.Comparator.Pairing]::Plan([CentralBC.Comparator.Discovery]::Inventory($a,100),[CentralBC.Comparator.Discovery]::Inventory($b,100))
     $heavy=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'fixture-0.zip'})[0]
@@ -97,6 +99,12 @@ try{
     $xmlReference=ConvertTo-BcPairWireJson $xmlPair ([Threading.CancellationToken]::None) -ReferenceOnly
     $xmlCandidate=ConvertTo-BcPairWireJson $xmlPair ([Threading.CancellationToken]::None)
     Assert-True ($xmlCandidate.json -ceq $xmlReference.json -and (ConvertTo-Json -InputObject $xmlPair -Depth 100 -Compress) -ceq $xmlReference.json) 'Dense standalone XML native fragment preserves complete wire'
+    $writer=[CentralBC.Comparator.BoundedJsonTextWriter]::new(4,[Threading.CancellationToken]::None)
+    try{
+        $writer.Write('1234');$rejected=$false
+        try{$writer.Write('5')}catch{$rejected=$true}
+        Assert-True ($rejected -and $writer.LimitExceeded -and $writer.ToString() -ceq '1234') 'Native JSON cap rejects before growth'
+    }finally{$writer.Dispose()}
     [long]$expectedChars=0;$maxChars=0
     foreach($recordJson in $raw){$expectedChars+=$recordJson.Length;$maxChars=[Math]::Max($maxChars,$recordJson.Length)}
     foreach($s in @($serial,$parallel)){

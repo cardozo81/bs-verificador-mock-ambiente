@@ -103,7 +103,7 @@ function Invoke-BcRepositoryObservation {
                             $prep=[CentralBC.Comparator.WorkerCapacity]::PackagePreparationBytes($plan[$next],$MaxCaptureBytes)
                             if($prep -gt 0 -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$prep,[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes())){
                                 $timer=[Diagnostics.Stopwatch]::StartNew()
-                                $capture=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$plan[$next],[Math]::Min($MaxCaptureBytes,16777216),$linked.Token)
+                                $capture=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$plan[$next],[Math]::Min($MaxCaptureBytes,67108864),$linked.Token)
                                 $captureMs=$timer.Elapsed.TotalMilliseconds;$timer.Restart()
                                 $profile=[CentralBC.Comparator.WorkerCapacity]::ProfileCapturedPackage($capture,$nextEstimate,$PackageLimits.MaxZipEntries,$PackageLimits.MaxZipEntryBytes,$PackageLimits.MaxZipTotalBytes,$MaxCells,$linked.Token)
                                 $prepared=[pscustomobject]@{captured=$capture;captureMs=$captureMs;profileMs=$timer.Elapsed.TotalMilliseconds;reservation=$profile}
