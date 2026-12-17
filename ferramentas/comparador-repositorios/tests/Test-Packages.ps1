@@ -427,6 +427,37 @@ try{
             else{Assert-True ($null -eq $actual.Records) 'Streaming summary avoids retained nodes'}
         }
     }
+    # Compare paged inventory against the independent DOM contract including
+    # lexical position order, comments, UUIDs and namespace attributes.
+    $pagedXml='<Product name="Paged" modelType="api" xmlns:p="urn:p"><UUID>u</UUID><p:Child p:TargetUUID="u"/><!--c-->'+('<x a="1"/>'*10000)+'</Product>'
+    $pagedBytes=[Text.Encoding]::UTF8.GetBytes($pagedXml)
+    $paged=[CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryPagedCaptured($pagedBytes,1048576,100000,128,$true,32MB,$recordToken)
+    $pagedDoc=[Xml.XmlDocument]::new();$pagedDoc.PreserveWhitespace=$true;$pagedDoc.LoadXml($pagedXml)
+    $pagedOracle=[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($pagedDoc,100000,128,$recordToken)
+    Assert-True ($null -eq $paged.Records -and $paged.Pages.Count -eq $pagedOracle.Records.Length -and $paged.RetainedEstimateBytes -gt 0) 'Paged XML avoids retained object graph'
+    foreach($offset in @(0,255,($paged.Pages.Count-3))){
+        $count=[Math]::Min(5,$paged.Pages.Count-$offset)
+        $actual=$paged.Pages.ReadPage($offset,$count,$recordToken)
+        $expected=[CentralBC.Comparator.XmlInventoryRecord[]]$pagedOracle.Records[$offset..($offset+$count-1)]
+        Assert-True ((ConvertTo-Json -InputObject $actual -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $expected -Depth 20 -Compress)) 'Paged XML canonical position and node parity'
+    }
+    Assert-True ((ConvertTo-Json -InputObject $paged.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $pagedOracle.Inventory -Depth 20 -Compress)) 'Paged UUID resolution parity'
+    $spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),$recordToken)
+    $store=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),32MB,1)
+    try{
+        Write-BcStreamJsonValue -Value ([pscustomobject]@{package=[pscustomobject]@{definitionA=[pscustomobject]@{independentNodes=$paged.Pages}}}) -Writer $spool -Token $recordToken -SegmentPath ''
+        $spool.Complete()
+        $store.AppendSpool('paged.zip',$null,'Different','Zip',$false,$spool,$null,$null,$false,$null,$null,$recordToken);$store.Seal(1)
+        $key='/package/definitionA/independentNodes'
+        Assert-True ($store.GetArraySegment(1,$key).RowCount -eq $paged.Pages.Count) 'Paged XML canonical authenticated index'
+        Assert-True ($store.ReadSegment(1,$key,$recordToken) -ceq (ConvertTo-Json -InputObject $pagedOracle.Records -Depth 20 -Compress)) 'Paged XML complete canonical wire parity'
+        $projection=ConvertFrom-Json -InputObject ($store.ReadDetailProjection(1,$true,$recordToken))
+        Assert-True ($projection.package.definitionA.independentNodes.Count -eq 0) 'Large XML inventory omitted from eager presentation'
+    }finally{$spool.Dispose();$store.Dispose()}
+    $denied=$false
+    try{[void][CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryPagedCaptured($pagedBytes,1048576,100000,128,$true,1024,$recordToken)}catch{$denied=$_.Exception.Message -like '*MaxCompactXmlEvidenceBytes*'}
+    Assert-True $denied 'Paged inventory budget fails closed'
+    $paged=$null;$pagedOracle=$null;$pagedDoc=$null
     # Large, strictly parsed main Definitions use the streaming production
     # path. Compare records and metadata to independent small-memory oracle.
     $largeXmlA='<Product name="LargeA" modelType="api"><UUID>id</UUID><Payload>'+('z'*1050000)+'</Payload></Product>'
@@ -440,6 +471,25 @@ try{
     Assert-True ((ConvertTo-Json -InputObject $largeResult.definitionA.independentNodes -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $largeOracle.Records -Depth 20 -Compress)) 'Dense main XML canonical records'
     $limitedMain=Compare-Fixture 'stream-main.zip' 4000000 4000000 @{MaxXmlNodes=2}
     Assert-True ($limitedMain.status -ceq 'Partial' -and $limitedMain.definitionA.status -ceq 'Recognized' -and $limitedMain.definitionA.inventory.diagnostic -like '*Observed=*; Limit=2; Nodes=*') 'Dense main XML preflight reports actual cardinality without full inventory'
+    # Both sides exceed the historical node ceiling. Text is one literal line,
+    # and one root attribute differs structurally. No million-node DOM.
+    $denseXmlA='<Product name="LargeA" modelType="api">'+('<x/>'*1000001)+'</Product>'
+    $denseXmlB=$denseXmlA.Replace('LargeA','LargeB')
+    New-FixtureZip (Join-Path $a 'xml-overflow.zip') @((Entry 'Definition_Dense.xml' $denseXmlA))
+    New-FixtureZip (Join-Path $b 'xml-overflow.zip') @((Entry 'Definition_Dense.xml' $denseXmlB))
+    try{
+        $dense=Compare-Fixture 'xml-overflow.zip' 8000000 8000000 @{CompactSpool=$true;MaxXmlNodes=1000000;MaxXmlCharacters=8000000;MaxXmlBytes=8000000}
+        Assert-True ($dense.status -ceq 'ObservedInternalBytes' -and $dense.definitionA.inventory.nodeCount -eq 1000005 -and $dense.definitionB.inventory.nodeCount -eq 1000005 -and $dense.definitionA.independentNodes -is [CentralBC.Comparator.XmlInventoryPages] -and $dense.nodeInventoryPolicy -ceq 'AWithOrdinalDeltaB' -and $dense.xmlStructure.differences.Count -eq 1) ('Production XML node overflow: '+$dense.diagnostic)
+        $first=$dense.definitionA.independentNodes.ReadPage(0,3,$recordToken)
+        Assert-True ($first[0].position -ceq '/' -and $first[1].position -ceq '/1/' -and $first[2].position -ceq '/1/1/') 'Million-node inventory preserves canonical positions'
+        $dense=$null
+        $limited=Compare-Fixture 'xml-overflow.zip' 8000000 8000000 @{CompactSpool=$true;MaxXmlNodes=999999;MaxXmlCharacters=8000000;MaxXmlBytes=8000000}
+        Assert-True ($limited.status -ceq 'Partial' -and $limited.definitionA.inventory.diagnostic -like '*MaxXmlNodes*Limit=999999*') 'Smaller explicit XML limit remains enforced'
+    }finally{[IO.File]::Delete((Join-Path $a 'xml-overflow.zip'));[IO.File]::Delete((Join-Path $b 'xml-overflow.zip'))}
+    $denseXmlA=$null;$denseXmlB=$null;$limited=$null
+    $denied=$false
+    try{[void][CentralBC.Comparator.StreamingXmlComparison]::CompareBounded([Text.Encoding]::UTF8.GetBytes('<r><x/><y/></r>'),[Text.Encoding]::UTF8.GetBytes('<r><a/><b/></r>'),1024,100,128,1,1MB,$recordToken)}catch{$denied=$_.Exception.Message -like '*MaxPackageRows*'}
+    Assert-True $denied 'Bounded XML differences stop before retaining excess rows'
     $recordSummary=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($recordDoc,100,128,$recordToken)
     Assert-True ((ConvertTo-Json -InputObject $recordSummary.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress)) 'Summary avoids noncandidate attribute paths without losing counts or UUIDs'
 

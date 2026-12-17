@@ -224,7 +224,7 @@ function Test-BcStreamJsonChild($Value){
     $base=$Value.PSObject.BaseObject
     return ($base -is [System.Management.Automation.PSCustomObject] -or
         $base -is [CentralBC.Comparator.PairEvidence] -or $base -is [CentralBC.Comparator.DiffResult] -or
-        $base -is [CentralBC.Comparator.CompactTextAlignment] -or
+        $base -is [CentralBC.Comparator.CompactTextAlignment] -or $base -is [CentralBC.Comparator.XmlInventoryPages] -or
         $base -is [CentralBC.Comparator.DefinitionInventory] -or $base -is [CentralBC.Comparator.LiteralPairPreview] -or
         $base -is [CentralBC.Comparator.TextEvidence] -or $base -is [CentralBC.Comparator.DiffRow] -or
         $base -is [CentralBC.Comparator.XmlObservedDifference] -or $base -is [CentralBC.Comparator.XmlInventoryRecord] -or
@@ -362,7 +362,7 @@ function Test-BcPagedArrayPath($Path){
 }
 function Write-BcPagedArray {
     param($Value,[CentralBC.Comparator.EvidenceJsonSpool]$Writer,[Threading.CancellationToken]$Token,[int]$Depth,[string]$Path)
-    $compact=$Value -is [CentralBC.Comparator.CompactTextAlignment]
+    $compact=$Value -is [CentralBC.Comparator.CompactTextAlignment] -or $Value -is [CentralBC.Comparator.XmlInventoryPages]
     $length=if($compact){$Value.Count}else{$Value.Length}
     $Writer.Write('[')
     for($offset=0;$offset -lt $length;$offset+=256){
@@ -401,6 +401,12 @@ function Write-BcStreamJsonCore {
     }
     if($Value -is [Collections.IDictionary] -or $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]){
         Write-BcStreamJsonContainer $Value $Writer $Token $Depth $SegmentPath;return
+    }
+    if($Value -is [CentralBC.Comparator.XmlInventoryPages]){
+        if($Writer -isnot [CentralBC.Comparator.EvidenceJsonSpool] -or $SegmentPath -cnotmatch '/definition[AB]/independentNodes$'){
+            throw 'Compact XML inventory requires the canonical indexed spool path.'
+        }
+        Write-BcPagedArray $Value $Writer $Token $Depth $SegmentPath;return
     }
     if($Value -is [CentralBC.Comparator.CompactTextAlignment]){
         if(-not $Value.EvidenceReady -or $Writer -isnot [CentralBC.Comparator.EvidenceJsonSpool] -or -not (Test-BcTextDiffArrayPath $SegmentPath)){
@@ -468,6 +474,9 @@ function Write-BcStreamJsonValue {
     Write-BcStreamJsonCore -Value $Value -Writer $Writer -Token $Token -Depth $Depth -SegmentPath $SegmentPath
     if($indexed){
         $Writer.EndSegment($SegmentPath,$start)
+        if($Value -is [CentralBC.Comparator.XmlInventoryPages]){
+            $Writer.SetArraySegmentInfo($SegmentPath,$Value.Count,[int][Math]::Ceiling($Value.Count/256.0),$true)
+        }
         if($Value -is [CentralBC.Comparator.CompactTextAlignment]){
             $Writer.SetArraySegmentInfo($SegmentPath,$Value.Count,[int][Math]::Ceiling($Value.Count/256.0),$false)
             $Writer.SetDiffSegmentInfo($SegmentPath,$Value.Count,($Value.ChangedRows -gt 0))

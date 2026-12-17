@@ -145,20 +145,29 @@ function Get-BcComparisonDefinition {
 }
 # Select the same literal inventory contract irrespective of the parser.
 function Get-BcComparisonDefinitionInventory {
-    param($Definition,[int]$MaxNodes,[long]$MaxCharacters,[bool]$RetainRecords,[Threading.CancellationToken]$Token)
+    param($Definition,[int]$MaxNodes,[long]$MaxCharacters,[bool]$RetainRecords,[Threading.CancellationToken]$Token,[bool]$CompactSpool=$false,$Budget=$null)
     if($Definition.streamed){
-        if($Definition.profile.Nodes -gt $MaxNodes){
+        $effectiveNodes=$MaxNodes
+        $paged=$CompactSpool -and $null -ne $Budget -and $Definition.profile.Nodes -ge 16384
+        if($paged -and $MaxNodes -eq 1000000){$effectiveNodes=2000000}
+        if($Definition.profile.Nodes -gt $effectiveNodes){
             $p=$Definition.profile
-            throw ('MaxXmlNodes: XML structure limit exceeded. Observed={0}; Limit={1}; Nodes={0}; Elements={2}; Attributes={3}; Comments={4}; TextUnits={5}; Depth={6}.' -f $p.Nodes,$MaxNodes,$p.Elements,$p.Attributes,$p.Comments,$p.TextUnits,$p.MaxDepth)
+            throw ('MaxXmlNodes: XML structure limit exceeded. Observed={0}; Limit={1}; Nodes={0}; Elements={2}; Attributes={3}; Comments={4}; TextUnits={5}; Depth={6}.' -f $p.Nodes,$effectiveNodes,$p.Elements,$p.Attributes,$p.Comments,$p.TextUnits,$p.MaxDepth)
         }
         try{
+            if($paged){
+                if($Budget.remainingCompactXmlBytes -le 0){throw 'MaxCompactXmlEvidenceBytes: retained XML evidence budget exceeded. Observed at least=1; Limit=0.'}
+                $tree=[CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryPagedCaptured($Definition.bytes,$MaxCharacters,$effectiveNodes,128,$RetainRecords,[long][Math]::Min(268435456,$Budget.remainingCompactXmlBytes),$Token)
+                $Budget.remainingCompactXmlBytes-=$tree.RetainedEstimateBytes
+                return $tree
+            }
             return [CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryCaptured($Definition.bytes,$MaxCharacters,$MaxNodes,128,$RetainRecords,$Token)
         }catch{
             $Token.ThrowIfCancellationRequested()
             $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
             # Compatibility fallback only for explicitly unsupported node
             # types, never for limits, invariants or process memory exhaustion.
-            if($cause -isnot [NotSupportedException]){throw}
+            if($cause -isnot [NotSupportedException] -or $Definition.profile.Nodes -gt $MaxNodes){throw}
             $document=Read-BcCapturedXml -Bytes $Definition.bytes -MaxBytes $Definition.bytes.Length -MaxCharacters $MaxCharacters -RelativePath $Definition.entry
             if($RetainRecords){return [CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($document,$MaxNodes,128,$Token)}
             return [CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($document,$MaxNodes,128,$Token)
@@ -166,6 +175,11 @@ function Get-BcComparisonDefinitionInventory {
     }
     if($RetainRecords){return [CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($Definition.document,$MaxNodes,128,$Token)}
     [CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($Definition.document,$MaxNodes,128,$Token)
+}
+# Compact pages are never expanded into the legacy inventory graph.
+function Get-BcInventoryWireValue($Tree,[Threading.CancellationToken]$Token){
+    if($null -ne $Tree.Pages){return ,$Tree.Pages}
+    return ,([CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($Tree,$Token))
 }
 # Classify only verified root-level member evidence. No additional reads or parsing.
 function Get-BcDefinitionReview($Package){
@@ -230,6 +244,10 @@ function Compare-BcCapturedPackage {
     if(-not $Budget.Contains('remainingCompactContextRows')){
         $Budget['remainingCompactContextRows']=if($CompactSpool -and -not $ExclusiveSide -and $Depth -eq 0 -and $MaxLines -eq 1000000 -and $MaxResultRows -eq 1000000){1000000}else{0}
         $Budget['maxCompactContextRows']=$Budget.remainingCompactContextRows
+    }
+    if(-not $Budget.Contains('remainingCompactXmlBytes')){
+        $Budget['remainingCompactXmlBytes']=if($CompactSpool -and -not $ExclusiveSide -and $Depth -eq 0){536870912L}else{0L}
+        $Budget['maxCompactXmlBytes']=$Budget.remainingCompactXmlBytes
     }
     if(-not $Budget.Contains('previewBytes')){$Budget['previewBytes']=[long][Math]::Min($MaxCaptureBytes,8388608);$Budget['previewLines']=[int][Math]::Min($MaxLines,50000)}
     # Optional exclusive children of paired ZIPs never consume mandatory
@@ -533,11 +551,11 @@ function Compare-BcCapturedPackage {
                 try{
                     $tree=if($side -ceq 'B' -and $null -ne $treeA -and $null -ne $mainRow){
                         if($mainRow.condition -ceq 'Equal'){$treeA}
-                        else{Get-BcComparisonDefinitionInventory $d $MaxXmlNodes $MaxXmlCharacters $false $CancellationToken}
-                    }else{Get-BcComparisonDefinitionInventory $d $MaxXmlNodes $MaxXmlCharacters $true $CancellationToken}
+                        else{Get-BcComparisonDefinitionInventory $d $MaxXmlNodes $MaxXmlCharacters $false $CancellationToken ([bool]$CompactSpool) $Budget}
+                    }else{Get-BcComparisonDefinitionInventory $d $MaxXmlNodes $MaxXmlCharacters $true $CancellationToken ([bool]$CompactSpool) $Budget}
                     $inventory=$tree.Inventory
                     # Independently inspect unpaired XML paths without fabricating a cross-file diff.
-                    if($null -eq $mainRow -or $side -ceq 'A'){$nodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($tree,$CancellationToken)}
+                    if($null -eq $mainRow -or $side -ceq 'A'){$nodes=Get-BcInventoryWireValue $tree $CancellationToken}
                     if($side -ceq 'A'){$treeA=$tree}else{$treeB=$tree}
                 }catch{
                     $CancellationToken.ThrowIfCancellationRequested()
@@ -556,6 +574,22 @@ function Compare-BcCapturedPackage {
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
                 $result.xmlStructure=if([object]::ReferenceEquals($treeA,$treeB)){Compare-BcObservedXmlTrees $treeA $treeB -CancellationToken $CancellationToken}
+                    elseif($CompactSpool -and $da.streamed -and $db.streamed -and [Math]::Max($da.profile.Nodes,$db.profile.Nodes) -ge 16384){
+                        # Strict readers only; never fall back to an expanded DOM.
+                        $effectiveNodes=if($MaxXmlNodes -eq 1000000){2000000}else{$MaxXmlNodes}
+                        try{
+                            if($Budget.remainingCompactXmlBytes -le 0){throw 'MaxCompactXmlEvidenceBytes: retained XML evidence budget exceeded. Observed at least=1; Limit=0.'}
+                            $native=[CentralBC.Comparator.StreamingXmlComparison]::CompareBounded($mainBytesA,$mainBytesB,$MaxXmlCharacters,$effectiveNodes,128,[int]$Budget.remainingRows,[long][Math]::Min(134217728,$Budget.remainingCompactXmlBytes),$CancellationToken)
+                            $Budget.remainingCompactXmlBytes-=$native.RetainedEstimateBytes
+                            [pscustomobject]@{status=$(if($native.Differences.Length){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$native.Differences;
+                                xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$native.CommentsA;B=$native.CommentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
+                        }catch{
+                            $CancellationToken.ThrowIfCancellationRequested()
+                            $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
+                            if($cause -is [OutOfMemoryException]){throw}
+                            [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$cause.Message}
+                        }
+                    }
                     elseif($da.streamed -or $db.streamed){
                         $observed=Compare-BcCapturedXml -A $mainBytesA -B $mainBytesB -RelativePath $da.entry -MaxCharacters $MaxXmlCharacters -MaxBytes $MaxXmlBytes -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken
                         if($observed.PSObject.Properties['doctypeIgnored']){$observed.PSObject.Properties.Remove('doctypeIgnored')}
@@ -579,8 +613,8 @@ function Compare-BcCapturedPackage {
             # If A failed independently, B still needs its own full inventory.
             if($null -ne $treeB -and $null -eq $result.definitionB.independentNodes){
                 try{
-                    if($null -eq $treeB.Nodes -and $null -eq $treeB.Records){$treeB=Get-BcComparisonDefinitionInventory $db $MaxXmlNodes $MaxXmlCharacters $true $CancellationToken}
-                    $result.definitionB.independentNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($treeB,$CancellationToken)
+                    if($null -eq $treeB.Nodes -and $null -eq $treeB.Records -and $null -eq $treeB.Pages){$treeB=Get-BcComparisonDefinitionInventory $db $MaxXmlNodes $MaxXmlCharacters $true $CancellationToken ([bool]$CompactSpool) $Budget}
+                    $result.definitionB.independentNodes=Get-BcInventoryWireValue $treeB $CancellationToken
                 }catch{
                     $CancellationToken.ThrowIfCancellationRequested()
                     $cause=$_.Exception
@@ -662,6 +696,10 @@ function Compare-BcCapturedPackage {
             reservedEntriesA=$MaxEntries-$Budget.entriesA;reservedEntriesB=$MaxEntries-$Budget.entriesB
             reservedBytesA=$MaxTotalBytes-$Budget.bytesA;reservedBytesB=$MaxTotalBytes-$Budget.bytesB
             retainedDiffRows=$MaxResultRows-$Budget.remainingRows+$Budget.maxCompactContextRows-$Budget.remainingCompactContextRows
+        }
+        if($Budget.maxCompactXmlBytes -gt 0){
+            $result.nestedBudget|Add-Member -NotePropertyName maxCompactXmlEvidenceBytes -NotePropertyValue $Budget.maxCompactXmlBytes
+            $result.nestedBudget|Add-Member -NotePropertyName retainedCompactXmlEstimateBytes -NotePropertyValue ($Budget.maxCompactXmlBytes-$Budget.remainingCompactXmlBytes)
         }
         if($Budget.maxCompactContextRows -gt 0){
             $result.nestedBudget|Add-Member -NotePropertyName maxCompactContextRows -NotePropertyValue $Budget.maxCompactContextRows

@@ -244,6 +244,7 @@ function Get-BcIncompleteCauseRows {
         MaxXmlCharacters='MaxXmlCharacters:\s*[^;]*(?:limit|budget) exceeded|MaxCharactersInDocument'
         MaxHistoryXmlCharacters='MaxHistoryXmlCharacters:\s*XML character limit exceeded'
         MaxXmlNodes='MaxXmlNodes:\s*XML structure limit exceeded'
+        MaxCompactXmlEvidenceBytes='MaxCompactXmlEvidenceBytes:\s*retained XML evidence budget exceeded'
         MaxHistoryRecords='MaxHistoryRecords:\s*History record limit exceeded'
         MaxPackageRows='MaxPackageRows:\s*[^;]*(?:budget|limit) exceeded'
         MaxLines='Line limit exceeded\.'
@@ -391,7 +392,13 @@ function Get-BcSupplementaryDiagnostics($Pair,[string]$Path){
 }
 function Get-BcSupplementaryPackageDiagnostics($Package,[string]$Path,[string]$Prefix=''){
     if($null -eq $Package){return}
-    foreach($side in @('A','B')){if($Package.('definition'+$side).doctypeIgnored){[pscustomobject]@{path=$Path;member=($Prefix+$Package.('definition'+$side).entry);kind='ExternalDoctypeIgnored';side=$side}}}
+    foreach($side in @('A','B')){
+        $definition=$Package.('definition'+$side)
+        if($definition.doctypeIgnored){[pscustomobject]@{path=$Path;member=($Prefix+$definition.entry);kind='ExternalDoctypeIgnored';side=$side}}
+        if($definition.independentNodes -is [CentralBC.Comparator.XmlInventoryPages]){
+            [pscustomobject]@{path=$Path;member=($Prefix+$definition.entry);kind='CompactXmlInventory';side=$side;nodes=$definition.independentNodes.Count;estimatedBytes=$definition.independentNodes.EstimatedBytes}
+        }
+    }
     foreach($entry in $Package.entries){
         $member=$Prefix+$entry.path
         if($entry.diff.rows -is [CentralBC.Comparator.CompactTextAlignment]){

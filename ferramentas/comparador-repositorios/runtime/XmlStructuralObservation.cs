@@ -22,6 +22,65 @@ namespace CentralBC.Comparator {
         public string position {get;internal set;}
         public XmlObservedNode node {get;internal set;}
     }
+    // Conservative retained-evidence accounting, separate from parser
+    // cardinality/character limits. Not a measurement of process heap.
+    internal sealed class XmlRetainedBudget {
+        private readonly long limit;
+        public long Used {get;private set;}
+        public XmlRetainedBudget(long limit){if(limit<1||limit>536870912L)throw new ArgumentOutOfRangeException("limit");this.limit=limit;}
+        private static long StringCost(string value){return value==null?0:24L+2L*value.Length;}
+        public void Charge(long overhead,string a=null,string b=null,string c=null,string d=null,string e=null,string f=null){
+            long cost=overhead+StringCost(a)+StringCost(b)+StringCost(c)+StringCost(d)+StringCost(e)+StringCost(f);
+            if(cost>limit-Used)throw new InvalidOperationException("MaxCompactXmlEvidenceBytes: retained XML evidence budget exceeded. Observed at least="+(Used+cost)+"; Limit="+limit+".");
+            Used+=cost;
+        }
+    }
+    // One contiguous value-type index, not a graph of inventory/node objects.
+    // Canonical rows are materialized only when a bounded page is requested.
+    public sealed class XmlInventoryPages {
+        private struct Entry {public string Position,Type,Name,Namespace,Value;}
+        private readonly List<Entry> entries;
+        private readonly XmlRetainedBudget budget;
+        private bool sealedIndex;
+        public int Count {get{return entries.Count;}}
+        public long EstimatedBytes {get{return budget.Used;}}
+        internal XmlInventoryPages(int count,XmlRetainedBudget budget){
+            if(count<1||count>2000000)throw new ArgumentOutOfRangeException("count");
+            this.budget=budget;
+            // Charge the actual reserved value-type slots conservatively up front.
+            budget.Charge(48L*count);
+            entries=new List<Entry>(count);
+        }
+        internal void Add(string position,XmlObservedNode node){
+            if(sealedIndex||entries.Count==entries.Capacity||node==null)throw new InvalidOperationException("Compact XML inventory cardinality invariant failed.");
+            // Charge retained strings, even if the reader happens to share them.
+            budget.Charge(0,position,node.nodeType,node.name,node.namespaceUri,node.value);
+            entries.Add(new Entry{Position=position,Type=node.nodeType,Name=node.name,Namespace=node.namespaceUri,Value=node.value});
+        }
+        internal void Seal(int expected,CancellationToken token){
+            if(sealedIndex||entries.Count!=expected)throw new InvalidOperationException("Compact XML inventory cardinality invariant failed.");
+            int comparisons=0;
+            entries.Sort(delegate(Entry a,Entry b){
+                if((++comparisons&4095)==0)token.ThrowIfCancellationRequested();
+                return StringComparer.Ordinal.Compare(a.Position,b.Position);
+            });
+            for(int i=1;i<entries.Count;i++){
+                if((i&4095)==0)token.ThrowIfCancellationRequested();
+                if(StringComparer.Ordinal.Compare(entries[i-1].Position,entries[i].Position)>=0)throw new InvalidOperationException("Compact XML inventory position invariant failed.");
+            }
+            token.ThrowIfCancellationRequested();sealedIndex=true;
+        }
+        public XmlInventoryRecord[] ReadPage(int offset,int limit,CancellationToken token){
+            if(!sealedIndex)throw new InvalidOperationException("Compact XML inventory not established.");
+            if(offset<0||offset>Count||limit<1||limit>500)throw new ArgumentOutOfRangeException();
+            var page=new XmlInventoryRecord[Math.Min(limit,Count-offset)];
+            for(int i=0;i<page.Length;i++){
+                token.ThrowIfCancellationRequested();Entry e=entries[offset+i];
+                page[i]=new XmlInventoryRecord{position=e.Position,node=new XmlObservedNode{nodeType=e.Type,name=e.Name,namespaceUri=e.Namespace,value=e.Value}};
+            }
+            return page;
+        }
+    }
     public sealed class XmlObservedComment {
         public string position {get;internal set;}
         public string value {get;internal set;}
@@ -51,6 +110,8 @@ namespace CentralBC.Comparator {
     public sealed class XmlObservedTree {
         public Dictionary<string,XmlObservedNode> Nodes {get;internal set;}
         public XmlInventoryRecord[] Records {get;internal set;}
+        public XmlInventoryPages Pages {get;internal set;}
+        public long RetainedEstimateBytes {get;internal set;}
         public XmlObservedComment[] Comments {get;internal set;}
         public DefinitionInventory Inventory {get;internal set;}
     }
@@ -58,6 +119,7 @@ namespace CentralBC.Comparator {
         public XmlObservedDifference[] Differences {get;internal set;}
         public XmlObservedComment[] CommentsA {get;internal set;}
         public XmlObservedComment[] CommentsB {get;internal set;}
+        public long RetainedEstimateBytes {get;internal set;}
     }
     public sealed class XmlNodeProfile {
         public long Nodes {get;internal set;}
@@ -298,6 +360,7 @@ namespace CentralBC.Comparator {
             if(tree==null)throw new ArgumentNullException("tree");
             token.ThrowIfCancellationRequested();
             if(tree.Records!=null)return tree.Records;
+            if(tree.Pages!=null)throw new InvalidOperationException("Paged inventory requires the canonical spool reader.");
             var keys=new List<string>(tree.Nodes.Keys);keys.Sort(StringComparer.Ordinal);
             var records=new XmlInventoryRecord[keys.Count];
             for(int i=0;i<keys.Count;i++){token.ThrowIfCancellationRequested();string key=keys[i];records[i]=new XmlInventoryRecord{position=key,node=tree.Nodes[key]};}

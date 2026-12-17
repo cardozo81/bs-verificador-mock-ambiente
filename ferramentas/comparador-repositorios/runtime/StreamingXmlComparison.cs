@@ -25,8 +25,13 @@ namespace CentralBC.Comparator {
             public bool Has;
             private readonly int maxNodes,maxDepth;
             private readonly CancellationToken token;
+            private readonly XmlRetainedBudget budget;
             private int count=1; // document at "/"
-            public Cursor(XmlReader r,int n,int d,CancellationToken t){Reader=r;maxNodes=n;maxDepth=d;token=t;}
+            public Cursor(XmlReader r,int n,int d,CancellationToken t,XmlRetainedBudget budget=null){Reader=r;maxNodes=n;maxDepth=d;token=t;this.budget=budget;}
+            private void AddComment(string path,string value){
+                if(budget!=null)budget.Charge(64,path,value);
+                Comments.Add(new XmlObservedComment{position=path,value=value});
+            }
             public void Advance(){token.ThrowIfCancellationRequested();Has=Reader.Read();token.ThrowIfCancellationRequested();}
             private void Count(int depth){
                 token.ThrowIfCancellationRequested();
@@ -55,7 +60,7 @@ namespace CentralBC.Comparator {
             }
             public XmlObservedNode Node(string path,int depth){
                 Count(depth);var n=Record();
-                if(Reader.NodeType==XmlNodeType.Comment)Comments.Add(new XmlObservedComment{position=path,value=n.value});
+                if(Reader.NodeType==XmlNodeType.Comment)AddComment(path,n.value);
                 return n;
             }
             public Dictionary<string,XmlObservedNode> Attributes(string path,int depth){
@@ -84,8 +89,8 @@ namespace CentralBC.Comparator {
                 Count(depth);other.Count(depth);
                 if(type==XmlNodeType.Comment){
                     string value=Reader.Value;
-                    Comments.Add(new XmlObservedComment{position=path,value=value});
-                    other.Comments.Add(new XmlObservedComment{position=path,value=value});
+                    AddComment(path,value);
+                    other.AddComment(path,value);
                 }
                 return true;
             }
@@ -110,7 +115,7 @@ namespace CentralBC.Comparator {
             }
             public XmlObservedNode InventoryNode(string path,int depth,bool retain){
                 Count(depth);
-                if(Reader.NodeType==XmlNodeType.Comment)Comments.Add(new XmlObservedComment{position=path,value=Reader.Value});
+                if(Reader.NodeType==XmlNodeType.Comment)AddComment(path,Reader.Value);
                 if(retain)return Record();
                 switch(Reader.NodeType){
                     case XmlNodeType.Element:case XmlNodeType.Text:case XmlNodeType.CDATA:case XmlNodeType.Whitespace:
@@ -119,47 +124,54 @@ namespace CentralBC.Comparator {
                     default:throw new NotSupportedException("XML node requires the existing DOM observation.");
                 }
             }
-            public void InventoryAttributes(string path,int depth,List<XmlInventoryRecord> records,List<UuidOccurrence> occurrences,DefinitionInventory summary){
+            public void InventoryAttributes(string path,int depth,List<XmlInventoryRecord> records,XmlInventoryPages pages,List<UuidOccurrence> occurrences,DefinitionInventory summary){
                 if(Reader.NodeType!=XmlNodeType.Element)return;
                 int count=Reader.AttributeCount;
                 for(int i=0;i<count;i++){
                     token.ThrowIfCancellationRequested();Reader.MoveToAttribute(i);Count(depth);
                     summary.nodeCount++;summary.attributeCount++;
                     bool uuid=Reader.NamespaceURI!="http://www.w3.org/2000/xmlns/"&&IsUuid(Reader.LocalName);
-                    if(records==null&&!uuid)continue;
+                    if(records==null&&pages==null&&!uuid)continue;
                     string ns=Reader.NamespaceURI,key=path+"@"+ns.Length.ToString(CultureInfo.InvariantCulture)+":"+ns+":"+Reader.LocalName;
                     if(records!=null)records.Add(new XmlInventoryRecord{position=key,node=Record()});
-                    if(uuid)AddOccurrence(occurrences,Reader.LocalName,Reader.Name,ns,key,path,Reader.Value);
+                    if(pages!=null)pages.Add(key,Record());
+                    if(uuid)AddOccurrence(occurrences,Reader.LocalName,Reader.Name,ns,key,path,Reader.Value,budget);
                 }
                 Reader.MoveToElement();
             }
             public bool AtChild(int depth){return Has&&Reader.Depth==depth&&Reader.NodeType!=XmlNodeType.EndElement;}
         }
-        private static void Difference(string path,XmlObservedNode a,XmlObservedNode b,List<XmlObservedDifference> result){
+        private static void Difference(string path,XmlObservedNode a,XmlObservedNode b,List<XmlObservedDifference> result,int maxDifferences,XmlRetainedBudget budget){
             if(a!=null&&b!=null&&a.nodeType==b.nodeType&&a.name==b.name&&a.namespaceUri==b.namespaceUri&&String.Equals(a.value,b.value,StringComparison.Ordinal))return;
+            if(result.Count>=maxDifferences)throw new InvalidOperationException("MaxPackageRows: main XML structural difference budget exceeded. Observed at least="+((long)maxDifferences+1)+"; Limit="+maxDifferences+".");
+            if(budget!=null){
+                budget.Charge(80,path);
+                if(a!=null)budget.Charge(56,a.nodeType,a.name,a.namespaceUri,a.value);
+                if(b!=null)budget.Charge(56,b.nodeType,b.name,b.namespaceUri,b.value);
+            }
             result.Add(new XmlObservedDifference{position=path,condition=a==null?"OnlyB":b==null?"OnlyA":"Different",A=a,B=b});
         }
-        private static void Visit(Cursor a,Cursor b,bool hasA,bool hasB,string path,int depth,List<XmlObservedDifference> result,CancellationToken token){
+        private static void Visit(Cursor a,Cursor b,bool hasA,bool hasB,string path,int depth,List<XmlObservedDifference> result,int maxDifferences,XmlRetainedBudget budget,CancellationToken token){
             token.ThrowIfCancellationRequested();
             if(!(hasA&&hasB&&a.CountEqualNode(b,path,depth)))
-                Difference(path,hasA?a.Node(path,depth):null,hasB?b.Node(path,depth):null,result);
+                Difference(path,hasA?a.Node(path,depth):null,hasB?b.Node(path,depth):null,result,maxDifferences,budget);
             bool equalAttributes=hasA&&hasB&&a.CountEqualAttributes(b,depth);
             var attrsA=hasA&&!equalAttributes?a.Attributes(path,depth):null;
             var attrsB=hasB&&!equalAttributes?b.Attributes(path,depth):null;
             if(attrsA!=null)foreach(var attr in attrsA){
                 token.ThrowIfCancellationRequested();XmlObservedNode other=null;
                 if(attrsB!=null)attrsB.TryGetValue(attr.Key,out other);
-                Difference(attr.Key,attr.Value,other,result);
+                Difference(attr.Key,attr.Value,other,result,maxDifferences,budget);
             }
             if(attrsB!=null)foreach(var attr in attrsB){
                 token.ThrowIfCancellationRequested();
-                if(attrsA==null||!attrsA.ContainsKey(attr.Key))Difference(attr.Key,null,attr.Value,result);
+                if(attrsA==null||!attrsA.ContainsKey(attr.Key))Difference(attr.Key,null,attr.Value,result,maxDifferences,budget);
             }
             bool childrenA=hasA&&a.Reader.NodeType==XmlNodeType.Element&&!a.Reader.IsEmptyElement;
             bool childrenB=hasB&&b.Reader.NodeType==XmlNodeType.Element&&!b.Reader.IsEmptyElement;
             if(hasA)a.Advance();if(hasB)b.Advance();int i=0;
             while((childrenA&&a.AtChild(depth))||(childrenB&&b.AtChild(depth)))
-                Visit(a,b,childrenA&&a.AtChild(depth),childrenB&&b.AtChild(depth),path+(++i).ToString(CultureInfo.InvariantCulture)+"/",depth+1,result,token);
+                Visit(a,b,childrenA&&a.AtChild(depth),childrenB&&b.AtChild(depth),path+(++i).ToString(CultureInfo.InvariantCulture)+"/",depth+1,result,maxDifferences,budget,token);
             if(childrenA){
                 if(!a.Has||a.Reader.NodeType!=XmlNodeType.EndElement||a.Reader.Depth!=depth-1)throw new XmlException("Unexpected end of XML element.");
                 a.Advance();
@@ -215,26 +227,29 @@ namespace CentralBC.Comparator {
             return result;
         }
         private static bool IsUuid(string local){return local.EndsWith("UUID",StringComparison.OrdinalIgnoreCase);}
-        private static void AddOccurrence(List<UuidOccurrence> list,string local,string name,string ns,string path,string owner,string value){
+        private static void AddOccurrence(List<UuidOccurrence> list,string local,string name,string ns,string path,string owner,string value,XmlRetainedBudget budget){
             if(!IsUuid(local))return;
+            // Include resolution dictionaries and sorted output arrays.
+            if(budget!=null)budget.Charge(256,path,owner,name,ns,value);
             list.Add(new UuidOccurrence{position=path,ownerPosition=owner,name=name,namespaceUri=ns,value=value,
                 kind=String.Equals(local,"UUID",StringComparison.OrdinalIgnoreCase)?"DeclarationCandidate":"ReferenceCandidate"});
         }
-        private static void InventoryVisit(Cursor cursor,string path,string owner,int depth,List<XmlInventoryRecord> records,
-            List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token){
+        private static void InventoryVisit(Cursor cursor,string path,string owner,int depth,List<XmlInventoryRecord> records,XmlInventoryPages pages,
+            List<UuidOccurrence> occurrences,DefinitionInventory summary,XmlRetainedBudget budget,CancellationToken token){
             token.ThrowIfCancellationRequested();
             var reader=cursor.Reader;
             XmlNodeType type=reader.NodeType;
             string local=reader.LocalName,name=reader.Name,ns=reader.NamespaceURI;
-            XmlObservedNode node=cursor.InventoryNode(path,depth,records!=null);
+            XmlObservedNode node=cursor.InventoryNode(path,depth,records!=null||pages!=null);
             summary.nodeCount++;
             if(records!=null)records.Add(new XmlInventoryRecord{position=path,node=node});
+            if(pages!=null)pages.Add(path,node);
             bool candidate=type==XmlNodeType.Element&&IsUuid(local),scalar=true;
             bool children=type==XmlNodeType.Element&&!reader.IsEmptyElement;
             StringBuilder value=candidate?new StringBuilder():null;
             if(type==XmlNodeType.Element){
                 summary.elementCount++;
-                cursor.InventoryAttributes(path,depth,records,occurrences,summary);
+                cursor.InventoryAttributes(path,depth,records,pages,occurrences,summary);
             }
             cursor.Advance();int i=0;
             while(children&&cursor.AtChild(depth)){
@@ -245,33 +260,43 @@ namespace CentralBC.Comparator {
                         default:scalar=false;value=null;break;
                     }
                 }
-                InventoryVisit(cursor,path+(++i).ToString(CultureInfo.InvariantCulture)+"/",path,depth+1,records,occurrences,summary,token);
+                InventoryVisit(cursor,path+(++i).ToString(CultureInfo.InvariantCulture)+"/",path,depth+1,records,pages,occurrences,summary,budget,token);
             }
             if(children){
                 if(!cursor.Has||reader.NodeType!=XmlNodeType.EndElement||reader.Depth!=depth-1)throw new XmlException("Unexpected end of XML element.");
                 cursor.Advance();
             }
-            if(candidate&&scalar)AddOccurrence(occurrences,local,name,ns,path,owner,value.ToString());
+            if(candidate&&scalar)AddOccurrence(occurrences,local,name,ns,path,owner,value.ToString(),budget);
         }
         // Exact positional inventory without constructing an XmlDocument.
         // The independent header pass establishes complete cardinality first.
         // Retain only canonical evidence, and optionally omit all node records
         // when B can be reconstructed from A and an exact positional delta.
         public static XmlObservedTree ObserveInventoryCaptured(byte[] bytes,long maxCharacters,int maxNodes,int maxDepth,bool retainRecords,CancellationToken token){
+            return ObserveInventoryCore(bytes,maxCharacters,maxNodes,maxDepth,retainRecords,null,token);
+        }
+        public static XmlObservedTree ObserveInventoryPagedCaptured(byte[] bytes,long maxCharacters,int maxNodes,int maxDepth,bool retainRecords,long maxRetainedBytes,CancellationToken token){
+            if(maxNodes>2000000)throw new ArgumentOutOfRangeException("maxNodes");
+            return ObserveInventoryCore(bytes,maxCharacters,maxNodes,maxDepth,retainRecords,new XmlRetainedBudget(maxRetainedBytes),token);
+        }
+        private static XmlObservedTree ObserveInventoryCore(byte[] bytes,long maxCharacters,int maxNodes,int maxDepth,bool retainRecords,XmlRetainedBudget budget,CancellationToken token){
             if(bytes==null||maxCharacters<1||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
             var header=ReadDefinitionHeader(bytes,maxCharacters,maxDepth,token);
             var profile=header.Profile;
             if(profile.Nodes>maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed="+profile.Nodes+"; Limit="+maxNodes+"; "+profile.Describe("")+".");
             var summary=new DefinitionInventory{status="ObservedLiteralInventory",rootName=header.RootName,nodeCount=1,
                 limitation="UUID-named scalar fields only; declaration/reference candidates by field name and ordinal literal value, not semantic validation or file pairing."};
-            var records=retainRecords?new List<XmlInventoryRecord>((int)profile.Nodes):null;
-            if(records!=null)records.Add(new XmlInventoryRecord{position="/",node=new XmlObservedNode{nodeType="Document",name="#document",namespaceUri="",value=null}});
+            var records=retainRecords&&budget==null?new List<XmlInventoryRecord>((int)profile.Nodes):null;
+            var pages=retainRecords&&budget!=null?new XmlInventoryPages((int)profile.Nodes,budget):null;
+            var root=new XmlObservedNode{nodeType="Document",name="#document",namespaceUri="",value=null};
+            if(records!=null)records.Add(new XmlInventoryRecord{position="/",node=root});
+            if(pages!=null)pages.Add("/",root);
             var occurrences=new List<UuidOccurrence>();
             var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};
             using(var stream=new MemoryStream(bytes,false))
             using(var reader=XmlReader.Create(stream,settings)){
-                var cursor=new Cursor(reader,maxNodes,maxDepth,token);cursor.Advance();int i=0;
-                while(cursor.Has)InventoryVisit(cursor,"/"+(++i).ToString(CultureInfo.InvariantCulture)+"/","/",1,records,occurrences,summary,token);
+                var cursor=new Cursor(reader,maxNodes,maxDepth,token,budget);cursor.Advance();int i=0;
+                while(cursor.Has)InventoryVisit(cursor,"/"+(++i).ToString(CultureInfo.InvariantCulture)+"/","/",1,records,pages,occurrences,summary,budget,token);
                 summary.commentCount=cursor.Comments.Count;
                 if(summary.nodeCount!=profile.Nodes||summary.elementCount!=profile.Elements||summary.attributeCount!=profile.Attributes||summary.commentCount!=profile.Comments)
                     throw new InvalidOperationException("Streaming inventory cardinality invariant failed.");
@@ -279,11 +304,19 @@ namespace CentralBC.Comparator {
                 cursor.Comments.Sort(delegate(XmlObservedComment a,XmlObservedComment b){return StringComparer.Ordinal.Compare(a.position,b.position);});
                 if(records!=null)records.Sort(delegate(XmlInventoryRecord a,XmlInventoryRecord b){return StringComparer.Ordinal.Compare(a.position,b.position);});
                 token.ThrowIfCancellationRequested();
-                return new XmlObservedTree{Records=records==null?null:records.ToArray(),Comments=cursor.Comments.ToArray(),Inventory=summary};
+                if(pages!=null)pages.Seal(summary.nodeCount,token);
+                return new XmlObservedTree{Records=records==null?null:records.ToArray(),Pages=pages,RetainedEstimateBytes=budget==null?0:budget.Used,Comments=cursor.Comments.ToArray(),Inventory=summary};
             }
         }
         public static XmlDocumentComparison Compare(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,CancellationToken token){
-            try{return CompareCore(a,b,maxCharacters,maxNodes,maxDepth,token);}
+            return CompareWithBudget(a,b,maxCharacters,maxNodes,maxDepth,Int32.MaxValue,null,token);
+        }
+        public static XmlDocumentComparison CompareBounded(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,int maxDifferences,long maxRetainedBytes,CancellationToken token){
+            if(maxNodes>2000000||maxDifferences<0||maxDifferences>1000000)throw new ArgumentOutOfRangeException();
+            return CompareWithBudget(a,b,maxCharacters,maxNodes,maxDepth,maxDifferences,new XmlRetainedBudget(maxRetainedBytes),token);
+        }
+        private static XmlDocumentComparison CompareWithBudget(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,int maxDifferences,XmlRetainedBudget budget,CancellationToken token){
+            try{return CompareCore(a,b,maxCharacters,maxNodes,maxDepth,maxDifferences,budget,token);}
             catch(InvalidOperationException ex){
                 if(!ex.Message.StartsWith("MaxXmlNodes: XML structure limit exceeded",StringComparison.Ordinal))throw;
                 // Count over the already verified bytes, with the same secure
@@ -296,7 +329,7 @@ namespace CentralBC.Comparator {
                     (pa.Nodes>maxNodes?(pb.Nodes>maxNodes?"A/B":"A"):"B")+".");
             }
         }
-        private static XmlDocumentComparison CompareCore(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,CancellationToken token){
+        private static XmlDocumentComparison CompareCore(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,int maxDifferences,XmlRetainedBudget budget,CancellationToken token){
             if(a==null||b==null||maxCharacters<1||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
             token.ThrowIfCancellationRequested();
             var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};
@@ -304,13 +337,13 @@ namespace CentralBC.Comparator {
             using(var sb=new MemoryStream(b,false))
             using(var ra=XmlReader.Create(sa,settings))
             using(var rb=XmlReader.Create(sb,settings)){
-                var x=new Cursor(ra,maxNodes,maxDepth,token);var y=new Cursor(rb,maxNodes,maxDepth,token);
+                var x=new Cursor(ra,maxNodes,maxDepth,token,budget);var y=new Cursor(rb,maxNodes,maxDepth,token,budget);
                 var result=new List<XmlObservedDifference>();x.Advance();y.Advance();int i=0;
-                while(x.Has||y.Has)Visit(x,y,x.Has,y.Has,"/"+(++i).ToString(CultureInfo.InvariantCulture)+"/",1,result,token);
+                while(x.Has||y.Has)Visit(x,y,x.Has,y.Has,"/"+(++i).ToString(CultureInfo.InvariantCulture)+"/",1,result,maxDifferences,budget,token);
                 result.Sort(delegate(XmlObservedDifference u,XmlObservedDifference v){return StringComparer.Ordinal.Compare(u.position,v.position);});
                 Comparison<XmlObservedComment> order=delegate(XmlObservedComment u,XmlObservedComment v){return StringComparer.Ordinal.Compare(u.position,v.position);};
                 x.Comments.Sort(order);y.Comments.Sort(order);token.ThrowIfCancellationRequested();
-                return new XmlDocumentComparison{Differences=result.ToArray(),CommentsA=x.Comments.ToArray(),CommentsB=y.Comments.ToArray()};
+                return new XmlDocumentComparison{Differences=result.ToArray(),CommentsA=x.Comments.ToArray(),CommentsB=y.Comments.ToArray(),RetainedEstimateBytes=budget==null?0:budget.Used};
             }
         }
     }
