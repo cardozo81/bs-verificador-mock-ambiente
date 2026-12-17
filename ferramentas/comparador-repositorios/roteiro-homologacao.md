@@ -78,3 +78,17 @@ O ensaio moderado da CI 49564959720 mediu projeção inicial de 545,52/264,90 ms
 - Capacidade: registrar hardware, host, parâmetros, volume, duração, pico observado de memória e bytes de evidência/exportação quando houver necessidade de medir. Smoke é ensaio de regressão; Reference/zip563/zip563_dense não são rotina obrigatória. Não extrapolar métricas de CI para equipamento-alvo.
 
 Registre resultados e limitações na Issue #4, sem publicar arquivos reais. Compare com [critérios de aceite](criterios-aceite.md) e [manual](../../manuais/comparador-repositorios/index.html).
+
+## Capacidade dirigida a incompletudes
+
+A configuração candidata integral encontra-se em `runtime/config.homologacao.example.psd1`. Revise os valores e o espaço disponível antes de substituir o arquivo local; use armazenamento temporário externo às origens. Não tratar a configuração como garantia de ausência de limites. O limite de evidências em disco é independente da quota de exportação e do espaço transitório dos produtores.
+
+O ensaio sintético pesado abaixo gera três ZIPs por lado: inventário XML de mais de um milhão de nós, History.log com mais de um milhão de linhas e Definition com dois blocos alternados cuja solução exata é conhecida. Executa o produtor real, verifica as páginas de primeira/última posição e autentica integralmente os registros por streaming. Não depende dos arquivos reais nem certifica suas particularidades.
+
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Test-LimitRecovery.ps1 -MaxWorkers 4 -SerializationMode Workers
+
+Para pares reais ainda incompletos, execute o diagnóstico isolado em um host novo com os dois caminhos locais explícitos e workspace existente fora das origens. O resultado contém métricas e causas categorizadas, não o conteúdo dos membros. O diagnóstico não é um resultado de comparação integral.
+
+    powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Invoke-IsolatedPairDiagnostic.ps1 -FileA 'C:\A\arquivo.zip' -FileB 'C:\B\arquivo.zip' -WorkspaceDirectory 'C:\Saida'
+
+O modo padrão não mantém cache ou arquivos de sessão entre processos. A retomada persistente não deve ser inferida a partir do retry por par: exigiria um novo contrato de retenção, revalidação e segurança. Para homologação, uma tentativa interrompida deve iniciar nova sessão. Não autorizar integração apenas com o ensaio sintético verde: confirmar os casos reais de incompletude e a estabilidade no equipamento-alvo.

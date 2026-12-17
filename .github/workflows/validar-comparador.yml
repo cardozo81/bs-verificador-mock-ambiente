@@ -12,6 +12,10 @@ on:
         description: 'Run synthetic Zip563 serial/concurrent on both hosts (not target hardware)'
         type: boolean
         default: false
+      limit_recovery:
+        description: 'Run full synthetic limit recovery with authenticated million-row evidence'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -166,8 +170,26 @@ jobs:
           persist-credentials: false
       - name: Synthetic Zip563 controlled load
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers ${{ matrix.workers }} -DiskEvidenceBytes 8589934592 | ConvertTo-Json -Depth 12
+  limit_recovery:
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/diagnostico-incompletudes') && ((github.event_name == 'workflow_dispatch' && inputs.limit_recovery) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[limit-recovery]')))
+    needs: [precision, portal]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify production cardinality and exact work recovery
+        run: .\ferramentas\comparador-repositorios\tests\Test-LimitRecovery.ps1 -MaxWorkers 4 -SerializationMode Workers
   zip563_dense:
-    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios') && github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-dense]')
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/diagnostico-incompletudes') && github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-dense]')
     needs: [precision, portal]
     runs-on: windows-latest
     timeout-minutes: 90

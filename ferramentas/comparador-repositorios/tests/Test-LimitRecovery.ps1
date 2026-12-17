@@ -1,0 +1,84 @@
+# Explicit heavy synthetic regression. No original repository files or exports.
+[CmdletBinding()]
+param([ValidateRange(1,8)][int]$MaxWorkers=4,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Workers')
+$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../runtime'
+& (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
+. (Join-Path $runtime 'comparison-session.ps1')
+$limits=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.homologacao.example.psd1')
+$limits.Remove('ExportLimits');$limits.MaxWorkers=$MaxWorkers;$limits.SerializationMode=$SerializationMode
+$root=Join-Path ([IO.Path]::GetTempPath()) ('bc-limit-recovery-'+[guid]::NewGuid().ToString('N'))
+$drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot($root))
+if($drive.AvailableFreeSpace -lt 10GB){throw 'Synthetic capacity gate requires 10 GiB free space.'}
+[void][IO.Directory]::CreateDirectory($root)
+function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+function Write-Zip([string]$Path,[System.Collections.IDictionary]$Members){
+    $stream=[IO.File]::Open($Path,[IO.FileMode]::CreateNew,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+    $archive=$null
+    try{
+        $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+        foreach($name in $Members.Keys){
+            $entry=$archive.CreateEntry($name,[IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,1,0,0,0,[TimeSpan]::Zero)
+            $member=$entry.Open()
+            try{
+                $writer=[IO.StreamWriter]::new($member,[Text.UTF8Encoding]::new($false),65536,$true)
+                try{$writer.Write([string]$Members[$name])}finally{$writer.Dispose()}
+            }finally{$member.Dispose()}
+        }
+    }finally{if($archive){$archive.Dispose()}else{$stream.Dispose()}}
+}
+$a=Join-Path $root 'A';$b=Join-Path $root 'B';$workspace=Join-Path $root 'Output'
+$session=$null;$token=[Threading.CancellationToken]::None
+try{
+    foreach($dir in @($a,$b,$workspace)){[void][IO.Directory]::CreateDirectory($dir)}
+    # Case 1: 1,000,005 XML nodes per side, one changed root attribute.
+    $xml='<Product name="LargeA" modelType="api">'+('<x/>'*1000001)+'</Product>'
+    Write-Zip (Join-Path $a '01-xml.zip') ([ordered]@{'Definition_Dense.xml'=$xml})
+    Write-Zip (Join-Path $b '01-xml.zip') ([ordered]@{'Definition_Dense.xml'=$xml.Replace('LargeA','LargeB')})
+    $xml=$null
+    # Case 2: valid history XML, over one million literal lines; one record.
+    $history="<History>`n"+("`n"*1000001)+'<Entry Prop="Value" User="fixture" NewStr="old"><Node Name="Item" Type="Attribute"/></Entry>'+"`n</History>"
+    $definition='<Product name="HistoryFixture" modelType="api"/>'
+    Write-Zip (Join-Path $a '02-history.zip') ([ordered]@{'Definition_History.xml'=$definition;'Editor/History.log'=$history})
+    Write-Zip (Join-Path $b '02-history.zip') ([ordered]@{'Definition_History.xml'=$definition;'Editor/History.log'=$history.Replace('NewStr="old"','NewStr="new"')})
+    $history=$null
+    # Case 3: two disjoint alternating literal alphabets in reversed order.
+    # The exact optimum keeps one 24,000-line block and changes 48,000 rows.
+    $one=("<a/>`n<b/>`n"*12000);$two=("<c/>`n<d/>`n"*12000)
+    $open="<Product name=`"WorkFixture`" modelType=`"api`">`n"
+    Write-Zip (Join-Path $a '03-work.zip') ([ordered]@{'Definition_Exact.xml'=($open+$one+$two+'</Product>')})
+    Write-Zip (Join-Path $b '03-work.zip') ([ordered]@{'Definition_Exact.xml'=($open+$two+$one+'</Product>')})
+    $one=$null;$two=$null
+    $arguments=@{A=$a;B=$b;WorkspaceDirectory=$workspace}
+    foreach($key in $limits.Keys){$arguments[$key]=$limits[$key]}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $session=New-BcComparisonSession @arguments
+    $clock.Stop()
+    Assert-True ($session.status -ceq 'ObservedStable' -and $session.incompleteCount -in @($null,0) -and $session.counts.Different -eq 3 -and $session.final.revalidatedFiles -eq 6) ('Capacity session incomplete: '+$session.status+' '+$session.diagnostic+' '+($session.incompleteDiagnostics|ConvertTo-Json -Compress -Depth 6))
+    $cases=@(
+        [pscustomobject]@{id=1;name='XML';key='/package/definitionA/independentNodes';minimum=1000005;expected=1000005}
+        [pscustomobject]@{id=2;name='History';key='/package/entries/1/diff/rows';minimum=1000001;expected=$null}
+        [pscustomobject]@{id=3;name='Exact work';key='/package/entries/0/diff/rows';minimum=72002;expected=72002}
+    )
+    $evidence=@(foreach($case in $cases){
+        $segment=$session.store.GetArraySegment($case.id,$case.key)
+        Assert-True ($segment -and $segment.RowCount -ge $case.minimum -and ($null -eq $case.expected -or $segment.RowCount -eq $case.expected)) ('Unexpected authenticated rows: '+$case.name)
+        $first=ConvertFrom-Json -InputObject ($session.store.ReadArrayChunk($case.id,$case.key,0,$token))
+        $last=ConvertFrom-Json -InputObject ($session.store.ReadArrayChunk($case.id,$case.key,$segment.ChunkCount-1,$token))
+        Assert-True (@($first).Count -gt 0 -and @($last).Count -gt 0) ('Empty authenticated page: '+$case.name)
+        $project=ConvertFrom-Json -InputObject ($session.store.ReadDetailProjection($case.id,$true,$token))
+        Assert-True ($project.package.status -ceq 'ObservedInternalBytes') ('Projection status: '+$case.name)
+        # Verify every byte without materializing the full giant record.
+        $digest=$session.store.CopyRecordTo($case.id,[IO.Stream]::Null,$token)
+        Assert-True ($digest -cmatch '^[a-f0-9]{64}$') ('Record digest missing: '+$case.name)
+        [pscustomobject]@{case=$case.name;rows=$segment.RowCount;chunks=$segment.ChunkCount;logicalBytes=$session.store.RecordLogicalBytes($case.id);sha256=$digest}
+    })
+    $result=[pscustomobject]@{status='SyntheticCapacityObserved';host=$PSVersionTable.PSVersion.ToString();workers=$MaxWorkers;serializationMode=$SerializationMode;elapsedMs=$clock.Elapsed.TotalMilliseconds;physicalBytes=$session.payloadBytes;logicalBytes=$session.logicalPayloadBytes;evidence=$evidence;timings=$session.final.timings;memory=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}
+    $session.store.Dispose();$session=$null
+    Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Capacity workspace not discarded'
+    $result|ConvertTo-Json -Depth 12
+}finally{
+    if($session.store){$session.store.Dispose()}
+    if([IO.Directory]::Exists($root)){Remove-Item -LiteralPath $root -Recurse -Force}
+}

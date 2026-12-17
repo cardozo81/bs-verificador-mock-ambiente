@@ -247,8 +247,7 @@ try{
                     $hash=[Security.Cryptography.SHA256]::Create()
                     try{
                         for($recordId=1;$recordId -le $session.observedCount;$recordId++){
-                            $wire=$session.store.Read($recordId)
-                            $digest=[CentralBC.Comparator.ZipIntegrity]::WriteUtf8([IO.Stream]::Null,$wire,[Text.Encoding]::UTF8.GetByteCount($wire),[Threading.CancellationToken]::None)
+                            $digest=$session.store.CopyRecordTo($recordId,[IO.Stream]::Null,[Threading.CancellationToken]::None)
                             $recordBytes=[Text.Encoding]::ASCII.GetBytes($digest)
                             [void]$hash.TransformBlock($recordBytes,0,$recordBytes.Length,$recordBytes,0)
                         }
