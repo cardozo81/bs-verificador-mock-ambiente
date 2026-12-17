@@ -309,12 +309,16 @@ try{
             $controls.Query.Text='review.zip'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
-            Assert-True ($viewerState.memberPendingCount -eq 4 -and $viewerState.memberWithoutText -eq 2 -and $viewerState.reviewableCount -eq 2 -and $controls.SectionPosition.Text -ceq '1 de 2') "Review coverage and initial position: $($controls.ReviewInfo.Text) / $($controls.Status.Text)"
+            Assert-True ($viewerState.memberPendingCount -eq 4 -and $viewerState.memberWithoutText -eq 1 -and $viewerState.reviewableCount -eq 3 -and $controls.SectionPosition.Text -ceq '1 de 3') "Review coverage and initial position: $($controls.ReviewInfo.Text) / $($controls.Status.Text)"
+            Assert-True ($controls.Sections.SelectedItem.label -ceq 'exclusive.txt — somente A; B inexistente' -and $controls.Sections.SelectedItem.rows.Count -eq 1 -and $controls.Sections.SelectedItem.rows[0].Kind -ceq 'Remove' -and $controls.Sections.SelectedItem.rows[0].Text -ceq 'A' -and $null -eq $controls.Sections.SelectedItem.rows[0].LineB) 'Exclusive ZIP member is a reviewable unilateral section with no invented B line'
             Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.SectionNext.IsEnabled) 'Selection is not a review'
             $controls.MarkReviewed.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-            Assert-True ($viewerState.reviewed.Count -eq 1 -and $controls.Sections.SelectedItem.reviewLabel.StartsWith('[Revisada]') -and $controls.ReviewInfo.Text.Contains('1/2')) 'Explicit mark and count'
+            Assert-True ($viewerState.reviewed.Count -eq 1 -and $controls.Sections.SelectedItem.reviewLabel.StartsWith('[Revisada]') -and $controls.ReviewInfo.Text.Contains('1/3')) 'Explicit mark and count'
             $controls.SectionNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-            Assert-True ($controls.SectionPosition.Text -ceq '2 de 2' -and $controls.SectionPrev.IsEnabled -and -not $controls.SectionNext.IsEnabled -and $viewerState.reviewed.Count -eq 1) 'Sequential navigation never marks'
+            Assert-True ($controls.SectionPosition.Text -ceq '2 de 3' -and $controls.SectionPrev.IsEnabled -and $controls.SectionNext.IsEnabled -and $viewerState.reviewed.Count -eq 1) 'Sequential navigation never marks'
+            $controls.SectionNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.SectionPosition.Text -ceq '3 de 3' -and -not $controls.SectionNext.IsEnabled -and $viewerState.reviewed.Count -eq 1) 'Third section reached without automatic review'
+            $controls.SectionPrev.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.ExportList.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $txt=@(Get-ChildItem -LiteralPath $exportDir -Filter '*.txt')
             Assert-True ($txt.Count -eq 1 -and [IO.File]::ReadAllText($txt[0].FullName).Trim() -ceq 'review.zip' -and $controls.Status.Text.StartsWith('TXT exportado:') -and $controls.GlobalFilters.IsEnabled -and -not $viewerState.exportListBusy) "Actual TXT export and controls restored: $($controls.Status.Text)"
@@ -326,9 +330,9 @@ try{
             Assert-True ($controls.FilterInfo.Text.Contains('Pesquisa editada')) 'Pending query is explicit'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
-            Assert-True ($controls.ReviewInfo.Text.Contains('1/2') -and $viewerState.reviewed.Count -eq 1) 'Marks survive filter and reselection'
+            Assert-True ($controls.ReviewInfo.Text.Contains('1/3') -and $viewerState.reviewed.Count -eq 1) 'Marks survive filter and reselection'
             $controls.MarkReviewed.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-            Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.ReviewInfo.Text.Contains('0/2')) 'Review reversible'
+            Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.ReviewInfo.Text.Contains('0/3')) 'Review reversible'
         }
     }finally{if($reviewSession.store){$reviewSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
