@@ -127,3 +127,20 @@ foreach($compressed in @($false,$true)){
         Assert-True ($rejected -and $store.IsSealed -and $store.Read(1) -ceq $literal) 'Cancelled read preserves valid seal; bounded hash verifies full Unicode payload'
     }finally{$cts.Dispose();$store.Dispose()}
 }
+
+# Speculative compression may count discarded bytes but must never retain
+# beyond quota, including after a successful earlier record.
+$memory=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,32,3,$true)
+try{
+    $store.Append('first.txt',$null,'Equal',$false,'{}')
+    $rejected=$false
+    try{$store.Append('large.txt',$null,'Different',$false,('{"text":"'+('q'*100000)+'"}'))}catch{$rejected=$_.Exception.Message -like '*Evidence byte limit exceeded*'}
+    Assert-True ($rejected -and $store.Count -eq 1 -and $memory.Length -eq 2 -and -not $store.IsSealed) 'Compression quota rolls back speculative bytes without registering a record'
+}finally{$store.Dispose()}
+# Random valid Unicode is intentionally hard to compress; accepted result
+# remains exact whether the compressor chooses compressed or literal bytes.
+$rng=[Random]::new(142);$sb=[Text.StringBuilder]::new()
+for($i=0;$i -lt 30000;$i++){[void]$sb.Append([char]$rng.Next(33,127))}
+$randomJson=ConvertTo-Json -InputObject ($sb.ToString()) -Compress
+$memory=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1MB,2,$true)
+try{$store.Append('random.txt',$null,'Different',$false,$randomJson);$store.Seal(1);Assert-True ($store.Read(1) -ceq $randomJson) 'Speculative compression roundtrip preserves exact string'}finally{$store.Dispose()}

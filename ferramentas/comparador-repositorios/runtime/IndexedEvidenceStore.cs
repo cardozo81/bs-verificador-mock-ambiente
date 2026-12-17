@@ -46,6 +46,44 @@ namespace CentralBC.Comparator {
         public double PayloadHashMs {get {lock(gate){return hashTicks*1000.0/Stopwatch.Frequency;}}}
         public double StreamWriteMs {get {lock(gate){return writeTicks*1000.0/Stopwatch.Frequency;}}}
         // Length is derived from successful appends, not from an untrusted backing stream.
+        // Speculative compression never writes beyond the physical quota or
+        // the uncompressed length. Excess output is counted but not retained.
+        // The caller truncates a rejected candidate before trying plain UTF-8.
+        private sealed class CompressionCandidate : Stream {
+            private readonly Stream target;
+            private readonly long capacity;
+            private readonly CancellationToken token;
+            private readonly SHA256 sha=SHA256.Create();
+            private long count;
+            public CompressionCandidate(Stream target,long capacity,CancellationToken token){
+                this.target=target;this.capacity=Math.Max(0,capacity);this.token=token;
+            }
+            public long Count {get{return count;}}
+            public byte[] Finish(){
+                if(count>capacity)throw new InvalidOperationException("Compression candidate exceeds retained bytes.");
+                token.ThrowIfCancellationRequested();
+                sha.TransformFinalBlock(new byte[0],0,0);return sha.Hash;
+            }
+            public override void Write(byte[] buffer,int offset,int length){
+                if(buffer==null||offset<0||length<0||offset>buffer.Length-length)throw new ArgumentException("Invalid write range.");
+                token.ThrowIfCancellationRequested();
+                if(count<=capacity && length<=capacity-count){
+                    target.Write(buffer,offset,length);
+                    sha.TransformBlock(buffer,offset,length,buffer,offset);
+                }
+                count=checked(count+length);
+            }
+            public override bool CanRead {get{return false;}}
+            public override bool CanSeek {get{return false;}}
+            public override bool CanWrite {get{return true;}}
+            public override long Length {get{throw new NotSupportedException();}}
+            public override long Position {get{throw new NotSupportedException();}set{throw new NotSupportedException();}}
+            public override void Flush(){}
+            public override int Read(byte[] b,int o,int n){throw new NotSupportedException();}
+            public override long Seek(long n,SeekOrigin origin){throw new NotSupportedException();}
+            public override void SetLength(long n){throw new NotSupportedException();}
+            protected override void Dispose(bool disposing){if(disposing)sha.Dispose();base.Dispose(disposing);}
+        }
         private void VerifyLength() {
             if(stream.Length!=expectedLength) throw new IOException("Evidence stream length mismatch.");
         }
@@ -102,10 +140,19 @@ namespace CentralBC.Comparator {
                     length=originalLength;
                     long mark=Stopwatch.GetTimestamp();
                     if(compressRecords&&originalLength>=4096) {
-                        using(var packed=new MemoryStream()) {
-                            using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
-                                rawHash=ZipIntegrity.WriteUtf8Hash(deflate,json,originalLength,token);
-                            if(packed.Length<originalLength) { bytes=packed.GetBuffer();length=checked((int)packed.Length);compressed=true; }
+                        long available=maxBytes-offset;
+                        stream.Position=offset;
+                        using(var packed=new CompressionCandidate(stream,Math.Min(available,(long)originalLength-1),token)) {
+                            try {
+                                using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
+                                    rawHash=ZipIntegrity.WriteUtf8Hash(deflate,json,originalLength,token);
+                                if(packed.Count<originalLength){
+                                    length=checked((int)packed.Count);
+                                    if(length<=available){hash=packed.Finish();compressed=true;}
+                                }
+                            } finally {
+                                if(!compressed){stream.SetLength(offset);stream.Position=offset;}
+                            }
                         }
                     }
                     compressionTicks+=Stopwatch.GetTimestamp()-mark;
@@ -113,7 +160,11 @@ namespace CentralBC.Comparator {
                         "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",
                         offset,length,maxBytes,maxBytes-offset,originalLength));
                     token.ThrowIfCancellationRequested();
-                    if(bytes!=null) {
+                    if(compressed) {
+                        // Physical hash was computed during speculative writing;
+                        // no second compressed buffer or copy to the backing store.
+                        if(stream.Length!=offset+length)throw new IOException("Compressed evidence length mismatch.");
+                    }else if(bytes!=null) {
                         mark=Stopwatch.GetTimestamp();
                         using(var sha=SHA256.Create())hash=sha.ComputeHash(bytes,0,length);
                         hashTicks+=Stopwatch.GetTimestamp()-mark;
