@@ -20,6 +20,9 @@
     MaxWorkers = 4
     # Coordinator is the conservative default. Workers is an optional measured alternative.
     SerializationMode = 'Coordinator'
+    # Optional isolated ZIP producer: requires pinned runtime and temporary workspace.
+    # InProcess remains the default; IsolatedZip incurs child startup/transfer overhead.
+    IsolationMode = 'InProcess'
     # Independent budget for all exported JSON/HTML/CSV, after expansion.
     MaxExportBytes = 1073741824    # 1 GiB default, up to 8 GiB
     # Dense Zip563 CI needed ~1.19 GiB expanded despite ~54 MiB compressed.

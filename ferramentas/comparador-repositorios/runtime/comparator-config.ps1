@@ -23,7 +23,7 @@ function Resolve-BcPackageLimits {
 }
 function Get-BcComparatorLimits {
     param([string]$Path=(Join-Path $PSScriptRoot 'config.psd1'),[System.Collections.IDictionary]$Overrides=@{})
-    $limits=@{MaxEntries=100000;MaxCaptureBytes=67108864;MaxLines=250000;MaxCells=8000000;MaxWorkers=4;SerializationMode='Coordinator'}
+    $limits=@{MaxEntries=100000;MaxCaptureBytes=67108864;MaxLines=250000;MaxCells=8000000;MaxWorkers=4;SerializationMode='Coordinator';IsolationMode='InProcess'}
     $bounds=@{MaxEntries=1000000;MaxCaptureBytes=268435456;MaxLines=1000000;MaxCells=32000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592;MaxExportBytes=[long]8589934592;MaxExportEntries=1000000}
     $packageBounds=Get-BcPackageLimitBounds
     foreach($key in $packageBounds.Keys){$bounds[$key]=$packageBounds[$key]}
@@ -41,6 +41,14 @@ function Get-BcComparatorLimits {
     if($Overrides.Keys -contains 'SerializationMode'){
         if($Overrides.SerializationMode -isnot [string] -or $Overrides.SerializationMode -cnotin @('Coordinator','Workers')){throw 'SerializationMode invalido.'}
         $limits.SerializationMode=$Overrides.SerializationMode
+    }
+    if($config.ContainsKey('IsolationMode')){
+        if($config.IsolationMode -isnot [string] -or $config.IsolationMode -cnotin @('InProcess','IsolatedZip')){throw 'IsolationMode invalido: use InProcess ou IsolatedZip.'}
+        $limits.IsolationMode=$config.IsolationMode;$config.Remove('IsolationMode')
+    }
+    if($Overrides.Keys -contains 'IsolationMode'){
+        if($Overrides.IsolationMode -isnot [string] -or $Overrides.IsolationMode -cnotin @('InProcess','IsolatedZip')){throw 'IsolationMode invalido.'}
+        $limits.IsolationMode=$Overrides.IsolationMode
     }
     foreach($key in $config.Keys){
         if(-not $bounds.ContainsKey($key)){throw ('Configuracao desconhecida: '+$key)}

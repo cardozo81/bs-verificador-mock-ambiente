@@ -143,7 +143,7 @@ namespace CentralBC.Comparator {
                             try{if(read.Wait(5000)&&read.Status==TaskStatus.RanToCompletion)read.Result.Dispose();}catch(AggregateException){}
                             // A still-blocked read owns the target; dispose it
                             // once that task returns, without exposing evidence.
-                            if(!read.IsCompleted)read.ContinueWith(delegate(Task<EvidenceJsonSpool.ReceivedTransport> t){if(t.Status==TaskStatus.RanToCompletion)t.Result.Dispose();else if(t.IsFaulted){var ignored=t.Exception;}},TaskScheduler.Default);
+                            if(!read.IsCompleted)read.ContinueWith(delegate(Task<EvidenceJsonSpool.ReceivedTransport> t){if(t.Status==TaskStatus.RanToCompletion)t.Result.Dispose();else if(t.IsFaulted){GC.KeepAlive(t.Exception);}},TaskScheduler.Default);
                         }
                     }
                     if(target!=null)target.Dispose();

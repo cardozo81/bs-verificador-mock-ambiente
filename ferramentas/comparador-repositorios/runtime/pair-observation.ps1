@@ -3,10 +3,11 @@
 . (Join-Path $PSScriptRoot 'compare-package.ps1')
 . (Join-Path $PSScriptRoot 'comparator-config.ps1')
 . (Join-Path $PSScriptRoot 'pair-wire-json.ps1')
+. (Join-Path $PSScriptRoot 'pair-isolation.ps1')
 function New-BcPairStageTimings {
     return [ordered]@{captureAndShaMs=0.0;admissionProfileMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
         zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipStreamOnlyBytes=[long]0;zipEqualCandidateBytes=[long]0;zipCollisionRecaptureBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
-        definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0;memoryRecoveryMs=0.0;memoryRecoveredPairs=[long]0}
+        definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0;memoryRecoveryMs=0.0;memoryRecoveredPairs=[long]0;isolatedPairs=[long]0;isolatedChildMs=0.0}
 }
 function Get-BcEvidenceIndexRow {
     param($Pair)
@@ -120,11 +121,13 @@ function New-BcMemoryDiagnosticPair($Identity,[CentralBC.Comparator.PairEvidence
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false)
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false,[bool]$IsolateZip=$false)
     $clock=[Diagnostics.Stopwatch]::StartNew()
     if($null -eq $StageTimings){$StageTimings=New-BcPairStageTimings}
     try{
-        Get-BcPlanItemObservationCore $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SerializePair $PreparedCapture $SpoolContext
+        if($IsolateZip -and (Test-BcIsolatedZipItem $item)){
+            Invoke-BcIsolatedPairObservation $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SpoolContext
+        }else{Get-BcPlanItemObservationCore $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SerializePair $PreparedCapture $SpoolContext}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         # Do not attempt recovery for disk/JSON/integrity failures or on an

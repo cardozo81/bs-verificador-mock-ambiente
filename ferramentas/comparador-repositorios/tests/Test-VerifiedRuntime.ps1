@@ -41,6 +41,32 @@ try{
     $code=$LASTEXITCODE;$parsed=($raw -join [Environment]::NewLine)|ConvertFrom-Json
     Assert-True ($code -eq 0 -and $parsed.code -eq 0 -and $parsed.counts.Different -eq 1) "Standalone direct CLI JSON and exit 0: code=$code; status=$($parsed.status); diagnostic=$($parsed.diagnostic)"
     Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Standalone CLI disposes workspace'
+    # Real ZIP pair with a pinned runtime: compare complete canonical evidence
+    # against the normal producer, then exercise the worker placement too.
+    foreach($side in @('A','B')){
+        $dir=if($side -ceq 'A'){$a}else{$b}
+        $stream=[IO.File]::Open((Join-Path $dir 'isolated.zip'),[IO.FileMode]::CreateNew)
+        $zip=$null
+        try{
+            Add-Type -AssemblyName System.IO.Compression
+            $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+            $entry=$zip.CreateEntry('Definition_Synthetic.xml');$entry.LastWriteTime=[DateTimeOffset]::new(2024,1,1,0,0,0,[TimeSpan]::Zero)
+            $member=$entry.Open()
+            try{$bytes=[Text.Encoding]::UTF8.GetBytes(('<Product name="'+$side+'" modelType="api">'+('<x/>'*500)+'</Product>'));$member.Write($bytes,0,$bytes.Length)}finally{$member.Dispose()}
+        }finally{if($zip){$zip.Dispose()}else{$stream.Dispose()}}
+    }
+    $baseArgs=@('-NoProfile','-NonInteractive','-File',$launcher,'-A',$a,'-B',$b,'-RuntimeManifest',$built.manifestPath,'-ExpectedManifestSha256',$built.manifestSha256,'-WorkspaceDirectory',$workspace,'-DetailId','1','-NoProgress')
+    $normal=(& $hostExe @baseArgs -IsolationMode InProcess -SerializationMode Coordinator)-join [Environment]::NewLine
+    Assert-True ($LASTEXITCODE -eq 0) 'Reference ZIP session succeeded'
+    $normal=$normal|ConvertFrom-Json
+    foreach($mode in @('Coordinator','Workers')){
+        $raw=(& $hostExe @baseArgs -IsolationMode IsolatedZip -SerializationMode $mode)-join [Environment]::NewLine
+        $code=$LASTEXITCODE;$isolated=$raw|ConvertFrom-Json
+        Assert-True ($code -eq 0 -and $isolated.final.timings.workerStageTotalsMs.isolatedPairs -eq 1 -and $isolated.final.revalidatedFiles -eq 4 -and
+            (ConvertTo-Json -InputObject $isolated.detail -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $normal.detail -Depth 100 -Compress)) ('Isolated ZIP exact evidence: '+$mode+'; '+$isolated.diagnostic)
+        Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Isolated ZIP releases child and parent workspace'
+    }
+    [IO.File]::Delete((Join-Path $a 'isolated.zip'));[IO.File]::Delete((Join-Path $b 'isolated.zip'))
     [IO.File]::WriteAllBytes((Join-Path $b 'sample.skye'),[byte[]]@(255))
     $raw=& $hostExe -NoProfile -NonInteractive -File $launcher -A $a -B $b -RuntimeManifest $built.manifestPath -ExpectedManifestSha256 $built.manifestSha256 -NoProgress
     $code=$LASTEXITCODE;$parsed=($raw -join [Environment]::NewLine)|ConvertFrom-Json
