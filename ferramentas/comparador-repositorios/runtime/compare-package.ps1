@@ -151,7 +151,18 @@ function Get-BcComparisonDefinitionInventory {
             $p=$Definition.profile
             throw ('MaxXmlNodes: XML structure limit exceeded. Observed={0}; Limit={1}; Nodes={0}; Elements={2}; Attributes={3}; Comments={4}; TextUnits={5}; Depth={6}.' -f $p.Nodes,$MaxNodes,$p.Elements,$p.Attributes,$p.Comments,$p.TextUnits,$p.MaxDepth)
         }
-        return [CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryCaptured($Definition.bytes,$MaxCharacters,$MaxNodes,128,$RetainRecords,$Token)
+        try{
+            return [CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryCaptured($Definition.bytes,$MaxCharacters,$MaxNodes,128,$RetainRecords,$Token)
+        }catch{
+            $Token.ThrowIfCancellationRequested()
+            $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
+            # Compatibility fallback only for explicitly unsupported node
+            # types, never for limits, invariants or process memory exhaustion.
+            if($cause -isnot [NotSupportedException]){throw}
+            $document=Read-BcCapturedXml -Bytes $Definition.bytes -MaxBytes $Definition.bytes.Length -MaxCharacters $MaxCharacters -RelativePath $Definition.entry
+            if($RetainRecords){return [CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($document,$MaxNodes,128,$Token)}
+            return [CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($document,$MaxNodes,128,$Token)
+        }
     }
     if($RetainRecords){return [CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($Definition.document,$MaxNodes,128,$Token)}
     [CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($Definition.document,$MaxNodes,128,$Token)
@@ -449,7 +460,7 @@ function Compare-BcCapturedPackage {
             if($condition -ceq 'Different' -and [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx')){
                 $workbookLimits=@{MaxZipEntries=$MaxEntries;MaxZipEntryBytes=$MaxEntryBytes;MaxZipTotalBytes=$MaxTotalBytes;MaxXmlBytes=$MaxXmlBytes;MaxXmlCharacters=$MaxXmlCharacters;MaxPackageRows=[Math]::Max(1,$Budget.remainingRows);ZipBudget=$Budget}
                 $workbook=Compare-BcCapturedWorkbook -Path $key -A $x.bytes -B $y.bytes -Limits $workbookLimits -CancellationToken $CancellationToken
-                if($workbook.status -ceq 'Inconclusive' -or ($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$analysisIncomplete=$true;if(($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.contentRows=@();$workbook.contentStatus='NotEstablished';$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
+                if($workbook.status -ceq 'Inconclusive' -or ($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$analysisIncomplete=$true;if(($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$requiredRows=$workbook.rows.Count+$workbook.contentRows.Count;$workbook.status='Inconclusive';$workbook.rows=@();$workbook.contentRows=@();$workbook.contentStatus='NotEstablished';$workbook.diagnostic=('MaxPackageRows: aggregate workbook row budget exceeded. Observed={0}; Limit={1}; RequiredRows={0}; RemainingRows={1}.' -f $requiredRows,$Budget.remainingRows)}}
                 else{$Budget.remainingRows-=($workbook.rows.Count+$workbook.contentRows.Count)}
             }
             if($exclusiveWorkbookCandidate -and $condition -cin @('OnlyA','OnlyB')){

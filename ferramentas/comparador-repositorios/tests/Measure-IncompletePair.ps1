@@ -89,7 +89,8 @@ try{
                 }
                 if($RunCompactAlignment -and $px.decoded -and $py.decoded){
                     $compact=[CentralBC.Comparator.ExactText]::PlanCompactAlignment($px.decoded.Text,$py.decoded.Text,$MaxLines,$MaxCells,32MB,$token)
-                    $entry['compactAlignment']=[pscustomobject]@{status=$compact.Status;linesA=$compact.LinesA;linesB=$compact.LinesB;indexBytes=$compact.IndexBytes;rows=$compact.RowCount;changedRows=$compact.ChangedRows;runs=$compact.RunCount;policy='ExactLiteralAlignmentOnly; no inline or certified evidence';profile=(Get-BcLimitDiagnosticProfile $compact.Diagnostic)}
+                    $reason=if($compact.Status -ceq 'Aligned'){$null}elseif($compact.Diagnostic -like 'Compact line index byte budget exceeded*'){'IndexBudget'}elseif($compact.Diagnostic -like 'Compact divergent middle exceeds*'){'MiddleBudget'}elseif($compact.Diagnostic -like 'Diff work/trace limit exceeded*'){'ExactWorkBudget'}else{'NotEstablished'}
+                    $entry['compactAlignment']=[pscustomobject]@{status=$compact.Status;reason=$reason;linesA=$compact.LinesA;linesB=$compact.LinesB;indexBytes=$compact.IndexBytes;indexBudgetBytes=32MB;rows=$compact.RowCount;changedRows=$compact.ChangedRows;runs=$compact.RunCount;policy='ExactLiteralAlignmentOnly; no inline or certified evidence';profile=(Get-BcLimitDiagnosticProfile $compact.Diagnostic)}
                     $compact=$null
                 }
             }elseif($RunDiff){$entry.diffStatus='Unpaired'}
