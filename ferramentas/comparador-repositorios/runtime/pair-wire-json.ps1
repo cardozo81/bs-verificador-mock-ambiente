@@ -402,6 +402,26 @@ function Write-BcStreamJsonCore {
     if($Value -is [Collections.IDictionary] -or $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]){
         Write-BcStreamJsonContainer $Value $Writer $Token $Depth $SegmentPath;return
     }
+    if($Value -is [CentralBC.Comparator.PairEvidence]){
+        $compact=$Value.GetCompactRows()
+        if($null -ne $compact){
+            if($Writer -isnot [CentralBC.Comparator.EvidenceJsonSpool] -or $SegmentPath -cne '/file'){throw 'Standalone compact evidence requires indexed spool.'}
+            # Preserve native property order and nulls. Project only at the
+            # wire boundary, retaining typed binary evidence for OOM recovery.
+            $fileMap=[ordered]@{}
+            foreach($property in $Value.PSObject.Properties){
+                if($property.Name -ceq 'Diff'){
+                    $diffMap=[ordered]@{}
+                    foreach($field in $Value.Diff.PSObject.Properties){
+                        if($field.Name -ceq 'Rows'){$diffMap[$field.Name]=$compact}else{$diffMap[$field.Name]=$field.Value}
+                    }
+                    $fileMap[$property.Name]=$diffMap
+                }else{$fileMap[$property.Name]=$property.Value}
+            }
+            Write-BcStreamJsonContainer $fileMap $Writer $Token $Depth $SegmentPath
+            return
+        }
+    }
     if($Value -is [CentralBC.Comparator.XmlInventoryPages]){
         if($Writer -isnot [CentralBC.Comparator.EvidenceJsonSpool] -or $SegmentPath -cnotmatch '/definition[AB]/independentNodes$'){
             throw 'Compact XML inventory requires the canonical indexed spool path.'

@@ -427,6 +427,8 @@ try{
         Set-Item -Path Function:\ConvertTo-BcSerializedPair -Value $savedSerializer
         if($recoverySession.store){$recoverySession.store.Dispose()}
     }
+    $candidate=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.homologacao.example.psd1')
+    Assert-True ($candidate.MaxCaptureBytes -eq 128MB -and $candidate.MaxLines -eq 1000000 -and $candidate.MaxCells -eq 32000000 -and $candidate.MaxWorkers -eq 4 -and $candidate.SerializationMode -ceq 'Workers' -and $candidate.IsolationMode -ceq 'InProcess' -and $candidate.MaxEvidenceBytes -eq 8GB -and $candidate.PackageLimits.MaxXmlNodes -eq 1000000 -and $candidate.PackageLimits.MaxPackageRows -eq 1000000 -and $candidate.ExportLimits.MaxUncompressedBytes -eq 8GB) 'Capacity candidate validated by production config resolver'
     $defaults=Get-BcComparatorLimits -Path (Join-Path $root 'absent.psd1')
     $example=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.example.psd1')
     foreach($key in @('MaxCaptureBytes','MaxLines','MaxCells','MaxWorkers')){Assert-True ($defaults[$key] -eq $example[$key]) "Example/default mismatch: $key"}
