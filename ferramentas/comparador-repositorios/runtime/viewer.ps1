@@ -298,6 +298,10 @@ function Show-BcComparisonViewer {
             }else{
                 $pending=@($choices|Where-Object {$_.Key -ceq 'Pending'})[0]
                 $controls.WorkbookNotice.Text='Conteúdo e cache separados; sem recálculo. Pendências de interpretação: '+$pending.Count+'. Contadores da planilha selecionada (ou arquivo inteiro), antes da pesquisa/condição; conteúdo em células, técnica em campos.'
+                if($source.evidence.exclusiveSide -cin @('A','B')){
+                    $otherSide=if($source.evidence.exclusiveSide -ceq 'A'){'B'}else{'A'}
+                    $controls.WorkbookNotice.Text=('Presente apenas em {0}; lado {1} ausente. ' -f $source.evidence.exclusiveSide,$otherSide)+$controls.WorkbookNotice.Text
+                }
             }
         }finally{$state.workbookRefreshing=$prior}
     }

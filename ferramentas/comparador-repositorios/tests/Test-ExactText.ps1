@@ -197,3 +197,9 @@ foreach($case in @(
 $da=('left-A'+[char]10)*600+('common'+[char]10)*600+('left-Z'+[char]10)*600
 $db=('right-A'+[char]10)*600+('common'+[char]10)*400+('right-Z'+[char]10)*600
 Assert-Diff $da $db 2600 20000
+
+# Multiple shared values and a surplus run before the next match. A
+# multiset upper bound proves the exact 2400 edits despite a dense trace.
+$da=('left'+[char]10)*500+('X'+[char]10)*600+('Y'+[char]10)*400+('tailA'+[char]10)*500
+$db=('right'+[char]10)*500+('X'+[char]10)*400+('Y'+[char]10)*600+('tailB'+[char]10)*500
+Assert-Diff $da $db 2400 25000

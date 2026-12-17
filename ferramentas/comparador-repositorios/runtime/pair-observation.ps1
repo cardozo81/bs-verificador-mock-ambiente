@@ -56,6 +56,7 @@ function ConvertTo-BcSerializedPair {
     if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
     if($issue){
         $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
+        $issue | Add-Member -NotePropertyName memberDiagnostics -NotePropertyValue @(Get-BcIncompleteMemberDiagnostics $Pair.package $index.path)
     }
     $supplementary=@(Get-BcSupplementaryDiagnostics $Pair $index.path)
     $projectionClock.Stop()
@@ -243,6 +244,44 @@ function Get-BcIncompleteCauseRows {
     }
 }
 
+# Independent structured metadata for every incomplete package member.
+# The original per-file cause aggregation is intentionally unchanged.
+function Get-BcIncompleteMemberDiagnostics($Package,[string]$Path,[string]$Prefix=''){
+    if($null -eq $Package -or $Package.status -ceq 'ObservedInternalBytes'){return}
+    foreach($entry in $Package.entries){
+        $member=$Prefix+$entry.path
+        foreach($engine in @('diff','xmlStructure','workbook','historyA','historyB')){
+            $e=$entry.$engine
+            if($engine -ceq 'workbook' -and $entry.condition -cin @('OnlyA','OnlyB')){continue}
+            if($e.status -cne 'Inconclusive' -and -not ($engine -ceq 'diff' -and $entry.textStatus -ceq 'Inconclusive')){continue}
+            $side=if($engine -ceq 'historyA'){'A'}elseif($engine -ceq 'historyB'){'B'}else{'A/B'}
+            foreach($cause in @(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic=$e.diagnostic}) $Path $entry.contentKind)){
+                [pscustomobject]@{member=$member;side=$side;engine=$engine;cause=$cause.Cause;observed=$cause.Observed;lowerBound=$cause.LowerBound}
+            }
+        }
+        if($entry.nestedPackage -and $entry.nestedPackage.status -cne 'ObservedInternalBytes' -and ($Package.exclusiveSide -or $entry.condition -ceq 'Different')){
+            foreach($cause in @(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic=$entry.nestedPackage.diagnostic}) $Path 'Zip')){
+                [pscustomobject]@{member=$member;side=$(if($Package.exclusiveSide){$Package.exclusiveSide}else{'A/B'});engine='nestedPackage';cause=$cause.Cause;observed=$cause.Observed;lowerBound=$cause.LowerBound}
+            }
+            Get-BcIncompleteMemberDiagnostics $entry.nestedPackage $Path ($member+'!/')
+        }
+    }
+    foreach($side in @('A','B')){
+        $d=$Package.('definition'+$side)
+        foreach($engine in @('definition','inventory')){
+            $e=if($engine -ceq 'definition'){$d}else{$d.inventory}
+            if($e.status -cne 'Inconclusive'){continue}
+            foreach($cause in @(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic=$e.diagnostic}) $Path 'DeclaredText')){
+                [pscustomobject]@{member=($Prefix+$d.entry);side=$side;engine=$engine;cause=$cause.Cause;observed=$cause.Observed;lowerBound=$cause.LowerBound}
+            }
+        }
+    }
+    if($Package.xmlStructure.status -ceq 'Inconclusive'){
+        foreach($cause in @(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic=$Package.xmlStructure.diagnostic}) $Path 'DeclaredText')){
+            [pscustomobject]@{member=($Prefix+$Package.definitionA.entry);side='A/B';engine='mainXml';cause=$cause.Cause;observed=$cause.Observed;lowerBound=$cause.LowerBound}
+        }
+    }
+}
 # Read existing diagnostics only, including members omitted from the short package summary.
 function Get-BcIncompletePackageMessages {
     param($Package,[string]$Prefix='')
