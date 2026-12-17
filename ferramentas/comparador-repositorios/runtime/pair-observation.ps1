@@ -147,7 +147,7 @@ function Get-BcIncompleteCauseRows {
     param($Issue,[string]$Path,[string]$ContentKind)
     $message=(@($Issue.diagnostic)+@($Issue.details) | Where-Object {$_}) -join '; '
     $patterns=[ordered]@{
-        MaxCaptureBytes='MaxCaptureBytes:\s*(?:nested ZIP capture budget exceeded|original ZIP capture unavailable[^;]*LimitExceeded)'
+        MaxCaptureBytes='MaxCaptureBytes:\s*(?:file capture limit exceeded|nested ZIP capture budget exceeded|original ZIP capture unavailable[^;]*LimitExceeded)'
         MaxZipEntries='MaxZipEntries:\s*(?:ZIP count over limit|cumulative nested ZIP entry budget exceeded)'
         MaxZipEntryBytes='MaxZipEntryBytes:\s*ZIP expansion limit exceeded'
         MaxZipTotalBytes='MaxZipTotalBytes:\s*(?:ZIP expansion limit exceeded|cumulative nested ZIP expansion budget exceeded)'

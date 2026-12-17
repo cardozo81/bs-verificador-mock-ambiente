@@ -74,6 +74,12 @@ try{
     Assert-True ($defaults.MaxCaptureBytes -eq 67108864 -and $defaults.MaxLines -eq 250000 -and $defaults.MaxCells -eq 8000000 -and $defaults.MaxWorkers -eq 4) 'Expanded effective defaults'
     foreach($key in $defaults.PackageLimits.Keys){Assert-True ($defaults.PackageLimits[$key] -eq $example.PackageLimits[$key]) "Package example/default mismatch: $key"}
     Assert-True ($defaults.PackageLimits.MaxZipEntryBytes -eq 67108864 -and $defaults.PackageLimits.MaxZipTotalBytes -eq 268435456 -and $defaults.PackageLimits.MaxXmlBytes -eq 67108864 -and $defaults.PackageLimits.MaxXmlCharacters -eq 67108864 -and $defaults.PackageLimits.MaxXmlNodes -eq 250000 -and $defaults.PackageLimits.MaxHistoryRecords -eq 50000 -and $defaults.PackageLimits.MaxPackageRows -eq 400000) 'Expanded package defaults'
+    $largeConfig=Join-Path $root 'large.psd1'
+    [IO.File]::WriteAllText($largeConfig,'@{MaxCaptureBytes=268435456;MaxZipEntryBytes=268435456;MaxZipTotalBytes=1073741824;MaxXmlBytes=268435456;MaxXmlCharacters=134217728;MaxXmlNodes=1000000;MaxLines=375000;MaxCells=32000000;MaxWorkers=1}')
+    $large=Get-BcComparatorLimits -Path $largeConfig
+    Assert-True ($large.MaxCaptureBytes -eq 268435456 -and $large.MaxLines -eq 375000 -and $large.MaxCells -eq 32000000 -and $large.PackageLimits.MaxZipEntryBytes -eq 268435456 -and $large.PackageLimits.MaxXmlCharacters -eq 134217728) 'Raised optional limits resolved from local config'
+    $largeSession=New-BcComparisonSession -A $a -B $b -MaxCaptureBytes $large.MaxCaptureBytes -MaxLines $large.MaxLines -MaxCells $large.MaxCells -PackageLimits $large.PackageLimits
+    try{Assert-True ($largeSession.status -ceq 'ObservedStable' -and $largeSession.initial.parameters.maxCaptureBytes -eq 268435456 -and $largeSession.initial.parameters.maxCells -eq 32000000 -and $largeSession.initial.parameters.packageLimits.MaxXmlNodes -eq 1000000) 'High optional limits reach the engine'}finally{if($largeSession.store){$largeSession.store.Dispose()}}
     $configPath=Join-Path $root 'limits.psd1'
     [IO.File]::WriteAllText($configPath,'@{ MaxZipEntries = 9; MaxXmlNodes = 150000; MaxWorkers = 2; MaxExportBytes = 2147483648; MaxExportEntries = 200000; SerializationMode = ''Workers'' }')
     $resolved=Get-BcComparatorLimits -Path $configPath -Overrides @{MaxWorkers=1}

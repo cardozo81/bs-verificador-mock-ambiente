@@ -883,3 +883,34 @@ function Get-BcIncompleteSummary {
     })
     [pscustomobject]@{UniqueFiles=[int]$Session.incompleteCount;Occurrences=$all.Count;Groups=@($groups|Sort-Object @{Expression='Files';Descending=$true},Cause)}
 }
+
+# Explicit diagnostic-only export, never a certified comparison or full source payload.
+function Export-BcIncompleteDiagnosticLog {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory)
+    Assert-BcReadablePresentationSession $Session
+    if($Session.status -cne 'Partial' -or -not $Session.diagnosticOnly){throw 'Sessão parcial de diagnóstico necessária.'}
+    $summary=Get-BcIncompleteSummary $Session
+    $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
+    $writer=$null
+    try{
+        $writer=[IO.StreamWriter]::new($staging,[Text.UTF8Encoding]::new($true,$true),65536,$true)
+        $writer.WriteLine('Central BC | Diagnóstico técnico de incompletudes | NÃO certifica comparação')
+        $writer.WriteLine('Sessão: '+$Session.id+' | UTC: '+[DateTime]::UtcNow.ToString('o'))
+        $writer.WriteLine('Contém caminhos relativos e mensagens técnicas; revisar antes de compartilhar.')
+        $writer.WriteLine('Runtime: '+(ConvertTo-Json -InputObject $Session.initial.runtimeIdentity -Compress -Depth 10))
+        $writer.WriteLine('Host: '+$Session.initial.hostVersion+' | SO: '+[Environment]::OSVersion.VersionString+' | processo 64 bits: '+[Environment]::Is64BitProcess)
+        $writer.WriteLine('Limites efetivos: '+(ConvertTo-Json -InputObject $Session.initial.parameters -Compress -Depth 10))
+        $writer.WriteLine('Armazenamento: '+$Session.storageMode+' | bytes físicos: '+$Session.payloadBytes+' | bytes lógicos: '+$Session.logicalPayloadBytes+' | quota: '+$Session.maxEvidenceBytes)
+        $writer.WriteLine('Workers iniciais: '+$Session.initial.initialWorkerLimit+' | serialização em worker: '+$Session.initial.serializationInWorker)
+        $writer.WriteLine('Tempos: '+(ConvertTo-Json -InputObject $Session.final.timings -Compress -Depth 10))
+        $writer.WriteLine('Arquivos incompletos: '+$summary.UniqueFiles+' | ocorrências: '+$summary.Occurrences)
+        $writer.WriteLine('=== Causas consolidadas ===')
+        foreach($group in $summary.Groups){$writer.WriteLine((ConvertTo-Json -InputObject ($group|Select-Object Cause,Files,Parameter,Effective,Observed,Suggested,Configurable) -Compress -Depth 4))}
+        $writer.WriteLine('=== Diagnósticos por arquivo, sem diff ou conteúdo integral ===')
+        foreach($issue in @($Session.allIncompleteDiagnostics|Where-Object {$_})){
+            $writer.WriteLine((ConvertTo-Json -InputObject $issue -Compress -Depth 12))
+        }
+        $writer.Flush();$writer.Dispose();$writer=$null
+        [CentralBC.Comparator.TemporaryWorkspace]::PublishDiagnosticLog($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,$Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,[Threading.CancellationToken]::None)
+    }finally{if($writer){$writer.Dispose()};$staging.Dispose()}
+}

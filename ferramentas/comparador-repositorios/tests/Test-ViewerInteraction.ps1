@@ -160,6 +160,7 @@ try{
         Assert-True ($controls.NavigationPanel.Visibility -eq 'Collapsed' -and $controls.GlobalFilters.Visibility -eq 'Visible') 'Focus restores prior compact state'
         $controls.ToggleSidebar.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($controls.NavigationPanel.Visibility -eq 'Visible' -and $controls.FileColumn.MinWidth -eq 200 -and [object]::ReferenceEquals($source,$controls.Split.ItemsSource) -and [object]::ReferenceEquals($selected,$controls.Files.SelectedItem) -and [object]::ReferenceEquals($section,$controls.Sections.SelectedItem)) 'Restore preserves selected file, section and evidence page'
+        Assert-True ($controls.WrapLines.IsChecked -and $controls.Split.Tag -ceq 'Wrap') 'Wrap is enabled by default'
         $controls.WrapLines.IsChecked=$true;$controls.WrapLines.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($controls.Split.Tag -ceq 'Wrap' -and $controls.Split.Columns[1].Width.IsStar -and [object]::ReferenceEquals($source,$controls.Split.ItemsSource)) 'Visual wrapping does not reproject evidence'
         $controls.WrapLines.IsChecked=$false;$controls.WrapLines.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
@@ -194,6 +195,7 @@ try{
             $null=Show-BcIncompleteDiagnostics $diagnostic $null -EngineeringInteractionTest {
                 param($dialog,$dc,$summary)
                 Assert-True ($summary.UniqueFiles -eq 1 -and $summary.Occurrences -eq 1 -and $dc.Causes.Items.Count -eq 1 -and $dc.Paths.Items.Count -eq 1) 'Diagnostic modal counts and cause filter'
+                Assert-True ($dc.ExportDiagnostic.IsEnabled) 'Explicit technical log action available'
                 Assert-True ($dc.Paths.Items[0].Path -ceq 'invalid.skye' -and $dc.Causes.Items[0].Cause -cin @('Unclassified','TextEncoding')) 'Non-budget cause does not suggest increasing limits'
                 $dc.Paths.SelectedIndex=0
                 Assert-True ($dc.Locate.IsEnabled) 'Locate affected file available'

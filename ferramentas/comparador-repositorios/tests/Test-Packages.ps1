@@ -53,6 +53,25 @@ try{
     Assert-True ($limitedTotal.status -ceq 'Inconclusive' -and $limitedTotal.diagnostic -like '*MaxZipTotalBytes*') 'ZIP cumulative expansion diagnostic'
     Assert-True ((Get-BcNoTextDiffMessage ([pscustomobject]@{package=$limitedCapture})) -like '*MaxCaptureBytes*') 'No-diff diagnostic carries actual limit'
 
+    # Real compressed oversized binary member; only opt-in capacity is enlarged.
+    foreach($side in @($a,$b)){
+        $stream=[IO.File]::Open((Join-Path $side 'large-member.zip'),[IO.FileMode]::CreateNew)
+        $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+        try{
+            $entry=$archive.CreateEntry('large.bin',[IO.Compression.CompressionLevel]::Optimal)
+            $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,$(if($side -ceq $a){1}else{2}),0,0,0,[TimeSpan]::Zero)
+            $data=$entry.Open()
+            try{
+                $chunk=New-Object byte[] 1048576
+                for($i=0;$i -lt 224;$i++){$data.Write($chunk,0,$chunk.Length)}
+            }finally{$data.Dispose()}
+        }finally{$archive.Dispose()}
+    }
+    $oldLimit=Compare-Fixture 'large-member.zip' 134217728
+    Assert-True ($oldLimit.status -ceq 'Inconclusive' -and $oldLimit.diagnostic -like '*MaxZipEntryBytes*') 'Former member ceiling diagnosed'
+    $raisedLimit=Compare-Fixture 'large-member.zip' 268435456 1000000 @{MaxTotalBytes=536870912}
+    Assert-True ($raisedLimit.status -ceq 'ObservedInternalBytes' -and $raisedLimit.packageCondition -ceq 'PackagingOnly' -and $raisedLimit.entries[0].sizeA -eq 234881024) '224 MiB verified member above former ceiling'
+    foreach($side in @($a,$b)){[IO.File]::Delete((Join-Path $side 'large-member.zip'))}
     # Nested ZIPs reuse the same verified readers and cumulative quotas.
     $innerA=Join-Path $root 'inner-a.zip';$innerB=Join-Path $root 'inner-b.zip'
     New-FixtureZip $innerA @((Entry 'item.txt' 'left'))

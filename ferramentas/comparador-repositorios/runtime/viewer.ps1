@@ -692,14 +692,14 @@ function Show-BcIncompleteDiagnostics {
   <DataGrid Name="Paths" Grid.Row="3">
    <DataGrid.Columns><DataGridTextColumn Header="Caminho relativo" Binding="{Binding Path}" Width="*"><DataGridTextColumn.CellStyle><Style TargetType="DataGridCell"><Setter Property="ToolTip" Value="{Binding Path}"/></Style></DataGridTextColumn.CellStyle></DataGridTextColumn><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="150"/><DataGridTextColumn Header="Observado" Binding="{Binding ObservedLabel}" Width="130"/></DataGrid.Columns>
   </DataGrid>
-  <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="Locate" Content="Localizar arquivo no comparador" IsEnabled="False"/><Button Name="Close" Content="Fechar"/></StackPanel>
+  <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="ExportDiagnostic" Content="Exportar log técnico"/><Button Name="Locate" Content="Localizar arquivo no comparador" IsEnabled="False"/><Button Name="Close" Content="Fechar"/></StackPanel>
  </Grid>
 </Window>
 '@
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($diagnosticXaml))
     try{$dialog=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     if($Owner){$dialog.Owner=$Owner}
-    $dc=@{};foreach($name in @('Totals','Causes','Affected','Paths','Locate','Close')){$dc[$name]=$dialog.FindName($name)}
+    $dc=@{};foreach($name in @('Totals','Causes','Affected','Paths','ExportDiagnostic','Locate','Close')){$dc[$name]=$dialog.FindName($name)}
     $selection=[pscustomobject]@{Path=$null}
     $dc.Totals.Text=('{0} arquivos únicos incompletos | {1} ocorrências consolidadas (arquivo × causa)' -f $summary.UniqueFiles,$summary.Occurrences)
     $dc.Causes.Add_SelectionChanged({
@@ -710,6 +710,18 @@ function Show-BcIncompleteDiagnostics {
     })
     $dc.Paths.Add_SelectionChanged({$dc.Locate.IsEnabled=($null -ne $dc.Paths.SelectedItem)})
     $dc.Locate.Add_Click({if($dc.Paths.SelectedItem){$selection.Path=[string]$dc.Paths.SelectedItem.Path;$dialog.Close()}})
+    $dc.ExportDiagnostic.Add_Click({
+        try{
+            $dest=$Session.workspaceDirectory
+            if(-not $dest){
+                $choice=Show-BcDirectorySelection -Mode Export -ExportFormat TXT -ExportSummary 'Log técnico de incompletudes (não é relatório de comparação).' -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $dialog
+                if(-not $choice){return}
+                $dest=$choice.Directory
+            }
+            $result=Export-BcIncompleteDiagnosticLog $Session $dest
+            [void][Windows.MessageBox]::Show($dialog,('Log técnico salvo em:'+[Environment]::NewLine+$result.Path),'Central BC','OK','Information')
+        }catch{[void][Windows.MessageBox]::Show($dialog,$_.Exception.Message,'Falha ao exportar diagnóstico','OK','Error')}
+    })
     $dc.Close.Add_Click({$dialog.Close()})
     $dialog.Add_KeyDown({param($sender,$eventArgs) if($eventArgs.Key -eq [Windows.Input.Key]::Escape){$eventArgs.Handled=$true;$dialog.Close()}})
     $dc.Causes.ItemsSource=@($summary.Groups)

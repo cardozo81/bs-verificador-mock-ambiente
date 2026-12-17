@@ -126,14 +126,18 @@ namespace CentralBC.Comparator {
         }
         public static PublishedFile PublishVerified(Stream source,string rootA,string identityA,
             string rootB,string identityB,string directory,CancellationToken token) {
-            return PublishVerifiedCore(source,rootA,identityA,rootB,identityB,directory,token,false);
+            return PublishVerifiedCore(source,rootA,identityA,rootB,identityB,directory,token,false,false);
         }
         public static PublishedFile PublishVerifiedText(Stream source,string rootA,string identityA,
             string rootB,string identityB,string directory,CancellationToken token) {
-            return PublishVerifiedCore(source,rootA,identityA,rootB,identityB,directory,token,true);
+            return PublishVerifiedCore(source,rootA,identityA,rootB,identityB,directory,token,true,false);
+        }
+        public static PublishedFile PublishDiagnosticLog(Stream source,string rootA,string identityA,
+            string rootB,string identityB,string directory,CancellationToken token) {
+            return PublishVerifiedCore(source,rootA,identityA,rootB,identityB,directory,token,true,true);
         }
         private static PublishedFile PublishVerifiedCore(Stream source,string rootA,string identityA,
-            string rootB,string identityB,string directory,CancellationToken token,bool text) {
+            string rootB,string identityB,string directory,CancellationToken token,bool text,bool diagnostic) {
             if(source==null||!source.CanRead||!source.CanSeek||source.Length<=0)
                 throw new ArgumentException("Verified nonempty seekable bundle required.");
             token.ThrowIfCancellationRequested();
@@ -146,7 +150,7 @@ namespace CentralBC.Comparator {
                 if(DestinationPolicy.Overlap(la,ld,a,d)||DestinationPolicy.Overlap(lb,ld,b,d))
                     throw new IOException("Export directory overlaps a source tree.");
                 string id=Guid.NewGuid().ToString("N");
-                string staging=".bc-export-"+id+".part",leaf=text?"lista-comparacao-"+id+".txt":"comparacao-"+id+".zip";
+                string staging=".bc-export-"+id+".part",leaf=diagnostic?"diagnostico-comparacao-"+id+".txt":text?"lista-comparacao-"+id+".txt":"comparacao-"+id+".zip";
                 string stagingPath=Path.Combine(d,staging),finalPath=Path.Combine(d,leaf);
                 SafeFileHandle file=null; FileStream target=null;
                 bool committed=false;

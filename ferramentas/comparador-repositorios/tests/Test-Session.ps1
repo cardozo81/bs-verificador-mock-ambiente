@@ -91,6 +91,15 @@ try{
         $summary=Get-BcIncompleteSummary $retained
         $zipGroup=@($summary.Groups|Where-Object {$_.Cause -ceq 'MaxZipEntries'})[0]
         Assert-True ($summary.UniqueFiles -eq 102 -and $summary.Occurrences -eq 102 -and $zipGroup.Files -eq 1 -and $zipGroup.Effective -ceq '1' -and $zipGroup.Observed -ceq '2' -and $zipGroup.Rows[0].Path -ceq 'limited.zip') 'Complete diagnostic index independent of envelope sample; actual ZIP limit and value'
+        Assert-True ($retained.allIncompleteDiagnostics.Count -eq 102) 'Technical diagnostics retain all incomplete pairs'
+        $log=Export-BcIncompleteDiagnosticLog $retained $dest
+        $logText=[IO.File]::ReadAllText($log.Path)
+        Assert-True ([IO.Path]::GetFileName($log.Path) -like 'diagnostico-comparacao-*.txt' -and $logText.Contains('limited.zip') -and $logText.Contains('invalid-100.skye') -and $logText.Contains('Limites efetivos') -and $logText.Contains('MaxZipEntries')) 'Complete explicit technical log'
+        Assert-True ((Get-FileHash -LiteralPath $log.Path).Hash -ieq $log.Sha256) 'Diagnostic log verified publication'
+        [IO.File]::Delete($log.Path)
+        $blocked=$false
+        try{Export-BcIncompleteDiagnosticLog $retained $a|Out-Null}catch{$blocked=$true}
+        Assert-True $blocked 'Diagnostic log cannot write into source'
     }finally{
         if($retained.store){$retained.store.Dispose()}
         foreach($name in @($fixtureNames)+'limited.zip'){[IO.File]::Delete((Join-Path $a $name));[IO.File]::Delete((Join-Path $b $name))}

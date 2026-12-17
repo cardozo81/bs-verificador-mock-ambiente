@@ -43,6 +43,19 @@ try{
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $xml=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'data.xml'})[0]
     Assert-True ($xml.xmlStructure.status -ceq 'Inconclusive' -and $events[-1].status -ceq 'Partial') 'External DTD blocked'
+    # SVG standard external declaration is literal metadata; no DTD is fetched or evaluated.
+    [IO.File]::Delete((Join-Path $a 'data.xml'));[IO.File]::Delete((Join-Path $b 'data.xml'))
+    $svg='<?xml version="1.0" standalone="no"?>'+[char]10+'<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.0//EN"'+[char]10+'"http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">'+[char]10+'<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>'+[char]10
+    [IO.File]::WriteAllText((Join-Path $a 'vector.svg'),$svg)
+    [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),$svg.Replace("`n","`r`n"))
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
+    Assert-True ($vector.file.FileReview -ceq 'ReviewIdeal' -and $vector.xmlStructure.status -ceq 'Equal' -and $events[-1].status -ceq 'ObservedStable') 'Standard SVG external DTD with EOL-only difference is fully observed'
+    [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),'<!DOCTYPE svg [<!ENTITY e SYSTEM "file:///C:/not-read">]><svg xmlns="http://www.w3.org/2000/svg">&e;</svg>')
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
+    Assert-True ($vector.xmlStructure.status -ceq 'Inconclusive' -and $events[-1].status -ceq 'Partial') 'SVG internal entity remains blocked'
+    [IO.File]::Delete((Join-Path $a 'vector.svg'));[IO.File]::Delete((Join-Path $b 'vector.svg'))
     $cancel=[System.Threading.CancellationTokenSource]::new()
     try{
         $events=@(Invoke-BcRepositoryObservation $a $b -CancellationToken $cancel.Token | ForEach-Object {
