@@ -43,11 +43,11 @@ function Get-BcComparatorLimits {
         $limits.SerializationMode=$Overrides.SerializationMode
     }
     if($config.ContainsKey('IsolationMode')){
-        if($config.IsolationMode -isnot [string] -or $config.IsolationMode -cnotin @('InProcess','IsolatedZip')){throw 'IsolationMode invalido: use InProcess ou IsolatedZip.'}
+        if($config.IsolationMode -isnot [string] -or $config.IsolationMode -cnotin @('InProcess','IsolatedZip','RetryZip')){throw 'IsolationMode invalido: use InProcess, IsolatedZip ou RetryZip.'}
         $limits.IsolationMode=$config.IsolationMode;$config.Remove('IsolationMode')
     }
     if($Overrides.Keys -contains 'IsolationMode'){
-        if($Overrides.IsolationMode -isnot [string] -or $Overrides.IsolationMode -cnotin @('InProcess','IsolatedZip')){throw 'IsolationMode invalido.'}
+        if($Overrides.IsolationMode -isnot [string] -or $Overrides.IsolationMode -cnotin @('InProcess','IsolatedZip','RetryZip')){throw 'IsolationMode invalido.'}
         $limits.IsolationMode=$Overrides.IsolationMode
     }
     foreach($key in $config.Keys){

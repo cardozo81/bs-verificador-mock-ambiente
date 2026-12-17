@@ -14,13 +14,14 @@ function Invoke-BcRepositoryObservation {
         [ValidateRange(1,32000000)][long]$MaxCells=8000000,
         [ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress,[switch]$SerializePairs,[string]$SpoolDirectory,[switch]$RecoverMemoryDiagnostic,[ValidateSet('InProcess','IsolatedZip')][string]$IsolationMode='InProcess'
+        [switch]$ShowProgress,[switch]$SerializePairs,[string]$SpoolDirectory,[switch]$RecoverMemoryDiagnostic,[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess'
     )
     $ErrorActionPreference='Stop'
     $PackageLimits=Resolve-BcPackageLimits $PackageLimits
     $isolateZip=$IsolationMode -ceq 'IsolatedZip'
-    if($isolateZip){
-        if([string]::IsNullOrWhiteSpace($SpoolDirectory)){throw 'IsolatedZip requires temporary-file storage.'}
+    $retryZip=$IsolationMode -ceq 'RetryZip'
+    if($isolateZip -or $retryZip){
+        if([string]::IsNullOrWhiteSpace($SpoolDirectory)){throw 'Isolated ZIP policies require temporary-file storage.'}
         Get-BcIsolationRuntime|Out-Null
     }
     # Admission includes the largest configured capture/member and scaled structural budgets.
@@ -106,7 +107,7 @@ function Invoke-BcRepositoryObservation {
                         # Prepare at most one next ordinal package, within a
                         # separate bounded capture reserve. Reuse exact bytes,
                         # not a second source read or a cached external profile.
-                        if($null -eq $prepared -and -not ($isolateZip -and (Test-BcIsolatedZipItem $plan[$next]))){
+                        if($null -eq $prepared -and -not (($isolateZip -or $retryZip) -and (Test-BcIsolatedZipItem $plan[$next]))){
                             $prep=[CentralBC.Comparator.WorkerCapacity]::PackagePreparationBytes($plan[$next],$MaxCaptureBytes)
                             if($prep -gt 0 -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$prep,[CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes())){
                                 $timer=[Diagnostics.Stopwatch]::StartNew()
@@ -125,7 +126,7 @@ function Invoke-BcRepositoryObservation {
                             if($lastDeferredOrdinal -ne $next){$distinctDeferredItems++;$lastDeferredOrdinal=$next}
                             break
                         }
-                        $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs) $prepared $spoolContext ([bool]$RecoverMemoryDiagnostic) $isolateZip
+                        $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs) $prepared $spoolContext ([bool]$RecoverMemoryDiagnostic) $isolateZip $retryZip
                         $prepared=$null;$preparedReserve=0L
                         $task|Add-Member -NotePropertyName reservationBytes -NotePropertyValue $estimate
                         $pending.Enqueue($task);$next++;$pendingBytes+=$estimate;$running++
@@ -155,7 +156,7 @@ function Invoke-BcRepositoryObservation {
                 $peakInFlight=1
                 $peakReservedBytes=[Math]::Max($peakReservedBytes,[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$index],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis))
                 $activity.Enter()
-                try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs) $null $spoolContext ([bool]$RecoverMemoryDiagnostic) $isolateZip}finally{$activity.Exit()}
+                try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs) $null $spoolContext ([bool]$RecoverMemoryDiagnostic) $isolateZip $retryZip}finally{$activity.Exit()}
                 if($CancellationToken.IsCancellationRequested){break}
             }
             if($null -eq $result -or $null -eq $result.pair){throw 'Missing observation for planned item.'}

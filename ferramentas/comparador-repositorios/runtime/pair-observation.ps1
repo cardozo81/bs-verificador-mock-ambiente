@@ -7,7 +7,7 @@
 function New-BcPairStageTimings {
     return [ordered]@{captureAndShaMs=0.0;admissionProfileMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
         zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipStreamOnlyBytes=[long]0;zipEqualCandidateBytes=[long]0;zipCollisionRecaptureBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
-        definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0;memoryRecoveryMs=0.0;memoryRecoveredPairs=[long]0;isolatedPairs=[long]0;isolatedChildMs=0.0}
+        definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0;memoryRecoveryMs=0.0;memoryRecoveredPairs=[long]0;isolatedPairs=[long]0;isolatedChildMs=0.0;isolatedRetryAttempts=[long]0;isolatedRetryTransported=[long]0;isolatedRetryComplete=[long]0}
 }
 function Get-BcEvidenceIndexRow {
     param($Pair)
@@ -121,18 +121,45 @@ function New-BcMemoryDiagnosticPair($Identity,[CentralBC.Comparator.PairEvidence
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false,[bool]$IsolateZip=$false)
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false,[bool]$IsolateZip=$false,[bool]$RetryZip=$false)
     $clock=[Diagnostics.Stopwatch]::StartNew()
     if($null -eq $StageTimings){$StageTimings=New-BcPairStageTimings}
+    $eligibleZip=Test-BcIsolatedZipItem $item
+    # In retry mode, ZIP serialization stays within the producer boundary.
+    # This avoids retrying while the ordered coordinator holds the failed
+    # package graph. Other items keep their selected placement.
+    if($RetryZip -and $eligibleZip){$SerializePair=$true}
     try{
-        if($IsolateZip -and (Test-BcIsolatedZipItem $item)){
+        if($IsolateZip -and $eligibleZip){
             Invoke-BcIsolatedPairObservation $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SpoolContext
         }else{Get-BcPlanItemObservationCore $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SerializePair $PreparedCapture $SpoolContext}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
-        # Do not attempt recovery for disk/JSON/integrity failures or on an
-        # unknown/critically low memory reading. No second deep attempt.
+        # Retry at most once, and only in a fresh pinned child. Never retry
+        # I/O/integrity/serialization contract failures or uncertain memory.
         $failure=$_.Exception
+        if($RetryZip -and $eligibleZip -and $null -ne $SpoolContext -and
+           (Test-BcManagedMemoryFailure $failure) -and [CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -ge 1GB){
+            $PreparedCapture=$null
+            $StageTimings['isolatedRetryAttempts']++
+            try{
+                $retried=Invoke-BcIsolatedPairObservation $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SpoolContext
+                if($null -eq $retried -or $null -eq $retried.pair){throw 'Missing isolated retry result.'}
+                $StageTimings['isolatedRetryTransported']++
+                if($retried.inconclusive -eq 0){$StageTimings['isolatedRetryComplete']++}
+                $retried.elapsedItemMs=$clock.Elapsed.TotalMilliseconds
+                return $retried
+            }catch{
+                $CancellationToken.ThrowIfCancellationRequested()
+                $failure=$_.Exception
+                if(-not (Test-BcManagedMemoryFailure $failure)){
+                    $failure.Data['BcFailurePath']=$item.A[0].RelativePath
+                    $failure.Data['BcFailurePhase']='IsolatedRetry'
+                    throw
+                }
+            }
+        }
+        # Optional binary-only diagnostic recovery is not a successful retry.
         if(-not $RecoverMemoryDiagnostic -or $null -eq $SpoolContext -or $item.Condition -cne 'PairedFile' -or
            -not (Test-BcManagedMemoryFailure $failure) -or [CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -lt 512MB){
             # Preserve the original exception chain, including typed OOM and
@@ -140,7 +167,7 @@ function Get-BcPlanItemObservation {
             $entry=if($item.A.Count){$item.A[0]}elseif($item.B.Count){$item.B[0]}else{$null}
             if($entry -and -not $failure.Data.Contains('BcFailurePath')){$failure.Data['BcFailurePath']=$entry.RelativePath}
             if(-not $failure.Data.Contains('BcFailurePhase')){$failure.Data['BcFailurePhase']='Observation'}
-            throw
+            throw $failure
         }
         $PreparedCapture=$null
         $mark=$clock.Elapsed.TotalMilliseconds

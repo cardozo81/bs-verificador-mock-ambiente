@@ -11,7 +11,7 @@ function New-BcComparisonSession {
         [string]$WorkspaceDirectory,
         [ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
         [ValidateRange(1,1000000)][int]$MaxLines=250000,
-        [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip')][string]$IsolationMode='InProcess',[hashtable]$PackageLimits=@{},
+        [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess',[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
         [switch]$RetainDiagnosticPartial
@@ -181,7 +181,7 @@ function New-BcComparisonSession {
             $state.final.timings|Add-Member -NotePropertyName framedEvidenceRecords -NotePropertyValue $store.FramedRecordCount
             $state.final.timings|Add-Member -NotePropertyName evidenceFrames -NotePropertyValue $store.FrameCount
             $state.final.timings|Add-Member -NotePropertyName indexedEvidenceSegments -NotePropertyValue $store.IndexedSegmentCount
-            $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue $(if($IsolationMode -ceq 'IsolatedZip'){'Mixed isolated producer and configured serialization; one ordered store consumer'}elseif($SerializationMode -ceq 'Workers'){'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'}else{'CoordinatorElapsed; one ordered store consumer'})
+            $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue $(if($IsolationMode -cin @('IsolatedZip','RetryZip')){'Mixed isolated producer and configured serialization; one ordered store consumer'}elseif($SerializationMode -ceq 'Workers'){'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'}else{'CoordinatorElapsed; one ordered store consumer'})
             $state.final.timings|Add-Member -NotePropertyName storeAppendIncludingCompressionMs -NotePropertyValue $state.storeAppendMs
             $state.final.timings|Add-Member -NotePropertyName storeCompressionMs -NotePropertyValue $store.CompressionMs
             $state.final.timings|Add-Member -NotePropertyName storePayloadHashMs -NotePropertyValue $store.PayloadHashMs

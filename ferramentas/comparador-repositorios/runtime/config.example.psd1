@@ -21,7 +21,8 @@
     # Coordinator is the conservative default. Workers is an optional measured alternative.
     SerializationMode = 'Coordinator'
     # Optional isolated ZIP producer: requires pinned runtime and temporary workspace.
-    # InProcess remains the default; IsolatedZip incurs child startup/transfer overhead.
+    # InProcess remains the default; IsolatedZip isolates every paired ZIP.
+    # RetryZip keeps normal ZIP processing and retries once in a fresh child on managed OOM.
     IsolationMode = 'InProcess'
     # Independent budget for all exported JSON/HTML/CSV, after expansion.
     MaxExportBytes = 1073741824    # 1 GiB default, up to 8 GiB

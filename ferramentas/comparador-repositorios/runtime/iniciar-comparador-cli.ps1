@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory,ParameterSetName='Direct')][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedManifestSha256,
     [string]$WorkspaceDirectory,[ValidateRange(1,8589934592)][long]$MaxEvidenceBytes,
     [ValidateRange(1,1000000)][int]$MaxEntries=100000,[ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
-    [ValidateRange(1,1000000)][int]$MaxLines=250000,[ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip')][string]$IsolationMode='InProcess',
+    [ValidateRange(1,1000000)][int]$MaxLines=250000,[ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess',
     [ValidateSet('Equal','Different','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive')][string]$Category,
     [ValidateSet('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified')][string]$ContentKind,
     [string]$Query,[ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,
