@@ -91,9 +91,22 @@ try{
         for($id=1;$id -le $serial.observedCount;$id++){
             Assert-True ($diskCoordinator.store.Read($id) -ceq $raw[$id-1]) "Disk coordinator changed raw evidence at record $id"
         }
-        Assert-True ($diskCoordinator.final.timings.nativeSerializationOutcomes.IncrementalSpool -eq $diskCoordinator.observedCount) 'All disk coordinator pairs use incremental spool'
-        Assert-True ($parallel.final.timings.nativeSerializationOutcomes.IncrementalSpool -eq $parallel.observedCount) 'All disk worker pairs use incremental spool'
+        $denseCount=$diskCoordinator.final.timings.nativeSerializationOutcomes.IncrementalSpool
+        Assert-True ($denseCount -gt 0 -and $denseCount -le $diskCoordinator.observedCount) 'Dense disk coordinator pairs use incremental spool'
+        Assert-True ($parallel.final.timings.nativeSerializationOutcomes.IncrementalSpool -eq $denseCount) 'Same dense pairs use disk spool in worker mode'
     }finally{if($diskCoordinator.store){$diskCoordinator.store.Dispose()}}
+    # Host-specific nested nulls, arrays, long strings and supplementary scalars.
+    $wireFixture=[pscustomobject]@{empty=@();single=@('x');absent=$(if($false){'x'});explicit=$null;payload=('z'*70000)+[char]::ConvertFromUtf32(0x1f600);nested=[ordered]@{a=@(1,$null,2);b=''}}
+    $spoolContext=[pscustomobject]@{A=$a;B=$b;Directory=$workspace;IdentityA=$diskCoordinator.initial.rootIdentityA;IdentityB=$diskCoordinator.initial.rootIdentityB}
+    $referenceFixture=ConvertTo-Json -InputObject $wireFixture -Depth 100 -Compress -WarningAction Stop
+    $fixtureSpool=New-BcPairWireSpool $wireFixture ([Threading.CancellationToken]::None) $spoolContext
+    $fixtureStore=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),1MB,1,$true)
+    try{
+        $fixtureStore.AppendSpool('synthetic.json',$null,'Different','Text',$false,$fixtureSpool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None)
+        $fixtureStore.Seal(1)
+        Assert-True ($fixtureStore.Read(1) -ceq $referenceFixture) 'Incremental wire matches nested host scalar and container semantics'
+        Assert-True ((ConvertTo-Json -InputObject $wireFixture -Depth 100 -Compress -WarningAction Stop) -ceq $referenceFixture) 'Incremental wire restores original graph'
+    }finally{$fixtureSpool.Dispose();$fixtureStore.Dispose()}
     # Full production graph parity above includes dense histories in both hosts.
     # The reference-only path and candidate must restore the original graph.
     $rawPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.package}|Select-Object -First 1)[0]

@@ -24,7 +24,7 @@ function Receive-BcPlanItemTask {
     param($Task,[Threading.CancellationToken]$Token)
     try{
         $result=$Task.powerShell.EndInvoke($Task.async)
-        if($Task.powerShell.Streams.Error.Count -gt 0){throw $Task.powerShell.Streams.Error[0]}
+        if($Task.powerShell.Streams.Error.Count -gt 0){foreach($item in $result){if($item.pair.spool){$item.pair.spool.Dispose()}};throw $Task.powerShell.Streams.Error[0]}
         if($Token.IsCancellationRequested){foreach($item in $result){if($item.pair.spool){$item.pair.spool.Dispose()}};return}
         if($result.Count -ne 1 -or $null -eq $result[0].pair){throw 'Invalid plan item worker result.'}
         return $result[0]

@@ -215,20 +215,82 @@ function ConvertTo-BcPairWireJson {
 # existing host's scalar/leaf representation. Never concatenate the Pair JSON.
 # Compound native shapes are explicitly enumerated; other native objects use
 # the host reference serializer (inventory metadata, scalar rows, etc.).
+# A leaf reference is bounded by its own value; large scalar strings can use
+# the host-qualified escape table without allocating a second complete string.
+function Test-BcStreamJsonChild($Value){
+    if($null -eq $Value){return $false}
+    if($Value -is [string]){return ($Value.Length -gt 65536)}
+    if($Value -is [Collections.IDictionary] -or $Value -is [array] -or $Value -is [Collections.IList]){return $true}
+    $base=$Value.PSObject.BaseObject
+    return ($base -is [System.Management.Automation.PSCustomObject] -or
+        $base -is [CentralBC.Comparator.PairEvidence] -or $base -is [CentralBC.Comparator.DiffResult] -or
+        $base -is [CentralBC.Comparator.DefinitionInventory] -or $base -is [CentralBC.Comparator.LiteralPairPreview] -or
+        $base -is [CentralBC.Comparator.TextEvidence] -or $base -is [CentralBC.Comparator.DiffRow] -or
+        $base -is [CentralBC.Comparator.XmlObservedDifference] -or $base -is [CentralBC.Comparator.XmlInventoryRecord] -or
+        $base -is [CentralBC.Comparator.XmlObservedNode] -or $base -is [CentralBC.Comparator.XmlObservedComment] -or
+        $base -is [CentralBC.Comparator.UuidOccurrence] -or $base -is [CentralBC.Comparator.RasterPreview])
+}
+function Get-BcStreamJsonProfile {
+    if($null -eq (Get-Variable -Name BcStreamJsonProbed -Scope Script -ErrorAction SilentlyContinue)){
+        $script:BcStreamJsonProbed=$true
+        $script:BcStreamJsonProfile=Get-BcLiteralJsonProfile
+        $script:BcStreamJsonSupplementary=$false
+        if($script:BcStreamJsonProfile){
+            $sample=[char]::ConvertFromUtf32(0x1f600)
+            $script:BcStreamJsonSupplementary=((ConvertTo-Json -InputObject $sample -Compress -WarningAction Stop) -ceq ('"'+$sample+'"'))
+        }
+    }
+    return $script:BcStreamJsonProfile
+}
+# The shallow envelope goes through the host itself. In particular PS 5.1
+# distinguishes AutomationNull in a nested note property from explicit null.
+# Do not recreate scalar properties or coerce them in a recursive projection.
+function Write-BcStreamJsonContainer {
+    param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth)
+    $map=$Value -is [Collections.IDictionary]
+    $prefix='BCSTREAM'+[guid]::NewGuid().ToString('N')+'_'
+    $slots=[Collections.Generic.List[object]]::new()
+    try{
+        $keys=if($map){@($Value.Keys)}else{@($Value.PSObject.Properties.Name)}
+        foreach($key in $keys){
+            $Token.ThrowIfCancellationRequested()
+            if($map){$child=$Value[$key]}else{$child=$Value.PSObject.Properties[$key].Value}
+            if(-not (Test-BcStreamJsonChild $child)){continue}
+            $marker=$prefix+$slots.Count
+            $slots.Add([pscustomobject]@{key=$key;value=$child;marker=$marker})
+            if($map){$Value[$key]=$marker}else{$Value.PSObject.Properties[$key].Value=$marker}
+        }
+        $envelope=ConvertTo-Json -InputObject $Value -Depth ([Math]::Max(1,100-$Depth)) -Compress -WarningAction Stop
+    }finally{
+        foreach($slot in $slots){
+            if($map){$Value[$slot.key]=$slot.value}else{$Value.PSObject.Properties[$slot.key].Value=$slot.value}
+        }
+    }
+    if($slots.Count -eq 0){$Writer.Write([string]$envelope);return}
+    $matches=[regex]::Matches($envelope,('"'+$prefix+'[0-9]+"'))
+    if($matches.Count -ne $slots.Count){throw 'Incremental JSON marker count mismatch.'}
+    $seen=[Collections.Generic.HashSet[int]]::new();$offset=0
+    foreach($match in $matches){
+        $Token.ThrowIfCancellationRequested()
+        $index=[int]$match.Value.Substring($prefix.Length+1,$match.Length-$prefix.Length-2)
+        if($index -lt 0 -or $index -ge $slots.Count -or -not $seen.Add($index)){throw 'Incremental JSON marker identity mismatch.'}
+        if($match.Index -gt $offset){$Writer.Write($envelope.Substring($offset,$match.Index-$offset))}
+        Write-BcStreamJsonValue -Value $slots[$index].value -Writer $Writer -Token $Token -Depth ($Depth+1)
+        $offset=$match.Index+$match.Length
+    }
+    if($offset -lt $envelope.Length){$Writer.Write($envelope.Substring($offset))}
+}
 function Write-BcStreamJsonValue {
     param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth=0)
     $Token.ThrowIfCancellationRequested()
     if($Depth -gt 100){throw 'Evidence JSON depth exceeds the supported contract.'}
     if($null -eq $Value){$Writer.Write('null');return}
-    if($Value -is [Collections.IDictionary]){
-        $Writer.Write('{');$first=$true
-        foreach($entry in $Value.GetEnumerator()){
-            if($entry.Key -isnot [string]){throw 'Non-string evidence dictionary key.'}
-            if(-not $first){$Writer.Write(',')};$first=$false
-            $Writer.Write([string](ConvertTo-Json -InputObject $entry.Key -Compress -WarningAction Stop));$Writer.Write(':')
-            Write-BcStreamJsonValue -Value $entry.Value -Writer $Writer -Token $Token -Depth ($Depth+1)
-        }
-        $Writer.Write('}');return
+    if($Value -is [string]){
+        $profile=Get-BcStreamJsonProfile
+        if($profile -and $profile.TryWriteStreamingString($Writer,$Value,$script:BcStreamJsonSupplementary,$Token)){return}
+    }
+    if($Value -is [Collections.IDictionary] -or $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]){
+        Write-BcStreamJsonContainer $Value $Writer $Token $Depth;return
     }
     if($Value -is [array] -or $Value -is [Collections.IList]){
         $Writer.Write('[');$first=$true
@@ -238,20 +300,16 @@ function Write-BcStreamJsonValue {
         }
         $Writer.Write(']');return
     }
-    $base=$Value.PSObject.BaseObject
-    if($base -is [System.Management.Automation.PSCustomObject] -or
-       $base -is [CentralBC.Comparator.PairEvidence] -or
-       $base -is [CentralBC.Comparator.DiffResult] -or
-       $base -is [CentralBC.Comparator.DefinitionInventory] -or
-       $base -is [CentralBC.Comparator.LiteralPairPreview] -or
-       $base -is [CentralBC.Comparator.TextEvidence]){
-        $Writer.Write('{');$first=$true
-        foreach($property in $Value.PSObject.Properties){
-            if(-not $first){$Writer.Write(',')};$first=$false
-            $Writer.Write([string](ConvertTo-Json -InputObject $property.Name -Compress -WarningAction Stop));$Writer.Write(':')
-            Write-BcStreamJsonValue -Value $property.Value -Writer $Writer -Token $Token -Depth ($Depth+1)
+    if(Test-BcStreamJsonChild $Value){
+        if($Value -isnot [string]){
+            $Writer.Write('{');$first=$true
+            foreach($property in $Value.PSObject.Properties){
+                if(-not $first){$Writer.Write(',')};$first=$false
+                $Writer.Write([string](ConvertTo-Json -InputObject $property.Name -Compress -WarningAction Stop));$Writer.Write(':')
+                Write-BcStreamJsonValue -Value $property.Value -Writer $Writer -Token $Token -Depth ($Depth+1)
+            }
+            $Writer.Write('}');return
         }
-        $Writer.Write('}');return
     }
     $Writer.Write([string](ConvertTo-Json -InputObject $Value -Depth ([Math]::Max(1,100-$Depth)) -Compress -WarningAction Stop))
 }

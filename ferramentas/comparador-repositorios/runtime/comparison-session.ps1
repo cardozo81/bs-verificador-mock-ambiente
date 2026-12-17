@@ -22,7 +22,7 @@ function New-BcComparisonSession {
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;projectionMs=0.0;serializedChars=[long]0;largestSerializedChars=0;nativeFragments=[long]0;nativeChars=[long]0;nativeOutcomes=@{};storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
-    $keep=$false
+    $keep=$false;$observationEvent=$null
     try{
         if($CancellationToken.IsCancellationRequested){
             return [pscustomobject]@{contractVersion=1;id=$id;status='Cancelled';publishable=$false;store=$null;diagnostic='Cancelled before opening storage.'}
@@ -179,6 +179,7 @@ function New-BcComparisonSession {
         if($null -ne $store){try{$used=$store.PayloadBytes;$logical=$store.LogicalPayloadBytes}catch{}}
         [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$failureMessage;failureKind=$failureKind;failurePath=$state.currentPath;failurePhase=$state.currentPhase;payloadBytes=$used;logicalPayloadBytes=$logical;maxEvidenceBytes=$MaxEvidenceBytes;storageMode=$storageMode}
     }finally{
+        if($null -ne $observationEvent -and $observationEvent.spool){$observationEvent.spool.Dispose()}
         if(-not $keep -and $null -ne $store){$store.Dispose()}
         if($null -ne $backing){$backing.Dispose()}
     }

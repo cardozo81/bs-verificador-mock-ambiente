@@ -77,18 +77,39 @@ namespace CentralBC.Comparator {
             }
             return p==reference.Length-1?new LiteralJsonWire(table):null;
         }
-        private void StringValue(BoundedJsonTextWriter w,string value,CancellationToken token){
+        private static void Slice(TextWriter w,string value,int start,int count){
+            var bounded=w as BoundedJsonTextWriter;
+            if(bounded!=null){bounded.WriteSlice(value,start,count);return;}
+            while(count>0){int n=Math.Min(8192,count);w.Write(value.Substring(start,n));start+=n;count-=n;}
+        }
+        private static bool CanStreamString(string value,bool supplementary){
+            if(value==null)return true;
+            for(int i=0;i<value.Length;i++){
+                char c=value[i];
+                if(!Char.IsSurrogate(c))continue;
+                if(!supplementary||!Char.IsHighSurrogate(c)||i+1>=value.Length||!Char.IsLowSurrogate(value[i+1]))return false;
+                i++;
+            }
+            return true;
+        }
+        public bool TryWriteStreamingString(TextWriter w,string value,bool supplementary,CancellationToken token){
+            if(w==null||value==null)throw new ArgumentNullException();
+            token.ThrowIfCancellationRequested();
+            if(!CanStreamString(value,supplementary))return false;
+            StringValue(w,value,token,supplementary);return true;
+        }
+        private void StringValue(TextWriter w,string value,CancellationToken token,bool supplementary=false){
             w.Write('"');int start=0;
             for(int i=0;i<value.Length;i++){
                 if((i&4095)==0)token.ThrowIfCancellationRequested();
                 char c=value[i];
-                if(Char.IsSurrogate(c))throw new NotSupportedException("Supplementary literal uses reference wire.");
+                if(Char.IsSurrogate(c)&&!supplementary)throw new NotSupportedException("Supplementary literal uses reference wire.");
                 string escape;
                 if(!escapes.TryGetValue(c,out escape))continue;
-                if(i>start)w.WriteSlice(value,start,i-start);
+                if(i>start)Slice(w,value,start,i-start);
                 w.Write(escape);start=i+1;
             }
-            if(start<value.Length)w.WriteSlice(value,start,value.Length-start);
+            if(start<value.Length)Slice(w,value,start,value.Length-start);
             w.Write('"');
         }
         private void Field(BoundedJsonTextWriter w,string name,object value,bool first,int depth,CancellationToken token){

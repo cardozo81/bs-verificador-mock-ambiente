@@ -57,7 +57,7 @@ namespace CentralBC.Comparator {
         public void Complete(){token.ThrowIfCancellationRequested();writer.Flush();CheckBytes();if(Characters==0||backing.Length==0)throw new IOException("Empty evidence spool.");completed=true;}
         internal Stream OpenRead(){if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");backing.Position=0;return backing;}
         protected override void Dispose(bool disposing){
-            if(disposing&&!disposed){disposed=true;try{writer.Dispose();}finally{backing.Dispose();}}
+            if(disposing&&!disposed){disposed=true;try{writer.Dispose();}catch{if(completed)throw;}finally{backing.Dispose();}}
             base.Dispose(disposing);
         }
     }
@@ -478,55 +478,91 @@ namespace CentralBC.Comparator {
             }
         }
         public string Read(int id) { return Read(id,CancellationToken.None); }
+        // A bounded read window hashes exactly the consumed physical record,
+        // without allocating a compressed record-sized byte array.
+        private sealed class RecordWindow : Stream {
+            private readonly Stream source;
+            private readonly int length;
+            private readonly CancellationToken token;
+            private readonly SHA256 sha=SHA256.Create();
+            private int used;
+            public RecordWindow(Stream source,long offset,int length,CancellationToken token){
+                this.source=source;this.length=length;this.token=token;source.Position=offset;
+            }
+            public override int Read(byte[] buffer,int offset,int count){
+                token.ThrowIfCancellationRequested();
+                if(used==length||count==0)return 0;
+                int n=source.Read(buffer,offset,Math.Min(count,length-used));
+                if(n<=0)throw new IOException("Incomplete evidence stream.");
+                sha.TransformBlock(buffer,offset,n,buffer,offset);used+=n;return n;
+            }
+            public byte[] Finish(){
+                byte[] buffer=new byte[65536];
+                while(used<length)Read(buffer,0,buffer.Length);
+                token.ThrowIfCancellationRequested();sha.TransformFinalBlock(new byte[0],0,0);return sha.Hash;
+            }
+            public override bool CanRead {get{return true;}}
+            public override bool CanSeek {get{return false;}}
+            public override bool CanWrite {get{return false;}}
+            public override long Length {get{return length;}}
+            public override long Position {get{return used;}set{throw new NotSupportedException();}}
+            public override void Flush(){}
+            public override void Write(byte[] b,int o,int n){throw new NotSupportedException();}
+            public override long Seek(long n,SeekOrigin origin){throw new NotSupportedException();}
+            public override void SetLength(long n){throw new NotSupportedException();}
+            protected override void Dispose(bool disposing){if(disposing)sha.Dispose();base.Dispose(disposing);}
+        }
+        private static void VerifyHash(byte[] actual,byte[] expected,string message){
+            int difference=0;
+            if(actual==null||expected==null||actual.Length!=expected.Length)throw new IOException(message);
+            for(int i=0;i<actual.Length;i++)difference|=actual[i]^expected[i];
+            if(difference!=0)throw new IOException(message);
+        }
+        private static string DecodeRecord(Stream source,int length,byte[] expected,CancellationToken token){
+            byte[] bytes=new byte[65536];
+            char[] chars=new char[Utf8.GetMaxCharCount(bytes.Length)];
+            Decoder decoder=Utf8.GetDecoder();
+            var text=new StringBuilder(Math.Min(length,65536));
+            using(var sha=SHA256.Create()){
+                int total=0;
+                while(total<length){
+                    token.ThrowIfCancellationRequested();
+                    int n=source.Read(bytes,0,Math.Min(bytes.Length,length-total));
+                    if(n<=0)throw new IOException("Incomplete logical evidence.");
+                    sha.TransformBlock(bytes,0,n,bytes,0);total+=n;
+                    int count=decoder.GetChars(bytes,0,n,chars,0,total==length);
+                    text.Append(chars,0,count);
+                }
+                if(source.ReadByte()!=-1)throw new IOException("Evidence exceeds recorded logical length.");
+                sha.TransformFinalBlock(new byte[0],0,0);
+                VerifyHash(sha.Hash,expected,"Logical evidence payload hash mismatch.");
+                token.ThrowIfCancellationRequested();return text.ToString();
+            }
+        }
         public string Read(int id,CancellationToken token) {
             lock(gate) {
                 Check(true);
-                if(id<1||id>rows.Count) throw new ArgumentOutOfRangeException("id");
-                try {
-                    VerifyLength();
-                    var row=rows[id-1];
-                    token.ThrowIfCancellationRequested();
-                    byte[] bytes=new byte[row.Length];stream.Position=row.Offset;
-                    byte[] actual;
-                    using(var sha=SHA256.Create()){
-                        int read=0;
-                        while(read<bytes.Length) {
-                            token.ThrowIfCancellationRequested();
-                            int n=stream.Read(bytes,read,Math.Min(65536,bytes.Length-read));
-                            if(n<=0) throw new IOException("Incomplete evidence stream.");
-                            sha.TransformBlock(bytes,read,n,bytes,read);
-                            read+=n;
-                        }
-                        sha.TransformFinalBlock(new byte[0],0,0);actual=sha.Hash;
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                try{
+                    VerifyLength();var row=rows[id-1];token.ThrowIfCancellationRequested();
+                    // Authenticate compressed bytes before decompression, then hash
+                    // the exact window again while decoding. The second check also
+                    // guards against a changed backing between the two passes.
+                    if(row.Compressed){
+                        using(var verify=new RecordWindow(stream,row.Offset,row.Length,token))
+                            VerifyHash(verify.Finish(),row.PayloadHash,"Evidence payload hash mismatch.");
                     }
-                    int difference=0;
-                    for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.PayloadHash[i];
-                    if(difference!=0)throw new IOException("Evidence payload hash mismatch.");
-                    token.ThrowIfCancellationRequested();
-                    if(!row.Compressed)return Utf8.GetString(bytes);
-                    // The stored bytes were authenticated against their per-record hash first.
-                    // Bound decompression by the original length recorded during append.
-                    byte[] raw=new byte[row.LogicalLength];
-                    using(var packed=new MemoryStream(bytes,false))
-                    using(var deflate=new DeflateStream(packed,CompressionMode.Decompress))
-                    using(var sha=SHA256.Create()) {
-                        int offset=0;
-                        while(offset<raw.Length) {
-                            token.ThrowIfCancellationRequested();
-                            int n=deflate.Read(raw,offset,Math.Min(65536,raw.Length-offset));
-                            if(n<=0)throw new IOException("Incomplete compressed evidence.");
-                            sha.TransformBlock(raw,offset,n,raw,offset);offset+=n;
-                        }
-                        if(deflate.ReadByte()!=-1)throw new IOException("Compressed evidence exceeds recorded length.");
-                        sha.TransformFinalBlock(new byte[0],0,0);actual=sha.Hash;
+                    using(var window=new RecordWindow(stream,row.Offset,row.Length,token)){
+                        string result;
+                        if(row.Compressed){
+                            using(var deflate=new DeflateStream(window,CompressionMode.Decompress,true))
+                                result=DecodeRecord(deflate,row.LogicalLength,row.LogicalHash,token);
+                        }else result=DecodeRecord(window,row.LogicalLength,row.PayloadHash,token);
+                        VerifyHash(window.Finish(),row.PayloadHash,"Evidence payload hash mismatch.");
+                        token.ThrowIfCancellationRequested();return result;
                     }
-                    difference=0;
-                    for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.LogicalHash[i];
-                    if(difference!=0)throw new IOException("Logical evidence payload hash mismatch.");
-                    token.ThrowIfCancellationRequested();
-                    return Utf8.GetString(raw);
-                } catch(OperationCanceledException) { if(!token.IsCancellationRequested)faulted=true;throw; }
-                catch { faulted=true;throw; }
+                }catch(OperationCanceledException){if(!token.IsCancellationRequested)faulted=true;throw;}
+                catch{faulted=true;throw;}
             }
         }
         public void Dispose() {

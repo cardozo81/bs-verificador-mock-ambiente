@@ -64,7 +64,13 @@ function ConvertTo-BcSerializedPair {
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $spool=$null;$json=$null
     try{
-        if($null -ne $SpoolContext){
+        # Cheap directory/metadata-only pairs cannot contain dense evidence.
+        # Avoid a leased spool open/close for these rows.
+        $dense=$null -ne $Pair.package -or $null -ne $Pair.xmlStructure -or $null -ne $Pair.workbook -or
+            $null -ne $Pair.file.Diff -or $null -ne $Pair.file.LiteralPreview -or
+            $null -ne $Pair.exclusiveFile.preview -or $null -ne $Pair.exclusiveFile.packagePreview -or
+            $null -ne $Pair.exclusiveFile.workbookPreview -or $null -ne $Pair.exclusiveFile.imagePreview
+        if($null -ne $SpoolContext -and $dense){
             $spool=New-BcPairWireSpool $Pair $CancellationToken $SpoolContext
             $wire=[pscustomobject]@{nativeFragments=0;nativeChars=0;nativeOutcome='IncrementalSpool'}
         }else{$wire=ConvertTo-BcPairWireJson $Pair $CancellationToken;$json=$wire.json}

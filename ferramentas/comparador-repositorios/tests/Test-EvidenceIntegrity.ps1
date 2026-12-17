@@ -160,3 +160,14 @@ foreach($compress in @($false,$true)){
         if($compress){Assert-True ($streamStore.PayloadBytes -lt $streamStore.LogicalPayloadBytes) 'Stream evidence compressed'}
     }finally{$spool.Dispose();$streamStore.Dispose()}
 }
+
+# Strict decoder must preserve a split multibyte scalar and record boundaries.
+foreach($compress in @($false,$true)){
+    $memory=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1MB,2,$compress)
+    try{
+        $boundary=('a'*65535)+[char]::ConvertFromUtf32(0x1f600)+('b'*90000)+[char]0x00e9
+        $store.Append('boundary.txt',$null,'Different',$false,$boundary)
+        $store.Append('after.txt',$null,'Equal',$false,'{}');$store.Seal(2)
+        Assert-True ($store.Read(1) -ceq $boundary -and $store.Read(2) -ceq '{}') 'Bounded decoding preserves split scalar and adjacent record'
+    }finally{$store.Dispose()}
+}
