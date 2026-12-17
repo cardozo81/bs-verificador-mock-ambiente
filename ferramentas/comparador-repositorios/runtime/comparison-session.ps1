@@ -165,6 +165,8 @@ function New-BcComparisonSession {
         }
         if($state.final.timings){
             $state.final.timings|Add-Member -NotePropertyName coordinatorMemoryRecoveries -NotePropertyValue $coordinatorMemoryRecoveries
+            $producerRecoveries=[long]$state.final.timings.workerStageTotalsMs.memoryRecoveredPairs
+            $state.final.timings|Add-Member -NotePropertyName totalMemoryRecoveredPairs -NotePropertyValue ($producerRecoveries+$coordinatorMemoryRecoveries)
             $state.final.timings|Add-Member -NotePropertyName serializationMs -NotePropertyValue $state.serializationMs
             $state.final.timings|Add-Member -NotePropertyName serializationProjectionMs -NotePropertyValue $state.projectionMs
             $state.final.timings|Add-Member -NotePropertyName nativeSerializedFragments -NotePropertyValue $state.nativeFragments

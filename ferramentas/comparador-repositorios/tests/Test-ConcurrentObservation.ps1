@@ -368,6 +368,24 @@ try{
     $recoverWire=ConvertTo-BcSerializedPair $diagnosticPair ([Threading.CancellationToken]::None) $diagnosticIndex $null
     $causes=@(Get-BcIncompleteCauseRows $recoverWire.issue $recoverWire.index.path $recoverWire.index.contentKind)
     Assert-True ($causes.Count -eq 1 -and $causes[0].Cause -ceq 'ProcessMemoryExhausted') 'Recovery remains an explicit technical incompleteness'
+    # Exercise the producer wrapper with a typed failure rather than
+    # deliberately consuming machine memory. Failures outside the approved
+    # diagnostic route remain fatal and carry the exact ordinal path.
+    $savedCore=(Get-Command Get-BcPlanItemObservationCore -CommandType Function).ScriptBlock
+    function Get-BcPlanItemObservationCore {throw [OutOfMemoryException]::new('Synthetic producer failure')}
+    try{
+        $failurePath=$null
+        try{Get-BcPlanItemObservation $invA $invB $heavy 1MB 1000 1000 ([Threading.CancellationToken]::None) $null @{} $false $null $null $false|Out-Null}
+        catch{$ex=$_.Exception;while($ex){if($ex.Data.Contains('BcFailurePath')){$failurePath=$ex.Data['BcFailurePath']};$ex=$ex.InnerException}}
+        Assert-True ($failurePath -ceq 'fixture-0.zip') 'Nonrecoverable producer failure identifies ordinal source'
+        if([CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -ge 512MB){
+            $diagnosticContext=[pscustomobject]@{A=$a;B=$b;Directory=$workspace;IdentityA=$invA.RootIdentity;IdentityB=$invB.RootIdentity}
+            $result=Get-BcPlanItemObservation $invA $invB $heavy 1MB 1000 1000 ([Threading.CancellationToken]::None) $null @{} $true $null $diagnosticContext $true
+            try{
+                Assert-True ($result.inconclusive -eq 1 -and $result.pairedObserved -eq 1 -and $result.observed.Count -eq 2 -and $result.pair.index.incomplete -and $result.stageTimings.memoryRecoveredPairs -eq 1 -and $result.stageTimings.memoryRecoveryMs -ge 0) 'Producer failure retains binary-only diagnostic and both rehash requests'
+            }finally{if($result.pair.spool){$result.pair.spool.Dispose()}}
+        }
+    }finally{Set-Item -Path Function:\Get-BcPlanItemObservationCore -Value $savedCore}
     # Inject a managed memory exception into the coordinator serialization
     # only. Do not exhaust runner RAM or alter the production test hooks.
     $savedSerializer=(Get-Command ConvertTo-BcSerializedPair -CommandType Function).ScriptBlock
@@ -384,7 +402,7 @@ try{
     try{
         if([CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -ge 512MB){
             $recoverySession=New-BcComparisonSession -A $a -B $b -MaxWorkers 1 -WorkspaceDirectory $workspace -RetainDiagnosticPartial
-            Assert-True ($script:bcRecoveryInjected -and $recoverySession.status -ceq 'Partial' -and $recoverySession.diagnosticOnly -and -not $recoverySession.publishable -and $recoverySession.incompleteCount -eq 1 -and $recoverySession.final.inconclusivePairs -eq 1 -and $recoverySession.final.timings.coordinatorMemoryRecoveries -eq 1 -and $recoverySession.observedCount -eq $recoverySession.initial.pairCount) ('Coordinator recovery preserves subsequent ordinal items: '+$recoverySession.diagnostic)
+            Assert-True ($script:bcRecoveryInjected -and $recoverySession.status -ceq 'Partial' -and $recoverySession.diagnosticOnly -and -not $recoverySession.publishable -and $recoverySession.incompleteCount -eq 1 -and $recoverySession.final.inconclusivePairs -eq 1 -and $recoverySession.final.timings.coordinatorMemoryRecoveries -eq 1 -and $recoverySession.final.timings.totalMemoryRecoveredPairs -eq 1 -and $recoverySession.observedCount -eq $recoverySession.initial.pairCount) ('Coordinator recovery preserves subsequent ordinal items: '+$recoverySession.diagnostic)
         }
     }finally{
         Set-Item -Path Function:\ConvertTo-BcSerializedPair -Value $savedSerializer

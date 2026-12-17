@@ -133,6 +133,11 @@ try{
                     # paths, raw parser diagnostics, UUIDs or source content.
                     [pscustomobject]@{side=$issue.side;engine=$issue.engine;cause=$issue.cause;observed=$issue.observed;lowerBound=$issue.lowerBound;profile=$issue.profile}
                 })
+                if($package.status -cne 'ObservedInternalBytes' -and $issues.Count -eq 0){
+                    $issues=@(foreach($cause in @(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic=$package.diagnostic}) 'diagnostic.zip' 'Zip')){
+                        [pscustomobject]@{side='A/B';engine='package';cause=$cause.Cause;observed=$cause.Observed;lowerBound=$cause.LowerBound;profile=(Get-BcLimitDiagnosticProfile $package.diagnostic)}
+                    })
+                }
                 $notices=@(foreach($notice in @(Get-BcSupplementaryPackageDiagnostics $package 'diagnostic.zip')){
                     if($notice.kind -ceq 'CompactXmlInventory'){[pscustomobject]@{kind=$notice.kind;side=$notice.side;nodes=$notice.nodes;estimatedBytes=$notice.estimatedBytes}}
                     elseif($notice.kind -ceq 'CompactTextEvidence'){[pscustomobject]@{kind=$notice.kind;linesA=$notice.linesA;linesB=$notice.linesB;logicalRows=$notice.logicalRows;changedRows=$notice.changedRows;indexBytes=$notice.indexBytes}}

@@ -6,7 +6,7 @@
 function New-BcPairStageTimings {
     return [ordered]@{captureAndShaMs=0.0;admissionProfileMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
         zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipStreamOnlyBytes=[long]0;zipEqualCandidateBytes=[long]0;zipCollisionRecaptureBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
-        definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0}
+        definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0;memoryRecoveryMs=0.0;memoryRecoveredPairs=[long]0}
 }
 function Get-BcEvidenceIndexRow {
     param($Pair)
@@ -129,13 +129,30 @@ function Get-BcPlanItemObservation {
         $CancellationToken.ThrowIfCancellationRequested()
         # Do not attempt recovery for disk/JSON/integrity failures or on an
         # unknown/critically low memory reading. No second deep attempt.
+        $failure=$_.Exception
         if(-not $RecoverMemoryDiagnostic -or $null -eq $SpoolContext -or $item.Condition -cne 'PairedFile' -or
-           -not (Test-BcManagedMemoryFailure $_.Exception) -or [CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -lt 512MB){throw}
+           -not (Test-BcManagedMemoryFailure $failure) -or [CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -lt 512MB){
+            # Preserve the original exception chain, including typed OOM and
+            # existing serialization phase metadata. Annotate only if absent.
+            $entry=if($item.A.Count){$item.A[0]}elseif($item.B.Count){$item.B[0]}else{$null}
+            if($entry -and -not $failure.Data.Contains('BcFailurePath')){$failure.Data['BcFailurePath']=$entry.RelativePath}
+            if(-not $failure.Data.Contains('BcFailurePhase')){$failure.Data['BcFailurePhase']='Observation'}
+            throw
+        }
         $PreparedCapture=$null
+        $mark=$clock.Elapsed.TotalMilliseconds
         $evidence=[CentralBC.Comparator.PairCoordinator]::RecoverBinaryOnly($ia,$ib,$item,$CancellationToken)
-        if($evidence.BinaryStatus -ceq 'Inconclusive'){throw 'Memory recovery could not re-establish stable binary evidence; discard attempt.'}
+        $CancellationToken.ThrowIfCancellationRequested()
+        if($evidence.BinaryStatus -ceq 'Inconclusive'){
+            $aborted=[InvalidOperationException]::new('Memory recovery could not re-establish stable binary evidence; discard attempt.',$failure)
+            $aborted.Data['BcFailurePath']=$item.A[0].RelativePath
+            $aborted.Data['BcFailurePhase']='MemoryRecovery'
+            throw $aborted
+        }
         $event=New-BcMemoryDiagnosticPair $item $evidence
         if($SerializePair){$event=ConvertTo-BcSerializedPair $event $CancellationToken $null $SpoolContext}
+        $StageTimings['memoryRecoveryMs']+=($clock.Elapsed.TotalMilliseconds-$mark)
+        $StageTimings['memoryRecoveredPairs']++
         [pscustomobject]@{pair=$event;observed=@(
             [pscustomobject]@{path=$evidence.RelativePath;side='A';sha256=$evidence.Sha256A;metadata=$item.A[0]}
             [pscustomobject]@{path=$evidence.RelativePath;side='B';sha256=$evidence.Sha256B;metadata=$item.B[0]}

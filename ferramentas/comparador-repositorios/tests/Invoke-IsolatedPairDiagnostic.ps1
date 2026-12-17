@@ -98,6 +98,11 @@ try{
         }
         Start-Sleep -Milliseconds 25
     }
+}catch{
+    # Startup/transport errors are not child results. Suppress raw process
+    # exception details, which may contain local paths or source text.
+    $status=if($started){'ChildTransportFailed'}else{'ChildStartFailed'}
+    $profile=$null
 }finally{
     if($started -and -not $child.HasExited){
         try{$child.Kill();[void]$child.WaitForExit(5000)}catch{}
