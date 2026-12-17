@@ -394,7 +394,7 @@ function Get-BcLimitDiagnosticProfile([string]$Message){
     }
     $hit=[regex]::Match($Message,'(?:^|;\s*)BudgetScope=(MemberAlignment|PackageTree)(?=[;\.]|$)')
     if($hit.Success){$metrics['BudgetScope']=$hit.Groups[1].Value}
-    $hit=[regex]::Match($Message,'(?:^|;\s*)CheckpointFallback=(CheckpointAdmission|CheckpointMemoryLimit|CheckpointWordLimit|NotAdmitted)(?=[;\.]|$)')
+    $hit=[regex]::Match($Message,'(?:^|;\s*)CheckpointFallback=(CheckpointAdmission|CheckpointMemoryLimit|CheckpointWordLimit|CheckpointMaskLimit|NotAdmitted)(?=[;\.]|$)')
     if($hit.Success){$metrics['CheckpointFallback']=$hit.Groups[1].Value}
     if($metrics.Count){return [pscustomobject]$metrics}
     return $null

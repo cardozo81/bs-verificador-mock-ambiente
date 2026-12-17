@@ -384,32 +384,33 @@ function Compare-BcCapturedPackage {
                 finally{$StageTimings['zipTextDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 $textStatus=$comparison.Status
                 if($textStatus -eq 'Inconclusive'){$analysisIncomplete=$true}
+                # Both exact representations have one accounting and one wire
+                # projection path. The engine alone determines eligible context.
+                $aligned=if($null -ne $comparison.Compact){$comparison.Compact}else{$comparison.Diff}
+                $rowCount=0;$contextRows=0
                 if($null -ne $comparison.Compact){
-                    $compact=$comparison.Compact
-                    $regularRows=$compact.Count-$compact.ContextOverflowRows
-                    if(-not $compact.EvidenceReady -or $regularRows -gt $Budget.remainingRows -or $compact.ContextOverflowRows -gt $Budget.remainingCompactContextRows){throw 'Compact evidence admission invariant failed.'}
-                    $Budget.remainingRows-=$regularRows
-                    $Budget.remainingCompactContextRows-=$compact.ContextOverflowRows
-                    $text=[pscustomobject]@{
-                        status=$comparison.Status;diagnostic=$comparison.Diagnostic;textPolicy=$textPolicy
-                        inlineStatus=$compact.InlineStatus;inlineDiagnostic=$compact.InlineDiagnostic
-                        encodingA=$comparison.A.EncodingName;encodingB=$comparison.B.EncodingName
-                        bomA=$comparison.A.HasBom;bomB=$comparison.B.HasBom;rows=$compact
-                    }
-                    $compact=$null
-                }elseif($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $Budget.remainingRows){
+                    if(-not $comparison.Compact.EvidenceReady){throw 'Compact evidence admission invariant failed.'}
+                    $rowCount=$comparison.Compact.Count;$contextRows=$comparison.Compact.ContextOverflowRows
+                }elseif($null -ne $comparison.Diff){
+                    $rowCount=$comparison.Diff.Rows.Length;$contextRows=$comparison.MaterializedContextRows
+                }
+                $regularRows=$rowCount-$contextRows
+                if($contextRows -lt 0 -or $regularRows -lt 0 -or $contextRows -gt $Budget.remainingCompactContextRows){throw 'Text evidence admission invariant failed.'}
+                if($regularRows -gt $Budget.remainingRows){
+                    if($null -ne $comparison.Compact -or $Budget.maxCompactContextRows -gt 0){throw 'Text evidence admission invariant failed.'}
                     $textStatus='Inconclusive';$analysisIncomplete=$true
-                    $text=[pscustomobject]@{status='Inconclusive';diagnostic=('MaxPackageRows: package result row budget exceeded. Observed={0}; Limit={1}; RequiredRows={0}; RemainingRows={1}.' -f $comparison.Diff.Rows.Length,$Budget.remainingRows);rows=@()}
+                    $text=[pscustomobject]@{status='Inconclusive';diagnostic=('MaxPackageRows: package result row budget exceeded. Observed={0}; Limit={1}; RequiredRows={0}; RemainingRows={1}.' -f $rowCount,$Budget.remainingRows);rows=@()}
                 }else{
-                    if($null -ne $comparison.Diff){$Budget.remainingRows-=$comparison.Diff.Rows.Length}
+                    $Budget.remainingRows-=$regularRows;$Budget.remainingCompactContextRows-=$contextRows
                     $text=[pscustomobject]@{
                         status=$comparison.Status;diagnostic=$comparison.Diagnostic;textPolicy=$textPolicy
-                        inlineStatus=$(if($comparison.Diff){$comparison.Diff.InlineStatus});inlineDiagnostic=$(if($comparison.Diff){$comparison.Diff.InlineDiagnostic})
+                        inlineStatus=$(if($aligned){$aligned.InlineStatus});inlineDiagnostic=$(if($aligned){$aligned.InlineDiagnostic})
                         encodingA=$(if($comparison.A){$comparison.A.EncodingName});encodingB=$(if($comparison.B){$comparison.B.EncodingName})
                         bomA=$(if($comparison.A){$comparison.A.HasBom});bomB=$(if($comparison.B){$comparison.B.HasBom})
-                        rows=$(if($comparison.Diff){,$comparison.Diff.Rows}else{,[CentralBC.Comparator.DiffRow[]]@()})
+                        rows=$(if($comparison.Compact){$comparison.Compact}elseif($comparison.Diff){,$comparison.Diff.Rows}else{,[CentralBC.Comparator.DiffRow[]]@()})
                     }
                 }
+                $aligned=$null
                 if($textStatus -ceq 'Inconclusive' -and $null -ne $x.bytes -and $null -ne $y.bytes){
                     $literalPreview=[CentralBC.Comparator.TextComparison]::Preview($comparison,$x.size,$y.size,$Budget.previewBytes,$Budget.previewLines,$CancellationToken)
                     if($literalPreview){$Budget.previewBytes-=$literalPreview.CapturedBytes;$Budget.previewLines-=($literalPreview.LineCountA+$literalPreview.LineCountB)}

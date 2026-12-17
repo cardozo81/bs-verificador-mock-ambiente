@@ -10,6 +10,7 @@ namespace CentralBC.Comparator {
         public TextEvidence B { get; internal set; }
         public DiffResult Diff { get; internal set; }
         public CompactTextAlignment Compact {get;internal set;}
+        public int MaterializedContextRows {get;internal set;}
     }
     public sealed class LiteralPairPreview {
         public TextEvidence A {get;internal set;}
@@ -71,6 +72,18 @@ namespace CentralBC.Comparator {
                 result.Diff=ExactText.Compare(result.A.Text,result.B.Text,maxLines,maxCells,token);
                 if(result.Diff.Status!="Complete") {
                     result.Diagnostic=result.Diff.Diagnostic; return result;
+                }
+                if(contextFirst){
+                    long changed=0;
+                    foreach(DiffRow row in result.Diff.Rows){
+                        token.ThrowIfCancellationRequested();
+                        if(row.Kind!="Equal")changed++;
+                    }
+                    int contextUsed;string diagnostic;
+                    if(!ExactText.AdmitPackageRows(result.Diff.Rows.LongLength,changed,maxLogicalRows,maxContextOverflowRows,out contextUsed,out diagnostic)){
+                        result.Diff=null;result.Diagnostic=diagnostic;return result;
+                    }
+                    result.MaterializedContextRows=contextUsed;
                 }
                 result.Status=String.Equals(result.A.Text,result.B.Text,StringComparison.Ordinal)?"Equal":"Different";
             } catch(DecoderFallbackException ex) { result.Diagnostic=ex.Message; }

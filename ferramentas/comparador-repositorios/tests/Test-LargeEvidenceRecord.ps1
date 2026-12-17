@@ -43,6 +43,7 @@ try{
             $spool.EndSegment(('/rows/@'+$page),$pageStart)
         }
         $spool.Write(']');$spool.EndSegment('/rows',$arrayStart)
+        $bytes=$ascii.GetBytes(']');[void]$digest.TransformBlock($bytes,0,$bytes.Length,$bytes,0)
         $spool.SetArraySegmentInfo('/rows',8193,33,$true)
         $suffix=',"tail":';$spool.Write($suffix);$bytes=$ascii.GetBytes($suffix)
         [void]$digest.TransformBlock($bytes,0,$bytes.Length,$bytes,0)

@@ -1168,9 +1168,19 @@ namespace CentralBC.Comparator {
             if(regularRows<0||regularRows>1000000||contextRows<0||contextRows>1000000)throw new ArgumentOutOfRangeException();
             return PlanCompactCore(a,b,maxCells==32000000L?500000:65536,maxCells,32L*1024*1024,1000000,regularRows,contextRows,true,token,true);
         }
-        private static string PackageRowLimit(long rows,int regular,int context){
-            return "MaxPackageRows: aggregate package result row budget exceeded. Observed at least="+rows+
+        private static string PackageRowLimit(long rows,int regular,int context,bool lowerBound){
+            return "MaxPackageRows: aggregate package result row budget exceeded. Observed"+(lowerBound?" at least":"")+"="+rows+
                 "; Limit="+((long)regular+context)+"; RequiredRows="+rows+"; RemainingRows="+regular+"; RemainingContextRows="+context+"; BudgetScope=PackageTree.";
+        }
+        // Same accounting for a compact plan and a materialized exact diff.
+        // Only proven Equal rows may use the independent context reserve.
+        internal static bool AdmitPackageRows(long rows,long changed,int regular,int context,out int contextUsed,out string diagnostic){
+            if(rows<0||changed<0||changed>rows||regular<0||context<0)throw new ArgumentOutOfRangeException();
+            contextUsed=(int)Math.Min(rows-changed,(long)context);
+            diagnostic=null;
+            if(rows-contextUsed<=regular)return true;
+            diagnostic=PackageRowLimit(rows,regular,context,false)+" ChangedRows="+changed+"; EqualRows="+(rows-changed)+".";
+            return false;
         }
         private static CompactTextAlignment PlanCompactCore(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,int maxLines,int maxLogicalRows,int maxContextOverflowRows,bool evidence,CancellationToken token,bool contextFirst=false){
             if(a==null||b==null||maxMiddleLines<1||maxMiddleLines>1000000||maxCells<1||maxCells>32000000||maxIndexBytes<1||maxIndexBytes>67108864)
@@ -1183,7 +1193,7 @@ namespace CentralBC.Comparator {
             if(evidence&&(na>(long)maxLines+maxContextOverflowRows||nb>(long)maxLines+maxContextOverflowRows||
                Math.Max(na,nb)>(long)maxLogicalRows+maxContextOverflowRows)){
                 if(contextFirst&&Math.Max(na,nb)<=(long)maxLines+maxContextOverflowRows){
-                    failure.Diagnostic=PackageRowLimit(Math.Max(na,nb),maxLogicalRows,maxContextOverflowRows);failure.TerminalFailure=true;
+                    failure.Diagnostic=PackageRowLimit(Math.Max(na,nb),maxLogicalRows,maxContextOverflowRows,true);failure.TerminalFailure=true;
                 }else failure.Diagnostic="Compact production logical row/line budget exceeded.";
                 return failure;
             }
@@ -1249,10 +1259,13 @@ namespace CentralBC.Comparator {
             }
             AddRun(runs,"Equal",na-suffix,nb-suffix,suffix,ref rows,ref changes);
             token.ThrowIfCancellationRequested();
-            long overflow=evidence?(contextFirst?Math.Min(rows-changes,(long)maxContextOverflowRows):Math.Max(0L,rows-maxLogicalRows)):0L;
-            if(contextFirst&&rows-overflow>maxLogicalRows){
-                failure.Diagnostic=PackageRowLimit(rows,maxLogicalRows,maxContextOverflowRows)+" ChangedRows="+changes+"; EqualRows="+(rows-changes)+".";
-                failure.TerminalFailure=true;return failure;
+            long overflow=evidence?Math.Max(0L,rows-maxLogicalRows):0L;
+            if(contextFirst){
+                int contextUsed;string diagnostic;
+                if(!AdmitPackageRows(rows,changes,maxLogicalRows,maxContextOverflowRows,out contextUsed,out diagnostic)){
+                    failure.Diagnostic=diagnostic;failure.TerminalFailure=true;return failure;
+                }
+                overflow=contextUsed;
             }
             if(evidence&&!contextFirst&&(overflow>maxContextOverflowRows||overflow>(long)prefix+suffix)){
                 failure.Diagnostic="Compact production logical row budget exceeded.";return failure;

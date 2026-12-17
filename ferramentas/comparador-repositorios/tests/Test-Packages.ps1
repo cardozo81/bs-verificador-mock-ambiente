@@ -101,6 +101,17 @@ try{
     }finally{
         foreach($side in @($a,$b)){foreach($name in @('scope-one.zip','scope-two.zip','scope-combined.zip')){[IO.File]::Delete((Join-Path $side $name))}}
     }
+    # A large interior exceeds the compact middle admission at 8M work.
+    # The materialized exact fallback must use the very same context rule.
+    $left="old`n"+("repeat`n"*70000)+"end-a"
+    $right="new`n"+("repeat`n"*70000)+"end-b"
+    New-FixtureZip (Join-Path $a 'scope-fallback.zip') @((Entry 'member.txt' $left))
+    New-FixtureZip (Join-Path $b 'scope-fallback.zip') @((Entry 'member.txt' $right))
+    try{
+        $fallback=Compare-Fixture 'scope-fallback.zip' 1000000 1000000 @{CompactSpool=$true;MaxLines=1000000;MaxResultRows=1000000;MaxCells=8000000}
+        Assert-True ($fallback.status -ceq 'ObservedInternalBytes' -and $fallback.nestedBudget.retainedRegularRows -eq 4 -and $fallback.nestedBudget.retainedCompactContextRows -eq 70000 -and $fallback.entries[0].diff.rows.Count -eq 70004) 'Materialized fallback uses shared context accounting'
+    }finally{foreach($side in @($a,$b)){[IO.File]::Delete((Join-Path $side 'scope-fallback.zip'))}}
+    $fallback=$null;$left=$null;$right=$null
     $common=@((Entry 'nested/' ''),(Entry 'nested/value.skye' 'same'),(Entry 'resource.txt' 'raw'))
     New-FixtureZip (Join-Path $a 'generic.zip') $common 1
     New-FixtureZip (Join-Path $b 'generic.zip') $common 2

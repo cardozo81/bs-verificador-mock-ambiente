@@ -281,3 +281,5 @@ O ensaio de registro grande gera 8.193 linhas JSON em 33 páginas reais, indexa 
 ### Reutilização dos motores exatos
 
 A construção de máscaras esparsas, a recorrência de pontuação por palavras de 64 bits, a projeção de unidades compartilhadas e a emissão de coordenadas literais são implementadas uma única vez e reutilizadas pelos motores Hirschberg, de partições exatas e de checkpoints conforme aplicável. As políticas de admissão e de contabilização do trabalho permanecem distintas por motor; reutilizar primitivas não renova limites nem altera a prova de otimalidade.
+
+A regra de admissão de linhas de contexto passa a ser compartilhada pelo alinhamento compacto e pelo fallback exato materializado, exclusivamente no perfil de produção que habilita a reserva. O produtor de pacote tem uma única projeção e contabilização para as duas representações; os perfis menores mantêm o orçamento regular original.
