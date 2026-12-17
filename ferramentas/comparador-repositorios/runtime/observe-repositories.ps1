@@ -74,6 +74,8 @@ function Invoke-BcRepositoryObservation {
     $stageTimings=New-BcPairStageTimings
     $pool=$null;$linked=$null;$peakInFlight=0;$next=0
     [long]$pendingBytes=0;[long]$peakReservedBytes=0;[long]$memoryAdmissionDeferrals=0
+    [long]$completedSpoolBytes=0;[long]$peakCompletedSpoolBytes=0;[long]$completedSpoolReservationReduction=0
+    [long]$completedSpoolDeferrals=0;[long]$reducedCompletedSpoolReservations=0
     $pending=New-Object 'System.Collections.Generic.Queue[object]'
     $peakReady=0;$headWaitMs=0.0;$earlyCollected=0;$lastEstimatedOrdinal=-1;[long]$nextEstimate=0;[long]$distinctDeferredItems=0;$lastDeferredOrdinal=-1
     $activity=[CentralBC.Comparator.WorkerActivity]::new()
@@ -88,8 +90,8 @@ function Invoke-BcRepositoryObservation {
         for($index=0;$index -lt $plan.Length;$index++){
             if($CancellationToken.IsCancellationRequested){break}
             if($null -ne $pool){
-                # Full reservation remains until ordered consumption.
                 # Refill idle slots within a bounded completed window.
+                # Only collected successful disk spools may reduce reservations.
                 $waitStart=$clock.Elapsed.TotalMilliseconds
                 do{
                     $limit=[Math]::Min($workerLimit,[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,1))
@@ -99,10 +101,28 @@ function Invoke-BcRepositoryObservation {
                         if($queued.async.IsCompleted){
                             Complete-BcPlanItemTask $queued $linked.Token
                             $earlyCollected++;$ready++
+                            if($queued.result.pair.spool){
+                                $queued.completedSpoolBytes=[long]$queued.result.pair.spool.LogicalBytes
+                                $completedSpoolBytes+=$queued.completedSpoolBytes
+                                $peakCompletedSpoolBytes=[Math]::Max($peakCompletedSpoolBytes,$completedSpoolBytes)
+                                if(-not $queued.result.pair.issue -and @($queued.result.pair.supplementary).Count -eq 0){
+                                    $revised=[CentralBC.Comparator.WorkerCapacity]::CompletedSpoolReservation($queued.reservationBytes,$queued.result.pair.spool)
+                                    $released=$queued.reservationBytes-$revised
+                                    if($released -gt 0){
+                                        $queued.reservationBytes=$revised;$pendingBytes-=$released
+                                        $reducedCompletedSpoolReservations++;$completedSpoolReservationReduction+=$released
+                                    }
+                                }
+                            }
                         }else{$running++}
                     }
                     $peakReady=[Math]::Max($peakReady,$ready)
                     while($next -lt $plan.Length -and $pending.Count -lt $outstandingLimit -and $running -lt $limit -and -not $CancellationToken.IsCancellationRequested){
+                        # Backlog is a soft scheduling threshold, not a physical quota.
+                        # Existing workers and the ordinal consumer may always finish.
+                        if($completedSpoolBytes -ge [CentralBC.Comparator.EvidenceJsonSpool]::MaxLogicalRecordBytes){
+                            $completedSpoolDeferrals++;break
+                        }
                         # Reuse deterministic reservation across polls, not the RAM reading.
                         if($lastEstimatedOrdinal -ne $next){
                             $nextEstimate=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$next],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis)
@@ -133,6 +153,7 @@ function Invoke-BcRepositoryObservation {
                         $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs) $prepared $spoolContext ([bool]$RecoverMemoryDiagnostic) $isolateZip $retryZip
                         $prepared=$null;$preparedReserve=0L
                         $task|Add-Member -NotePropertyName reservationBytes -NotePropertyValue $estimate
+                        $task|Add-Member -NotePropertyName completedSpoolBytes -NotePropertyValue 0L
                         $pending.Enqueue($task);$next++;$pendingBytes+=$estimate;$running++
                         $peakReservedBytes=[Math]::Max($peakReservedBytes,$pendingBytes)
                         $peakInFlight=[Math]::Max($peakInFlight,$pending.Count)
@@ -153,6 +174,7 @@ function Invoke-BcRepositoryObservation {
                 Complete-BcPlanItemTask $task $linked.Token
                 $result=$task.result;$task.result=$null
                 $consumedReservation=$task.reservationBytes
+                $consumedSpoolBytes=$task.completedSpoolBytes
                 $task=$null;$head=$null;$queued=$null
                 if($CancellationToken.IsCancellationRequested){break}
                 foreach($key in $result.stageTimings.Keys){$stageTimings[$key]+=$result.stageTimings[$key]}
@@ -171,7 +193,10 @@ function Invoke-BcRepositoryObservation {
             try{$result.pair}finally{if($result.pair.spool){$result.pair.spool.Dispose()}}
             $processed++
             $result=$null
-            if($pool){$pendingBytes-=$consumedReservation}
+            if($pool){
+                $pendingBytes-=$consumedReservation;$completedSpoolBytes-=$consumedSpoolBytes
+                if($pendingBytes -lt 0 -or $completedSpoolBytes -lt 0){throw 'Worker reservation accounting invariant failed.'}
+            }
             if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250)){
                 $rate=$processed*60000/[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$pairingEnd)
                 $now=$clock.Elapsed.TotalMilliseconds
@@ -272,7 +297,7 @@ function Invoke-BcRepositoryObservation {
         contractVersion=1;event='Final';status=$status;publishable=$false
         revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedConflictFiles=$conflictObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
-        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;outstandingLimit=$outstandingLimit;peakCompletedWaiting=$peakReady;completedInvocationsCollectedEarly=$earlyCollected;ordinalHeadWaitMs=$headWaitMs;peakActiveWorkers=$activity.Peak;peakEstimatedReservationBytes=$peakReservedBytes;profiledPackagePairs=$profiledPairs;reducedPackageReservations=$reducedProfiles;estimatedReservationReductionBytes=$profileReductionBytes;memoryAdmissionDeferrals=$memoryAdmissionDeferrals;distinctMemoryDeferredItems=$distinctDeferredItems;observedSourceBytes=$observedBytes;revalidatedSourceBytes=$revalidatedBytes;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
+        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;outstandingLimit=$outstandingLimit;peakCompletedWaiting=$peakReady;completedInvocationsCollectedEarly=$earlyCollected;ordinalHeadWaitMs=$headWaitMs;peakActiveWorkers=$activity.Peak;peakEstimatedReservationBytes=$peakReservedBytes;profiledPackagePairs=$profiledPairs;reducedPackageReservations=$reducedProfiles;estimatedReservationReductionBytes=$profileReductionBytes;reducedCompletedSpoolReservations=$reducedCompletedSpoolReservations;completedSpoolReservationReductionBytes=$completedSpoolReservationReduction;peakCompletedSpoolLogicalBytes=$peakCompletedSpoolBytes;completedSpoolBacklogDeferrals=$completedSpoolDeferrals;memoryAdmissionDeferrals=$memoryAdmissionDeferrals;distinctMemoryDeferredItems=$distinctDeferredItems;observedSourceBytes=$observedBytes;revalidatedSourceBytes=$revalidatedBytes;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
         limitation='Experimental observation only. Final observed-file hashes and inventory metadata are separate observations, not an atomic snapshot.'
     }
 }

@@ -209,6 +209,13 @@ namespace CentralBC.Comparator {
              catch(ArgumentException){return previous;}
              catch(OverflowException){return previous;}
         }
+        // A completed spool retains its index and envelope, not the analysis graph.
+        // Keep the existing light-task floor and live RAM admission.
+        public static long CompletedSpoolReservation(long original,EvidenceJsonSpool spool){
+            if(original<=0)throw new ArgumentOutOfRangeException("original");
+            if(spool==null)return original;
+            return Math.Min(original,768L*1024*1024+spool.EstimateIndexRetentionBytes());
+        }
         public static bool CanAdmit(long pendingBytes,long nextBytes,long availableBytes) {
             if(pendingBytes<0||nextBytes<=0)throw new ArgumentOutOfRangeException();
             if(pendingBytes==0)return true; // at least one task, subject to existing engine limits

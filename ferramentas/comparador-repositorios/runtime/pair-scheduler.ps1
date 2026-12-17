@@ -10,7 +10,12 @@ param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity,
 $ErrorActionPreference='Stop'
 if(-not (Test-Path Function:\Get-BcPlanItemObservation)){. $engine}
 $activity.Enter()
-try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair $preparedCapture $spoolContext $recoverMemoryDiagnostic $isolateZip $retryZip}finally{$activity.Exit()}
+try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair $preparedCapture $spoolContext $recoverMemoryDiagnostic $isolateZip $retryZip}
+finally{
+    # Reusable runspace scope caches trusted functions, not prior captures.
+    $activity.Exit()
+    $preparedCapture=$null;$item=$null;$a=$null;$b=$null;$spoolContext=$null;$packageLimits=$null
+}
 '@
         [void]$ps.AddScript($command,$false)
         foreach($arg in @($Engine,$A,$B,$Item,$MaxCaptureBytes,$MaxLines,$MaxCells,$Token,$Activity,$PackageLimits,$SerializePair)){[void]$ps.AddArgument($arg)}
@@ -29,7 +34,10 @@ function Receive-BcPlanItemTask {
         $result=$Task.powerShell.EndInvoke($Task.async)
         if($Task.powerShell.Streams.Error.Count -gt 0){foreach($item in $result){if($item.pair.spool){$item.pair.spool.Dispose()}};throw $Task.powerShell.Streams.Error[0]}
         if($Token.IsCancellationRequested){foreach($item in $result){if($item.pair.spool){$item.pair.spool.Dispose()}};return}
-        if($result.Count -ne 1 -or $null -eq $result[0].pair){throw 'Invalid plan item worker result.'}
+        if($result.Count -ne 1 -or $null -eq $result[0].pair){
+            foreach($item in $result){if($item.pair.spool){$item.pair.spool.Dispose()}}
+            throw 'Invalid plan item worker result.'
+        }
         return $result[0]
     }finally{
         $Task.powerShell.Dispose()
@@ -37,7 +45,7 @@ function Receive-BcPlanItemTask {
     }
 }
 # Release the invocation and arguments as soon as a task has completed.
-# The result and its full reservation remain in the ordered window.
+# Result stays in the ordered window; only completed disk spools qualify for reduced reservation.
 function Complete-BcPlanItemTask {
     param($Task,[Threading.CancellationToken]$Token)
     if($Task.received){return}

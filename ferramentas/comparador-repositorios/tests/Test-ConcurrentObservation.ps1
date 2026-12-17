@@ -74,6 +74,13 @@ try{
     $invalidProfile=[CentralBC.Comparator.WorkerCapacity]::ProfileCapturedPackage($captured,$heavyBytes,1,67108864,268435456,16000000,[Threading.CancellationToken]::None)
     Assert-True ($invalidProfile -eq $heavyBytes) 'Directory beyond configured limit retains full reservation'
     $captured=$null
+    $capacitySpool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),[Threading.CancellationToken]::None)
+    try{
+        $capacitySpool.Write('{"x":');$start=$capacitySpool.BeginSegment();$capacitySpool.Write('1');$capacitySpool.EndSegment('/x',$start);$capacitySpool.Write('}');$capacitySpool.Complete()
+        $completedReserve=[CentralBC.Comparator.WorkerCapacity]::CompletedSpoolReservation($heavyBytes,$capacitySpool)
+        Assert-True ($completedReserve -ge 768MB -and $completedReserve -lt $heavyBytes -and $capacitySpool.EstimateIndexRetentionBytes() -gt 0) 'Completed spool reservation reflects retained index'
+        Assert-True ([CentralBC.Comparator.WorkerCapacity]::CompletedSpoolReservation(768MB,$capacitySpool) -eq 768MB -and [CentralBC.Comparator.WorkerCapacity]::CompletedSpoolReservation($heavyBytes,$null) -eq $heavyBytes) 'Completed reservation never grows or releases an unknown graph'
+    }finally{$capacitySpool.Dispose()}
     $lightBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($light,268435456,500000,16000000,1073741824)
     Assert-True ($lightBytes -lt $heavyBytes -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$heavyBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,-1)) 'Weighted admission distinguishes light and complex tasks; fails conservative under pressure'
     $smallXml=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'small.xml'})[0]
@@ -312,6 +319,7 @@ try{
     Assert-True ($parallel.final.timings.distinctMemoryDeferredItems -ge 0 -and $parallel.final.timings.distinctMemoryDeferredItems -le $parallel.final.timings.memoryAdmissionDeferrals -and $parallel.final.timings.distinctMemoryDeferredItems -le $parallel.initial.pairCount) 'Distinct memory deferrals bounded by items and attempts'
     Assert-True ($parallel.final.timings.profiledPackagePairs -ge $parallel.final.timings.reducedPackageReservations -and $parallel.final.timings.profiledPackagePairs -le 6 -and $parallel.final.timings.estimatedReservationReductionBytes -ge 0) 'Package profiling limited to eligible ordinal pairs'
     Assert-True ($parallel.final.timings.completedInvocationsCollectedEarly -ge 0 -and $parallel.final.timings.completedInvocationsCollectedEarly -le $parallel.observedCount) 'Early invocation collection is bounded by actual records'
+    Assert-True ($parallel.final.timings.reducedCompletedSpoolReservations -le $parallel.final.timings.completedInvocationsCollectedEarly -and $parallel.final.timings.completedSpoolReservationReductionBytes -ge 0 -and $parallel.final.timings.peakCompletedSpoolLogicalBytes -ge 0 -and $parallel.final.timings.completedSpoolBacklogDeferrals -ge 0) 'Completed spool accounting bounded by actual collection'
     Write-Host "PEAK EXECUTING WORKERS: $($parallel.final.timings.peakActiveWorkers)"
     if($parallel.final.timings.peakActiveWorkers -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}
     else{Write-Host "ACTUAL IN-FLIGHT WORK: $($parallel.final.timings.peakInFlight)"}

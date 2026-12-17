@@ -69,6 +69,12 @@ namespace CentralBC.Comparator {
         public long Characters {get;private set;}
         public long LogicalBytes {get{if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");return bounded.Written;}}
         public int SegmentCount {get{return segments.Count;}}
+        public long EstimateIndexRetentionBytes(){
+            if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");
+            long bytes=0;
+            foreach(var key in segments.Keys)bytes+=512L+4L*key.Length;
+            return bytes;
+        }
         public long HostBatchCount {get;private set;}
         public long HostBatchRows {get;private set;}
         public long HostBatchCharacters {get;private set;}
