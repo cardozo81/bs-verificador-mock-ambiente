@@ -463,7 +463,15 @@ namespace CentralBC.Comparator {
         // ordinal order, the multiset intersection is a proven LCS upper bound.
         // Never publish a heuristic or incomplete alignment.
         private static bool OrderedIntersection(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token) {
-            if(5L*(n+m)>budget)return false;
+            var matches=new List<int>();
+            if(!OrderedIntersectionMatches(a,b,start,n,m,budget,matches,token))return false;
+            EmitMatches(a,b,start,n,m,matches,null,rows,token);
+            return true;
+        }
+        // Shared proof for materialized and compact evidence. Retain only
+        // coordinates until the multiset upper bound has been attained.
+        private static bool OrderedIntersectionMatches(string[] a,string[] b,int start,int n,int m,long budget,List<int> matches,CancellationToken token){
+            if(5L*((long)n+m)>budget)return false;
             var counts=new Dictionary<string,int>(StringComparer.Ordinal);
             for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();int k;counts.TryGetValue(a[start+i],out k);counts[a[start+i]]=k+1;}
             var common=new HashSet<string>(StringComparer.Ordinal);int upper=0;
@@ -474,22 +482,13 @@ namespace CentralBC.Comparator {
             int x=0,y=0,matched=0;
             while(x<n&&y<m){
                 if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
-                if(Eq(a[start+x],b[start+y])){x++;y++;matched++;}
-                else if(!common.Contains(a[start+x]))x++;
+                if(Eq(a[start+x],b[start+y])){
+                    matches.Add(start+x++);matches.Add(start+y++);matched++;
+                }else if(!common.Contains(a[start+x]))x++;
                 else if(!common.Contains(b[start+y]))y++;
-                else return false;
+                else{matches.Clear();return false;}
             }
-            if(matched!=upper)return false;
-            // Only after proving the upper bound, replay the same choices.
-            x=0;y=0;
-            while(x<n&&y<m){
-                if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
-                if(Eq(a[start+x],b[start+y]))rows.Add(Same(a,start+x++,start+y++));
-                else if(!common.Contains(a[start+x]))rows.Add(Del(a,start+x++));
-                else rows.Add(Add(b,start+y++));
-            }
-            while(x<n){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,start+x++));}
-            while(y<m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+y++));}
+            if(matched!=upper){matches.Clear();return false;}
             return true;
         }
         // Exact sparse-match LCS: descending positions for each A item reduce
@@ -1191,6 +1190,36 @@ namespace CentralBC.Comparator {
             diagnostic=PackageRowLimit(rows,regular,context,false)+" ChangedRows="+changed+"; EqualRows="+(rows-changed)+".";
             return false;
         }
+        // A proved global ordered intersection can span more than the
+        // ordinary middle graph limit. Retain only material rows plus one
+        // equal separator per run for the existing inline annotation pass.
+        private static DiffResult LargeOrderedMiddle(string[] x,string[] y,long maxCells,CancellationToken token,out DiffRow[] retained,out int[] lengths){
+            retained=null;lengths=null;
+            var matches=new List<int>();
+            if(!OrderedIntersectionMatches(x,y,0,x.Length,y.Length,maxCells,matches,token))return null;
+            long changes=(long)x.Length+y.Length-matches.Count;
+            if(changes>100000L)return null; // independent material graph guard
+            var items=new List<DiffRow>();var counts=new List<int>();
+            int ia=0,ib=0,k=0;
+            while(k<matches.Count){
+                token.ThrowIfCancellationRequested();
+                int ma=matches[k],mb=matches[k+1];
+                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();items.Add(Del(x,ia++));counts.Add(1);}
+                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();items.Add(Add(y,ib++));counts.Add(1);}
+                if(ia!=ma||ib!=mb)throw new InvalidOperationException("Large ordered match reconstruction invariant failed.");
+                int run=0;items.Add(Same(x,ia,ib));
+                while(k<matches.Count&&matches[k]==ia&&matches[k+1]==ib){
+                    if((run&1023)==0)token.ThrowIfCancellationRequested();
+                    ia++;ib++;k+=2;run++;
+                }
+                counts.Add(run);
+            }
+            while(ia<x.Length){if((ia&1023)==0)token.ThrowIfCancellationRequested();items.Add(Del(x,ia++));counts.Add(1);}
+            while(ib<y.Length){if((ib&1023)==0)token.ThrowIfCancellationRequested();items.Add(Add(y,ib++));counts.Add(1);}
+            retained=new DiffRow[checked(x.Length+y.Length-matches.Count/2)];
+            lengths=counts.ToArray();
+            return new DiffResult{Status="Complete",Rows=items.ToArray()};
+        }
         private static CompactTextAlignment PlanCompactCore(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,int maxLines,int maxLogicalRows,int maxContextOverflowRows,bool evidence,CancellationToken token,bool contextFirst=false){
             if(a==null||b==null||maxMiddleLines<1||maxMiddleLines>1000000||maxCells<1||maxCells>32000000||maxIndexBytes<1||maxIndexBytes>67108864)
                 throw new ArgumentException("Invalid compact alignment limits.");
@@ -1219,6 +1248,7 @@ namespace CentralBC.Comparator {
                 failure.Diagnostic="Compact production common-region admission not met.";return failure;
             }
             DiffResult annotated=null;
+            DiffRow[] retainedMiddle=null;
             var runs=new List<CompactDiffRun>();long rows=0,changes=0;
             AddRun(runs,"Equal",0,0,prefix,ref rows,ref changes);
             if(n==0||m==0){
@@ -1227,7 +1257,8 @@ namespace CentralBC.Comparator {
             }else{
                 // Bound the only region that still requires a legacy row graph.
                 // Common ends are proved ordinally, never inferred from hashes.
-                if(n>maxMiddleLines||m>maxMiddleLines){
+                bool largeMiddle=n>maxMiddleLines||m>maxMiddleLines;
+                if(largeMiddle&&(!contextFirst||maxCells!=32000000L||5L*((long)n+m)>maxCells)){
                     failure.Diagnostic="Compact divergent middle exceeds materialization budget. MiddleA="+n+"; MiddleB="+m+"; Limit="+maxMiddleLines+".";
                     return failure;
                 }
@@ -1236,7 +1267,12 @@ namespace CentralBC.Comparator {
                 for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();x[i]=PoolLine(CompactTextAlignment.Line(a,ea,prefix+i),pool);}
                 for(int i=0;i<m;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();y[i]=PoolLine(CompactTextAlignment.Line(b,eb,prefix+i),pool);}
                 pool=null;
-                DiffResult middle=CompareUnits(x,y,maxCells,token);
+                int[] lengths=null;
+                DiffResult middle=largeMiddle?LargeOrderedMiddle(x,y,maxCells,token,out retainedMiddle,out lengths):CompareUnits(x,y,maxCells,token);
+                if(middle==null){
+                    failure.Diagnostic="Compact divergent middle exceeds materialization budget; exact sparse material proof not established. MiddleA="+n+"; MiddleB="+m+"; Limit="+maxMiddleLines+".";
+                    return failure;
+                }
                 if(middle.Status!="Complete"){
                     failure.Diagnostic=middle.Diagnostic;
                     if(contextFirst)failure.Diagnostic+=" OriginalLinesA="+na+"; OriginalLinesB="+nb+
@@ -1247,12 +1283,19 @@ namespace CentralBC.Comparator {
                 // removals and additions without changing either source order.
                 if(evidence){AlignEolBlocks(middle,token);AddInline(middle,maxCells,token);}
                 int ia=prefix,ib=prefix;
-                foreach(DiffRow r in middle.Rows){
+                int logicalMiddle=0;
+                for(int k=0;k<middle.Rows.Length;k++){
                     token.ThrowIfCancellationRequested();
-                    AddRun(runs,r.Kind,ia,ib,1,ref rows,ref changes);
-                    if(r.Kind!="Add")ia++;
-                    if(r.Kind!="Remove")ib++;
+                    DiffRow r=middle.Rows[k];
+                    int length=lengths==null?1:lengths[k];
+                    if(length<1||(length>1&&r.Kind!="Equal"))throw new InvalidOperationException("Compact run cardinality invariant failed.");
+                    AddRun(runs,r.Kind,ia,ib,length,ref rows,ref changes);
+                    if(r.Kind!="Add")ia+=length;
+                    if(r.Kind!="Remove")ib+=length;
+                    if(retainedMiddle!=null&&r.Kind!="Equal")retainedMiddle[logicalMiddle]=r;
+                    logicalMiddle+=length;
                 }
+                if(retainedMiddle!=null&&logicalMiddle!=retainedMiddle.Length)throw new InvalidOperationException("Large compact evidence cardinality invariant failed.");
                 if(ia!=na-suffix||ib!=nb-suffix)throw new InvalidOperationException("Compact middle reconstruction invariant failed.");
                 if(evidence){
                     for(int k=0;k<middle.Rows.Length;k++){
@@ -1280,7 +1323,7 @@ namespace CentralBC.Comparator {
                 failure.Diagnostic="Compact production logical row budget exceeded.";return failure;
             }
             return new CompactTextAlignment(a,b,ea,eb,runs.ToArray()){Status="Aligned",LinesA=na,LinesB=nb,IndexBytes=indexBytes,RowCount=rows,ChangedRows=changes,ContextOverflowRows=(int)overflow,
-                EvidenceReady=evidence,EvidenceMiddle=annotated==null?null:annotated.Rows,EvidenceMiddleOffset=prefix,
+                EvidenceReady=evidence,EvidenceMiddle=retainedMiddle??(annotated==null?null:annotated.Rows),EvidenceMiddleOffset=prefix,
                 InlineStatus=evidence?(annotated==null?"Complete":annotated.InlineStatus):null,
                 InlineDiagnostic=annotated==null?null:annotated.InlineDiagnostic};
         }

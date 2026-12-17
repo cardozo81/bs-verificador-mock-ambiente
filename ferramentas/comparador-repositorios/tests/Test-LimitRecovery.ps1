@@ -55,7 +55,10 @@ try{
     $nodes=(("<x/>"*10)+"`n")*100001
     $xmlA="<Product name=`"CombinedA`" modelType=`"api`">`n"+$nodes+'</Product>'
     $xmlB=$xmlA.Replace('CombinedA','CombinedB')
-    $historyA="<History>`n"+("`n"*1224120)+'<Entry Prop="Value" User="fixture" NewStr="old"><Node Name="Item" Type="Attribute"/></Entry>'+"`n</History>"
+    # Changes at both ends of the 1.224M-line interior: equal context
+    # cannot be rescued merely by trimming common prefix/suffix.
+    $entry='<Entry Prop="Value" User="fixture" NewStr="old"><Node Name="Item" Type="Attribute"/></Entry>'
+    $historyA="<History>`n"+$entry+"`n"+("`n"*1224120)+$entry+"`n</History>"
     $historyB=$historyA.Replace('NewStr="old"','NewStr="new"')
     Write-Zip (Join-Path $a '04-combined.zip') ([ordered]@{'Definition_Combined.xml'=$xmlA;'Editor/History.log'=$historyA})
     Write-Zip (Join-Path $b '04-combined.zip') ([ordered]@{'Definition_Combined.xml'=$xmlB;'Editor/History.log'=$historyB})
@@ -86,6 +89,16 @@ try{
         Assert-True ($digest -cmatch '^[a-f0-9]{64}$') ('Record digest missing: '+$case.name)
         [pscustomobject]@{case=$case.name;rows=$segment.RowCount;chunks=$segment.ChunkCount;logicalBytes=$session.store.RecordLogicalBytes($case.id);sha256=$digest}
     })
+    # Inspect both distant material blocks and the intervening context.
+    $historyKey='/package/entries/1/diff/rows'
+    $historySegment=$session.store.GetArraySegment(4,$historyKey)
+    $headRows=@(ConvertFrom-Json -InputObject ($session.store.ReadArrayChunk(4,$historyKey,0,$token)))
+    $tailRows=@(ConvertFrom-Json -InputObject ($session.store.ReadArrayChunk(4,$historyKey,$historySegment.ChunkCount-1,$token)))
+    $middleRows=@(ConvertFrom-Json -InputObject ($session.store.ReadArrayChunk(4,$historyKey,[int][Math]::Floor($historySegment.ChunkCount/2),$token)))
+    foreach($block in @($headRows,$tailRows)){
+        Assert-True (@($block|Where-Object {$_.Kind -ceq 'Remove' -and $_.Text -like '*NewStr="old"*'}).Count -eq 1 -and @($block|Where-Object {$_.Kind -ceq 'Add' -and $_.Text -like '*NewStr="new"*'}).Count -eq 1) 'Both distant history changes must be present'
+    }
+    Assert-True ($middleRows.Count -gt 0 -and @($middleRows|Where-Object {$_.Kind -cne 'Equal'}).Count -eq 0) 'Proved interior remains navigable'
     $combined=ConvertFrom-Json -InputObject ($session.store.ReadDetailProjection(4,$true,$token))
     $budget=$combined.package.nestedBudget
     Assert-True ($combined.package.xmlStructure.status -ceq 'Different' -and $budget.retainedMainXmlRows -gt 0 -and $budget.remainingRegularRows -gt 0 -and $budget.retainedCompactContextRows -eq 1000000) 'Independent aggregate structural and context budgets'

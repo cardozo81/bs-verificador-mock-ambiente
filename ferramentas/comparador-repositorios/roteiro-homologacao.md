@@ -83,7 +83,7 @@ Registre resultados e limitações na Issue #4, sem publicar arquivos reais. Com
 
 A configuração candidata integral encontra-se em `runtime/config.homologacao.example.psd1`. Revise os valores e o espaço disponível antes de substituir o arquivo local; use armazenamento temporário externo às origens. Não tratar a configuração como garantia de ausência de limites. O limite de evidências em disco é independente da quota de exportação e do espaço transitório dos produtores.
 
-O ensaio sintético pesado abaixo gera três ZIPs por lado: inventário XML de mais de um milhão de nós, History.log com mais de um milhão de linhas e Definition com dois blocos alternados cuja solução exata é conhecida. Executa o produtor real, verifica as páginas de primeira/última posição e autentica integralmente os registros por streaming. Não depende dos arquivos reais nem certifica suas particularidades.
+O ensaio sintético pesado abaixo gera quatro ZIPs por lado: inventário XML de mais de um milhão de nós, History.log com mais de um milhão de linhas, Definition com dois blocos alternados cuja solução exata é conhecida e um pacote combinado com XML de grande cardinalidade e histórico de 1,224 milhão de linhas com alterações distantes. Executa o produtor real, verifica as páginas de primeira/última posição e autentica integralmente os registros por streaming. Não depende dos arquivos reais nem certifica suas particularidades.
 
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Test-LimitRecovery.ps1 -MaxWorkers 4 -SerializationMode Workers
 
