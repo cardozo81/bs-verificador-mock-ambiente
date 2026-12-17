@@ -51,6 +51,20 @@ try{
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
     Assert-True ($vector.file.FileReview -ceq 'ReviewIdeal' -and $vector.xmlStructure.status -ceq 'Equal' -and $events[-1].status -ceq 'ObservedStable') 'Standard SVG external DTD with EOL-only difference is fully observed'
+    $dated=$svg.Replace('SVG 1.0//EN','SVG 20010904//EN')
+    [IO.File]::WriteAllText((Join-Path $a 'vector.svg'),$dated)
+    [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),$dated.Replace("`n","`r`n"))
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
+    Assert-True ($vector.file.FileReview -ceq 'ReviewIdeal' -and $vector.xmlStructure.status -ceq 'Equal' -and $events[-1].status -ceq 'ObservedStable') 'Dated SVG public identifier: EOL-only, complete'
+    [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),$dated.Replace('<g/>','<g id="changed"/>'))
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
+    Assert-True ($vector.file.FileReview -ceq 'ReviewHigh' -and $vector.xmlStructure.status -ceq 'Different' -and $events[-1].status -ceq 'ObservedStable') 'Dated SVG public identifier: actual XML change'
+    [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),$dated.Replace('svg10.dtd','other.dtd'))
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
+    Assert-True ($vector.xmlStructure.status -ceq 'Inconclusive' -and $events[-1].status -ceq 'Partial') 'Unapproved system URI blocked'
     [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),'<!DOCTYPE svg [<!ENTITY e SYSTEM "file:///C:/not-read">]><svg xmlns="http://www.w3.org/2000/svg">&e;</svg>')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]

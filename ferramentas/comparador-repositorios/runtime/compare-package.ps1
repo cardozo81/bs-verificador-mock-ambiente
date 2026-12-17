@@ -201,7 +201,7 @@ function Compare-BcCapturedPackage {
                 try{$comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)}
                 finally{$StageTimings['zipTextDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 $textStatus=$comparison.Status
-                if($textStatus -eq 'Inconclusive' -or ($null -ne $comparison.Diff -and $comparison.Diff.InlineStatus -ceq 'Inconclusive')){$analysisIncomplete=$true}
+                if($textStatus -eq 'Inconclusive'){$analysisIncomplete=$true}
                 if($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $Budget.remainingRows){
                     $textStatus='Inconclusive';$analysisIncomplete=$true
                     $text=[pscustomobject]@{status='Inconclusive';diagnostic='MaxPackageRows: package result row budget exceeded.';rows=@()}
@@ -372,8 +372,8 @@ function Compare-BcCapturedPackage {
             $reasons=New-Object 'System.Collections.Generic.List[string]'
             foreach($entry in $result.entries){
                 if($reasons.Count -ge 8){break}
-                if($entry.textStatus -ceq 'Inconclusive' -or $entry.diff.inlineStatus -ceq 'Inconclusive'){
-                    $reason=@($entry.diff.diagnostic,$entry.diff.inlineDiagnostic | Where-Object {$_}) -join '; '
+                if($entry.textStatus -ceq 'Inconclusive'){
+                    $reason=@($entry.diff.diagnostic | Where-Object {$_}) -join '; '
                     $reasons.Add($entry.path+': '+$(if($reason){$reason}else{'Text analysis incomplete.'}))
                 }
                 if($entry.nestedPackage -and $entry.nestedPackage.status -cne 'ObservedInternalBytes'){$reasons.Add($entry.path+': '+$entry.nestedPackage.diagnostic)}

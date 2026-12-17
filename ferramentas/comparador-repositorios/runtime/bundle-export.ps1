@@ -162,7 +162,7 @@ function Export-BcComparisonBundleToStream {
                 [void]$body.Append('<table><tr><th></th><th>A</th><th>B</th></tr><tr><th>Bytes</th><td>'+(ConvertTo-BcHtmlText $sizeA)+'</td><td>'+(ConvertTo-BcHtmlText $sizeB)+'</td></tr><tr><th>SHA-256</th><td><code>'+(ConvertTo-BcHtmlText $hashA)+'</code></td><td><code>'+(ConvertTo-BcHtmlText $hashB)+'</code></td></tr></table>')
                 if($view.diffSections.Count -eq 0){[void]$body.Append('<p>'+(ConvertTo-BcHtmlText $view.noTextDiffMessage)+'</p>')}
                 foreach($section in $view.diffSections){
-                    [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.status))+' · Intralinha: '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.inlineStatus))+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
+                    [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.status))+' · Intralinha: '+(ConvertTo-BcHtmlText (Get-BcInlinePresentationLabel $section.inlineStatus))+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
                     # Page on the shared split index so aligned pairs cannot straddle pages.
                     # Unified uses exactly the corresponding original range, in original order.
                     $splitIndex=@(Get-BcSplitIndex -Rows $section.rows)

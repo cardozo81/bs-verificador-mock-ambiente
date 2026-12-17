@@ -53,6 +53,21 @@ try{
         $detail=Get-BcComparisonSessionDetail $multi -Id $row.Id|ConvertFrom-Json
         Assert-True ($detail.file.Diff.Status -ceq 'Complete' -and $detail.file.Diff.InlineStatus -ceq 'UnalignedBlocks' -and $detail.file.Diff.Rows.Count -eq 4) 'Explicit whole-line evidence, no inferred alignment'
     }finally{if($multi.store){$multi.store.Dispose()};[IO.File]::Delete($multiA);[IO.File]::Delete($multiB)}
+    $longA=Join-Path $a 'inline.skye';$longB=Join-Path $b 'inline.skye'
+    [IO.File]::WriteAllText($longA,('a'*5000));[IO.File]::WriteAllText($longB,('b'*5000))
+    $highlight=New-BcComparisonSession -A $a -B $b -MaxCells 1000
+    try{
+        Assert-True ($highlight.status -ceq 'ObservedStable' -and $highlight.counts['Different'] -eq 1) 'Intraline limit alone does not invalidate complete line diff'
+        $row=@(Get-BcComparisonSessionPage $highlight -Query 'inline.skye')[0]
+        $detail=Get-BcComparisonSessionDetail $highlight -Id $row.Id|ConvertFrom-Json
+        Assert-True ($detail.file.Diff.Status -ceq 'Complete' -and $detail.file.Diff.InlineStatus -ceq 'Inconclusive' -and $detail.file.Diff.Rows[0].Text -ceq ('a'*5000) -and $detail.file.Diff.Rows[1].Text -ceq ('b'*5000)) 'Complete line content and explicit unavailable highlight'
+        . (Join-Path $runtime 'presentation.ps1')
+        $log=Export-BcIncompleteDiagnosticLog $highlight $dest
+        $logText=[IO.File]::ReadAllText($log.Path)
+        Assert-True ($logText.Contains('ObservedStable') -and $logText.Contains('totalMs') -and -not $logText.Contains(('a'*5000))) 'Stable technical log without source content'
+        Assert-True ((Get-FileHash -LiteralPath $log.Path).Hash -ieq $log.Sha256) 'Stable technical log hash verified'
+        [IO.File]::Delete($log.Path)
+    }finally{if($highlight.store){$highlight.store.Dispose()};[IO.File]::Delete($longA);[IO.File]::Delete($longB)}
     $confA=Join-Path $a 'conflict.bin';$confB=Join-Path $b 'conflict.bin'
     [IO.File]::WriteAllBytes($confA,[byte[]]@(1,2,3));[void][IO.Directory]::CreateDirectory($confB)
     $conflict=New-BcComparisonSession -A $a -B $b

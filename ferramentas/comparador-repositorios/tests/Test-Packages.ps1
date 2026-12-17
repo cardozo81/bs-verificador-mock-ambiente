@@ -252,7 +252,13 @@ try{
     Assert-True (@($mixed.definitionA.independentNodes|Where-Object {$_.node.nodeType -ceq 'Comment' -and $_.node.value -ceq 'A'}).Count -eq 1) 'Independent literal comments'
     Assert-True (@($mixed.definitionA.inventory.uuidReferences|Where-Object {$_.resolution -ceq 'Unique' -and $_.uniqueDeclarationPosition -ceq $mixed.definitionA.inventory.uuidDeclarations[0].position}).Count -eq 1) 'Unique literal declaration position'
     $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'
+    $svgA='<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 20010904//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">'+[char]10+$svgA
     $svgB=$svgA.Replace('width="1"','width="2"')
+    New-FixtureZip (Join-Path $a 'inline-limit.zip') @((Entry 'long.txt' ('a'*5000)))
+    New-FixtureZip (Join-Path $b 'inline-limit.zip') @((Entry 'long.txt' ('b'*5000)))
+    $inline=Compare-Fixture 'inline-limit.zip' 1000000 1000000 @{MaxCells=1000}
+    Assert-True ($inline.status -ceq 'ObservedInternalBytes' -and $inline.packageCondition -ceq 'InternalContentDifferent' -and $inline.entries[0].diff.inlineStatus -ceq 'Inconclusive' -and $inline.entries[0].diff.rows.Count -eq 2) 'ZIP complete literal line diff with unavailable intraline highlight'
+    Assert-True (($inline.entries[0].diff.rows[0].Text -ceq ('a'*5000)) -and ($inline.entries[0].diff.rows[1].Text -ceq ('b'*5000))) 'ZIP full lines preserved'
     New-FixtureZip (Join-Path $a 'images.zip') @((Entry 'asset.webp' 'A'),(Entry 'icon.svg' $svgA),(Entry 'only.png' 'raw'))
     New-FixtureZip (Join-Path $b 'images.zip') @((Entry 'asset.webp' 'B'),(Entry 'icon.svg' $svgB))
     $im=Compare-Fixture 'images.zip'

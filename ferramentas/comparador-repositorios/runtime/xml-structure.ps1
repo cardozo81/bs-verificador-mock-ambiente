@@ -33,11 +33,11 @@ function Read-BcCapturedXml {
     param([byte[]]$Bytes,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[string]$RelativePath)
     if($null -eq $Bytes){throw 'Original XML capture unavailable.'}
     if($Bytes.LongLength -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $Bytes.LongLength,$MaxBytes)}
-    # Only the literal standard SVG public declaration is ignored, never resolved.
+    # Only the two allowlisted SVG public identifiers with the exact W3C system URI are ignored, never resolved.
     # All other DTDs, internal subsets and entity references remain prohibited.
     if([IO.Path]::GetExtension($RelativePath) -ieq '.svg'){
         $decoded=[CentralBC.Comparator.ExactText]::Decode($Bytes,$MaxBytes)
-        $pattern='\A(?:<\?xml\s[^?]*\?>)?\s*(?<dtd><!DOCTYPE\s+svg\s+PUBLIC\s+"-//W3C//DTD SVG 1\.0//EN"\s+"http://www\.w3\.org/TR/2001/REC-SVG-20010904/DTD/svg10\.dtd"\s*>)'
+        $pattern='\A(?:<\?xml\s[^?]*\?>)?\s*(?<dtd><!DOCTYPE\s+svg\s+PUBLIC\s+"-//W3C//DTD SVG (?:1\.0|20010904)//EN"\s+"http://www\.w3\.org/TR/2001/REC-SVG-20010904/DTD/svg10\.dtd"\s*>)'
         $match=[regex]::Match($decoded.Text,$pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant)
         if($match.Success){
             if($decoded.Text.Length -gt $MaxCharacters){throw ('MaxXmlCharacters: XML character limit exceeded. Observed={0}; Limit={1}.' -f $decoded.Text.Length,$MaxCharacters)}

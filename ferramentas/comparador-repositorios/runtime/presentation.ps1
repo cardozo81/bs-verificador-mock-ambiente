@@ -63,6 +63,13 @@ function Get-BcPresentationLabel {
         default {$Value}
     }
 }
+# Intraline availability is distinct from completeness of the original line script.
+function Get-BcInlinePresentationLabel {
+    param([AllowNull()][string]$Value)
+    if($Value -ceq 'Inconclusive'){return 'Realce intralinha indisponível (limite); linhas integrais preservadas'}
+    if($Value -ceq 'UnalignedBlocks'){return 'Blocos sem alinhamento intralinha especulativo'}
+    Get-BcPresentationLabel $Value
+}
 # Repository-level file categories only; workbook and ZIP member labels remain generic.
 function Get-BcFileConditionLabel {
     param([AllowNull()][AllowEmptyString()][string]$Value)
@@ -333,7 +340,7 @@ function Get-BcEvidenceOverview {
             $lines.Add('Codificação A: '+$file.EncodingA+' | BOM: '+$file.BomA)
             $lines.Add('Codificação B: '+$file.EncodingB+' | BOM: '+$file.BomB)
         }
-        if($file.Diff){$lines.Add('Diff: '+(Get-BcPresentationLabel $file.Diff.Status)+' | Intralinha: '+(Get-BcPresentationLabel $file.Diff.InlineStatus));if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
+        if($file.Diff){$lines.Add('Diff: '+(Get-BcPresentationLabel $file.Diff.Status)+' | Intralinha: '+(Get-BcInlinePresentationLabel $file.Diff.InlineStatus));if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
         if($file.Diagnostic -and $null -eq $Detail.package){$lines.Add('Diagnóstico: '+$file.Diagnostic)}
     }
     if($null -ne $Detail.exclusiveFile){
@@ -884,21 +891,24 @@ function Get-BcIncompleteSummary {
     [pscustomobject]@{UniqueFiles=[int]$Session.incompleteCount;Occurrences=$all.Count;Groups=@($groups|Sort-Object @{Expression='Files';Descending=$true},Cause)}
 }
 
-# Explicit diagnostic-only export, never a certified comparison or full source payload.
+# Explicit technical log for a stable or retained diagnostic session, never a certified comparison or full source payload.
 function Export-BcIncompleteDiagnosticLog {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory)
     Assert-BcReadablePresentationSession $Session
-    if($Session.status -cne 'Partial' -or -not $Session.diagnosticOnly){throw 'Sessão parcial de diagnóstico necessária.'}
     $summary=Get-BcIncompleteSummary $Session
     $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
     $writer=$null
     try{
         $writer=[IO.StreamWriter]::new($staging,[Text.UTF8Encoding]::new($true,$true),65536,$true)
-        $writer.WriteLine('Central BC | Diagnóstico técnico de incompletudes | NÃO certifica comparação')
+        $writer.WriteLine('Central BC | Log técnico de execução | NÃO certifica comparação')
         $writer.WriteLine('Sessão: '+$Session.id+' | UTC: '+[DateTime]::UtcNow.ToString('o'))
         $writer.WriteLine('Contém caminhos relativos e mensagens técnicas; revisar antes de compartilhar.')
         $writer.WriteLine('Runtime: '+(ConvertTo-Json -InputObject $Session.initial.runtimeIdentity -Compress -Depth 10))
         $writer.WriteLine('Host: '+$Session.initial.hostVersion+' | SO: '+[Environment]::OSVersion.VersionString+' | processo 64 bits: '+[Environment]::Is64BitProcess)
+        $writer.WriteLine('Estado: '+$Session.status+' | início UTC: '+$Session.initial.startedUtc+' | conclusão UTC: '+$Session.final.finishedUtc)
+        $writer.WriteLine('CPU lógica: '+$Session.initial.processorCount+' | memória física disponível no início (bytes; -1 indisponível): '+$Session.initial.availablePhysicalBytes)
+        $writer.WriteLine('Itens analisados: '+$Session.observedCount+' | pares revalidados: '+$Session.final.revalidatedPairs+' | arquivos revalidados: '+$Session.final.revalidatedFiles)
+        $writer.WriteLine('Contagens: '+(ConvertTo-Json -InputObject $Session.counts -Compress -Depth 4))
         $writer.WriteLine('Limites efetivos: '+(ConvertTo-Json -InputObject $Session.initial.parameters -Compress -Depth 10))
         $writer.WriteLine('Armazenamento: '+$Session.storageMode+' | bytes físicos: '+$Session.payloadBytes+' | bytes lógicos: '+$Session.logicalPayloadBytes+' | quota: '+$Session.maxEvidenceBytes)
         $writer.WriteLine('Workers iniciais: '+$Session.initial.initialWorkerLimit+' | serialização em worker: '+$Session.initial.serializationInWorker)

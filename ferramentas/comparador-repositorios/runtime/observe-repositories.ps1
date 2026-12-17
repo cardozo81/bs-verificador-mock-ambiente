@@ -48,11 +48,12 @@ function Invoke-BcRepositoryObservation {
         $runtimeIdentity|Add-Member -NotePropertyName assemblySha256 -NotePropertyValue $pinned[1]
         $runtimeIdentity.identityPolicy='PinnedAssemblyBytesObservedNotSignature'
     }
-    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalAdaptiveMemoryAdmission';serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalAdaptiveMemoryAdmission';serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $processed=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     $lastProgressMs=-1000
+    $etaSampleMs=$pairingEnd;$etaSampleCount=0;$etaRate=$null
     # Inclusive groups are labelled explicitly; no clocks enter Pair evidence.
     # Only bounded in-flight results can exist. Persistence remains in the caller,
     # in the exact ordinal plan order, with no timing information in Pair evidence.
@@ -98,10 +99,16 @@ function Invoke-BcRepositoryObservation {
             $result=$null
             if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250)){
                 $rate=$processed*60000/[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$pairingEnd)
-                $eta=[TimeSpan]::FromMinutes(($plan.Length-$processed)/[Math]::Max(0.001,$rate))
+                $now=$clock.Elapsed.TotalMilliseconds
+                if(($now-$etaSampleMs) -ge 5000 -and $processed -gt $etaSampleCount){
+                    $sampleRate=($processed-$etaSampleCount)*60000/($now-$etaSampleMs)
+                    $etaRate=if($null -eq $etaRate){$sampleRate}else{0.35*$sampleRate+0.65*$etaRate}
+                    $etaSampleMs=$now;$etaSampleCount=$processed
+                }
+                $etaText=if($processed -eq $plan.Length){'00:00:00'}elseif($processed -lt 20 -or ($now-$pairingEnd) -lt 10000 -or $null -eq $etaRate){'calculando (baixa confiança)'}else{([TimeSpan]::FromMinutes(($plan.Length-$processed)/[Math]::Max(0.001,$etaRate))).ToString('c')+' (aprox.)'}
                 $activeLimit=if($pool){$limit}else{1}
                 $inFlight=$pending.Count
-                Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status ('{0}/{1} itens | {2:N1}/min | estimativa restante {3} | fila {4} (limite {5}) | ativos {6} | {7:N1} MiB observados' -f $processed,$plan.Length,$rate,$eta.ToString('hh\:mm\:ss'),$inFlight,$activeLimit,$activity.Active,($observedBytes/1MB)) -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
+                Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status ('{0}/{1} itens | {2:N1}/min | estimativa desta etapa {3} | fila {4} (limite {5}) | ativos {6} | {7:N1} MiB observados' -f $processed,$plan.Length,$rate,$etaText,$inFlight,$activeLimit,$activity.Active,($observedBytes/1MB)) -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
                 $lastProgressMs=$clock.ElapsedMilliseconds
             }
         }
@@ -136,7 +143,7 @@ function Invoke-BcRepositoryObservation {
             $inventory=if($entry.side -ceq 'A'){$ia}else{$ib}
             $batch[$i]=[CentralBC.Comparator.RehashRequest]::new($inventory,$entry.metadata,$entry.side,$entry.sha256)
         }
-        $limit=[Math]::Min($size,[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,$memoryBasis))
+        $limit=[Math]::Min($size,[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,1)) # Streaming hash: no captured content or DOM; retain native admission reserve.
         $rehashWorkerLimit=[Math]::Max($rehashWorkerLimit,$limit)
         $changes=[CentralBC.Comparator.RehashBatch]::Check($batch,$limit,$CancellationToken)
         if($CancellationToken.IsCancellationRequested){break}
@@ -146,7 +153,7 @@ function Invoke-BcRepositoryObservation {
         if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250 -or $checked -eq $observed.Count)){
             $rate=$checked*60000/[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$comparisonEnd)
             $eta=[TimeSpan]::FromMinutes(($observed.Count-$checked)/[Math]::Max(0.001,$rate))
-            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa restante {3} | limite {4} | {5:N1} MiB revalidados' -f $checked,$observed.Count,$rate,$eta.ToString('hh\:mm\:ss'),$limit,($revalidatedBytes/1MB)) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
+            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa desta etapa {3} | limite {4} | {5:N1} MiB revalidados' -f $checked,$observed.Count,$rate,$eta.ToString('hh\:mm\:ss'),$limit,($revalidatedBytes/1MB)) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
             $lastProgressMs=$clock.ElapsedMilliseconds
         }
     }

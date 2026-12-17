@@ -20,7 +20,7 @@ function Get-BcEvidenceIndexRow {
         default {$Pair.identity.Condition}
     }
     $incomplete=$category -ceq 'Inconclusive' -or
-        ($null -ne $Pair.file -and ($Pair.file.TextStatus -ceq 'Inconclusive' -or ($null -ne $Pair.file.Diff -and $Pair.file.Diff.InlineStatus -ceq 'Inconclusive'))) -or
+        ($null -ne $Pair.file -and $Pair.file.TextStatus -ceq 'Inconclusive') -or
         ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
         ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
         ($null -ne $Pair.workbook -and $Pair.workbook.status -ceq 'Inconclusive') -or
@@ -49,7 +49,7 @@ function ConvertTo-BcSerializedPair {
     $CancellationToken.ThrowIfCancellationRequested()
     $index=Get-BcEvidenceIndexRow $Pair
     $issue=$null
-    if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.file.Diff.InlineDiagnostic,$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
+    if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
     if($issue){
         $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
     }
@@ -109,8 +109,7 @@ function Get-BcPlanItemObservation {
         if($evidence.BinaryStatus -ceq 'Inconclusive' -or $evidence.TextStatus -ceq 'Inconclusive' -or
            ($null -ne $internal -and $internal.status -cne 'ObservedInternalBytes') -or
            ($null -ne $xml -and $xml.status -ceq 'Inconclusive') -or
-           ($null -ne $workbook -and $workbook.status -ceq 'Inconclusive') -or
-           ($null -ne $evidence.Diff -and $evidence.Diff.InlineStatus -ceq 'Inconclusive')){$inconclusive++}
+           ($null -ne $workbook -and $workbook.status -ceq 'Inconclusive')){$inconclusive++}
     }elseif($item.Condition -cin @('OnlyA','OnlyB','TypeConflict')){
         $side=if($item.Condition -ceq 'OnlyA' -or ($item.Condition -ceq 'TypeConflict' -and $item.A[0].Kind -ceq 'File')){'A'}else{'B'}
         $inventory=if($side -ceq 'A'){$ia}else{$ib}
@@ -201,8 +200,8 @@ function Get-BcIncompletePackageMessages {
     if($null -eq $Package -or $Package.status -ceq 'ObservedInternalBytes'){return}
     foreach($entry in @($Package.entries|Where-Object {$_})){
         $path=$Prefix+$entry.path
-        if($entry.textStatus -ceq 'Inconclusive' -or $entry.diff.inlineStatus -ceq 'Inconclusive'){
-            foreach($reason in @($entry.diff.diagnostic,$entry.diff.inlineDiagnostic | Where-Object {$_})){ $path+': '+$reason }
+        if($entry.textStatus -ceq 'Inconclusive'){
+            foreach($reason in @($entry.diff.diagnostic | Where-Object {$_})){ $path+': '+$reason }
         }
         foreach($name in @('xmlStructure','workbook','historyA','historyB')){
             $e=$entry.$name

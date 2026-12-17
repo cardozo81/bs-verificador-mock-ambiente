@@ -92,7 +92,13 @@ function Show-BcComparisonViewer {
         $controls.Export.IsEnabled=$false;$controls.CopyLine.IsEnabled=$false
         $controls.Summary.Text='Pares incompletos: '+$Session.incompleteCount+' | Contagens diagnósticas: '+$controls.Summary.Text
     }
-    $controls.IncompleteDiagnostics.IsEnabled=($diagnosticOnly -and $Session.incompleteCount -gt 0)
+    $controls.IncompleteDiagnostics.IsEnabled=$true
+    if(-not $diagnosticOnly){$controls.IncompleteDiagnostics.Content='Execução e log técnico';$controls.IncompleteDiagnostics.ToolTip='Consultar métricas e exportar log técnico da sessão'}
+    if($Session.final.timings){
+        $duration=[TimeSpan]::FromMilliseconds([double]$Session.final.timings.totalMs)
+        $controls.Summary.Text+=' | Tempo: '+$duration.ToString('c').Split('.')[0]
+        $controls.Roots.Text+=[Environment]::NewLine+('Início UTC: {0} | Fim UTC: {1}' -f $Session.initial.startedUtc,$Session.final.finishedUtc)+[Environment]::NewLine+('Itens: {0} | Pares revalidados: {1} | Workers solicitados/iniciais/pico: {2}/{3}/{4} | Serialização: {5} | Armazenamento: {6}' -f $Session.observedCount,$Session.final.revalidatedPairs,$Session.initial.parameters.maxWorkers,$Session.initial.initialWorkerLimit,$Session.final.timings.peakActiveWorkers,$(if($Session.initial.serializationInWorker){'Workers'}else{'Coordinator'}),$Session.storageMode)
+    }
     # Layout-only state. Never rebuild the evidence or replace ItemsSource here.
     function Update-BcEvidenceLayout {
         $hide=$state.sidebarHidden -or $state.focusMode
@@ -377,7 +383,7 @@ function Show-BcComparisonViewer {
             $controls.Split.ItemsSource=@($page.rows);$controls.Unified.ItemsSource=$null
         }
         $state.diffTotal=$page.total
-        $controls.DiffInfo.Text=(Format-BcViewerRange $page.offset $page.rows.Count $page.total)+" itens | $(@($section.rows).Count) linhas de evidência | "+(Get-BcPresentationLabel $section.inlineStatus)
+        $controls.DiffInfo.Text=(Format-BcViewerRange $page.offset $page.rows.Count $page.total)+" itens | $(@($section.rows).Count) linhas de evidência | "+(Get-BcInlinePresentationLabel $section.inlineStatus)
         $controls.DiffPrev.IsEnabled=$state.diffOffset -gt 0
         $controls.DiffNext.IsEnabled=($state.diffOffset+$state.limit) -lt $state.diffTotal
     }
@@ -702,6 +708,11 @@ function Show-BcIncompleteDiagnostics {
     $dc=@{};foreach($name in @('Totals','Causes','Affected','Paths','ExportDiagnostic','Locate','Close')){$dc[$name]=$dialog.FindName($name)}
     $selection=[pscustomobject]@{Path=$null}
     $dc.Totals.Text=('{0} arquivos únicos incompletos | {1} ocorrências consolidadas (arquivo × causa)' -f $summary.UniqueFiles,$summary.Occurrences)
+    if($Session.status -ceq 'ObservedStable'){$dialog.Title='Central BC - Execução e log técnico'}
+    if($Session.final.timings){
+        $t=$Session.final.timings
+        $dc.Totals.Text += [Environment]::NewLine+('Total: {0:N2} s | Inventário: {1:N2} s | Pareamento: {2:N2} s | Comparação e armazenamento: {3:N2} s | SHA-256 final: {4:N2} s | Inventário final: {5:N2} s' -f ($t.totalMs/1000),($t.inventoryMs/1000),($t.pairingMs/1000),($t.comparisonAndConsumerMs/1000),($t.rehashMs/1000),($t.finalInventoryMs/1000))
+    }
     $dc.Causes.Add_SelectionChanged({
         $group=$dc.Causes.SelectedItem
         $dc.Paths.ItemsSource=@(if($group){$group.Rows|Select-Object Path,ContentKind,@{Name='ObservedLabel';Expression={if($null -eq $_.Observed){'—'}else{$(if($_.LowerBound){'≥ '})+[string]$_.Observed}}}})
@@ -714,7 +725,7 @@ function Show-BcIncompleteDiagnostics {
         try{
             $dest=$Session.workspaceDirectory
             if(-not $dest){
-                $choice=Show-BcDirectorySelection -Mode Export -ExportFormat TXT -ExportSummary 'Log técnico de incompletudes (não é relatório de comparação).' -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $dialog
+                $choice=Show-BcDirectorySelection -Mode Export -ExportFormat TXT -ExportSummary 'Log técnico de execução (não é relatório de comparação).' -RootA $Session.initial.rootA -RootB $Session.initial.rootB -Owner $dialog
                 if(-not $choice){return}
                 $dest=$choice.Directory
             }
