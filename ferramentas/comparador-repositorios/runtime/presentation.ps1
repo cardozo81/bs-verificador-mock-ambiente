@@ -1211,7 +1211,7 @@ function Get-BcWorkbookPage {
 function Get-BcIncompleteSummary {
     param([Parameter(Mandatory)]$Session)
     Assert-BcReadablePresentationSession $Session
-    $labels=[ordered]@{MaxCaptureBytes='Captura do arquivo';MaxZipEntries='Quantidade de membros ZIP';MaxZipEntryBytes='Tamanho de membro ZIP';MaxZipTotalBytes='Expansão acumulada ZIP';MaxNestedZipDepth='Profundidade de ZIP interno';MaxXmlBytes='Tamanho XML';MaxXmlCharacters='Caracteres XML';MaxHistoryXmlCharacters='Caracteres do histórico (leitura sequencial)';MaxXmlNodes='Nós XML';MaxCompactXmlEvidenceBytes='Orçamento de evidência XML compacta';MaxHistoryRecords='Registros de histórico';MaxPackageRows='Linhas de evidência';MaxLines='Linhas de texto';MaxCells='Complexidade do diff textual';ZipIntegrity='Integridade ZIP não comprovada';ZipUnsupported='Formato ZIP não suportado ou rejeitado';TextEncoding='Codificação ou caracteres textuais';XmlDepth='Profundidade XML: proteção fixa';XmlDtd='DTD bloqueado por segurança';SourceConsistency='Consistência da origem';SourceRead='Leitura da origem';XmlSyntax='Sintaxe XML';Unclassified='Causa sem limite comprovado'}
+    $labels=[ordered]@{MaxCaptureBytes='Captura do arquivo';MaxZipEntries='Quantidade de membros ZIP';MaxZipEntryBytes='Tamanho de membro ZIP';MaxZipTotalBytes='Expansão acumulada ZIP';MaxNestedZipDepth='Profundidade de ZIP interno';MaxXmlBytes='Tamanho XML';MaxXmlCharacters='Caracteres XML';MaxHistoryXmlCharacters='Caracteres do histórico (leitura sequencial)';MaxXmlNodes='Nós XML';MaxCompactXmlEvidenceBytes='Orçamento de evidência XML compacta';ProcessMemoryExhausted='Memória do processo esgotada';MaxHistoryRecords='Registros de histórico';MaxPackageRows='Linhas de evidência';MaxLines='Linhas de texto';MaxCells='Complexidade do diff textual';ZipIntegrity='Integridade ZIP não comprovada';ZipUnsupported='Formato ZIP não suportado ou rejeitado';TextEncoding='Codificação ou caracteres textuais';XmlDepth='Profundidade XML: proteção fixa';XmlDtd='DTD bloqueado por segurança';SourceConsistency='Consistência da origem';SourceRead='Leitura da origem';XmlSyntax='Sintaxe XML';Unclassified='Causa sem limite comprovado'}
     $bounds=Get-BcPackageLimitBounds
     $bounds.MaxCaptureBytes=268435456;$bounds.MaxLines=1000000;$bounds.MaxCells=32000000
     $parameters=$Session.initial.parameters
@@ -1225,6 +1225,7 @@ function Get-BcIncompleteSummary {
             $maxObserved=($values|Measure-Object Observed -Maximum).Maximum
             $lower=@($values|Where-Object {$_.Observed -eq $maxObserved -and $_.LowerBound}).Count -gt 0
         }
+        if($key -ceq 'ProcessMemoryExhausted'){$configurable='Não por estes limites';$suggested='Reexecutar em processo novo; reduzir concorrência; verificar memória e evidência'}
         if($key -ceq 'MaxCompactXmlEvidenceBytes'){$configurable='Proteção arquitetural';$suggested='Consultar cardinalidade e memória; não elevar indiscriminadamente'}
         if($key -in @('ZipIntegrity','ZipUnsupported','TextEncoding','XmlDepth','XmlDtd','SourceConsistency','SourceRead','XmlSyntax')){$configurable='Não por estes limites';$suggested='Inspecionar evidência original'}
         if($bounds.ContainsKey($key)){

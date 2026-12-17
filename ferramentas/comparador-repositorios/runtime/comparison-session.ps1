@@ -22,7 +22,7 @@ function New-BcComparisonSession {
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;projectionMs=0.0;serializedChars=[long]0;largestSerializedChars=0;nativeFragments=[long]0;nativeChars=[long]0;nativeOutcomes=@{};storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
-    $keep=$false;$observationEvent=$null
+    $keep=$false;$observationEvent=$null;$coordinatorMemoryRecoveries=0;$coordinatorNewIncomplete=0
     $memorySamples=0L;$peakPrivate=-1L;$peakWorking=-1L;$peakManaged=-1L;$minPhysical=-1L;$minCommit=-1L;$largestSpool=0L;$spoolTotal=0L
     $hostBatchCount=0L;$hostBatchRows=0L;$hostBatchChars=0L;$nativeArrayCount=0L;$nativeArrayRows=0L;$hostSingleFallbackCount=0L
     try{
@@ -41,7 +41,7 @@ function New-BcComparisonSession {
         }
         $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000,($storageMode -ceq 'TemporaryFile'))
         $backing=$null
-        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs:($SerializationMode -ceq 'Workers') -SpoolDirectory $workspacePath | ForEach-Object {
+        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs:($SerializationMode -ceq 'Workers') -SpoolDirectory $workspacePath -RecoverMemoryDiagnostic:($RetainDiagnosticPartial -and $storageMode -ceq 'TemporaryFile') | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
             $observationEvent=$_
             switch -CaseSensitive ($observationEvent.event){
@@ -61,7 +61,23 @@ function New-BcComparisonSession {
                         $state.projectionMs+=$clock.Elapsed.TotalMilliseconds-$projectionStart
                         $state.currentPath=$preparedIndex.path;$state.currentPhase='Serialization'
                         $spoolContext=if($storageMode -ceq 'TemporaryFile'){[pscustomobject]@{A=$state.initial.rootA;B=$state.initial.rootB;Directory=$workspacePath;IdentityA=$state.initial.rootIdentityA;IdentityB=$state.initial.rootIdentityB}}else{$null}
-                        $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken $preparedIndex $spoolContext
+                        try{$observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken $preparedIndex $spoolContext}
+                        catch{
+                            $CancellationToken.ThrowIfCancellationRequested()
+                            if(-not $RetainDiagnosticPartial -or $null -eq $spoolContext -or
+                               $observationEvent.identity.Condition -cne 'PairedFile' -or
+                               $observationEvent.file.BinaryStatus -cnotin @('Equal','Different') -or
+                               -not (Test-BcManagedMemoryFailure $_.Exception) -or
+                               [CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -lt 512MB){throw}
+                            # The observer already retained both original SHA256s
+                            # for final rehash. No re-read and no second deep spool.
+                            $reduced=[CentralBC.Comparator.PairCoordinator]::MemoryFailureEvidence($observationEvent.file,'CoordinatorSerialization')
+                            $identity=$observationEvent.identity
+                            if(-not $preparedIndex.incomplete){$coordinatorNewIncomplete++}
+                            $observationEvent=New-BcMemoryDiagnosticPair $identity $reduced
+                            $coordinatorMemoryRecoveries++
+                            $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken $null $spoolContext
+                        }
                         $preparedIndex=$null
                     }
                     $index=$observationEvent.index
@@ -143,7 +159,12 @@ function New-BcComparisonSession {
             }
         }
         if($null -eq $state.final){throw 'Missing Final event.'}
+        if($coordinatorNewIncomplete -gt 0 -and $state.final.status -cin @('ObservedStable','Partial')){
+            $state.final.status='Partial'
+            $state.final.inconclusivePairs+=$coordinatorNewIncomplete
+        }
         if($state.final.timings){
+            $state.final.timings|Add-Member -NotePropertyName coordinatorMemoryRecoveries -NotePropertyValue $coordinatorMemoryRecoveries
             $state.final.timings|Add-Member -NotePropertyName serializationMs -NotePropertyValue $state.serializationMs
             $state.final.timings|Add-Member -NotePropertyName serializationProjectionMs -NotePropertyValue $state.projectionMs
             $state.final.timings|Add-Member -NotePropertyName nativeSerializedFragments -NotePropertyValue $state.nativeFragments

@@ -350,6 +350,39 @@ try{
         }
     }finally{if($denseDisk.store){$denseDisk.store.Dispose()};if($denseReference.store){$denseReference.store.Dispose()}}
     $denseXmlA=$null;$denseXmlB=$null;$denseReference=$null
+    # Recovery primitives never promote binary-only observations to complete.
+    $invA=[CentralBC.Comparator.Discovery]::Inventory($a,100);$invB=[CentralBC.Comparator.Discovery]::Inventory($b,100)
+    $recovered=[CentralBC.Comparator.PairCoordinator]::RecoverBinaryOnly($invA,$invB,$heavy,[Threading.CancellationToken]::None)
+    Assert-True ($recovered.BinaryStatus -ceq 'Different' -and $recovered.TextStatus -ceq 'Inconclusive' -and $null -eq $recovered.Diff -and $recovered.Sha256A -and $recovered.Sha256B) 'OOM recovery reads only binary hashes'
+    $diagnosticPair=New-BcMemoryDiagnosticPair $heavy $recovered
+    $diagnosticIndex=Get-BcEvidenceIndexRow $diagnosticPair
+    Assert-True ($diagnosticIndex.incomplete -and $diagnosticIndex.category -ceq 'Different') 'Recovered pair cannot claim complete evidence'
+    Assert-True ((Test-BcManagedMemoryFailure ([InvalidOperationException]::new('outer',[OutOfMemoryException]::new()))) -and -not (Test-BcManagedMemoryFailure ([IO.IOException]::new('disk failure')))) 'Only typed managed memory exhaustion admits recovery'
+    $recoverWire=ConvertTo-BcSerializedPair $diagnosticPair ([Threading.CancellationToken]::None) $diagnosticIndex $null
+    $causes=@(Get-BcIncompleteCauseRows $recoverWire.issue $recoverWire.index.path $recoverWire.index.contentKind)
+    Assert-True ($causes.Count -eq 1 -and $causes[0].Cause -ceq 'ProcessMemoryExhausted') 'Recovery remains an explicit technical incompleteness'
+    # Inject a managed memory exception into the coordinator serialization
+    # only. Do not exhaust runner RAM or alter the production test hooks.
+    $savedSerializer=(Get-Command ConvertTo-BcSerializedPair -CommandType Function).ScriptBlock
+    $script:bcRecoveryInjected=$false
+    function ConvertTo-BcSerializedPair {
+        param($Pair,[Threading.CancellationToken]$CancellationToken,$PreparedIndex,$SpoolContext)
+        if(-not $script:bcRecoveryInjected -and $Pair.identity.Condition -ceq 'PairedFile' -and $Pair.file.ContentKind -ceq 'Zip'){
+            $script:bcRecoveryInjected=$true
+            throw [OutOfMemoryException]::new('Synthetic coordinator failure')
+        }
+        & $savedSerializer $Pair $CancellationToken $PreparedIndex $SpoolContext
+    }
+    $recoverySession=$null
+    try{
+        if([CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -ge 512MB){
+            $recoverySession=New-BcComparisonSession -A $a -B $b -MaxWorkers 1 -WorkspaceDirectory $workspace -RetainDiagnosticPartial
+            Assert-True ($script:bcRecoveryInjected -and $recoverySession.status -ceq 'Partial' -and $recoverySession.diagnosticOnly -and -not $recoverySession.publishable -and $recoverySession.incompleteCount -eq 1 -and $recoverySession.final.inconclusivePairs -eq 1 -and $recoverySession.final.timings.coordinatorMemoryRecoveries -eq 1 -and $recoverySession.observedCount -eq $recoverySession.initial.pairCount) ('Coordinator recovery preserves subsequent ordinal items: '+$recoverySession.diagnostic)
+        }
+    }finally{
+        Set-Item -Path Function:\ConvertTo-BcSerializedPair -Value $savedSerializer
+        if($recoverySession.store){$recoverySession.store.Dispose()}
+    }
     $defaults=Get-BcComparatorLimits -Path (Join-Path $root 'absent.psd1')
     $example=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.example.psd1')
     foreach($key in @('MaxCaptureBytes','MaxLines','MaxCells','MaxWorkers')){Assert-True ($defaults[$key] -eq $example[$key]) "Example/default mismatch: $key"}

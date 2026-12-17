@@ -107,7 +107,42 @@ function ConvertTo-BcSerializedPair {
         throw $failure
     }
 }
+function Test-BcManagedMemoryFailure([Exception]$Exception){
+    while($null -ne $Exception){
+        if($Exception -is [OutOfMemoryException]){return $true}
+        $Exception=$Exception.InnerException
+    }
+    return $false
+}
+function New-BcMemoryDiagnosticPair($Identity,[CentralBC.Comparator.PairEvidence]$Evidence){
+    if($Identity.Condition -cne 'PairedFile' -or $Evidence.TextStatus -cne 'Inconclusive'){throw 'Invalid diagnostic recovery evidence.'}
+    [pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$Identity;file=$Evidence;package=$null;xmlStructure=$null;exclusiveFile=$null;conflictFile=$null;workbook=$null}
+}
 function Get-BcPlanItemObservation {
+    param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false)
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    if($null -eq $StageTimings){$StageTimings=New-BcPairStageTimings}
+    try{
+        Get-BcPlanItemObservationCore $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SerializePair $PreparedCapture $SpoolContext
+    }catch{
+        $CancellationToken.ThrowIfCancellationRequested()
+        # Do not attempt recovery for disk/JSON/integrity failures or on an
+        # unknown/critically low memory reading. No second deep attempt.
+        if(-not $RecoverMemoryDiagnostic -or $null -eq $SpoolContext -or $item.Condition -cne 'PairedFile' -or
+           -not (Test-BcManagedMemoryFailure $_.Exception) -or [CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -lt 512MB){throw}
+        $PreparedCapture=$null
+        $evidence=[CentralBC.Comparator.PairCoordinator]::RecoverBinaryOnly($ia,$ib,$item,$CancellationToken)
+        if($evidence.BinaryStatus -ceq 'Inconclusive'){throw 'Memory recovery could not re-establish stable binary evidence; discard attempt.'}
+        $event=New-BcMemoryDiagnosticPair $item $evidence
+        if($SerializePair){$event=ConvertTo-BcSerializedPair $event $CancellationToken $null $SpoolContext}
+        [pscustomobject]@{pair=$event;observed=@(
+            [pscustomobject]@{path=$evidence.RelativePath;side='A';sha256=$evidence.Sha256A;metadata=$item.A[0]}
+            [pscustomobject]@{path=$evidence.RelativePath;side='B';sha256=$evidence.Sha256B;metadata=$item.B[0]}
+        );inconclusive=1;pairedObserved=1;exclusiveObserved=0;conflictObserved=0;stageTimings=$StageTimings;elapsedItemMs=$clock.Elapsed.TotalMilliseconds}
+    }
+}
+function Get-BcPlanItemObservationCore {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
           [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null)
     $ErrorActionPreference='Stop'
@@ -238,6 +273,7 @@ function Get-BcIncompleteCauseRows {
     param($Issue,[string]$Path,[string]$ContentKind)
     $message=(@($Issue.diagnostic)+@($Issue.details) | Where-Object {$_}) -join '; '
     $patterns=[ordered]@{
+        ProcessMemoryExhausted='ProcessMemoryExhausted:\s*managed memory failure'
         MaxCaptureBytes='MaxCaptureBytes:\s*(?:file capture limit exceeded|nested ZIP capture budget exceeded|original ZIP capture unavailable[^;]*LimitExceeded)'
         MaxZipEntries='MaxZipEntries:\s*(?:ZIP count over limit|cumulative nested ZIP entry budget exceeded)'
         MaxZipEntryBytes='MaxZipEntryBytes:\s*ZIP expansion limit exceeded'

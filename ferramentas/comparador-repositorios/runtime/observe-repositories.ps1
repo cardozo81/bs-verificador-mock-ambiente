@@ -14,7 +14,7 @@ function Invoke-BcRepositoryObservation {
         [ValidateRange(1,32000000)][long]$MaxCells=8000000,
         [ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress,[switch]$SerializePairs,[string]$SpoolDirectory
+        [switch]$ShowProgress,[switch]$SerializePairs,[string]$SpoolDirectory,[switch]$RecoverMemoryDiagnostic
     )
     $ErrorActionPreference='Stop'
     $PackageLimits=Resolve-BcPackageLimits $PackageLimits
@@ -120,7 +120,7 @@ function Invoke-BcRepositoryObservation {
                             if($lastDeferredOrdinal -ne $next){$distinctDeferredItems++;$lastDeferredOrdinal=$next}
                             break
                         }
-                        $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs) $prepared $spoolContext
+                        $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs) $prepared $spoolContext ([bool]$RecoverMemoryDiagnostic)
                         $prepared=$null;$preparedReserve=0L
                         $task|Add-Member -NotePropertyName reservationBytes -NotePropertyValue $estimate
                         $pending.Enqueue($task);$next++;$pendingBytes+=$estimate;$running++
@@ -150,7 +150,7 @@ function Invoke-BcRepositoryObservation {
                 $peakInFlight=1
                 $peakReservedBytes=[Math]::Max($peakReservedBytes,[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$index],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis))
                 $activity.Enter()
-                try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs) $null $spoolContext}finally{$activity.Exit()}
+                try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs) $null $spoolContext ([bool]$RecoverMemoryDiagnostic)}finally{$activity.Exit()}
                 if($CancellationToken.IsCancellationRequested){break}
             }
             if($null -eq $result -or $null -eq $result.pair){throw 'Missing observation for planned item.'}

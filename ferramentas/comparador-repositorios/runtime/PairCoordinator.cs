@@ -37,6 +37,27 @@ namespace CentralBC.Comparator {
             return CaptureFile(a,b,item,maxBytes,CancellationToken.None);
         }
         public static CapturedPair CaptureFile(InventoryResult a,InventoryResult b,PairItem item,int maxBytes,CancellationToken token) {
+            return CaptureCore(a,b,item,maxBytes,true,token);
+        }
+        // Recovery is explicitly diagnostic; no member/text capture is attempted.
+        public static PairEvidence RecoverBinaryOnly(InventoryResult a,InventoryResult b,PairItem item,CancellationToken token){
+            var captured=CaptureCore(a,b,item,1,false,token);
+            if(captured.Evidence.BinaryStatus=="Inconclusive")return captured.Evidence;
+            return MemoryFailureEvidence(captured.Evidence,"ObservationOrWorkerSerialization");
+        }
+        public static PairEvidence MemoryFailureEvidence(PairEvidence source,string phase){
+            if(source==null||(source.BinaryStatus!="Equal"&&source.BinaryStatus!="Different")||
+               String.IsNullOrEmpty(source.Sha256A)||String.IsNullOrEmpty(source.Sha256B))
+                throw new ArgumentException("Stable binary evidence required for diagnostic recovery.");
+            if(phase!="ObservationOrWorkerSerialization"&&phase!="CoordinatorSerialization")throw new ArgumentException("Invalid recovery phase.");
+            return new PairEvidence{RelativePath=source.RelativePath,ContentKind=source.ContentKind,
+                BinaryStatus=source.BinaryStatus,SizeA=source.SizeA,SizeB=source.SizeB,
+                Sha256A=source.Sha256A,Sha256B=source.Sha256B,TextStatus="Inconclusive",
+                Diagnostic="ProcessMemoryExhausted: managed memory failure; phase="+phase+
+                    "; only verified binary evidence retained; complete comparison not established.",
+                FileReview="ReviewUndetermined"};
+        }
+        private static CapturedPair CaptureCore(InventoryResult a,InventoryResult b,PairItem item,int maxBytes,bool capture,CancellationToken token){
             if(item==null || item.Condition!="PairedFile" || item.A.Length!=1 || item.B.Length!=1 || item.A[0].Kind!="File" || item.B[0].Kind!="File" ||
                 !String.Equals(item.A[0].RelativePath,item.B[0].RelativePath,StringComparison.Ordinal))
                 throw new ArgumentException("Exact file pair required.");
@@ -47,8 +68,8 @@ namespace CentralBC.Comparator {
             bool text=ContentPolicy.IsTextCandidate(relative)||ContentPolicy.IsExtensionlessCandidate(relative);
             bool zip=ContentPolicy.IsZipCandidate(relative);
             bool workbook=String.Equals(Path.GetExtension(relative),".xlsx",StringComparison.OrdinalIgnoreCase)||String.Equals(Path.GetExtension(relative),".xls",StringComparison.OrdinalIgnoreCase);
-            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,text||zip||workbook,a.Root,a.RootIdentity,token);
-            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,text||zip||workbook,b.Root,b.RootIdentity,token);
+            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,capture&&(text||zip||workbook),a.Root,a.RootIdentity,token);
+            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,capture&&(text||zip||workbook),b.Root,b.RootIdentity,token);
             var result=new PairEvidence{RelativePath=relative,ContentKind=ContentPolicy.Kind(relative),Sha256A=left.Sha256,Sha256B=right.Sha256,
                 SizeA=left.Size,SizeB=right.Size,BinaryStatus="Inconclusive",TextStatus="NotEvaluated"};
             var captured=new CapturedPair{Evidence=result,Left=left,Right=right};
