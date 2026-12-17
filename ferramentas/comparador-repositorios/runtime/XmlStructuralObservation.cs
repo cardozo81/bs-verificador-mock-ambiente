@@ -50,6 +50,7 @@ namespace CentralBC.Comparator {
     }
     public sealed class XmlObservedTree {
         public Dictionary<string,XmlObservedNode> Nodes {get;internal set;}
+        public XmlInventoryRecord[] Records {get;internal set;}
         public XmlObservedComment[] Comments {get;internal set;}
         public DefinitionInventory Inventory {get;internal set;}
     }
@@ -79,12 +80,14 @@ namespace CentralBC.Comparator {
             return true;
         }
         private static void Visit(XmlNode node,string path,string owner,int depth,int maxNodes,int maxDepth,
-            bool inventory,Dictionary<string,XmlObservedNode> nodes,List<XmlObservedComment> comments,
+            bool inventory,Dictionary<string,XmlObservedNode> nodes,List<XmlInventoryRecord> records,List<XmlObservedComment> comments,
             List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token) {
             token.ThrowIfCancellationRequested();
             if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
             if(summary.nodeCount>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
-            summary.nodeCount++;if(nodes!=null)nodes.Add(path,Record(node));
+            summary.nodeCount++;
+            if(nodes!=null)nodes.Add(path,Record(node));
+            else if(records!=null)records.Add(new XmlInventoryRecord{position=path,node=Record(node)});
             if(node.NodeType==XmlNodeType.Comment)comments.Add(new XmlObservedComment{position=path,value=node.Value});
             if(node.NodeType==XmlNodeType.Element) {
                 summary.elementCount++;
@@ -92,30 +95,41 @@ namespace CentralBC.Comparator {
                     AddUuid(occurrences,node,path,owner,node.InnerText);
                 foreach(XmlAttribute attr in node.Attributes) {
                     if(summary.nodeCount>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
-                    string key=path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
-                    summary.nodeCount++;if(nodes!=null)nodes.Add(key,Record(attr));summary.attributeCount++;
-                    if(inventory&&attr.NamespaceURI!="http://www.w3.org/2000/xmlns/")AddUuid(occurrences,attr,key,path,attr.Value);
+                    summary.nodeCount++;summary.attributeCount++;
+                    bool candidate=inventory&&attr.NamespaceURI!="http://www.w3.org/2000/xmlns/"&&NamedUuid(attr.LocalName);
+                    // Summary-only traversal need not allocate positions for non-UUID attributes.
+                    if(nodes!=null||records!=null||candidate){
+                        string key=path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
+                        if(nodes!=null)nodes.Add(key,Record(attr));
+                        else if(records!=null)records.Add(new XmlInventoryRecord{position=key,node=Record(attr)});
+                        if(candidate)AddUuid(occurrences,attr,key,path,attr.Value);
+                    }
                 }
             }
             int i=0;
             // Linked-list traversal avoids indexed ChildNodes enumeration cost.
             for(XmlNode child=node.FirstChild;child!=null;child=child.NextSibling)
-                Visit(child,path+Number(++i)+"/",path,depth+1,maxNodes,maxDepth,inventory,nodes,comments,occurrences,summary,token);
+                Visit(child,path+Number(++i)+"/",path,depth+1,maxNodes,maxDepth,inventory,nodes,records,comments,occurrences,summary,token);
         }
         public static XmlObservedTree Observe(XmlDocument document,int maxNodes,int maxDepth,bool inventory,CancellationToken token) {
-            return ObserveCore(document,maxNodes,maxDepth,inventory,true,token);
+            return ObserveCore(document,maxNodes,maxDepth,inventory,true,false,token);
         }
         public static XmlObservedTree ObserveSummary(XmlDocument document,int maxNodes,int maxDepth,CancellationToken token) {
-            return ObserveCore(document,maxNodes,maxDepth,true,false,token);
+            return ObserveCore(document,maxNodes,maxDepth,true,false,false,token);
         }
-        private static XmlObservedTree ObserveCore(XmlDocument document,int maxNodes,int maxDepth,bool inventory,bool retainNodes,CancellationToken token) {
+        // Package inventory needs the complete ordinal wire records, not a second lookup table.
+        public static XmlObservedTree ObserveRecords(XmlDocument document,int maxNodes,int maxDepth,CancellationToken token) {
+            return ObserveCore(document,maxNodes,maxDepth,true,false,true,token);
+        }
+        private static XmlObservedTree ObserveCore(XmlDocument document,int maxNodes,int maxDepth,bool inventory,bool retainNodes,bool retainRecords,CancellationToken token) {
             if(document==null||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
             var nodes=retainNodes?new Dictionary<string,XmlObservedNode>(StringComparer.Ordinal):null;
+            var records=retainRecords?new List<XmlInventoryRecord>():null;
             var comments=new List<XmlObservedComment>();
             var occurrences=new List<UuidOccurrence>();
             var summary=new DefinitionInventory{status="ObservedLiteralInventory",rootName=document.DocumentElement==null?null:document.DocumentElement.Name,
                 limitation="UUID-named scalar fields only; declaration/reference candidates by field name and ordinal literal value, not semantic validation or file pairing."};
-            Visit(document,"/",null,0,maxNodes,maxDepth,inventory,nodes,comments,occurrences,summary,token);
+            Visit(document,"/",null,0,maxNodes,maxDepth,inventory,nodes,records,comments,occurrences,summary,token);
             comments.Sort(delegate(XmlObservedComment x,XmlObservedComment y){return StringComparer.Ordinal.Compare(x.position,y.position);});
             summary.commentCount=comments.Count;
             if(inventory) {
@@ -141,7 +155,12 @@ namespace CentralBC.Comparator {
                 declarations.Sort(order);references.Sort(order);
                 summary.uuidDeclarations=declarations.ToArray();summary.uuidReferences=references.ToArray();
             }
-            return new XmlObservedTree{Nodes=nodes,Comments=comments.ToArray(),Inventory=inventory?summary:null};
+            XmlInventoryRecord[] ordered=null;
+            if(records!=null){
+                records.Sort(delegate(XmlInventoryRecord a,XmlInventoryRecord b){return StringComparer.Ordinal.Compare(a.position,b.position);});
+                token.ThrowIfCancellationRequested();ordered=records.ToArray();
+            }
+            return new XmlObservedTree{Nodes=nodes,Records=ordered,Comments=comments.ToArray(),Inventory=inventory?summary:null};
         }
         // Positional traversal of already secured DOMs. Match children by the
         // exact same ordinal positions and attributes by expanded name as Observe.
@@ -228,6 +247,8 @@ namespace CentralBC.Comparator {
         }
         public static XmlInventoryRecord[] InventoryNodes(XmlObservedTree tree,CancellationToken token) {
             if(tree==null)throw new ArgumentNullException("tree");
+            token.ThrowIfCancellationRequested();
+            if(tree.Records!=null)return tree.Records;
             var keys=new List<string>(tree.Nodes.Keys);keys.Sort(StringComparer.Ordinal);
             var records=new XmlInventoryRecord[keys.Count];
             for(int i=0;i<keys.Count;i++){token.ThrowIfCancellationRequested();string key=keys[i];records[i]=new XmlInventoryRecord{position=key,node=tree.Nodes[key]};}

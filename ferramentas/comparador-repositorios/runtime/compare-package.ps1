@@ -461,7 +461,7 @@ function Compare-BcCapturedPackage {
                     $tree=if($side -ceq 'B' -and $null -ne $treeA -and $null -ne $mainRow){
                         if($mainRow.condition -ceq 'Equal'){$treeA}
                         else{[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($d.document,$MaxXmlNodes,128,$CancellationToken)}
-                    }else{Get-BcDefinitionInventory $d.document -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
+                    }else{[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($d.document,$MaxXmlNodes,128,$CancellationToken)}
                     $inventory=$tree.Inventory
                     # Independently inspect unpaired XML paths without fabricating a cross-file diff.
                     if($null -eq $mainRow -or $side -ceq 'A'){$nodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($tree,$CancellationToken)}
@@ -497,7 +497,7 @@ function Compare-BcCapturedPackage {
         if($null -eq $result.nodeInventoryPolicy){
             # If A failed independently, B still needs its own full inventory.
             if($null -ne $treeB -and $null -eq $result.definitionB.independentNodes){
-                if($null -eq $treeB.Nodes){$treeB=Get-BcDefinitionInventory $db.document -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
+                if($null -eq $treeB.Nodes -and $null -eq $treeB.Records){$treeB=[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($db.document,$MaxXmlNodes,128,$CancellationToken)}
                 $result.definitionB.independentNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($treeB,$CancellationToken)
             }
             $result.nodeInventoryPolicy='IndependentObservedSides'

@@ -18,7 +18,7 @@ function Get-BcCapturedHistory {
             if($cause -isnot [Xml.XmlException]){throw}
             # A proven character quota cannot be lifted by the same-budget DTD fallback.
             if($cause.Message.IndexOf('MaxCharactersInDocument',[StringComparison]::OrdinalIgnoreCase) -ge 0){
-                if($MaxCharacters -ne $MaxDomCharacters){throw ('MaxHistoryXmlCharacters: XML character limit exceeded. Limit={0}.' -f $MaxCharacters)}
+                if($PSBoundParameters.ContainsKey('MaxDomCharacters')){throw ('MaxHistoryXmlCharacters: XML character limit exceeded. Limit={0}.' -f $MaxCharacters)}
                 throw
             }
             # Existing restricted external DOCTYPE fallback; never retry record limits.

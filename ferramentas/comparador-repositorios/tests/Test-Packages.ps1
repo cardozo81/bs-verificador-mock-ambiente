@@ -354,6 +354,18 @@ try{
     Assert-True ($equalAtLimit.Differences.Length -eq 0) 'Equal nodes and attributes exactly at node limit'
     $equalLimit=Compare-BcCapturedXml -A $equalBytes -B $equalBytes -RelativePath 'equal.xml' -MaxNodes 4
     Assert-True ($equalLimit.status -ceq 'Inconclusive' -and $equalLimit.diagnostic -like '*MaxXmlNodes*') 'Equal fast path still counts every attribute and node'
+    $recordDoc=[Xml.XmlDocument]::new();$recordDoc.PreserveWhitespace=$true
+    $recordDoc.LoadXml('<Root xmlns:t="urn:t" t:TargetUUID="u"><UUID>u</UUID><!--literal--><Item a="1" b="2"/><Item><![CDATA[raw]]></Item></Root>')
+    $recordToken=[Threading.CancellationToken]::None
+    $recordTree=[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($recordDoc,100,128,$recordToken)
+    $mapTree=[CentralBC.Comparator.XmlStructuralObservation]::Observe($recordDoc,100,128,$true,$recordToken)
+    $directRecords=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($recordTree,$recordToken)
+    $mapRecords=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($mapTree,$recordToken)
+    Assert-True ($null -eq $recordTree.Nodes -and $directRecords.Count -eq $mapRecords.Count -and (ConvertTo-Json -InputObject $directRecords -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapRecords -Depth 20 -Compress)) 'Compact direct records preserve complete sorted positional inventory'
+    Assert-True ((ConvertTo-Json -InputObject $recordTree.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress) -and (ConvertTo-Json -InputObject $recordTree.Comments -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Comments -Depth 20 -Compress)) 'Compact inventory UUID and comment evidence identical'
+    $recordSummary=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($recordDoc,100,128,$recordToken)
+    Assert-True ((ConvertTo-Json -InputObject $recordSummary.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress)) 'Summary avoids noncandidate attribute paths without losing counts or UUIDs'
+
     $utf16=[Text.Encoding]::Unicode
     [byte[]]$bomA=$utf16.GetPreamble()+$utf16.GetBytes('<?xml version="1.0" encoding="utf-16"?><r>&#x41;<!--same--></r>')
     [byte[]]$bomB=$utf16.GetPreamble()+$utf16.GetBytes('<?xml version="1.0" encoding="utf-16"?><r>&#x42;<!--same--></r>')
