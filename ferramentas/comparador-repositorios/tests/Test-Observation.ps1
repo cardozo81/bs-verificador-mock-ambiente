@@ -64,7 +64,16 @@ try{
     [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),$dated.Replace('svg10.dtd','other.dtd'))
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
-    Assert-True ($vector.xmlStructure.status -ceq 'Inconclusive' -and $events[-1].status -ceq 'Partial') 'Unapproved system URI blocked'
+    Assert-True ($vector.xmlStructure.status -ceq 'Equal' -and $vector.xmlStructure.doctypeIgnored.B -and $vector.file.TextStatus -ceq 'Different' -and $events[-1].status -ceq 'ObservedStable') 'External URI not resolved or validated; text difference retained'
+    $variant="<!-- synthetic prolog -->`n<!DOCTYPE svg PUBLIC '-//EXAMPLE//DTD SVG 9.9//EN' 'file:///C:/not-read'>`n<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>"
+    [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),$variant)
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
+    Assert-True ($vector.xmlStructure.status -cne 'Inconclusive' -and $vector.xmlStructure.doctypeIgnored.B -and $events[-1].status -ceq 'ObservedStable') 'Flexible external public identifier and single quotes; no external file required'
+    [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),"<!DOCTYPE svg SYSTEM 'file:///C:/not-read'><svg>&unresolved;</svg>")
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]
+    Assert-True ($vector.xmlStructure.status -ceq 'Inconclusive' -and $vector.file.Diff.Status -ceq 'Complete') 'Unresolved entity is not expanded; literal comparison remains'
     [IO.File]::WriteAllText((Join-Path $b 'vector.svg'),'<!DOCTYPE svg [<!ENTITY e SYSTEM "file:///C:/not-read">]><svg xmlns="http://www.w3.org/2000/svg">&e;</svg>')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $vector=@($events|Where-Object {$_.file.RelativePath -ceq 'vector.svg'})[0]

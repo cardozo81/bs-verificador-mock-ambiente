@@ -33,6 +33,38 @@ namespace CentralBC.Comparator {
                 return m.AvailPhys>long.MaxValue?long.MaxValue:(long)m.AvailPhys;
             }catch(DllNotFoundException){return -1;}catch(EntryPointNotFoundException){return -1;}
         }
+        public static long EstimatePairBytes(PairItem item,int maxCaptureBytes,int maxLines,long maxCells,int complexBasis) {
+            // Compressed size cannot safely predict ZIP/Office expansion.
+            const long MiB=1024L*1024;
+            long[] sizes=new long[2]; bool text=false;
+            var sides=new[]{item.A,item.B};
+            for(int i=0;i<2;i++) foreach(var e in sides[i]) {
+                if(e.Kind!="File")continue;
+                string path=e.RelativePath;
+                if(item.Condition=="PairedFile" && (ContentPolicy.IsZipCandidate(path)||ContentPolicy.IsXmlCandidate(path)||
+                   path.EndsWith(".xls",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)))
+                    return Math.Max(768*MiB,8L*complexBasis+512*MiB);
+                if(ContentPolicy.IsTextCandidate(path)||ContentPolicy.IsExtensionlessCandidate(path)) {
+                    text=true;
+                    long cap=item.Condition=="PairedFile"?maxCaptureBytes:Math.Min(maxCaptureBytes,8388608);
+                    long size=e.Size.GetValueOrDefault();
+                    if(size>=0 && size<=cap)sizes[i]=Math.Max(sizes[i],size);
+                }
+            }
+            if(!text||item.Condition=="TypeConflict")return 768*MiB;
+            long lineCap=item.Condition=="PairedFile"?maxLines:Math.Min(maxLines,50000);
+            long a=Math.Min(sizes[0],lineCap),b=Math.Min(sizes[1],lineCap);
+            long work=item.Condition=="PairedFile"?Math.Min(maxCells,(a+1)*(b+1)):0;
+            // Conservative allowances for decoded bytes, line/JSON objects and
+            // work/trace; estimates are not a measured peak or hard RAM guarantee.
+            return Math.Max(768*MiB,512*MiB+16*(sizes[0]+sizes[1])+512*(a+b)+32*work);
+        }
+        public static bool CanAdmit(long pendingBytes,long nextBytes,long availableBytes) {
+            if(pendingBytes<0||nextBytes<=0)throw new ArgumentOutOfRangeException();
+            if(pendingBytes==0)return true; // at least one task, subject to existing engine limits
+            return availableBytes>=1024L*1024*1024 && pendingBytes<=availableBytes-1024L*1024*1024 &&
+                nextBytes<=availableBytes-1024L*1024*1024-pendingBytes;
+        }
         public static int Recommend(int requested,int maxCaptureBytes) {
             if(requested<1||requested>8||maxCaptureBytes<1)throw new ArgumentOutOfRangeException();
             if(requested==1)return 1;

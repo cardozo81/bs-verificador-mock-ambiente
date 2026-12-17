@@ -230,6 +230,12 @@ function Get-BcNoTextDiffMessage {
             return 'Há diferenças nas entradas internas, mas não há linhas de diff textual disponíveis. Consulte ZIP para arquivos exclusivos, binários ou demais evidências, e Estrutura XML quando disponível.'
         }
     }
+    if($Detail.exclusiveFile){
+        $f=$Detail.exclusiveFile;$absent=if($f.side -ceq 'A'){'B'}else{'A'}
+        if($f.preview.status -ceq 'Complete' -and $f.preview.lineCount -eq 0){return ('Arquivo existente e vazio em '+$f.side+'; arquivo inexistente em '+$absent+'.')}
+        if($f.preview.status -ceq 'Unavailable'){return ('Arquivo somente em '+$f.side+'; arquivo inexistente em '+$absent+'. Prévia indisponível: '+$f.preview.diagnostic)}
+        return ('Arquivo somente em '+$f.side+'; arquivo inexistente em '+$absent+'. Consulte Resumo para evidências disponíveis.')
+    }
     if($Detail.file.BinaryStatus -ceq 'Equal'){
         if($Detail.file.ContentKind -ceq 'Zip'){return 'ZIPs com SHA-256 e tamanho iguais. A inspeção interna não foi repetida; não há diferença binária observada.'}
         return 'Arquivos com SHA-256 e tamanho iguais. Não há diferença binária observada.'
@@ -280,6 +286,10 @@ function Get-BcPresentationDetail {
     $sections=New-Object 'System.Collections.Generic.List[object]'
     if($null -ne $detail.file -and $null -ne $detail.file.Diff){
         $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
+    }
+    if($detail.exclusiveFile.preview.status -ceq 'Complete'){
+        $p=$detail.exclusiveFile.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
+        $sections.Add([pscustomobject]@{id=0;label=('Arquivo somente '+$p.side+' — '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
     }
     $entryNumber=0
     foreach($entry in @(Get-BcPackageDisplayEntries $detail.package)){
@@ -346,6 +356,12 @@ function Get-BcEvidenceOverview {
     if($null -ne $Detail.exclusiveFile){
         $f=$Detail.exclusiveFile
         $lines.Add('Lado exclusivo: '+$f.side+' | '+$f.path+' | '+$f.status)
+        $lines.Add('Arquivo inexistente no lado '+$(if($f.side -ceq 'A'){'B'}else{'A'})+'.')
+        if($f.preview){
+            $lines.Add('Prévia textual: '+(Get-BcPresentationLabel $f.preview.status))
+            if($f.preview.status -ceq 'Complete'){$lines.Add('Linhas: '+$f.preview.lineCount+' | Codificação: '+$f.preview.encoding+' | BOM: '+$f.preview.bom)}
+            elseif($f.preview.diagnostic){$lines.Add('Limitação complementar: '+$f.preview.diagnostic)}
+        }
         $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256)
     }
     if($null -ne $Detail.conflictFile){
@@ -355,6 +371,7 @@ function Get-BcEvidenceOverview {
     }
     if($null -ne $Detail.xmlStructure){
         $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+@($Detail.xmlStructure.differences).Count)
+        if($Detail.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}
     }
     if($Detail.workbook){$lines.Add('Excel: '+$Detail.workbook.status+' | Diferenças projetadas: '+@($Detail.workbook.rows).Count+' | '+$Detail.workbook.diagnostic)}
     $entries=@()
@@ -442,7 +459,7 @@ function Format-BcEntryEvidence {
         }
         if($records.Count -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
     }
-    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+@($Entry.xmlStructure.differences).Count)}
+    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+@($Entry.xmlStructure.differences).Count);if($Entry.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}}
     $lines.Add('--- Evidência estruturada da entrada ---')
     $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
     $lines.ToArray() -join [Environment]::NewLine

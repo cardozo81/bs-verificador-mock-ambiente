@@ -39,7 +39,7 @@ function Invoke-BcRepositoryObservation {
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     $summary=[CentralBC.Comparator.Pairing]::Summarize($ia,$ib,$plan)
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
-    $workerLimit=[Math]::Min([Math]::Max(1,$plan.Length),[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,$memoryBasis))
+    $workerLimit=[Math]::Min([Math]::Max(1,$plan.Length),[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,1)) # Light-task ceiling; actual admission is weighted.
     $loadedAssembly=[CentralBC.Comparator.ExactText].Assembly
     $runtimeIdentity=[pscustomobject]@{assembly=$loadedAssembly.FullName;moduleVersionId=$loadedAssembly.ManifestModule.ModuleVersionId.ToString();clrVersion=[Environment]::Version.ToString();processArchitecture=$env:PROCESSOR_ARCHITECTURE;identityPolicy='ObservedLoadedAssemblyNotSignature'}
     $pinned=[AppDomain]::CurrentDomain.GetData('BC.Comparator.PinnedRuntime.'+$runtimeIdentity.moduleVersionId)
@@ -48,7 +48,7 @@ function Invoke-BcRepositoryObservation {
         $runtimeIdentity|Add-Member -NotePropertyName assemblySha256 -NotePropertyValue $pinned[1]
         $runtimeIdentity.identityPolicy='PinnedAssemblyBytesObservedNotSignature'
     }
-    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalAdaptiveMemoryAdmission';serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalWeightedAdmission';complexTaskMemoryBasisBytes=$memoryBasis;serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $processed=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
@@ -59,6 +59,7 @@ function Invoke-BcRepositoryObservation {
     # in the exact ordinal plan order, with no timing information in Pair evidence.
     $stageTimings=New-BcPairStageTimings
     $pool=$null;$linked=$null;$peakInFlight=0;$next=0
+    [long]$pendingBytes=0;[long]$peakReservedBytes=0;[long]$memoryAdmissionDeferrals=0
     $pending=New-Object 'System.Collections.Generic.Queue[object]'
     $activity=[CentralBC.Comparator.WorkerActivity]::new()
     [long]$observedBytes=0
@@ -73,19 +74,25 @@ function Invoke-BcRepositoryObservation {
             if($null -ne $pool){
                 # Recheck current free RAM before refilling. Existing work drains
                 # in order if memory pressure reduces the permitted queue.
-                $limit=[Math]::Min($workerLimit,[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,$memoryBasis))
+                $limit=[Math]::Min($workerLimit,[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,1))
                 while($next -lt $plan.Length -and $pending.Count -lt $limit -and -not $CancellationToken.IsCancellationRequested){
+                    $estimate=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$next],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis)
+                    if(-not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$estimate,[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes())){$memoryAdmissionDeferrals++;break}
                     $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs)
-                    $pending.Enqueue($task);$next++
+                    $task|Add-Member -NotePropertyName reservationBytes -NotePropertyValue $estimate
+                    $pending.Enqueue($task);$next++;$pendingBytes+=$estimate
+                    $peakReservedBytes=[Math]::Max($peakReservedBytes,$pendingBytes)
                     $peakInFlight=[Math]::Max($peakInFlight,$pending.Count)
                 }
                 if($CancellationToken.IsCancellationRequested){break}
                 $task=$pending.Dequeue()
                 $result=Receive-BcPlanItemTask $task $linked.Token
+                $pendingBytes-=$task.reservationBytes
                 if($CancellationToken.IsCancellationRequested){break}
                 foreach($key in $result.stageTimings.Keys){$stageTimings[$key]+=$result.stageTimings[$key]}
             }else{
                 $peakInFlight=1
+                $peakReservedBytes=[Math]::Max($peakReservedBytes,[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$index],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis))
                 $activity.Enter()
                 try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs)}finally{$activity.Exit()}
                 if($CancellationToken.IsCancellationRequested){break}
@@ -174,7 +181,7 @@ function Invoke-BcRepositoryObservation {
         contractVersion=1;event='Final';status=$status;publishable=$false
         revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedConflictFiles=$conflictObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
-        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;peakActiveWorkers=$activity.Peak;observedSourceBytes=$observedBytes;revalidatedSourceBytes=$revalidatedBytes;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
+        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;peakActiveWorkers=$activity.Peak;peakEstimatedReservationBytes=$peakReservedBytes;memoryAdmissionDeferrals=$memoryAdmissionDeferrals;observedSourceBytes=$observedBytes;revalidatedSourceBytes=$revalidatedBytes;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
         limitation='Experimental observation only. Final observed-file hashes and inventory metadata are separate observations, not an atomic snapshot.'
     }
 }

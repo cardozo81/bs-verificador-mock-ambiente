@@ -97,6 +97,17 @@ namespace CentralBC.Comparator {
             }
             return lines.ToArray();
         }
+        // Unilateral preview is a projection, not a pairwise alignment.
+        public static DiffRow[] ProjectExclusive(string text,string side,int maxLines) {
+            if(side!="A" && side!="B") throw new ArgumentException("Exclusive side required.");
+            string[] lines=Lines(text,maxLines);
+            var rows=new DiffRow[lines.Length];
+            for(int i=0;i<lines.Length;i++) {
+                rows[i]=side=="A"?Del(lines,i):Add(lines,i);
+                rows[i].InlineStatus="WholeLine";
+            }
+            return rows;
+        }
         private static bool Eq(string a, string b) { return String.Equals(a,b,StringComparison.Ordinal); }
         private static DiffRow Same(string[] a,int i,int j) {
             return new DiffRow { Kind="Equal", LineA=i+1, LineB=j+1, Text=a[i] };

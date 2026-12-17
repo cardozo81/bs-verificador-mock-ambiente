@@ -30,39 +30,45 @@ function Compare-BcXmlStructure {
 # External XML has no archive entry; use the same native reader policy as
 # Read-BcDefinitionXmlEntry, without changing its legacy contract.
 function Read-BcCapturedXml {
-    param([byte[]]$Bytes,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[string]$RelativePath)
+    param([byte[]]$Bytes,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[string]$RelativePath,[ref]$DtdIgnored)
+    if($DtdIgnored){$DtdIgnored.Value=$false}
     if($null -eq $Bytes){throw 'Original XML capture unavailable.'}
     if($Bytes.LongLength -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $Bytes.LongLength,$MaxBytes)}
-    # Only the two allowlisted SVG public identifiers with the exact W3C system URI are ignored, never resolved.
-    # All other DTDs, internal subsets and entity references remain prohibited.
-    if([IO.Path]::GetExtension($RelativePath) -ieq '.svg'){
+    # Prefer the original secure native reader; preserve its encoding/limit policy.
+    try{return ,(Read-BcDefinitionXmlBytes -Bytes $Bytes -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes)}
+    catch{
+        if(-not $RelativePath){throw}
+        $original=$_
         $decoded=[CentralBC.Comparator.ExactText]::Decode($Bytes,$MaxBytes)
-        $pattern='\A(?:<\?xml\s[^?]*\?>)?\s*(?<dtd><!DOCTYPE\s+svg\s+PUBLIC\s+"-//W3C//DTD SVG (?:1\.0|20010904)//EN"\s+"http://www\.w3\.org/TR/2001/REC-SVG-20010904/DTD/svg10\.dtd"\s*>)'
-        $match=[regex]::Match($decoded.Text,$pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant)
-        if($match.Success){
-            if($decoded.Text.Length -gt $MaxCharacters){throw ('MaxXmlCharacters: XML character limit exceeded. Observed={0}; Limit={1}.' -f $decoded.Text.Length,$MaxCharacters)}
-            $declaration=$match.Groups['dtd']
-            $text=$decoded.Text.Remove($declaration.Index,$declaration.Length)
-            $settings=[Xml.XmlReaderSettings]::new()
-            $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null;$settings.MaxCharactersInDocument=$MaxCharacters
-            $inputReader=[IO.StringReader]::new($text)
-            $reader=$null
-            try{
-                $reader=[Xml.XmlReader]::Create($inputReader,$settings)
-                $doc=[Xml.XmlDocument]::new();$doc.XmlResolver=$null;$doc.PreserveWhitespace=$true;$doc.Load($reader)
-                if($doc.DocumentElement.LocalName -cne 'svg' -or $doc.DocumentElement.NamespaceURI -cne 'http://www.w3.org/2000/svg'){throw 'Standard SVG declaration without SVG root.'}
-                return ,$doc
-            }finally{if($reader){$reader.Dispose()};$inputReader.Dispose()}
-        }
+        # Only a structurally external DOCTYPE in the prolog can be ignored.
+        # A quoted system/public identifier is never resolved, regardless of its URI.
+        # No internal subset is accepted here; other DTDs fall back to Prohibit.
+        $pattern='\A(?:<\?xml[ \t\r\n][^?]*\?>)?(?:[ \t\r\n]|<!--(?:(?!--)[\s\S])*?-->|<\?(?!xml(?:[ \t\r\n]|\?>))[^?]*(?:\?(?!>)[^?]*)*\?>)*<!DOCTYPE[ \t\r\n]+[^\s<>\[\]''"=]+[ \t\r\n]+(?:SYSTEM[ \t\r\n]+(?:"[^"]*"|''[^'']*'')|PUBLIC[ \t\r\n]+(?:"[^"]*"|''[^'']*'')[ \t\r\n]+(?:"[^"]*"|''[^'']*''))[ \t\r\n]*>'
+        $match=[regex]::Match($decoded.Text,$pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
+        if(-not $match.Success){throw $original}
+        if($decoded.Text.Length -gt $MaxCharacters){throw ('MaxXmlCharacters: XML character limit exceeded. Observed={0}; Limit={1}.' -f $decoded.Text.Length,$MaxCharacters)}
+        # The native XML parser still checks declaration syntax and the entire
+        # document. Ignore discards external DTD, never loads or expands it.
+        $settings=[Xml.XmlReaderSettings]::new()
+        $settings.DtdProcessing=[Xml.DtdProcessing]::Ignore;$settings.XmlResolver=$null;$settings.MaxCharactersInDocument=$MaxCharacters
+        $inputReader=[IO.StringReader]::new($decoded.Text);$reader=$null
+        try{
+            $reader=[Xml.XmlReader]::Create($inputReader,$settings)
+            $doc=[Xml.XmlDocument]::new();$doc.XmlResolver=$null;$doc.PreserveWhitespace=$true;$doc.Load($reader)
+            if($DtdIgnored){$DtdIgnored.Value=$true}
+            return ,$doc
+        }finally{if($reader){$reader.Dispose()};$inputReader.Dispose()}
     }
-    return ,(Read-BcDefinitionXmlBytes -Bytes $Bytes -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes)
 }
 function Compare-BcCapturedXml {
     param([byte[]]$A,[byte[]]$B,[string]$RelativePath,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     try{
-        $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath
-        $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath
-        Compare-BcXmlStructure -A $left -B $right -MaxNodes $MaxNodes -CancellationToken $CancellationToken
+        $ignoredA=$false;$ignoredB=$false
+        $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath -DtdIgnored ([ref]$ignoredA)
+        $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath -DtdIgnored ([ref]$ignoredB)
+        $result=Compare-BcXmlStructure -A $left -B $right -MaxNodes $MaxNodes -CancellationToken $CancellationToken
+        if($ignoredA -or $ignoredB){$result|Add-Member -NotePropertyName doctypeIgnored -NotePropertyValue ([pscustomobject]@{A=$ignoredA;B=$ignoredB;policy='ExternalDeclarationNotResolved; original text retained; no DTD validation'})}
+        $result
     }catch{
         [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
     }

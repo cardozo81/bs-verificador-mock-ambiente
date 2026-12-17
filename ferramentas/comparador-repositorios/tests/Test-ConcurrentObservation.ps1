@@ -30,6 +30,12 @@ try{
     [IO.File]::WriteAllText((Join-Path $a 'same.txt'),'same');[IO.File]::WriteAllText((Join-Path $b 'same.txt'),'same')
     [IO.File]::WriteAllText((Join-Path $a 'only.skye'),'exclusive')
     [IO.File]::WriteAllText((Join-Path $a 'diff.skye'),'A');[IO.File]::WriteAllText((Join-Path $b 'diff.skye'),'B')
+    $plan=[CentralBC.Comparator.Pairing]::Plan([CentralBC.Comparator.Discovery]::Inventory($a,100),[CentralBC.Comparator.Discovery]::Inventory($b,100))
+    $heavy=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'fixture-0.zip'})[0]
+    $light=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'diff.skye'})[0]
+    $heavyBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($heavy,268435456,500000,16000000,1073741824)
+    $lightBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($light,268435456,500000,16000000,1073741824)
+    Assert-True ($lightBytes -lt $heavyBytes -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$heavyBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,-1)) 'Weighted admission distinguishes light and complex tasks; fails conservative under pressure'
     # Independent pre-serialization observation contract, no internal transport fields.
     $raw=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair'}|ForEach-Object {ConvertTo-Json -InputObject $_ -Depth 100 -Compress -WarningAction Stop})
     $serial=New-BcComparisonSession -A $a -B $b -MaxWorkers 1

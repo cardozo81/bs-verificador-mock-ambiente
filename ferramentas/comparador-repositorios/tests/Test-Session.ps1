@@ -35,6 +35,28 @@ try{
     $only=@(Get-BcComparisonSessionPage $session -Query only.txt)[0]
     $detail=Get-BcComparisonSessionDetail $session -Id $only.Id | ConvertFrom-Json
     Assert-True ($detail.exclusiveFile.sha256 -ceq (Get-FileHash (Join-Path $a 'only.txt')).Hash.ToLowerInvariant() -and $session.final.revalidatedExclusiveFiles -eq 1) 'Exclusive evidence and revalidation'
+    . (Join-Path $runtime 'presentation.ps1')
+    $unilateral=Get-BcPresentationDetail $session $only.Id
+    Assert-True ($unilateral.diffSections[0].rows.Count -eq 1 -and $unilateral.diffSections[0].rows[0].Kind -ceq 'Remove' -and $unilateral.diffSections[0].rows[0].Text -ceq 'exclusive' -and $null -eq $unilateral.diffSections[0].rows[0].LineB) 'Only A preview from sealed evidence'
+    $rightOnly=Join-Path $b 'only-b.txt';$emptyOnly=Join-Path $b 'empty.txt'
+    [IO.File]::WriteAllText($rightOnly,("one`r`ntwo`n"));[IO.File]::WriteAllText($emptyOnly,'')
+    $oneSide=New-BcComparisonSession -A $a -B $b
+    try{
+        Assert-True ($oneSide.status -ceq 'ObservedStable') 'Unilateral preview does not alter stable coverage'
+        $rightRow=@(Get-BcComparisonSessionPage $oneSide -Query 'only-b.txt')[0]
+        [IO.File]::WriteAllText($rightOnly,'changed after observation')
+        $view=Get-BcPresentationDetail $oneSide $rightRow.Id
+        Assert-True ($view.diffSections[0].rows.Count -eq 2 -and ($view.diffSections[0].rows.Text -join '') -ceq "one`r`ntwo`n" -and @($view.diffSections[0].rows|Where-Object {$_.Kind -cne 'Add' -or $null -ne $_.LineA}).Count -eq 0) 'Only B preview is original verified text and EOL; no source reread'
+        $emptyRow=@(Get-BcComparisonSessionPage $oneSide -Query 'empty.txt')[0]
+        $view=Get-BcPresentationDetail $oneSide $emptyRow.Id
+        Assert-True ($view.detail.exclusiveFile.preview.status -ceq 'Complete' -and $view.detail.exclusiveFile.preview.lineCount -eq 0 -and $view.diffSections[0].rows.Count -eq 0) 'Present zero-byte file distinct from absent side'
+        $bounded=New-BcComparisonSession -A $a -B $b -MaxCaptureBytes 2
+        try{
+            $row=@(Get-BcComparisonSessionPage $bounded -Query 'only-b.txt')[0]
+            $view=Get-BcPresentationDetail $bounded $row.Id
+            Assert-True ($bounded.status -ceq 'ObservedStable' -and $view.detail.exclusiveFile.preview.status -ceq 'Unavailable' -and $view.detail.exclusiveFile.sha256) 'Preview limit never invalidates verified presence'
+        }finally{if($bounded.store){$bounded.store.Dispose()}}
+    }finally{if($oneSide.store){$oneSide.store.Dispose()};[IO.File]::Delete($rightOnly);[IO.File]::Delete($emptyOnly)}
     [IO.File]::WriteAllText((Join-Path $b 'root.skye'),'A')
     $next=New-BcComparisonSession -A $a -B $b
     Assert-True ($next.status -ceq 'ObservedStable' -and $next.id -cne $session.id -and $next.counts['Equal'] -eq 1 -and $session.counts['Different'] -eq 1) 'Fresh comparison, prior evidence not reused'

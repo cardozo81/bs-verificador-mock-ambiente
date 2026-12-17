@@ -116,12 +116,30 @@ function Get-BcPlanItemObservation {
         $entry=if($side -ceq 'A'){$item.A[0]}else{$item.B[0]}
         if($entry.Kind -ceq 'File'){
             $mark=$clock.Elapsed.TotalMilliseconds
-            $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),0,$false,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
+            # Optional text preview is captured in the same hashed read. Bound
+            # supplementary evidence independently of large pairwise budgets.
+            $previewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($entry.RelativePath) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($entry.RelativePath))
+            $previewBytes=[Math]::Min($MaxCaptureBytes,8388608)
+            $previewLines=[Math]::Min($MaxLines,50000)
+            $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),$previewBytes,$previewCandidate,$inventory.Root,$inventory.RootIdentity,$CancellationToken)
             $stageTimings['exclusiveReadAndShaMs']+=$clock.Elapsed.TotalMilliseconds-$mark
             $stageTimings['sourceStreamReadMs']+=$read.StreamReadMs;$stageTimings['sourceShaMs']+=$read.ShaMs
             if($CancellationToken.IsCancellationRequested){return}
             $ok=$read.Status -ceq 'Observed' -and [CentralBC.Comparator.ConsistencyComparison]::SameMetadata($entry,$read.ObservedMetadata)
             $exclusive=[pscustomobject]@{side=$side;path=$entry.RelativePath;contentKind=[CentralBC.Comparator.ContentPolicy]::Kind($entry.RelativePath);status=$(if($ok){'Observed'}else{'Inconclusive'});sha256=$(if($ok){$read.Sha256});size=$(if($ok){$read.Size});diagnostic=$(if(-not $ok){'Exclusive file not stable: '+$read.Diagnostic})}
+            if($ok -and $previewCandidate){
+                $preview=[ordered]@{status='Unavailable';side=$side;maxBytes=$previewBytes;maxLines=$previewLines;diagnostic=$null}
+                if($read.CaptureStatus -cne 'Captured'){$preview.diagnostic=('Preview byte limit exceeded. Observed={0}; Limit={1}.' -f $read.Size,$previewBytes)}
+                else{
+                    try{
+                        $decoded=[CentralBC.Comparator.ExactText]::Decode($read.Bytes,$previewBytes,$CancellationToken)
+                        $lineCount=[CentralBC.Comparator.ExactText]::Lines($decoded.Text,$previewLines,$CancellationToken).Length
+                        $preview.status='Complete';$preview['text']=$decoded.Text;$preview['encoding']=$decoded.EncodingName;$preview['bom']=$decoded.HasBom;$preview['lineCount']=$lineCount
+                    }catch{$CancellationToken.ThrowIfCancellationRequested();$preview.diagnostic=$_.Exception.Message}
+                }
+                $exclusive|Add-Member -NotePropertyName preview -NotePropertyValue ([pscustomobject]$preview)
+                $decoded=$null
+            }
             if($ok){
                 $observed.Add([pscustomobject]@{path=$entry.RelativePath;side=$side;sha256=$read.Sha256;metadata=$entry})
                 if($item.Condition -ceq 'TypeConflict'){$conflictObserved++}else{$exclusiveObserved++}
