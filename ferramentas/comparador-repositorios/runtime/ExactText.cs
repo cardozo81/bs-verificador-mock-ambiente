@@ -430,12 +430,20 @@ namespace CentralBC.Comparator {
         }
         private static int[] BitScores(string[] a,int ai,int n,string[] b,int bi,int m,bool reverse,ref long work,CancellationToken token){
             int words=(m+63)/64;
-            if(!Spend(ref work,(long)n*words+n+m+words+m+1))return null;
+            // Charge the actual word updates, not all rows with no match.
+            // Avoid allocating dense masks for values absent from A.
+            if(!Spend(ref work,2L*n+2L*m+words+1))return null;
+            var relevant=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                relevant.Add(a[ai+i]);
+            }
             var masks=new Dictionary<string,ulong[]>(StringComparer.Ordinal);
             long maskWords=0;
             for(int j=0;j<m;j++){
                 if((j&1023)==0)token.ThrowIfCancellationRequested();
                 string key=b[reverse?bi+m-1-j:bi+j];ulong[] mask;
+                if(!relevant.Contains(key))continue;
                 if(!masks.TryGetValue(key,out mask)){
                     maskWords+=words;
                     if(maskWords>1048576L||!Spend(ref work,words))return null;
@@ -443,11 +451,13 @@ namespace CentralBC.Comparator {
                 }
                 mask[j>>6]|=1UL<<(j&63);
             }
+            relevant=null;
             var state=new ulong[words];
             for(int i=0;i<n;i++){
                 token.ThrowIfCancellationRequested();
                 ulong[] mask;
                 if(!masks.TryGetValue(a[reverse?ai+n-1-i:ai+i],out mask))continue;
+                if(!Spend(ref work,words))return null;
                 ulong carry=1,borrow=0;
                 for(int w=0;w<words;w++){
                     if((w&4095)==0)token.ThrowIfCancellationRequested();
@@ -468,6 +478,28 @@ namespace CentralBC.Comparator {
         // Hirschberg reconstruction using the exact prefix score vectors.
         // No partial script escapes: accumulate only coordinates until success.
         private static bool BitMatches(string[] a,int ai,int n,string[] b,int bi,int m,ref long work,List<int> matches,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            // Matching ends may be fixed in an optimal LCS. Apply this at
+            // each split so equal local runs do not consume dense score work.
+            int prefix=0,suffix=0;
+            while(prefix<n&&prefix<m&&Eq(a[ai+prefix],b[bi+prefix])){
+                if((prefix&1023)==0)token.ThrowIfCancellationRequested();
+                if(!Spend(ref work,1))return false;
+                matches.Add(ai+prefix);matches.Add(bi+prefix);prefix++;
+            }
+            while(suffix<n-prefix&&suffix<m-prefix&&Eq(a[ai+n-1-suffix],b[bi+m-1-suffix])){
+                if((suffix&1023)==0)token.ThrowIfCancellationRequested();
+                if(!Spend(ref work,1))return false;
+                suffix++;
+            }
+            if(!BitMatchesMiddle(a,ai+prefix,n-prefix-suffix,b,bi+prefix,m-prefix-suffix,ref work,matches,token))return false;
+            for(int i=suffix;i>0;i--){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                matches.Add(ai+n-i);matches.Add(bi+m-i);
+            }
+            return true;
+        }
+        private static bool BitMatchesMiddle(string[] a,int ai,int n,string[] b,int bi,int m,ref long work,List<int> matches,CancellationToken token){
             token.ThrowIfCancellationRequested();
             if(n==0||m==0)return true;
             if(n==1){

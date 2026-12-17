@@ -224,3 +224,11 @@ for($case=0;$case -lt 12;$case++){
     $y=-join @(for($i=0;$i -lt 193;$i++){$alphabet[$rng.Next($alphabet.Count)]+[char]10})
     Assert-Diff $x $y (Get-EditCost $x $y) 30000
 }
+
+# Reversed repeated runs with sparse unmatched literals at both ends and
+# a common middle. LCS optimality is verified by an independent oracle.
+for($case=0;$case -lt 8;$case++){
+    $x=(-join @(for($i=0;$i -lt 120;$i++){'onlyA'+$i+[char]10}))+('A'+[char]10)*160+('C'+[char]10)*100+('B'+[char]10)*160
+    $y=('B'+[char]10)*160+('C'+[char]10)*100+('A'+[char]10)*160+(-join @(for($i=0;$i -lt 100+$case;$i++){'onlyB'+$i+[char]10}))
+    Assert-Diff $x $y (Get-EditCost $x $y) 70000
+}
