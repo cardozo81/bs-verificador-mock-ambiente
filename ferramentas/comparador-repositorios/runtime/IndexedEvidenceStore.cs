@@ -272,8 +272,8 @@ namespace CentralBC.Comparator {
                         sha.TransformBlock(buffer,0,n,buffer,0);spool.bounded.Write(buffer,0,n);remaining-=n;
                     }
                     sha.TransformFinalBlock(new byte[0],0,0);
-                    byte[] expected=ReadTransportBytes(reader,32);int mismatch=0;
-                    for(int i=0;i<expected.Length;i++)mismatch|=expected[i]^sha.Hash[i];
+                    byte[] expected=ReadTransportBytes(reader,32),actual=sha.Hash;int mismatch=0;
+                    for(int i=0;i<expected.Length;i++)mismatch|=expected[i]^actual[i];
                     if(mismatch!=0||input.ReadByte()!=-1)throw new IOException("Isolated evidence integrity mismatch.");
                     cancellation.ThrowIfCancellationRequested();
                     spool.Characters=characters;spool.Complete();
