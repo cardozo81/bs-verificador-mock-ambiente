@@ -377,8 +377,8 @@ $checkpoint=[CentralBC.Comparator.ExactText].GetMethod('CheckpointLcs',[Reflecti
 foreach($case in 0..19){
     [string[]]$a=@(for($i=0;$i -lt (65+$case*3);$i++){'v'+$rng.Next(9)+[char]10})
     [string[]]$b=@(for($i=0;$i -lt (129-$case*2);$i++){'v'+$rng.Next(9)+[char]10})
-    $rows=New-Object 'System.Collections.Generic.List[CentralBC.Comparator.DiffRow]'
-    [object[]]$argsForCheckpoint=@($a,$b,0,$a.Length,$b.Length,1000000L,$rows,[Threading.CancellationToken]::None,$null)
+    $rows=[System.Collections.Generic.List[CentralBC.Comparator.DiffRow]]::new()
+    [object[]]$argsForCheckpoint=@($a,$b,0,$a.Length,$b.Length,1000000L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
     Assert-True ([bool]$checkpoint.Invoke($null,$argsForCheckpoint)) 'Checkpoint exact engine admitted'
     Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Add'}|ForEach-Object {$_.Text})) -ceq (-join $a)) 'Checkpoint reconstructs A'
     Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Remove'}|ForEach-Object {$_.Text})) -ceq (-join $b)) 'Checkpoint reconstructs B'
