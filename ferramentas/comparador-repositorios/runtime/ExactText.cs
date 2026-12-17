@@ -1235,7 +1235,12 @@ namespace CentralBC.Comparator {
                 for(int i=0;i<m;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();y[i]=PoolLine(CompactTextAlignment.Line(b,eb,prefix+i),pool);}
                 pool=null;
                 DiffResult middle=CompareUnits(x,y,maxCells,token);
-                if(middle.Status!="Complete"){failure.Diagnostic=middle.Diagnostic;failure.TerminalFailure=contextFirst;return failure;}
+                if(middle.Status!="Complete"){
+                    failure.Diagnostic=middle.Diagnostic;
+                    if(contextFirst)failure.Diagnostic+=" OriginalLinesA="+na+"; OriginalLinesB="+nb+
+                        "; CompactPrefix="+prefix+"; CompactSuffix="+suffix+".";
+                    failure.TerminalFailure=contextFirst;return failure;
+                }
                 // Annotate before projecting runs, since EOL pairing may reorder
                 // removals and additions without changing either source order.
                 if(evidence){AlignEolBlocks(middle,token);AddInline(middle,maxCells,token);}

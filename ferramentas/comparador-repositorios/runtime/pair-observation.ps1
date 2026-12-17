@@ -379,7 +379,7 @@ function Get-BcIncompleteCauseRows {
 # from Observed: a theoretical matrix size is not actual work consumed.
 function Get-BcLimitDiagnosticProfile([string]$Message){
     $metrics=[ordered]@{}
-    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','RequiredWork','MaskEntries','BlockA','BlockB','BitWorkRemaining','BitRequiredWork','BitMaskEntries','BitBlockA','BitBlockB','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows','RemainingContextRows','ChangedRows','EqualRows','ExtendedScoreWorkLimit','CheckpointRequiredBytes','CheckpointRequiredWork','CheckpointCompactA','CheckpointCompactB')){
+    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','RequiredWork','MaskEntries','BlockA','BlockB','BitWorkRemaining','BitRequiredWork','BitMaskEntries','BitBlockA','BitBlockB','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows','RemainingContextRows','ChangedRows','EqualRows','ExtendedScoreWorkLimit','CheckpointRequiredBytes','CheckpointRequiredWork','CheckpointCompactA','CheckpointCompactB','OriginalLinesA','OriginalLinesB','CompactPrefix','CompactSuffix')){
         $hit=[regex]::Match($Message,('(?:^|[.;\s])'+$key+'=(\d+)(?=[;\.\s]|$)'))
         if($hit.Success){
             [long]$number=0
@@ -402,7 +402,16 @@ function Get-BcLimitDiagnosticProfile([string]$Message){
 function New-BcMemberDiagnostic($Member,[string]$Side,[string]$Engine,$Cause,[string]$Message){
     $profile=Get-BcLimitDiagnosticProfile $Message
     if($Side -ceq 'A/B' -and $profile.BlockingSide){$Side=[string]$profile.BlockingSide}
-    [pscustomobject]@{member=$Member;side=$Side;engine=$Engine;cause=$Cause.Cause;observed=$Cause.Observed;lowerBound=$Cause.LowerBound;profile=$profile;diagnostic=$Message}
+    $scope=switch -CaseSensitive ($Cause.Cause){
+        'MaxCells'{'MemberAlignment'}
+        'MaxLines'{'MemberAlignment'}
+        'MaxPackageRows'{'PackageTree'}
+        'MaxZipTotalBytes'{'PackageTree'}
+        'MaxZipEntries'{'PackageTree'}
+        'MaxCompactXmlEvidenceBytes'{'PackageTree'}
+        default{$null}
+    }
+    [pscustomobject]@{member=$Member;side=$Side;engine=$Engine;cause=$Cause.Cause;observed=$Cause.Observed;lowerBound=$Cause.LowerBound;budgetScope=$scope;profile=$profile;diagnostic=$Message}
 }
 # Independent structured metadata for every incomplete package member.
 # The original per-file cause aggregation is intentionally unchanged.
