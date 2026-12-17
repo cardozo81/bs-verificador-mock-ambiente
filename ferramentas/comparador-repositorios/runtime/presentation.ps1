@@ -253,14 +253,22 @@ function Get-BcNoTextDiffMessage {
 }
 # Projection only; the official JSON retains each archive's own member paths.
 # The separator is unambiguous: '>' is prohibited in a verified internal path.
-function Get-BcPackageDisplayEntries($Package,[string]$Prefix=''){
-    foreach($entry in @($Package.entries|Where-Object {$null -ne $_})){
-        if($Prefix){
+function Get-BcPackageDisplayEntries($Package,[string]$Prefix='',$SegmentPath=$null){
+    $ordinal=-1
+    foreach($entry in $Package.entries){
+        $ordinal++
+        if($null -eq $entry){continue}
+        $key=if($null -ne $SegmentPath){$SegmentPath+'/entries/'+$ordinal}else{$null}
+        if($Prefix -or $null -ne $key){
             $display=$entry|Select-Object *
-            $display.path=$Prefix+' > '+$entry.path
+            if($Prefix){$display.path=$Prefix+' > '+$entry.path}
         }else{$display=$entry}
+        if($null -ne $key){$display|Add-Member -NotePropertyName evidenceSegmentKey -NotePropertyValue $key -Force}
         $display
-        if($null -ne $entry.nestedPackage){Get-BcPackageDisplayEntries $entry.nestedPackage $display.path}
+        if($null -ne $entry.nestedPackage){
+            $nestedKey=if($null -ne $key){$key+'/nestedPackage'}else{$null}
+            Get-BcPackageDisplayEntries $entry.nestedPackage $display.path $nestedKey
+        }
     }
 }
 # A bounded page from the already captured, flattened member inventory.
@@ -317,10 +325,11 @@ function Get-BcPresentationEvidenceSegment {
 }
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id,
-        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson)
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson,[switch]$LazyMemberDiff)
     Assert-BcReadablePresentationSession $Session
+    if($LazyMemberDiff -and -not $OmitRawJson){throw 'Selective detail requires omission of raw JSON.'}
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $json=$Session.store.Read($Id,$CancellationToken)
+    $json=if($LazyMemberDiff){$Session.store.ReadMemberDiffProjection($Id,$CancellationToken)}else{$Session.store.Read($Id,$CancellationToken)}
     $readMs=$clock.Elapsed.TotalMilliseconds;$rawChars=$json.Length
     $CancellationToken.ThrowIfCancellationRequested()
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
@@ -331,7 +340,8 @@ function Get-BcPresentationDetail {
     $CancellationToken.ThrowIfCancellationRequested()
     # UI/export projection only: the canonical record retains optional ZIP
     # evidence under exclusiveFile, not a fabricated paired package.
-    if($null -eq $detail.package -and $detail.exclusiveFile.packagePreview){$detail.package=$detail.exclusiveFile.packagePreview}
+    $packageKey='/package'
+    if($null -eq $detail.package -and $detail.exclusiveFile.packagePreview){$detail.package=$detail.exclusiveFile.packagePreview;$packageKey='/exclusiveFile/packagePreview'}
     if($null -eq $detail.workbook -and $detail.exclusiveFile.workbookPreview){$detail.workbook=$detail.exclusiveFile.workbookPreview}
     $sections=New-Object 'System.Collections.Generic.List[object]'
     if($detail.file.LiteralPreview){foreach($section in @(Get-BcLiteralPreviewSections $detail.file.LiteralPreview 0 'Arquivo')){$sections.Add($section)}}
@@ -342,13 +352,18 @@ function Get-BcPresentationDetail {
         $p=$detail.exclusiveFile.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
         $sections.Add([pscustomobject]@{id=0;label=('Arquivo somente '+$p.side+' — '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
     }
-    $entries=@(Get-BcPackageDisplayEntries $detail.package)
+    $entries=if($LazyMemberDiff){,@(Get-BcPackageDisplayEntries $detail.package '' $packageKey)}else{,@(Get-BcPackageDisplayEntries $detail.package)}
     $entryNumber=0
     foreach($entry in $entries){
         $entryNumber++
         if($entry.literalPreview){foreach($section in @(Get-BcLiteralPreviewSections $entry.literalPreview $entryNumber $entry.path)){$sections.Add($section)}}
         elseif($null -ne $entry.diff){
-            $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
+            $deferred=if($LazyMemberDiff -and $entry.evidenceSegmentKey){$Session.store.GetDiffSegment($Id,($entry.evidenceSegmentKey+'/diff/rows'))}else{$null}
+            if($null -ne $deferred -and $deferred.RowCount -gt 0){
+                $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=$null;lazyKey=$deferred.Key;rowCount=$deferred.RowCount;indexedReviewable=$deferred.Reviewable})
+            }else{
+                $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
+            }
         }elseif($entry.preview.status -ceq 'Complete'){
             $p=$entry.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
             $sections.Add([pscustomobject]@{id=$entryNumber;label=($entry.path+' — somente '+$p.side+'; '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
@@ -361,6 +376,24 @@ function Get-BcPresentationDetail {
 }
 
 
+# Hydrate only the active member's diff. Counts from the producer are checked
+# before the UI can review or navigate the section.
+function Get-BcDeferredMemberDiffRows {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][int]$Id,[Parameter(Mandatory)]$Section,
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    Assert-BcReadablePresentationSession $Session
+    if(-not $Section.lazyKey){return ,@($Section.rows)}
+    $json=$Session.store.ReadSegment($Id,[string]$Section.lazyKey,$CancellationToken)
+    $CancellationToken.ThrowIfCancellationRequested()
+    $rows=@(ConvertFrom-Json -InputObject $json -ErrorAction Stop)
+    # Some hosts preserve a JSON array as a single pipeline object.
+    if($rows.Count -eq 1 -and $rows[0] -is [array]){$rows=$rows[0]}
+    if($rows.Count -ne [int]$Section.rowCount){throw 'Deferred member diff cardinality mismatch.'}
+    $reviewable=$false
+    foreach($line in $rows){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}
+    if($reviewable -ne [bool]$Section.indexedReviewable){throw 'Deferred member reviewability mismatch.'}
+    return ,$rows
+}
 function Get-BcDirectoryPresentationPage {
     param([Parameter(Mandatory)]$Session,[string]$Directory='',
         [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)

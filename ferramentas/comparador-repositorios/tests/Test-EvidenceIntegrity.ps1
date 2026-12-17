@@ -193,3 +193,19 @@ try{
     try{[void]$store.Read(1)}catch{$rejected=$true}
     Assert-True ($rejected -and -not $store.IsSealed) 'Framed full read detects unrelated frame corruption'
 }finally{$spool.Dispose();$store.Dispose()}
+
+# Projection omits only indexed diff arrays; canonical record remains exact.
+$backing=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,8MB,1,$true)
+$spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),[Threading.CancellationToken]::None)
+try{
+    $prefix='{"rows":';$rows='["'+('d'*2200000)+'"]';$suffix=',"keep":"'+[char]::ConvertFromUtf32(0x1f600)+'"}'
+    $spool.Write($prefix);$start=$spool.BeginSegment();$spool.Write($rows);$spool.EndSegment('/package/entries/0/diff/rows',$start)
+    $spool.SetDiffSegmentInfo('/package/entries/0/diff/rows',1,$true)
+    $spool.Write($suffix);$spool.Complete()
+    $store.AppendSpool('projection.zip',$null,'Different','Zip',$false,$spool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None)
+    $store.Seal(1)
+    Assert-True ($store.ReadMemberDiffProjection(1,[Threading.CancellationToken]::None) -ceq ($prefix+'[]'+$suffix)) 'Visible projection omits only diff rows'
+    Assert-True ($store.GetDiffSegment(1,'/package/entries/0/diff/rows').Reviewable) 'Review metadata retained'
+    Assert-True ($store.ReadSegment(1,'/package/entries/0/diff/rows',[Threading.CancellationToken]::None) -ceq $rows) 'Deferred rows exact'
+    Assert-True ($store.Read(1) -ceq ($prefix+$rows+$suffix)) 'Projection never changes canonical evidence'
+}finally{$spool.Dispose();$store.Dispose()}

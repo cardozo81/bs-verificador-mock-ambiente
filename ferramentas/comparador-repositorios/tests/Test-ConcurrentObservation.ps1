@@ -128,6 +128,21 @@ try{
         $indexedMembers++
     }
     Assert-True ($indexedMembers -gt 0) 'Production package members indexed'
+    $deferredSections=0
+    for($id=1;$id -le $parallel.observedCount;$id++){
+        $lazy=Get-BcPresentationDetail $parallel $id -OmitRawJson -LazyMemberDiff
+        $fullView=Get-BcPresentationDetail $parallel $id -OmitRawJson
+        Assert-True ($lazy.diffSections.Count -eq $fullView.diffSections.Count -and $lazy.overview.summary -ceq $fullView.overview.summary) 'Selective detail preserves section inventory and overview'
+        for($j=0;$j -lt $lazy.diffSections.Count;$j++){
+            $section=$lazy.diffSections[$j];$expected=$fullView.diffSections[$j]
+            if(-not $section.lazyKey){continue}
+            Assert-True ($null -eq $section.rows -and $section.id -eq $expected.id -and $section.label -ceq $expected.label) 'Deferred section identity and initial memory'
+            $loaded=Get-BcDeferredMemberDiffRows $parallel $id $section
+            Assert-True ((ConvertTo-Json -InputObject $loaded -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $expected.rows -Depth 100 -Compress)) 'Deferred rows equal full projection'
+            $deferredSections++
+        }
+    }
+    Assert-True ($deferredSections -gt 0) 'Production member diffs deferred'
     # Full production graph parity above includes dense histories in both hosts.
     # The reference-only path and candidate must restore the original graph.
     $rawPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.package}|Select-Object -First 1)[0]

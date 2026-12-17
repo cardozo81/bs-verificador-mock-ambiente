@@ -368,7 +368,17 @@ function Write-BcStreamJsonValue {
     $indexed=$Writer -is [CentralBC.Comparator.EvidenceJsonSpool] -and -not [string]::IsNullOrEmpty($SegmentPath)
     if($indexed){$start=$Writer.BeginSegment()}
     Write-BcStreamJsonCore -Value $Value -Writer $Writer -Token $Token -Depth $Depth -SegmentPath $SegmentPath
-    if($indexed){$Writer.EndSegment($SegmentPath,$start)}
+    if($indexed){
+        $Writer.EndSegment($SegmentPath,$start)
+        # Only member text diffs are deferred; workbook/structural/standalone
+        # views retain their existing contracts. Reviewability comes from the
+        # actual rows, never inferred from the binary condition.
+        if($SegmentPath -cmatch '/entries/[0-9]+/diff/rows$' -and $Value -is [array]){
+            $reviewable=$false
+            foreach($line in $Value){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}
+            $Writer.SetDiffSegmentInfo($SegmentPath,$Value.Length,$reviewable)
+        }
+    }
 }
 function New-BcPairWireSpool {
     param($Pair,[Threading.CancellationToken]$Token,$SpoolContext)

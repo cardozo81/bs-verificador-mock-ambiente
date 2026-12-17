@@ -39,6 +39,13 @@ namespace CentralBC.Comparator {
     }
     internal sealed class EvidenceRange {
         internal int Offset,Length;
+        internal int DiffRows=-1;
+        internal bool Reviewable;
+    }
+    public sealed class EvidenceDiffSegment {
+        public string Key {get;internal set;}
+        public int RowCount {get;internal set;}
+        public bool Reviewable {get;internal set;}
     }
     // Private transport owned by one producer, then consumed once in plan order.
     // Backing stream is a leased delete-on-close workspace, never a source path.
@@ -75,6 +82,12 @@ namespace CentralBC.Comparator {
             if(String.IsNullOrEmpty(key)||start<0||start>=end||end>Int32.MaxValue||segments.ContainsKey(key))
                 throw new IOException("Invalid evidence segment.");
             segments.Add(key,new EvidenceRange{Offset=checked((int)start),Length=checked((int)(end-start))});
+        }
+        public void SetDiffSegmentInfo(string key,int count,bool reviewable){
+            EvidenceRange range;
+            if(completed||disposed||count<0||!segments.TryGetValue(key,out range)||range.DiffRows>=0)
+                throw new InvalidOperationException("Invalid diff segment metadata.");
+            range.DiffRows=count;range.Reviewable=reviewable;
         }
         internal Dictionary<string,EvidenceRange> CopySegments(){
             if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");
@@ -397,6 +410,64 @@ namespace CentralBC.Comparator {
                 if(sha!=null){sha.TransformFinalBlock(new byte[0],0,0);VerifyHash(sha.Hash,row.LogicalHash,"Evidence record logical hash mismatch.");}
             }
             token.ThrowIfCancellationRequested();return result.ToString();
+        }
+        public EvidenceDiffSegment GetDiffSegment(int id,string key){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var row=rows[id-1];EvidenceRange range;
+                if(key==null||row.Segments==null||!row.Segments.TryGetValue(key,out range)||range.DiffRows<0)return null;
+                return new EvidenceDiffSegment{Key=key,RowCount=range.DiffRows,Reviewable=range.Reviewable};
+            }
+        }
+        // A projection is not the canonical record. Only the indexed diff row
+        // arrays are replaced by []. Every byte returned is authenticated.
+        // The last verified frame is reused across adjacent visible ranges.
+        private sealed class ProjectionCursor {
+            internal int Index=-1;
+            internal byte[] Raw;
+        }
+        private void AppendVisible(EvidenceIndexRow row,int start,int end,StringBuilder result,ProjectionCursor cursor,char[] chars,CancellationToken token){
+            if(start==end)return;
+            var decoder=Utf8.GetDecoder();
+            int pos=start;
+            while(pos<end){
+                token.ThrowIfCancellationRequested();
+                int i=pos/FrameBytes;
+                if(i>=row.Frames.Length)throw new IOException("Projection outside evidence.");
+                if(cursor.Index!=i){cursor.Raw=ReadFrame(row.Frames[i],token);cursor.Index=i;}
+                int offset=pos-row.Frames[i].LogicalOffset;
+                int n=Math.Min(cursor.Raw.Length-offset,end-pos);
+                if(offset<0||n<=0)throw new IOException("Projection frame mismatch.");
+                pos+=n;
+                int count=decoder.GetChars(cursor.Raw,offset,n,chars,0,pos==end);
+                result.Append(chars,0,count);
+            }
+        }
+        public string ReadMemberDiffProjection(int id,CancellationToken token){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var row=rows[id-1];var omissions=new List<EvidenceRange>();
+                if(row.Segments!=null)foreach(var range in row.Segments.Values)if(range.DiffRows>0)omissions.Add(range);
+                if(omissions.Count==0)return Read(id,token);
+                omissions.Sort(delegate(EvidenceRange a,EvidenceRange b){return a.Offset.CompareTo(b.Offset);});
+                try{
+                    VerifyLength();token.ThrowIfCancellationRequested();
+                    var text=new StringBuilder();var cursor=new ProjectionCursor();
+                    char[] chars=new char[Utf8.GetMaxCharCount(FrameBytes)];
+                    int pos=0;
+                    foreach(var range in omissions){
+                        if(range.Offset<pos||range.Length<1||range.Offset>row.LogicalLength-range.Length)
+                            throw new IOException("Overlapping or invalid projection range.");
+                        AppendVisible(row,pos,range.Offset,text,cursor,chars,token);
+                        text.Append("[]");pos=range.Offset+range.Length;
+                    }
+                    AppendVisible(row,pos,row.LogicalLength,text,cursor,chars,token);
+                    token.ThrowIfCancellationRequested();return text.ToString();
+                }catch(OperationCanceledException){if(!token.IsCancellationRequested)faulted=true;throw;}
+                catch{faulted=true;throw;}
+            }
         }
         public string ReadSegment(int id,string key,CancellationToken token){
             lock(gate){
