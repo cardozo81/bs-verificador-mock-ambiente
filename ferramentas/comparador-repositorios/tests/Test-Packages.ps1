@@ -368,6 +368,8 @@ try{
     $message=''
     try{[void][CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($recordDoc,2,128,$recordToken)}catch{$cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException};$message=$cause.Message}
     Assert-True ($message -like ('*Observed='+$profile.Nodes+'; Limit=2;*') -and $message -like '*Attributes=*') 'Inventory rejection has exact total rather than limit+1'
+    $streamProfile=[CentralBC.Comparator.StreamingXmlComparison]::ProfileCaptured([Text.Encoding]::UTF8.GetBytes($recordDoc.OuterXml),1048576,128,$recordToken)
+    Assert-True ($streamProfile.Nodes -eq $profile.Nodes -and $streamProfile.Elements -eq $profile.Elements -and $streamProfile.Attributes -eq $profile.Attributes -and $streamProfile.Comments -eq $profile.Comments) 'Diagnostic streaming counts match secured DOM'
     $recordSummary=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($recordDoc,100,128,$recordToken)
     Assert-True ((ConvertTo-Json -InputObject $recordSummary.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress)) 'Summary avoids noncandidate attribute paths without losing counts or UUIDs'
 

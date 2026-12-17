@@ -285,3 +285,8 @@ for($i=257;$i -lt 270;$i++){$builder.Add('Equal',$i,$i,0,$false)}
 $layout=$builder.Finish()
 Assert-True ($layout.OriginalTotal -eq 270 -and $layout.Get($layout.Find(255)).kind -ceq 'Aligned' -and $layout.Find(255) -eq $layout.Find(256)) 'Compact layout reciprocal alignment across chunks'
 Assert-True ($layout.Get($layout.Find(0)).kind -ceq 'Context' -and $layout.Get($layout.Find(269)).kind -ceq 'Context' -and $layout.NextChanged(-1,$false,[Threading.CancellationToken]::None) -eq 255) 'Compact context and change navigation'
+
+# Large repetition exercises exact-size arrays and pair-local literal pooling.
+$pooledA=('same'+[char]13+[char]10)*50000
+$pooledB=('same'+[char]13+[char]10)*49999+'other'+[char]10
+Assert-Diff $pooledA $pooledB 2 4000000

@@ -195,3 +195,13 @@ Nos subproblemas Hirschberg com vetor suficientemente longo, o motor mede a freq
 ### Consulta paginada de todos os modos textuais
 
 A segmentação inclui também o diff de arquivo avulso. O índice lado a lado/contexto recolhido é construído por lotes autenticados, retendo apenas coordenadas inteiras e flags de projeção, nunca os textos integrais. Alinhamentos recíprocos atravessam limites de lote, o recolhimento mantém a mesma regra de contexto e a navegação usa busca binária por coordenadas originais. A página lê somente os lotes que contêm linhas visíveis. A primeira construção do índice ainda percorre a seção e é síncrona na WPF; o modo unificado sem contexto continua sendo o padrão inicial para seções densas. O formato JSON canônico e o exportador não são alterados. Testes comparam os resultados de cada modo com o oráculo de hidratação completa.
+
+### Diagnóstico isolado de um par ZIP
+
+O script de engenharia `ferramentas/comparador-repositorios/tests/Measure-IncompletePair.ps1` recebe dois arquivos explicitamente, valida a captura e os membros de interesse (Definition principal e histórico por padrão), mede linhas e cardinalidades XML com leitura segura sem DOM, revalida os hashes dos arquivos e retorna JSON diagnóstico. Por padrão não registra nomes de membros nem caminhos absolutos, conteúdo, hashes ou mensagens XML que possam reproduzir conteúdo de origem. `-RunDiff` é opcional e executa o motor exato sobre os membros, podendo consumir recursos consideráveis; não realiza comparação completa do repositório nem certifica a sessão. `-IncludeMemberNames` é opt-in para investigação local. Exemplo, na raiz do repositório, usando caminhos absolutos locais de A e B:
+
+```powershell
+& .\ferramentas\comparador-repositorios\tests\Measure-IncompletePair.ps1 -FileA 'D:\origemA\exemplo.zip' -FileB 'D:\origemB\exemplo.zip'
+```
+
+A segmentação textual de alta cardinalidade usa arrays de tamanho exato após pré-contagem e um pool ordinal de linhas curtas limitado e local ao par; inventários DOM reservam capacidade a partir da pré-contagem. Nenhum teto de cardinalidade ou contrato canônico foi alterado.

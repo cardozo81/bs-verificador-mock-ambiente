@@ -132,6 +132,13 @@ namespace CentralBC.Comparator {
                 b.Advance();
             }
         }
+        // Diagnostic-only cardinality observation from already captured bytes.
+        // Does not allocate a DOM, positional paths, comments or inventory.
+        public static XmlNodeProfile ProfileCaptured(byte[] bytes,long maxCharacters,int maxDepth,CancellationToken token){
+            if(bytes==null||maxCharacters<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML profiling parameters.");
+            token.ThrowIfCancellationRequested();
+            return Profile(bytes,maxCharacters,maxDepth,token);
+        }
         private static XmlNodeProfile Profile(byte[] bytes,long maxCharacters,int maxDepth,CancellationToken token){
             var result=new XmlNodeProfile{Nodes=1};
             var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};

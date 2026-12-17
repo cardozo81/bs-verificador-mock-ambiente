@@ -161,9 +161,10 @@ namespace CentralBC.Comparator {
             if(document==null||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
             // Reject oversized inventories before materializing a large graph.
             // The exact count, unlike the former limit+1, supports diagnosis.
-            CheckProfile(Profile(document,maxDepth,token),maxNodes);
-            var nodes=retainNodes?new Dictionary<string,XmlObservedNode>(StringComparer.Ordinal):null;
-            var records=retainRecords?new List<XmlInventoryRecord>():null;
+            var profile=Profile(document,maxDepth,token);CheckProfile(profile,maxNodes);
+            int capacity=checked((int)profile.Nodes);
+            var nodes=retainNodes?new Dictionary<string,XmlObservedNode>(capacity,StringComparer.Ordinal):null;
+            var records=retainRecords?new List<XmlInventoryRecord>(capacity):null;
             var comments=new List<XmlObservedComment>();
             var occurrences=new List<UuidOccurrence>();
             var summary=new DefinitionInventory{status="ObservedLiteralInventory",rootName=document.DocumentElement==null?null:document.DocumentElement.Name,

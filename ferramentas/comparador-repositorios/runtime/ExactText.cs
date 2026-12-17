@@ -216,6 +216,27 @@ namespace CentralBC.Comparator {
             }
             return lines.ToArray();
         }
+        // The cardinality preflight makes an exactly sized array possible.
+        // Reuse short repeated literal units within this pair only. Bounded
+        // dictionary; no global interning or source retention across tasks.
+        private static string[] LinesKnownCount(string text,int count,Dictionary<string,string> pool,CancellationToken token){
+            var result=new string[count];int at=0,start=0;
+            for(int i=0;i<text.Length;i++){
+                if((i&4095)==0)token.ThrowIfCancellationRequested();
+                if(text[i]!='\r'&&text[i]!='\n')continue;
+                if(text[i]=='\r'&&i+1<text.Length&&text[i+1]=='\n')i++;
+                result[at++]=PoolLine(text.Substring(start,i+1-start),pool);start=i+1;
+            }
+            if(start<text.Length)result[at++]=PoolLine(text.Substring(start),pool);
+            if(at!=count)throw new InvalidOperationException("Line preflight cardinality invariant failed.");
+            return result;
+        }
+        private static string PoolLine(string value,Dictionary<string,string> pool){
+            if(pool==null||value.Length>128)return value;
+            string known;if(pool.TryGetValue(value,out known))return known;
+            if(pool.Count<8192)pool.Add(value,value);
+            return value;
+        }
         // Count the identical literal line units without allocating substrings.
         public static int CountLines(string text,int maxLines,CancellationToken token) {
             token.ThrowIfCancellationRequested();
@@ -802,14 +823,18 @@ namespace CentralBC.Comparator {
                 // allocate up to a million substrings only to discard them.
                 if(maxLines<1)throw new ArgumentOutOfRangeException("maxLines");
                 if(textA==null||textB==null)throw new ArgumentNullException("text");
-                if(textA.Length>maxLines||textB.Length>maxLines){
-                    int countA=CountLines(textA,Int32.MaxValue,token),countB=CountLines(textB,Int32.MaxValue,token);
+                int countA=-1,countB=-1;
+                if(textA.Length>maxLines||textB.Length>maxLines||(long)textA.Length+textB.Length>=1048576){
+                    countA=CountLines(textA,Int32.MaxValue,token);countB=CountLines(textB,Int32.MaxValue,token);
                     if(countA>maxLines||countB>maxLines)
                         return Partial("Line limit exceeded. Observed="+Math.Max(countA,countB)+"; Limit="+maxLines+
                             "; LinesA="+countA+"; LinesB="+countB+"; BlockingSide="+
                             (countA>maxLines?(countB>maxLines?"A/B":"A"):"B")+".");
                 }
-                string[] a=Lines(textA,maxLines,token), b=Lines(textB,maxLines,token);
+                var pool=countA>=0&&((long)countA+countB)>=16384?new Dictionary<string,string>(StringComparer.Ordinal):null;
+                string[] a=countA>=0?LinesKnownCount(textA,countA,pool,token):Lines(textA,maxLines,token);
+                string[] b=countB>=0?LinesKnownCount(textB,countB,pool,token):Lines(textB,maxLines,token);
+                pool=null;
                 DiffResult result=CompareUnits(a,b,maxCells,token);
                 if(result.Status=="Complete") { AlignEolBlocks(result,token); AddInline(result,maxCells,token); }
                 token.ThrowIfCancellationRequested();
