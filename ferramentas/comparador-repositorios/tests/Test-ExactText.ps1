@@ -24,6 +24,13 @@ function Assert-Diff([string]$a,[string]$b,[int]$expected=-1,[long]$budget=40000
     Assert-True ([string]::Equals($right.ToString(),$b,[StringComparison]::Ordinal)) 'B reconstruction'
     if($expected -ge 0){Assert-True ($changes -eq $expected) "Expected $expected edits, got $changes"}
 }
+foreach($literal in @('',"a","a`r","a`n","a`r`n","`n`n","a`rb`nc`r`nd")){
+    $token=[Threading.CancellationToken]::None
+    Assert-True ([CentralBC.Comparator.ExactText]::CountLines($literal,100,$token) -eq [CentralBC.Comparator.ExactText]::Lines($literal,100,$token).Length) 'Literal count matches split'
+}
+$blocked=$false
+try{[void][CentralBC.Comparator.ExactText]::CountLines("a`nb",1,[Threading.CancellationToken]::None)}catch{$blocked=$_.Exception.Message -like '*Line limit exceeded*'}
+Assert-True $blocked 'Count enforces same line limit'
 Assert-Diff '' '' 0
 Assert-Diff '' "a`n" 1
 Assert-Diff "a`n" '' 1

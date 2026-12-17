@@ -108,6 +108,25 @@ namespace CentralBC.Comparator {
             }
             return lines.ToArray();
         }
+        // Count the identical literal line units without allocating substrings.
+        public static int CountLines(string text,int maxLines,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            if(text==null)throw new ArgumentNullException("text");
+            if(maxLines<1)throw new ArgumentOutOfRangeException("maxLines");
+            int count=0,start=0;
+            for(int i=0;i<text.Length;i++){
+                if((i&4095)==0)token.ThrowIfCancellationRequested();
+                if(text[i]!='\r'&&text[i]!='\n')continue;
+                if(text[i]=='\r'&&i+1<text.Length&&text[i+1]=='\n')i++;
+                if(count==maxLines)throw new InvalidOperationException("Line limit exceeded. Observed at least="+((long)maxLines+1)+"; Limit="+maxLines+".");
+                count++;start=i+1;
+            }
+            if(start<text.Length){
+                if(count==maxLines)throw new InvalidOperationException("Line limit exceeded. Observed at least="+((long)maxLines+1)+"; Limit="+maxLines+".");
+                count++;
+            }
+            return count;
+        }
         // Unilateral preview is a projection, not a pairwise alignment.
         public static DiffRow[] ProjectExclusive(string text,string side,int maxLines) {
             if(side!="A" && side!="B") throw new ArgumentException("Exclusive side required.");
@@ -223,7 +242,7 @@ namespace CentralBC.Comparator {
         // ordinal order, the multiset intersection is a proven LCS upper bound.
         // Never publish a heuristic or incomplete alignment.
         private static bool OrderedIntersection(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token) {
-            if(4L*(n+m)>budget)return false;
+            if(5L*(n+m)>budget)return false;
             var counts=new Dictionary<string,int>(StringComparer.Ordinal);
             for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();int k;counts.TryGetValue(a[start+i],out k);counts[a[start+i]]=k+1;}
             var common=new HashSet<string>(StringComparer.Ordinal);int upper=0;
@@ -231,18 +250,26 @@ namespace CentralBC.Comparator {
                 if((j&1023)==0)token.ThrowIfCancellationRequested();
                 int k;if(counts.TryGetValue(b[start+j],out k)&&k>0){upper++;common.Add(b[start+j]);counts[b[start+j]]=k-1;}
             }
-            int x=0,y=0,matched=0;var trial=new List<DiffRow>();
+            int x=0,y=0,matched=0;
             while(x<n&&y<m){
                 if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
-                if(Eq(a[start+x],b[start+y])){trial.Add(Same(a,start+x++,start+y++));matched++;}
-                else if(!common.Contains(a[start+x]))trial.Add(Del(a,start+x++));
-                else if(!common.Contains(b[start+y]))trial.Add(Add(b,start+y++));
+                if(Eq(a[start+x],b[start+y])){x++;y++;matched++;}
+                else if(!common.Contains(a[start+x]))x++;
+                else if(!common.Contains(b[start+y]))y++;
                 else return false;
             }
             if(matched!=upper)return false;
-            while(x<n){if((x&1023)==0)token.ThrowIfCancellationRequested();trial.Add(Del(a,start+x++));}
-            while(y<m){if((y&1023)==0)token.ThrowIfCancellationRequested();trial.Add(Add(b,start+y++));}
-            rows.AddRange(trial);return true;
+            // Only after proving the upper bound, replay the same choices.
+            x=0;y=0;
+            while(x<n&&y<m){
+                if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
+                if(Eq(a[start+x],b[start+y]))rows.Add(Same(a,start+x++,start+y++));
+                else if(!common.Contains(a[start+x]))rows.Add(Del(a,start+x++));
+                else rows.Add(Add(b,start+y++));
+            }
+            while(x<n){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,start+x++));}
+            while(y<m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+y++));}
+            return true;
         }
         // Exact sparse-match LCS: descending positions for each A item reduce
         // all ordinal matches to an increasing subsequence in B. Abort before

@@ -40,6 +40,17 @@ try{
     $smallXml=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'small.xml'})[0]
     $xmlBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($smallXml,268435456,500000,16000000,1073741824)
     Assert-True ($xmlBytes -ge 768MB -and $xmlBytes -lt $heavyBytes) 'Standalone XML reserve uses observed size rather than ZIP expansion budget'
+    # Deterministic samples: 20 observed light tasks, then an untrained
+    # category must suppress ETA until at least two samples of that category.
+    $etaPlan=New-Object 'CentralBC.Comparator.PairItem[]' 24
+    for($i=0;$i -lt 24;$i++){$etaPlan[$i]=if($i -lt 20){$light}else{$heavy}}
+    $eta=[CentralBC.Comparator.PairProgressEstimate]::new($etaPlan)
+    for($i=0;$i -lt 20;$i++){$eta.Record($i,100)}
+    Assert-True ($eta.UntrainedRemaining -eq 4 -and $eta.EstimateRemainingMs(10000,4) -lt 0) 'ETA refuses untrained remaining category'
+    $eta.Record(20,1000);$eta.Record(21,1000)
+    Assert-True ($eta.UntrainedRemaining -eq 0 -and [Math]::Abs($eta.EstimateRemainingMs(12000,4)-6000) -lt 1) 'ETA learns remaining category and wall throughput'
+    $eta.Record(22,1000);$eta.Record(23,1000)
+    Assert-True ($eta.EstimateRemainingMs(14000,4) -eq 0) 'ETA complete'
     # Independent pre-serialization observation contract, no internal transport fields.
     $raw=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair'}|ForEach-Object {ConvertTo-Json -InputObject $_ -Depth 100 -Compress -WarningAction Stop})
     $serial=New-BcComparisonSession -A $a -B $b -MaxWorkers 1

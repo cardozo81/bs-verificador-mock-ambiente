@@ -53,7 +53,8 @@ function Invoke-BcRepositoryObservation {
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $processed=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     $lastProgressMs=-1000
-    $etaSampleMs=$pairingEnd;$etaSampleCount=0;$etaRate=$null
+    $etaModel=[CentralBC.Comparator.PairProgressEstimate]::new($plan)
+    $etaSampleMs=$pairingEnd;$etaSmoothedMs=$null
     # Inclusive groups are labelled explicitly; no clocks enter Pair evidence.
     # Only bounded in-flight results can exist. Persistence remains in the caller,
     # in the exact ordinal plan order, with no timing information in Pair evidence.
@@ -101,18 +102,20 @@ function Invoke-BcRepositoryObservation {
             foreach($entry in $result.observed){$observed.Add($entry);$observedBytes+=[long]$entry.metadata.Size}
             $pairedObserved+=$result.pairedObserved;$exclusiveObserved+=$result.exclusiveObserved
             $conflictObserved+=$result.conflictObserved;$inconclusive+=$result.inconclusive
+            $etaModel.Record($index,[double]$result.elapsedItemMs)
             $result.pair
             $processed++
             $result=$null
             if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250)){
                 $rate=$processed*60000/[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$pairingEnd)
                 $now=$clock.Elapsed.TotalMilliseconds
-                if(($now-$etaSampleMs) -ge 5000 -and $processed -gt $etaSampleCount){
-                    $sampleRate=($processed-$etaSampleCount)*60000/($now-$etaSampleMs)
-                    $etaRate=if($null -eq $etaRate){$sampleRate}else{0.35*$sampleRate+0.65*$etaRate}
-                    $etaSampleMs=$now;$etaSampleCount=$processed
+                $etaRaw=$etaModel.EstimateRemainingMs(($now-$pairingEnd),$workerLimit)
+                if($etaRaw -lt 0){$etaSmoothedMs=$null}
+                elseif($null -eq $etaSmoothedMs -or ($now-$etaSampleMs) -ge 5000){
+                    $etaSmoothedMs=if($null -eq $etaSmoothedMs){$etaRaw}else{0.35*$etaRaw+0.65*[Math]::Max(0,$etaSmoothedMs-($now-$etaSampleMs))}
+                    $etaSampleMs=$now
                 }
-                $etaText=if($processed -eq $plan.Length){'00:00:00'}elseif($processed -lt 20 -or ($now-$pairingEnd) -lt 10000 -or $null -eq $etaRate){'calculando (baixa confiança)'}else{([TimeSpan]::FromMinutes(($plan.Length-$processed)/[Math]::Max(0.001,$etaRate))).ToString('c')+' (aprox.)'}
+                $etaText=if($processed -eq $plan.Length){'00:00:00'}elseif($null -eq $etaSmoothedMs){'calculando (baixa confiança; grupos sem amostra: '+$etaModel.UntrainedRemaining+' itens)'}else{([TimeSpan]::FromMilliseconds([Math]::Min([TimeSpan]::MaxValue.TotalMilliseconds/2,[Math]::Max(0,$etaSmoothedMs-($now-$etaSampleMs))))).ToString('c')+' (aprox. por categoria/tamanho)'}
                 $activeLimit=if($pool){$limit}else{1}
                 $inFlight=$pending.Count
                 Write-Progress -Id 4 -Activity 'Comparando itens do plano' -Status ('{0}/{1} itens | {2:N1}/min | estimativa desta etapa {3} | fila {4} (limite {5}) | ativos {6} | {7:N1} MiB observados' -f $processed,$plan.Length,$rate,$etaText,$inFlight,$activeLimit,$activity.Active,($observedBytes/1MB)) -PercentComplete ([int](100*$processed/[Math]::Max(1,$plan.Length)))
@@ -160,7 +163,7 @@ function Invoke-BcRepositoryObservation {
         if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250 -or $checked -eq $observed.Count)){
             $rate=$checked*60000/[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$comparisonEnd)
             $eta=[TimeSpan]::FromMinutes(($observed.Count-$checked)/[Math]::Max(0.001,$rate))
-            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa desta etapa {3} | limite {4} | {5:N1} MiB revalidados' -f $checked,$observed.Count,$rate,$eta.ToString('hh\:mm\:ss'),$limit,($revalidatedBytes/1MB)) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
+            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa desta etapa {3} | limite {4} | {5:N1} MiB revalidados' -f $checked,$observed.Count,$rate,$eta.ToString('c'),$limit,($revalidatedBytes/1MB)) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
             $lastProgressMs=$clock.ElapsedMilliseconds
         }
     }

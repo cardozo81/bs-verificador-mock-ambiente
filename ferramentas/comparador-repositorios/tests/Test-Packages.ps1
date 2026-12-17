@@ -120,6 +120,15 @@ try{
         $limited=Compare-BcCapturedPackage -Captured $exclusiveCapture -ExclusiveSide $side -MaxNestedZipDepth 1
         Assert-True ($limited.status -ceq 'Partial' -and $limited.memberCoverage -ceq 'VerifiedAllMembers' -and $limited.diagnostic -like '*MaxNestedZipDepth*') 'Exclusive depth limit preserves verified parent'
     }
+    # An optional exclusive child must not consume mandatory pair budgets.
+    New-FixtureZip (Join-Path $a 'exclusive-in-pair.zip') @($deepA,(Entry 'sibling.txt' 'left'))
+    New-FixtureZip (Join-Path $b 'exclusive-in-pair.zip') @((Entry 'sibling.txt' 'right'))
+    $optional=Compare-Fixture 'exclusive-in-pair.zip'
+    $flat=@(Get-BcPackageDisplayEntries $optional)
+    Assert-True ($optional.status -ceq 'ObservedInternalBytes' -and $flat[2].path -ceq 'mid.zip > nested.zip > item.txt' -and $flat[2].preview.status -ceq 'Complete' -and $flat[2].condition -ceq 'OnlyA') 'Exclusive child inside paired ZIP'
+    Assert-True ($optional.nestedBudget.reservedEntriesA -eq 2 -and $optional.nestedBudget.reservedEntriesB -eq 1 -and $optional.entries[1].textStatus -ceq 'Different') 'Optional child does not consume required pair quotas'
+    $optionalLimit=Compare-Fixture 'exclusive-in-pair.zip' 1000000 1000000 @{MaxNestedZipDepth=1}
+    Assert-True ($optionalLimit.status -ceq 'ObservedInternalBytes' -and $optionalLimit.entries[0].nestedPackage.status -ceq 'Partial' -and $optionalLimit.entries[1].textStatus -ceq 'Different') 'Optional depth limitation never invalidates paired ZIP'
     $brokenNested=[pscustomobject]@{name='nested.zip';bytes=[byte[]]@(1,2,3)}
     New-FixtureZip (Join-Path $a 'bad-nested.zip') @($nestedA,(Entry 'sibling.txt' 'left'))
     New-FixtureZip (Join-Path $b 'bad-nested.zip') @($brokenNested,(Entry 'sibling.txt' 'right'))

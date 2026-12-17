@@ -162,7 +162,7 @@ function Get-BcPlanItemObservation {
         try{$event=ConvertTo-BcSerializedPair $event $CancellationToken}catch{if($CancellationToken.IsCancellationRequested){return};throw}
     }
     [pscustomobject]@{pair=$event;observed=$observed.ToArray();inconclusive=$inconclusive;
-        pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings}
+        pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings;elapsedItemMs=$clock.Elapsed.TotalMilliseconds}
 }
 
 
@@ -233,7 +233,7 @@ function Get-BcIncompletePackageMessages {
             $e=$entry.$name
             if($e.status -ceq 'Inconclusive'){$path+' ['+$name+']: '+$e.diagnostic}
         }
-        if($entry.nestedPackage -and $entry.nestedPackage.status -cne 'ObservedInternalBytes'){
+        if($entry.nestedPackage -and $entry.nestedPackage.status -cne 'ObservedInternalBytes' -and ($Package.exclusiveSide -or $entry.condition -ceq 'Different')){
             $path+': '+$entry.nestedPackage.diagnostic
             Get-BcIncompletePackageMessages $entry.nestedPackage ($path+'!/')
         }
@@ -266,7 +266,7 @@ function Get-BcSupplementaryPackageDiagnostics($Package,[string]$Path,[string]$P
         if($entry.xmlStructure.doctypeIgnored -or $entry.historyA.doctypeIgnored -or $entry.historyB.doctypeIgnored){[pscustomobject]@{path=$Path;member=$member;kind='ExternalDoctypeIgnored'}}
         if($entry.preview.status -ceq 'Unavailable'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusivePreviewUnavailable';side=$entry.preview.side;maxBytes=$entry.preview.maxBytes;maxLines=$entry.preview.maxLines}}
         if($entry.nestedPackage){
-            if($Package.exclusiveSide -and $entry.nestedPackage.status -cne 'ObservedInternalBytes'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusiveNestedZipPreviewLimited';side=$Package.exclusiveSide;status=$entry.nestedPackage.status}}
+            if($entry.condition -cin @('OnlyA','OnlyB') -and $entry.nestedPackage.status -cne 'ObservedInternalBytes'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusiveNestedZipPreviewLimited';side=$(if($entry.condition -ceq 'OnlyA'){'A'}else{'B'});status=$entry.nestedPackage.status}}
             Get-BcSupplementaryPackageDiagnostics $entry.nestedPackage $Path ($member+'!/')
         }
     }

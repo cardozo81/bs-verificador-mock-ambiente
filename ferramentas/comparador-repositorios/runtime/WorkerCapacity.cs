@@ -16,6 +16,54 @@ namespace CentralBC.Comparator {
         }
         public void Exit(){Interlocked.Decrement(ref active);}
     }
+    // Learned ETA by category and captured/source size bucket. Only estimates;
+    // an unobserved or singly observed remaining bucket has low confidence.
+    // This state never participates in evidence or memory admission.
+    public sealed class PairProgressEstimate {
+        private readonly int[] groups;
+        private readonly int[] remaining=new int[24],samples=new int[24];
+        private readonly double[] elapsed=new double[24];
+        private double totalWork;
+        private int completed;
+        public PairProgressEstimate(PairItem[] plan) {
+            groups=new int[plan.Length];
+            for(int i=0;i<plan.Length;i++){groups[i]=Group(plan[i]);remaining[groups[i]]++;}
+        }
+        private static int Group(PairItem item) {
+            int kind=0;long bytes=0;
+            foreach(var side in new[]{item.A,item.B})foreach(var e in side){
+                if(e.Kind!="File")continue;
+                bytes+=Math.Max(0,e.Size.GetValueOrDefault());
+                string p=e.RelativePath;
+                int k=ContentPolicy.IsZipCandidate(p)||p.EndsWith(".xls",StringComparison.OrdinalIgnoreCase)||p.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)?5:
+                    ContentPolicy.IsXmlCandidate(p)?4:ContentPolicy.IsTextCandidate(p)||ContentPolicy.IsExtensionlessCandidate(p)?3:2;
+                if(item.Condition!="PairedFile")k=1;
+                kind=Math.Max(kind,k);
+            }
+            int size=bytes<=65536?0:bytes<=1048576?1:bytes<=16777216?2:3;
+            return kind*4+size;
+        }
+        public void Record(int ordinal,double itemMs) {
+            if(ordinal!=completed||ordinal>=groups.Length||Double.IsNaN(itemMs)||Double.IsInfinity(itemMs)||itemMs<0)
+                throw new ArgumentException("Invalid ordinal progress sample.");
+            int g=groups[ordinal];remaining[g]--;samples[g]++;
+            double ms=Math.Max(0.01,itemMs);
+            elapsed[g]+=ms;totalWork+=ms;completed++;
+        }
+        public int UntrainedRemaining {
+            get {int n=0;for(int g=0;g<remaining.Length;g++)if(samples[g]<2)n+=remaining[g];return n;}
+        }
+        public double EstimateRemainingMs(double wallMs,int workerLimit) {
+            if(completed==groups.Length)return 0;
+            if(completed<20||wallMs<10000||workerLimit<1||UntrainedRemaining>0)return -1;
+            double work=0;
+            for(int g=0;g<remaining.Length;g++)if(remaining[g]>0)work+=remaining[g]*elapsed[g]/samples[g];
+            // Observed service work per wall time accounts for parallelism and
+            // consumer overhead; clamp to the worker limit, not CPU theory.
+            double throughput=Math.Min(workerLimit,Math.Max(0.001,totalWork/wallMs));
+            return work/throughput;
+        }
+    }
     public static class WorkerCapacity {
         [StructLayout(LayoutKind.Sequential)]
         private struct MemoryStatus {
