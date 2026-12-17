@@ -495,7 +495,7 @@ function Get-BcDeferredDiffPage {
     if($null -eq $info){throw 'Deferred diff has no paged index.'}
     $last=[Math]::Min($info.RowCount,$Offset+$Limit)
     $rows=[Collections.Generic.List[object]]::new()
-    for($chunk=[int][Math]::Floor($Offset/256.0);$chunk -lt $info.ChunkCount -and $chunk*256 -lt $last;$chunk++){
+    for($chunk=[int][Math]::Floor($Offset/256.0);$Offset -lt $last -and $chunk -lt $info.ChunkCount -and $chunk*256 -lt $last;$chunk++){
         $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token
         for($i=[Math]::Max($Offset,$chunk*256);$i -lt [Math]::Min($last,($chunk+1)*256);$i++){
             $Token.ThrowIfCancellationRequested()

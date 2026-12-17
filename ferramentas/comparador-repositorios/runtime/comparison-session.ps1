@@ -24,6 +24,7 @@ function New-BcComparisonSession {
     $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;projectionMs=0.0;serializedChars=[long]0;largestSerializedChars=0;nativeFragments=[long]0;nativeChars=[long]0;nativeOutcomes=@{};storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false;$observationEvent=$null
     $memorySamples=0L;$peakPrivate=-1L;$peakWorking=-1L;$peakManaged=-1L;$minPhysical=-1L;$minCommit=-1L;$largestSpool=0L;$spoolTotal=0L
+    $hostBatchCount=0L;$hostBatchRows=0L;$hostBatchChars=0L;$nativeArrayCount=0L;$nativeArrayRows=0L;$hostSingleFallbackCount=0L
     try{
         if($CancellationToken.IsCancellationRequested){
             return [pscustomobject]@{contractVersion=1;id=$id;status='Cancelled';publishable=$false;store=$null;diagnostic='Cancelled before opening storage.'}
@@ -84,7 +85,11 @@ function New-BcComparisonSession {
                         if($sample.availableCommitBytes -ge 0 -and ($minCommit -lt 0 -or $sample.availableCommitBytes -lt $minCommit)){$minCommit=[long]$sample.availableCommitBytes}
                     }
                     $spool=$observationEvent.spool
-                    if($null -ne $spool){$spoolTotal+=[long]$spool.LogicalBytes;$largestSpool=[Math]::Max($largestSpool,[long]$spool.LogicalBytes)}
+                    if($null -ne $spool){
+                        $spoolTotal+=[long]$spool.LogicalBytes;$largestSpool=[Math]::Max($largestSpool,[long]$spool.LogicalBytes)
+                        $hostBatchCount+=$spool.HostBatchCount;$hostBatchRows+=$spool.HostBatchRows;$hostBatchChars+=$spool.HostBatchCharacters
+                        $nativeArrayCount+=$spool.NativeArrayCount;$nativeArrayRows+=$spool.NativeArrayRows;$hostSingleFallbackCount+=$spool.HostSingleFallbackCount
+                    }
                     $chars=if($null -ne $spool){[long]$spool.Characters}else{[long]$json.Length}
                     $state.serializedChars+=$chars
                     $state.largestSerializedChars=[Math]::Max([long]$state.largestSerializedChars,$chars)
@@ -149,6 +154,7 @@ function New-BcComparisonSession {
             $state.final.timings|Add-Member -NotePropertyName serializationMemorySamples -NotePropertyValue ([pscustomobject]@{count=$memorySamples;peakPrivateBytes=$peakPrivate;peakWorkingSetBytes=$peakWorking;peakManagedBytes=$peakManaged;minAvailablePhysicalBytes=$minPhysical;minAvailableCommitBytes=$minCommit;policy='Process-wide point samples at dense serialization boundaries; not exclusive worker cost or true continuous peak.'})
             $state.final.timings|Add-Member -NotePropertyName spoolLogicalBytesTotal -NotePropertyValue $spoolTotal
             $state.final.timings|Add-Member -NotePropertyName largestSpoolLogicalBytes -NotePropertyValue $largestSpool
+            $state.final.timings|Add-Member -NotePropertyName spoolArraySerialization -NotePropertyValue ([pscustomobject]@{hostBatches=$hostBatchCount;hostRows=$hostBatchRows;hostUtf16Chars=$hostBatchChars;nativeArrays=$nativeArrayCount;nativeRows=$nativeArrayRows;hostSingleFallbacks=$hostSingleFallbackCount;policy='Successful bounded host batches and qualified native arrays in spools only; excludes reference-only pairs. Nested row counts may overlap.'})
             $state.final.timings|Add-Member -NotePropertyName framedEvidenceRecords -NotePropertyValue $store.FramedRecordCount
             $state.final.timings|Add-Member -NotePropertyName evidenceFrames -NotePropertyValue $store.FrameCount
             $state.final.timings|Add-Member -NotePropertyName indexedEvidenceSegments -NotePropertyValue $store.IndexedSegmentCount

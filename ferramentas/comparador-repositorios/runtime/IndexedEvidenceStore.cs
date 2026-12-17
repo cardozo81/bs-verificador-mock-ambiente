@@ -66,6 +66,27 @@ namespace CentralBC.Comparator {
         public long Characters {get;private set;}
         public long LogicalBytes {get{if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");return bounded.Written;}}
         public int SegmentCount {get{return segments.Count;}}
+        public long HostBatchCount {get;private set;}
+        public long HostBatchRows {get;private set;}
+        public long HostBatchCharacters {get;private set;}
+        public long NativeArrayCount {get;private set;}
+        public long NativeArrayRows {get;private set;}
+        public long HostSingleFallbackCount {get;private set;}
+        public void RecordHostBatch(int rows,int chars){
+            token.ThrowIfCancellationRequested();
+            if(completed||disposed||rows<1||chars<1)throw new InvalidOperationException("Invalid host batch metrics.");
+            HostBatchCount++;HostBatchRows+=rows;HostBatchCharacters+=chars;
+        }
+        public void RecordNativeArray(int rows){
+            token.ThrowIfCancellationRequested();
+            if(completed||disposed||rows<1)throw new InvalidOperationException("Invalid native array metrics.");
+            NativeArrayCount++;NativeArrayRows+=rows;
+        }
+        public void RecordHostSingleFallback(){
+            token.ThrowIfCancellationRequested();
+            if(completed||disposed)throw new InvalidOperationException("Invalid fallback metrics.");
+            HostSingleFallbackCount++;
+        }
         public EvidenceJsonSpool(Stream backing,CancellationToken token) {
             if(backing==null||!backing.CanSeek||!backing.CanRead||!backing.CanWrite||backing.Length!=0)
                 throw new ArgumentException("Fresh spool required.");

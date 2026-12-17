@@ -273,8 +273,9 @@ function TryWrite-BcNativeStreamArray {
         }
     }
     if(-not $script:BcStreamNativeKinds[$kind]){return $false}
-    if($ElementsOnly){return $profile.TryWriteStreamingArrayElements($Writer,$Value,$script:BcStreamJsonSupplementary,$Token)}
-    return $profile.TryWriteStreamingValue($Writer,$Value.PSObject.BaseObject,$script:BcStreamJsonSupplementary,$Token)
+    $written=if($ElementsOnly){$profile.TryWriteStreamingArrayElements($Writer,$Value,$script:BcStreamJsonSupplementary,$Token)}else{$profile.TryWriteStreamingValue($Writer,$Value.PSObject.BaseObject,$script:BcStreamJsonSupplementary,$Token)}
+    if($written -and $Writer -is [CentralBC.Comparator.EvidenceJsonSpool]){$Writer.RecordNativeArray($Value.Length)}
+    return $written
 }
 # The shallow envelope goes through the host itself. In particular PS 5.1
 # distinguishes AutomationNull in a nested note property from explicit null.
@@ -325,6 +326,7 @@ function TryWrite-BcHostStreamArray {
     $Token.ThrowIfCancellationRequested()
     if($json.Length -gt 2097152 -or $json.Length -lt 2 -or $json[0] -ne '[' -or $json[$json.Length-1] -ne ']'){return $false}
     $Writer.Write($json.Substring(1,$json.Length-2))
+    if($Writer -is [CentralBC.Comparator.EvidenceJsonSpool]){$Writer.RecordHostBatch($Value.Length,$json.Length-2)}
     return $true
 }
 function Write-BcBoundedHostArrayElements {
@@ -332,6 +334,7 @@ function Write-BcBoundedHostArrayElements {
     if($Value.Length -eq 0){return}
     if(TryWrite-BcHostStreamArray $Value $Writer $Token $Depth){return}
     if($Value.Length -eq 1){
+        if($Writer -is [CentralBC.Comparator.EvidenceJsonSpool]){$Writer.RecordHostSingleFallback()}
         Write-BcStreamJsonValue -Value $Value[0] -Writer $Writer -Token $Token -Depth ($Depth+1)
         return
     }

@@ -263,6 +263,8 @@ try{
         Assert-True ($s.final.timings.serializedUtf16Chars -eq $expectedChars -and $s.final.timings.largestSerializedPairUtf16Chars -eq $maxChars -and $s.final.timings.serializationProjectionMs -ge 0) 'Serialization metrics match exact wire strings without changing evidence'
     }
     Assert-True ($parallel.final.timings.framedEvidenceRecords -gt 0 -and $parallel.final.timings.evidenceFrames -ge $parallel.final.timings.framedEvidenceRecords -and $parallel.final.timings.indexedEvidenceSegments -gt 0) 'Framed evidence metrics reflect actual indexed records'
+    $batchMetrics=$parallel.final.timings.spoolArraySerialization
+    Assert-True ($batchMetrics.hostBatches -ge 0 -and $batchMetrics.hostRows -ge $batchMetrics.hostBatches -and $batchMetrics.nativeRows -ge $batchMetrics.nativeArrays -and $batchMetrics.hostSingleFallbacks -ge 0) 'Spool serialization path counters'
     Assert-True ($parallel.final.timings.serializationMemorySamples.count -gt 0 -and $parallel.final.timings.serializationMemorySamples.peakPrivateBytes -gt 0 -and $parallel.final.timings.spoolLogicalBytesTotal -ge $parallel.final.timings.largestSpoolLogicalBytes) 'Serialization process memory and logical spool metrics'
     Assert-True (-not $serial.initial.serializationInWorker -and $serial.final.timings.serializationPolicy -like 'CoordinatorElapsed*' -and $parallel.initial.serializationInWorker -and $parallel.final.timings.serializationPolicy -like 'CumulativeWorkerElapsed*') 'Serialization in bounded producer, not persisted in Pair JSON'
     Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.outstandingLimit) 'Bounded queue including completed results'
