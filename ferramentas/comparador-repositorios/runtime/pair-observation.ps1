@@ -301,7 +301,7 @@ function Get-BcLimitDiagnosticProfile([string]$Message){
     $hit=[regex]::Match($Message,'(?:^|;\s*)BlockingSide=(A/B|A|B)(?=[;\.]|$)')
     if($hit.Success){$metrics['BlockingSide']=$hit.Groups[1].Value}
     foreach($key in @('BitFallback','LastFallback')){
-        $hit=[regex]::Match($Message,('(?:^|;\s*)'+$key+'=(PreparationBudget|NoReduction|CompactLcsBudgetOrMaskLimit|ScorePreparationBudget|SparseMaskEntryLimit|MaskConstructionBudget|ScoreWordBudget|EqualBoundaryBudget|SingleRowBudget|SingleColumnBudget|SplitSelectionBudget|Unknown)(?=[;\.]|$)'))
+        $hit=[regex]::Match($Message,('(?:^|;\s*)'+$key+'=(PreparationBudget|NoReduction|CompactLcsBudgetOrMaskLimit|ScorePreparationBudget|ScoreProfileBudget|SparseScorePreparationBudget|SparseScoreMatchBudget|SparseScoreSearchBudget|SparseScoreOutputBudget|SparseMaskEntryLimit|MaskConstructionBudget|ScoreWordBudget|EqualBoundaryBudget|SingleRowBudget|SingleColumnBudget|SplitSelectionBudget|Unknown)(?=[;\.]|$)'))
         if($hit.Success){$metrics[$key]=$hit.Groups[1].Value}
     }
     if($metrics.Count){return [pscustomobject]$metrics}

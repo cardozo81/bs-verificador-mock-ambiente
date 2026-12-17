@@ -439,23 +439,82 @@ namespace CentralBC.Comparator {
                     "; MaskEntries="+MaskEntries+"; BlockA="+BlockA+"; BlockB="+BlockB;
             }
         }
+        // Score-only Hunt-Szymanski: the minimum ending B position for each
+        // subsequence length is sufficient to recover ALL prefix scores.
+        // Descending positions for one A row prevent reusing that row.
+        private static int[] SparseScores(string[] a,int ai,int n,string[] b,int bi,int m,bool reverse,
+            Dictionary<string,int> frequencies,BitWork work,CancellationToken token){
+            if(!work.Spend((long)m+n+1,"SparseScorePreparationBudget"))return null;
+            var positions=new Dictionary<string,List<int>>(StringComparer.Ordinal);
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                string key=b[reverse?bi+m-1-j:bi+j];
+                if(!frequencies.ContainsKey(key))continue;
+                List<int> list;
+                if(!positions.TryGetValue(key,out list)){list=new List<int>();positions.Add(key,list);}
+                list.Add(j);
+            }
+            int[] tails=new int[Math.Min(n,m)];int length=0;
+            for(int i=0;i<n;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                List<int> list;
+                if(!positions.TryGetValue(a[reverse?ai+n-1-i:ai+i],out list))continue;
+                for(int k=list.Count-1;k>=0;k--){
+                    if((k&1023)==0)token.ThrowIfCancellationRequested();
+                    if(!work.Spend(1,"SparseScoreMatchBudget"))return null;
+                    int value=list[k],lo=0,hi=length;
+                    while(lo<hi){
+                        if(!work.Spend(1,"SparseScoreSearchBudget"))return null;
+                        int mid=lo+(hi-lo)/2;if(tails[mid]<value)lo=mid+1;else hi=mid;
+                    }
+                    tails[lo]=value;if(lo==length)length++;
+                }
+            }
+            if(!work.Spend(m+1L,"SparseScoreOutputBudget"))return null;
+            int[] scores=new int[m+1];int pos=0;
+            for(int j=0;j<m;j++){
+                if((j&4095)==0)token.ThrowIfCancellationRequested();
+                if(pos<length&&tails[pos]==j)pos++;
+                scores[j+1]=pos;
+            }
+            return scores;
+        }
         private struct MaskWord {public int Word,Next;public ulong Bits;}
         private struct MaskChain {public int Head,Tail;}
         private static int[] BitScores(string[] a,int ai,int n,string[] b,int bi,int m,bool reverse,BitWork work,CancellationToken token){
             int words=(m+63)/64;
             work.BlockA=n;work.BlockB=m;work.MaskEntries=0;
             if(!work.Spend(2L*n+2L*m+words+1,"ScorePreparationBudget"))return null;
-            var relevant=new HashSet<string>(StringComparer.Ordinal);
+            var relevant=new Dictionary<string,int>(StringComparer.Ordinal);
             for(int i=0;i<n;i++){
                 if((i&1023)==0)token.ThrowIfCancellationRequested();
-                relevant.Add(a[ai+i]);
+                int count;string key=a[ai+i];relevant.TryGetValue(key,out count);relevant[key]=count+1;
+            }
+            // Count possible matches before allocating any masks. This scan
+            // is charged separately; avoid it when the bit vector is short.
+            if(words>=16&&work.Remaining>=m+1L){
+                if(!work.Spend(m+1L,"ScoreProfileBudget"))return null;
+                long pairs=0;var shared=new HashSet<string>(StringComparer.Ordinal);
+                for(int j=0;j<m;j++){
+                    if((j&1023)==0)token.ThrowIfCancellationRequested();
+                    string key=b[bi+j];int count;
+                    if(relevant.TryGetValue(key,out count)){pairs+=count;shared.Add(key);}
+                }
+                long matchable=0;
+                foreach(string key in shared){token.ThrowIfCancellationRequested();matchable+=relevant[key];}
+                if(pairs==0)return new int[m+1];
+                int search=1;for(int k=Math.Min(n,m);k>0;k>>=1)search++;
+                long sparseUpper=pairs*(search+1L)+n+2L*m+2;
+                long bitLower=matchable*words;
+                if(sparseUpper<bitLower&&sparseUpper<=work.Remaining)
+                    return SparseScores(a,ai,n,b,bi,m,reverse,relevant,work,token);
             }
             var masks=new Dictionary<string,MaskChain>(StringComparer.Ordinal);
             var entries=new List<MaskWord>(Math.Min(m,65536));
             for(int j=0;j<m;j++){
                 if((j&1023)==0)token.ThrowIfCancellationRequested();
                 string key=b[reverse?bi+m-1-j:bi+j];
-                if(!relevant.Contains(key))continue;
+                if(!relevant.ContainsKey(key))continue;
                 MaskChain chain;bool exists=masks.TryGetValue(key,out chain);
                 int word=j>>6;ulong bit=1UL<<(j&63);
                 if(exists&&entries[chain.Tail].Word==word){

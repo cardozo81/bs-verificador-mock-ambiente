@@ -264,3 +264,15 @@ for($case=0;$case -lt 6;$case++){
 }
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
 Assert-True ($limited.Diagnostic -like '*BitFallback=PreparationBudget; BitWorkRemaining=2; BitRequiredWork=6;*' -and $limited.Diagnostic -like '*LastFallback=PreparationBudget; WorkRemaining=2; RequiredWork=36;*') 'Both fallback stops identify exact exhausted operation and requested work'
+
+# Score-only sparse reconstruction for many unique reordered tokens. Known
+# optimal length is one complete increasing block, not a heuristic anchor.
+$sa=-join @(0..1999|ForEach-Object {"u$_`n"})
+$sb=-join @((1000..1999 + 0..999)|ForEach-Object {"u$_`n"})
+Assert-Diff $sa $sb 2000 250000
+# Uneven multiplicity and ordering, independently checked against the oracle.
+for($case=0;$case -lt 5;$case++){
+    $x=-join @(for($i=0;$i -lt 250;$i++){('q'+$rng.Next(150))+[char]10})
+    $y=-join @(for($i=0;$i -lt 260;$i++){('q'+$rng.Next(150))+[char]10})
+    Assert-Diff $x $y (Get-EditCost $x $y) 75000
+}
