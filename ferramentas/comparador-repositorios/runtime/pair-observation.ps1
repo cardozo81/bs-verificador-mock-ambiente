@@ -291,7 +291,7 @@ function Get-BcIncompleteCauseRows {
 # from Observed: a theoretical matrix size is not actual work consumed.
 function Get-BcLimitDiagnosticProfile([string]$Message){
     $metrics=[ordered]@{}
-    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows')){
+    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','RequiredWork','MaskEntries','BlockA','BlockB','BitWorkRemaining','BitRequiredWork','BitMaskEntries','BitBlockA','BitBlockB','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows')){
         $hit=[regex]::Match($Message,('(?:^|[.;\s])'+$key+'=(\d+)(?=[;\.\s]|$)'))
         if($hit.Success){
             [long]$number=0
@@ -300,8 +300,10 @@ function Get-BcLimitDiagnosticProfile([string]$Message){
     }
     $hit=[regex]::Match($Message,'(?:^|;\s*)BlockingSide=(A/B|A|B)(?=[;\.]|$)')
     if($hit.Success){$metrics['BlockingSide']=$hit.Groups[1].Value}
-    $hit=[regex]::Match($Message,'(?:^|;\s*)LastFallback=(PreparationBudget|NoReduction|CompactLcsBudgetOrMaskLimit)(?=[;\.]|$)')
-    if($hit.Success){$metrics['LastFallback']=$hit.Groups[1].Value}
+    foreach($key in @('BitFallback','LastFallback')){
+        $hit=[regex]::Match($Message,('(?:^|;\s*)'+$key+'=(PreparationBudget|NoReduction|CompactLcsBudgetOrMaskLimit|ScorePreparationBudget|SparseMaskEntryLimit|MaskConstructionBudget|ScoreWordBudget|EqualBoundaryBudget|SingleRowBudget|SingleColumnBudget|SplitSelectionBudget|Unknown)(?=[;\.]|$)'))
+        if($hit.Success){$metrics[$key]=$hit.Groups[1].Value}
+    }
     if($metrics.Count){return [pscustomobject]$metrics}
     return $null
 }

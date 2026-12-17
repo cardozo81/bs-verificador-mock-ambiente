@@ -254,3 +254,13 @@ for($case=0;$case -lt 12;$case++){
     $y=-join @(for($i=0;$i -lt 213;$i++){($alphabet[$rng.Next($alphabet.Count)]+'-'+[int][Math]::Floor($i/71))+[char]10})
     Assert-Diff $x $y (Get-EditCost $x $y) 30000
 }
+
+# Sparse bit masks must preserve the recurrence across 64-bit word boundaries
+# and many distinct values. The independent oracle verifies exact edit cost.
+for($case=0;$case -lt 6;$case++){
+    $x=-join @(for($i=0;$i -lt 320;$i++){('v'+$rng.Next(90))+[char]10})
+    $y=-join @(for($i=0;$i -lt 333;$i++){('v'+$rng.Next(90))+[char]10})
+    Assert-Diff $x $y (Get-EditCost $x $y) 80000
+}
+$limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
+Assert-True ($limited.Diagnostic -like '*BitFallback=PreparationBudget; BitWorkRemaining=2; BitRequiredWork=6;*' -and $limited.Diagnostic -like '*LastFallback=PreparationBudget; WorkRemaining=2; RequiredWork=36;*') 'Both fallback stops identify exact exhausted operation and requested work'
