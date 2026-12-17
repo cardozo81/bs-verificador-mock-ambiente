@@ -9,6 +9,7 @@ function Get-BcNativeJsonSlots($Package){
         }
     }
     foreach($e in $Package.entries){
+        if($null -eq $e){continue}
         foreach($name in @('historyA','historyB')){
             $h=$e.$name
             if($h -is [Collections.Specialized.OrderedDictionary] -and $h.records -is [object[]] -and $h.records.Length -ge 256){
@@ -76,6 +77,7 @@ function ConvertTo-BcPairWireJson {
             $slot.owner.($slot.name)=$marker
         }
         if($restore.Count -gt 0){
+            $Token.ThrowIfCancellationRequested()
             $envelope=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop
             $matches=[regex]::Matches($envelope,('"'+$prefix+'[0-9]+"'))
             if($matches.Count -ne $parts.Count){throw 'Native wire marker count mismatch.'}

@@ -9,7 +9,7 @@ param([ValidateSet('Smoke','Reference','Cardinality60k','DenseDefinitions','Zip5
       [ValidateRange(1,8589934592)][long]$DiskEvidenceBytes=1073741824,
       [ValidateSet(0,25,100)][int[]]$DifferencePercent=@(0,25,100),
       [ValidateRange(1,8589934592)][long]$ExportBudgetBytes=1073741824,
-      [switch]$IncludeExport)
+      [switch]$IncludeExport,[switch]$IncludeEvidenceDigest)
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
 $startup=[Diagnostics.Stopwatch]::StartNew()
@@ -229,20 +229,25 @@ try{
                         # Only the exact generated benchmark export is removed.
                         [IO.File]::Delete($export.path)
                     }
-                    # A canonical ordinal digest makes separately executed
-                    # baseline/candidate runs comparable without exposing payloads.
+                    # Opt-in: hash full wire outside the timed comparison.
+                    # Raw identity metadata can vary across regenerated fixtures.
+                    $wireDigest=$null;$digestMs=$null
+                    if($IncludeEvidenceDigest){
+                    $digestTimer=[Diagnostics.Stopwatch]::StartNew()
                     $hash=[Security.Cryptography.SHA256]::Create()
                     try{
                         for($recordId=1;$recordId -le $session.observedCount;$recordId++){
                             $wire=$session.store.Read($recordId)
-                            $digest=[CentralBC.Comparator.ZipIntegrity]::Sha256([Text.Encoding]::UTF8.GetBytes($wire))
+                            $digest=[CentralBC.Comparator.ZipIntegrity]::WriteUtf8([IO.Stream]::Null,$wire,[Text.Encoding]::UTF8.GetByteCount($wire),[Threading.CancellationToken]::None)
                             $recordBytes=[Text.Encoding]::ASCII.GetBytes($digest)
                             [void]$hash.TransformBlock($recordBytes,0,$recordBytes.Length,$recordBytes,0)
                         }
                         [void]$hash.TransformFinalBlock([byte[]]@(),0,0)
                         $wireDigest=[BitConverter]::ToString($hash.Hash).Replace('-','').ToLowerInvariant()
                     }finally{$hash.Dispose()}
-                    $sample=[pscustomobject]@{ordinalWireDigest=$wireDigest;profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
+                    $digestMs=$digestTimer.Elapsed.TotalMilliseconds
+                    }
+                    $sample=[pscustomobject]@{ordinalWireDigest=$wireDigest;evidenceDigestMs=$digestMs;profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
                         expectedEqual=$expected-$changed;observedEqual=[int]$session.counts['Equal'];observedDifferent=[int]$session.counts['Different'];revalidatedFiles=$session.final.revalidatedFiles;
                         files=($expected*2+$exclusive);exclusiveFiles=$exclusive;packagingOnlyPairs=$packagingCount;sourceBytes=$actualBytes;elapsedMs=$elapsed;maxWorkersRequested=$MaxWorkers;initialWorkerLimit=$session.initial.initialWorkerLimit;peakInFlight=$session.final.timings.peakInFlight;peakActiveWorkers=$session.final.timings.peakActiveWorkers;pairsPerMinute=($expected*60000/[Math]::Max(1,$elapsed));stageTimings=$session.final.timings;cpuMs=$cpu;
                         processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;logicalPayloadBytes=$session.logicalPayloadBytes;storageRatio=$($session.payloadBytes/[Math]::Max(1,$session.logicalPayloadBytes));

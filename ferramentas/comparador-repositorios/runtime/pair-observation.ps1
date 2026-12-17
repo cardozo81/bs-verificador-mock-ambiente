@@ -204,9 +204,12 @@ function Get-BcIncompleteCauseRows {
         MaxPackageRows='MaxPackageRows:\s*[^;]*(?:budget|limit) exceeded'
         MaxLines='Line limit exceeded\.'
         MaxCells='Diff work/trace limit exceeded'
-        ZipIntegrity='Truncated ZIP|ZIP end record unavailable|Malformed central ZIP entry|Local/central ZIP (?:size or CRC |name )?disagreement|ZIP entry length or CRC-32 mismatch|Missing or ambiguous ZIP data descriptor'
+        ZipIntegrity='Truncated ZIP|ZIP end record unavailable|Malformed central ZIP entry|Local/central ZIP (?:size or CRC |name )?disagreement|ZIP entry length or CRC-32 mismatch|Missing or ambiguous ZIP data descriptor|ZIP member hash changed between verified reads|Overlapping or unindexed local ZIP data|Unindexed ZIP payload|Invalid or inconsistent internal ZIP path/size|Duplicate ZIP entry'
         ZipUnsupported='Multi-disk ZIP unsupported|ZIP64 unsupported|Unsupported ZIP flags or compression|ZIP link/reparse entry rejected|Non-ASCII legacy ZIP filename unsupported'
         TextEncoding='Unsupported control character; textual interpretation inconclusive|Encoding round-trip mismatch'
+        SourceConsistency='Metadata differs from initial inventory|File changed during reading|File grew during reading|Size changed before reading'
+        SourceRead='Read failure\.'
+        XmlSyntax='Unexpected end of XML element|Root element is missing|Unexpected end of file|There are multiple root elements|does not match the end tag'
         XmlDepth='XML structure depth limit exceeded \(fixed safety limit'
         XmlDtd='DTD is prohibited|DTD processing is prohibited|DTD processing is disabled|DTD.*prohibited in this XML document|DTD.*proibid'
     }

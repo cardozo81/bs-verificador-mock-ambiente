@@ -169,6 +169,16 @@ try{
     $largeResult=Compare-Fixture 'equal-large-member.zip' 4000000 4000000
     $largeRow=@($largeResult.entries|Where-Object {$_.path -ceq 'large.txt'})[0]
     Assert-True ($largeResult.status -ceq 'ObservedInternalBytes' -and $largeRow.condition -ceq 'Equal' -and $largeRow.sha256A -ceq $largeRow.sha256B -and $largeRow.sizeA -eq 1100000) 'Large equal member verified without requiring text capture'
+    # Deterministic equal-length CRC-32 collision; a SHA-256 mismatch must
+    # trigger capture and retain the literal diff, never become equality.
+    $collisionA=$largeEqual+'ijYYt8rEvwEN';$collisionB=$largeEqual+'cTw3Bsai6VE3'
+    $collisionBytesA=[Text.Encoding]::UTF8.GetBytes($collisionA);$collisionBytesB=[Text.Encoding]::UTF8.GetBytes($collisionB)
+    Assert-True ([CentralBC.Comparator.ZipIntegrity]::Crc($collisionBytesA) -eq [CentralBC.Comparator.ZipIntegrity]::Crc($collisionBytesB)) 'Synthetic CRC collision fixture'
+    New-FixtureZip (Join-Path $a 'collision-large-member.zip') @((Entry 'large.txt' $collisionA))
+    New-FixtureZip (Join-Path $b 'collision-large-member.zip') @((Entry 'large.txt' $collisionB))
+    $collisionResult=Compare-Fixture 'collision-large-member.zip' 4000000 4000000
+    $collisionRow=$collisionResult.entries[0]
+    Assert-True ($collisionResult.status -ceq 'ObservedInternalBytes' -and $collisionRow.condition -ceq 'Different' -and $collisionRow.sha256A -cne $collisionRow.sha256B -and $collisionRow.textStatus -ceq 'Different' -and $collisionRow.diff.rows.Count -eq 2) 'CRC collision recaptured and compared as literal text'
     # A BOM difference is real binary evidence, not a textual or XML structural edit.
     $sameXml='<Product name="EncodingFixture" modelType="api"><Item>same</Item></Product>'
     $plainBytes=[Text.Encoding]::UTF8.GetBytes($sameXml)

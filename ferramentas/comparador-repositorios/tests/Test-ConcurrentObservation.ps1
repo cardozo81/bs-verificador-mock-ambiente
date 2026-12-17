@@ -46,6 +46,14 @@ try{
     $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile([CentralBC.Comparator.Discovery]::Inventory($a,100),[CentralBC.Comparator.Discovery]::Inventory($b,100),$heavy,268435456)
     $profile=[CentralBC.Comparator.WorkerCapacity]::ProfileCapturedPackage($captured,$heavyBytes,2000,67108864,268435456,16000000,[Threading.CancellationToken]::None)
     Assert-True ($prep -ge 768MB -and $profile -ge 768MB -and $profile -lt $heavyBytes) 'Bounded stable captures support a lower estimate only after directory validation'
+    $rejected=$false;$profileCts=[Threading.CancellationTokenSource]::new()
+    try{
+        $profileCts.Cancel()
+        try{[void][CentralBC.Comparator.WorkerCapacity]::ProfileCapturedPackage($captured,$heavyBytes,2000,67108864,268435456,16000000,$profileCts.Token)}catch{$rejected=$true}
+        Assert-True $rejected 'Admission profile respects cancellation'
+    }finally{$profileCts.Dispose()}
+    $invalidProfile=[CentralBC.Comparator.WorkerCapacity]::ProfileCapturedPackage($captured,$heavyBytes,1,67108864,268435456,16000000,[Threading.CancellationToken]::None)
+    Assert-True ($invalidProfile -eq $heavyBytes) 'Directory beyond configured limit retains full reservation'
     $captured=$null
     $lightBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($light,268435456,500000,16000000,1073741824)
     Assert-True ($lightBytes -lt $heavyBytes -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$heavyBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,-1)) 'Weighted admission distinguishes light and complex tasks; fails conservative under pressure'
@@ -81,10 +89,10 @@ try{
     $reference=ConvertTo-BcPairWireJson $rawPair ([Threading.CancellationToken]::None) -ReferenceOnly
     $candidate=ConvertTo-BcPairWireJson $rawPair ([Threading.CancellationToken]::None)
     Assert-True ($candidate.json -ceq $reference.json -and (ConvertTo-Json -InputObject $rawPair -Depth 100 -Compress) -ceq $reference.json) 'Native fragments preserve exact Pair JSON and restore original graph'
-    if(Test-BcNativeJsonHost){
+    if((Test-BcNativeJsonHost) -and $script:BcNativeJsonKinds['History']){
         Write-Host "NATIVE FRAGMENTS: $($candidate.nativeFragments)"
-        Assert-True ($candidate.nativeFragments -gt 0) 'Qualified native host uses dense history fragments'
-    }
+        Assert-True ($candidate.nativeFragments -gt 0) 'Qualified native history type uses dense fragments'
+    }else{Write-Host 'LIMITATION: native history serializer not qualified on this host; reference retained.'}
     [long]$expectedChars=0;$maxChars=0
     foreach($recordJson in $raw){$expectedChars+=$recordJson.Length;$maxChars=[Math]::Max($maxChars,$recordJson.Length)}
     foreach($s in @($serial,$parallel)){
