@@ -5,7 +5,19 @@ using System.Xml;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
+using System.Text;
 namespace CentralBC.Comparator {
+    public sealed class XmlRootAttribute {
+        public string name {get;internal set;}
+        public string namespaceUri {get;internal set;}
+        public string value {get;internal set;}
+    }
+    public sealed class XmlDefinitionHeader {
+        public string RootName {get;internal set;}
+        public string RootLocalName {get;internal set;}
+        public XmlRootAttribute[] Attributes {get;internal set;}
+        public XmlNodeProfile Profile {get;internal set;}
+    }
     public static class StreamingXmlComparison {
         private sealed class Cursor {
             public readonly XmlReader Reader;
@@ -140,6 +152,15 @@ namespace CentralBC.Comparator {
             return Profile(bytes,maxCharacters,maxDepth,token);
         }
         private static XmlNodeProfile Profile(byte[] bytes,long maxCharacters,int maxDepth,CancellationToken token){
+            return ProfileCore(bytes,maxCharacters,maxDepth,token,null);
+        }
+        public static XmlDefinitionHeader ReadDefinitionHeader(byte[] bytes,long maxCharacters,int maxDepth,CancellationToken token){
+            if(bytes==null||maxCharacters<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML profiling parameters.");
+            var header=new XmlDefinitionHeader();
+            header.Profile=ProfileCore(bytes,maxCharacters,maxDepth,token,header);
+            return header;
+        }
+        private static XmlNodeProfile ProfileCore(byte[] bytes,long maxCharacters,int maxDepth,CancellationToken token,XmlDefinitionHeader header){
             var result=new XmlNodeProfile{Nodes=1};
             var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};
             using(var stream=new MemoryStream(bytes,false))
@@ -150,6 +171,15 @@ namespace CentralBC.Comparator {
                     int depth=reader.Depth+1;
                     if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
                     result.MaxDepth=Math.Max(result.MaxDepth,depth);result.Nodes++;
+                    if(header!=null&&reader.NodeType==XmlNodeType.Element&&reader.Depth==0){
+                        header.RootName=reader.Name;header.RootLocalName=reader.LocalName;
+                        var attributes=new XmlRootAttribute[reader.AttributeCount];
+                        for(int i=0;i<attributes.Length;i++){
+                            token.ThrowIfCancellationRequested();reader.MoveToAttribute(i);
+                            attributes[i]=new XmlRootAttribute{name=reader.Name,namespaceUri=reader.NamespaceURI,value=reader.Value};
+                        }
+                        reader.MoveToElement();header.Attributes=attributes;
+                    }
                     switch(reader.NodeType){
                         case XmlNodeType.Element:result.Elements++;result.Attributes+=reader.AttributeCount;result.Nodes+=reader.AttributeCount;break;
                         case XmlNodeType.Comment:result.Comments++;break;
@@ -158,6 +188,88 @@ namespace CentralBC.Comparator {
                 }
             }
             return result;
+        }
+        private static bool IsUuid(string local){return local.EndsWith("UUID",StringComparison.OrdinalIgnoreCase);}
+        private static void AddOccurrence(List<UuidOccurrence> list,string local,string name,string ns,string path,string owner,string value){
+            if(!IsUuid(local))return;
+            list.Add(new UuidOccurrence{position=path,ownerPosition=owner,name=name,namespaceUri=ns,value=value,
+                kind=String.Equals(local,"UUID",StringComparison.OrdinalIgnoreCase)?"DeclarationCandidate":"ReferenceCandidate"});
+        }
+        private static void InventoryVisit(Cursor cursor,string path,string owner,int depth,List<XmlInventoryRecord> records,
+            List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            var reader=cursor.Reader;
+            XmlNodeType type=reader.NodeType;
+            string local=reader.LocalName,name=reader.Name,ns=reader.NamespaceURI;
+            XmlObservedNode node=cursor.Node(path,depth);
+            summary.nodeCount++;
+            if(records!=null)records.Add(new XmlInventoryRecord{position=path,node=node});
+            bool candidate=type==XmlNodeType.Element&&IsUuid(local),scalar=true;
+            bool children=type==XmlNodeType.Element&&!reader.IsEmptyElement;
+            StringBuilder value=candidate?new StringBuilder():null;
+            if(type==XmlNodeType.Element){
+                summary.elementCount++;
+                // Attributes are counted by Cursor; retain their exact expanded
+                // positions. Summary-only keeps only UUID candidates.
+                var attrs=cursor.Attributes(path,depth);
+                if(attrs!=null){
+                    summary.nodeCount+=attrs.Count;summary.attributeCount+=attrs.Count;
+                    foreach(var attr in attrs){
+                        token.ThrowIfCancellationRequested();
+                        if(records!=null)records.Add(new XmlInventoryRecord{position=attr.Key,node=attr.Value});
+                        string qualified=attr.Value.name;
+                        int colon=qualified.IndexOf(':');
+                        string attrLocal=colon<0?qualified:qualified.Substring(colon+1);
+                        if(attr.Value.namespaceUri!="http://www.w3.org/2000/xmlns/")
+                            AddOccurrence(occurrences,attrLocal,qualified,attr.Value.namespaceUri,attr.Key,path,attr.Value.value);
+                    }
+                }
+            }
+            cursor.Advance();int i=0;
+            while(children&&cursor.AtChild(depth)){
+                if(candidate&&scalar){
+                    switch(reader.NodeType){
+                        case XmlNodeType.Text:case XmlNodeType.CDATA:case XmlNodeType.Whitespace:case XmlNodeType.SignificantWhitespace:
+                            value.Append(reader.Value);break;
+                        default:scalar=false;value=null;break;
+                    }
+                }
+                InventoryVisit(cursor,path+(++i).ToString(CultureInfo.InvariantCulture)+"/",path,depth+1,records,occurrences,summary,token);
+            }
+            if(children){
+                if(!cursor.Has||reader.NodeType!=XmlNodeType.EndElement||reader.Depth!=depth-1)throw new XmlException("Unexpected end of XML element.");
+                cursor.Advance();
+            }
+            if(candidate&&scalar)AddOccurrence(occurrences,local,name,ns,path,owner,value.ToString());
+        }
+        // Exact positional inventory without constructing an XmlDocument.
+        // The independent header pass establishes complete cardinality first.
+        // Retain only canonical evidence, and optionally omit all node records
+        // when B can be reconstructed from A and an exact positional delta.
+        public static XmlObservedTree ObserveInventoryCaptured(byte[] bytes,long maxCharacters,int maxNodes,int maxDepth,bool retainRecords,CancellationToken token){
+            if(bytes==null||maxCharacters<1||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
+            var header=ReadDefinitionHeader(bytes,maxCharacters,maxDepth,token);
+            var profile=header.Profile;
+            if(profile.Nodes>maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed="+profile.Nodes+"; Limit="+maxNodes+"; "+profile.Describe("")+".");
+            var summary=new DefinitionInventory{status="ObservedLiteralInventory",rootName=header.RootName,nodeCount=1,
+                limitation="UUID-named scalar fields only; declaration/reference candidates by field name and ordinal literal value, not semantic validation or file pairing."};
+            var records=retainRecords?new List<XmlInventoryRecord>((int)profile.Nodes):null;
+            if(records!=null)records.Add(new XmlInventoryRecord{position="/",node=new XmlObservedNode{nodeType="Document",name="#document",namespaceUri="",value=null}});
+            var occurrences=new List<UuidOccurrence>();
+            var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};
+            using(var stream=new MemoryStream(bytes,false))
+            using(var reader=XmlReader.Create(stream,settings)){
+                var cursor=new Cursor(reader,maxNodes,maxDepth,token);cursor.Advance();int i=0;
+                while(cursor.Has)InventoryVisit(cursor,"/"+(++i).ToString(CultureInfo.InvariantCulture)+"/","/",1,records,occurrences,summary,token);
+                summary.commentCount=cursor.Comments.Count;
+                if(summary.nodeCount!=profile.Nodes||summary.elementCount!=profile.Elements||summary.attributeCount!=profile.Attributes||summary.commentCount!=profile.Comments)
+                    throw new InvalidOperationException("Streaming inventory cardinality invariant failed.");
+                XmlStructuralObservation.ResolveUuidOccurrences(occurrences,summary,token);
+                cursor.Comments.Sort(delegate(XmlObservedComment a,XmlObservedComment b){return StringComparer.Ordinal.Compare(a.position,b.position);});
+                if(records!=null)records.Sort(delegate(XmlInventoryRecord a,XmlInventoryRecord b){return StringComparer.Ordinal.Compare(a.position,b.position);});
+                token.ThrowIfCancellationRequested();
+                return new XmlObservedTree{Records=records==null?null:records.ToArray(),Comments=cursor.Comments.ToArray(),Inventory=summary};
+            }
         }
         public static XmlDocumentComparison Compare(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,CancellationToken token){
             try{return CompareCore(a,b,maxCharacters,maxNodes,maxDepth,token);}

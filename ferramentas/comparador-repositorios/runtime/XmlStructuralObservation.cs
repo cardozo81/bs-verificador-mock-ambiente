@@ -173,6 +173,17 @@ namespace CentralBC.Comparator {
             comments.Sort(delegate(XmlObservedComment x,XmlObservedComment y){return StringComparer.Ordinal.Compare(x.position,y.position);});
             summary.commentCount=comments.Count;
             if(inventory) {
+                ResolveUuidOccurrences(occurrences,summary,token);
+            }
+            XmlInventoryRecord[] ordered=null;
+            if(records!=null){
+                records.Sort(delegate(XmlInventoryRecord a,XmlInventoryRecord b){return StringComparer.Ordinal.Compare(a.position,b.position);});
+                token.ThrowIfCancellationRequested();ordered=records.ToArray();
+            }
+            return new XmlObservedTree{Nodes=nodes,Records=ordered,Comments=comments.ToArray(),Inventory=inventory?summary:null};
+        }
+        // Shared literal resolution for DOM and secure streaming inventory.
+        internal static void ResolveUuidOccurrences(List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token){
                 var declarations=new List<UuidOccurrence>();var references=new List<UuidOccurrence>();
                 var counts=new Dictionary<string,int>(StringComparer.Ordinal);
                 var first=new Dictionary<string,string>(StringComparer.Ordinal);
@@ -194,13 +205,6 @@ namespace CentralBC.Comparator {
                 Comparison<UuidOccurrence> order=delegate(UuidOccurrence a,UuidOccurrence b){return StringComparer.Ordinal.Compare(a.position,b.position);};
                 declarations.Sort(order);references.Sort(order);
                 summary.uuidDeclarations=declarations.ToArray();summary.uuidReferences=references.ToArray();
-            }
-            XmlInventoryRecord[] ordered=null;
-            if(records!=null){
-                records.Sort(delegate(XmlInventoryRecord a,XmlInventoryRecord b){return StringComparer.Ordinal.Compare(a.position,b.position);});
-                token.ThrowIfCancellationRequested();ordered=records.ToArray();
-            }
-            return new XmlObservedTree{Nodes=nodes,Records=ordered,Comments=comments.ToArray(),Inventory=inventory?summary:null};
         }
         // Positional traversal of already secured DOMs. Match children by the
         // exact same ordinal positions and attributes by expanded name as Observe.

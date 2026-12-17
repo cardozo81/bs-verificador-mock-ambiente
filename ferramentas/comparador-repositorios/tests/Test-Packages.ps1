@@ -370,6 +370,20 @@ try{
     Assert-True ($message -like ('*Observed='+$profile.Nodes+'; Limit=2;*') -and $message -like '*Attributes=*') 'Inventory rejection has exact total rather than limit+1'
     $streamProfile=[CentralBC.Comparator.StreamingXmlComparison]::ProfileCaptured([Text.Encoding]::UTF8.GetBytes($recordDoc.OuterXml),1048576,128,$recordToken)
     Assert-True ($streamProfile.Nodes -eq $profile.Nodes -and $streamProfile.Elements -eq $profile.Elements -and $streamProfile.Attributes -eq $profile.Attributes -and $streamProfile.Comments -eq $profile.Comments) 'Diagnostic streaming counts match secured DOM'
+    # Independent streaming inventory must equal the original positional DOM
+    # oracle including namespace attributes, UUID resolution and comments.
+    foreach($xml in @($recordDoc.OuterXml,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Product xmlns:p="urn:p" p:UUID="u"><UUID>u</UUID><TargetUUID><![CDATA[u]]></TargetUUID><OtherUUID/><NestedUUID>x<Child/>y</NestedUUID><TargetUUID><!--not scalar-->u</TargetUUID><?note data?></Product>','<Product xml:space="preserve"><UUID> u </UUID><TargetUUID> u </TargetUUID><TargetUUID>missing</TargetUUID></Product>')){
+        $doc=[Xml.XmlDocument]::new();$doc.PreserveWhitespace=$true;$doc.XmlResolver=$null;$doc.LoadXml($xml)
+        $bytes=[Text.Encoding]::UTF8.GetBytes($xml)
+        $oracle=[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($doc,100,128,$recordToken)
+        foreach($retain in @($false,$true)){
+            $actual=[CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryCaptured($bytes,1048576,100,128,$retain,$recordToken)
+            Assert-True ((ConvertTo-Json -InputObject $actual.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $oracle.Inventory -Depth 20 -Compress)) 'Streaming UUID inventory equals DOM oracle'
+            Assert-True ((ConvertTo-Json -InputObject $actual.Comments -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $oracle.Comments -Depth 20 -Compress)) 'Streaming inventory comment parity'
+            if($retain){Assert-True ((ConvertTo-Json -InputObject $actual.Records -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $oracle.Records -Depth 20 -Compress)) 'Streaming ordinal records parity'}
+            else{Assert-True ($null -eq $actual.Records) 'Streaming summary avoids retained nodes'}
+        }
+    }
     $recordSummary=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($recordDoc,100,128,$recordToken)
     Assert-True ((ConvertTo-Json -InputObject $recordSummary.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress)) 'Summary avoids noncandidate attribute paths without losing counts or UUIDs'
 

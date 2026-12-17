@@ -205,3 +205,7 @@ O script de engenharia `ferramentas/comparador-repositorios/tests/Measure-Incomp
 ```
 
 A segmentação textual de alta cardinalidade usa arrays de tamanho exato após pré-contagem e um pool ordinal de linhas curtas limitado e local ao par; inventários DOM reservam capacidade a partir da pré-contagem. Nenhum teto de cardinalidade ou contrato canônico foi alterado.
+
+### Inventário XML sequencial (motor candidato)
+
+O motor nativo possui uma alternativa de inventário sobre bytes verificados, sem construção do DOM. A pré-contagem segura também recolhe os atributos literais da raiz; a segunda passagem preserva posições ordinais, atributos com namespace, comentários e candidatos UUID escalares. A resolução literal UUID é compartilhada com o motor DOM. O modo de resumo não retém os registros posicionais; o modo integral mantém o mesmo formato e ordenação. DTD permanece proibido nessa alternativa. Os testes confrontam a saída com o oráculo DOM. Os limites atuais permanecem explícitos e a integração produtiva requer paridade de evidência.
