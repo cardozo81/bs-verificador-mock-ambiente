@@ -137,26 +137,28 @@ function Get-BcDisplaySegments {
         [pscustomobject]@{text=$Original.Substring($position,$BodyLength-$position);changed=$false;tone='Equal'}
     }
 }
+function ConvertTo-BcDiffDisplayRow($Row,[int]$Index){
+    $value=[string]$row.Text
+    $ending='None';$length=$value.Length
+    if($value.EndsWith(([string][char]13+[char]10))){$ending='CRLF';$length-=2}
+    elseif($value.EndsWith([string][char]10)){$ending='LF';$length--}
+    elseif($value.EndsWith([string][char]13)){$ending='CR';$length--}
+    $body=$value.Substring(0,$length)
+    $spans=@($row.ChangedSpans|Where-Object {$null -ne $_})
+    $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $length -Spans $spans -Kind $row.Kind)
+    [pscustomobject]@{index=$Index;kind=$row.Kind;lineA=$row.LineA;lineB=$row.LineB;
+        text=$body;ending=$ending;original=$value;eolOnly=($row.EolOnly -eq $true);
+        textA=$(if($row.Kind -cnotin @('Add','LiteralB')){$body});textB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$body});
+        endingA=$(if($row.Kind -cnotin @('Add','LiteralB')){$ending});endingB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$ending});
+        spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cnotin @('Add','LiteralB')){$segments});segmentsB=@(if($row.Kind -cnotin @('Remove','LiteralA')){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
+}
 function Get-BcDiffPresentationPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
     $last=[Math]::Min($Rows.Count,$Offset+$Limit)
     $page=@(for($i=$Offset;$i -lt $last;$i++){
-        $row=$Rows[$i]
-        $value=[string]$row.Text
-        $ending='None';$length=$value.Length
-        if($value.EndsWith(([string][char]13+[char]10))){$ending='CRLF';$length-=2}
-        elseif($value.EndsWith([string][char]10)){$ending='LF';$length--}
-        elseif($value.EndsWith([string][char]13)){$ending='CR';$length--}
-        $body=$value.Substring(0,$length)
-        $spans=@($row.ChangedSpans|Where-Object {$null -ne $_})
-        $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $length -Spans $spans -Kind $row.Kind)
-        [pscustomobject]@{index=$i;kind=$row.Kind;lineA=$row.LineA;lineB=$row.LineB;
-            text=$body;ending=$ending;original=$value;eolOnly=($row.EolOnly -eq $true);
-            textA=$(if($row.Kind -cnotin @('Add','LiteralB')){$body});textB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$body});
-            endingA=$(if($row.Kind -cnotin @('Add','LiteralB')){$ending});endingB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$ending});
-            spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cnotin @('Add','LiteralB')){$segments});segmentsB=@(if($row.Kind -cnotin @('Remove','LiteralA')){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
+        ConvertTo-BcDiffDisplayRow $Rows[$i] $i
     })
     [pscustomobject]@{total=$Rows.Count;offset=$Offset;limit=$Limit;rows=$page}
 }
@@ -589,7 +591,7 @@ function Get-BcDiffContextPage {
     $page=@(for($i=$Offset;$i -lt $end;$i++){
         $item=$Index[$i]
         if($item.kind -ceq 'Row'){
-            (Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 1).rows[0]
+            ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start
         }else{
             [pscustomobject]@{index=$item.start;kind='Context';hiddenCount=$item.count;original=$null;
                 segments=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});
@@ -647,9 +649,12 @@ function Get-BcSplitPresentationPage {
     $page=@(for($i=$Offset;$i -lt $end;$i++){
         $item=$Index[$i]
         if($item.kind -ceq 'Aligned'){
-            $pair=if($reuse){$ProjectedRows[($item.start-$ProjectedStart)..($item.start-$ProjectedStart+1)]}else{(Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 2).rows}
-            $a=@($pair|Where-Object {$_.kind -ceq 'Remove'})[0]
-            $b=@($pair|Where-Object {$_.kind -ceq 'Add'})[0]
+            $pair=if($reuse){$ProjectedRows[($item.start-$ProjectedStart)..($item.start-$ProjectedStart+1)]}else{
+                ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start
+                ConvertTo-BcDiffDisplayRow $Rows[$item.start+1] ($item.start+1)
+            }
+            $a=if($pair[0].kind -ceq 'Remove'){$pair[0]}else{$pair[1]}
+            $b=if($pair[0].kind -ceq 'Add'){$pair[0]}else{$pair[1]}
             [pscustomobject]@{kind='Aligned';index=$item.start;lineA=$a.lineA;lineB=$b.lineB;
                 textA=$a.textA;textB=$b.textB;endingA=$a.endingA;endingB=$b.endingB;
                 segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
@@ -659,7 +664,7 @@ function Get-BcSplitPresentationPage {
                 $source=$ProjectedRows[$item.start-$ProjectedStart]
                 if($source.index -ne $item.start){throw 'Shared diff row identity mismatch.'}
                 $source.PSObject.Copy()
-            }else{(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]}
+            }elseif($item.kind -ceq 'Row'){ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start}else{(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]}
             $row|Add-Member -NotePropertyName toneA -NotePropertyValue $(if($row.kind -ceq 'Remove'){'Remove'}else{'Equal'})
             $row|Add-Member -NotePropertyName toneB -NotePropertyValue $(if($row.kind -ceq 'Add'){'Add'}else{'Equal'})
             $row

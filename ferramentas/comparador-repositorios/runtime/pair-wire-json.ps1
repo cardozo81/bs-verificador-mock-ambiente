@@ -130,12 +130,17 @@ function ConvertTo-BcPairWireJson {
     $restore=New-Object 'System.Collections.Generic.List[object]'
     # Reuse a fragment only within this Pair and only for the same reference.
     $cache=New-Object 'System.Collections.Generic.List[object]'
+    $skipped=New-Object 'System.Collections.Generic.List[object]'
     [long]$chars=0;$candidate=$null;$fallback=$false
     try{
         foreach($slot in $slots){
             $Token.ThrowIfCancellationRequested()
             if($script:BcNativeJsonKinds.ContainsKey($slot.kind) -and -not $script:BcNativeJsonKinds[$slot.kind]){continue}
             $value=$slot.owner.($slot.name)
+            if($chars -ge 16777216){break}
+            $alreadySkipped=$false
+            foreach($failed in $skipped){if($failed.kind -ceq $slot.kind -and [object]::ReferenceEquals($failed.value,$value)){$alreadySkipped=$true;break}}
+            if($alreadySkipped){continue}
             $raw=$null
             foreach($cached in $cache){
                 if($cached.kind -ceq $slot.kind -and [object]::ReferenceEquals($cached.value,$value)){$raw=$cached.json;break}
@@ -147,12 +152,12 @@ function ConvertTo-BcPairWireJson {
                     $nativeValue=$value.PSObject.BaseObject
                     if($slot.kind -ceq 'DiffRows'){$nativeValue=[CentralBC.Comparator.DiffRow[]]$value}
                     if($null -ne $literalProfile){
-                        if(-not $literalProfile.TryWrite($writer,$nativeValue,$Token)){continue}
+                        if(-not $literalProfile.TryWrite($writer,$nativeValue,$Token)){$skipped.Add([pscustomobject]@{kind=$slot.kind;value=$value});continue}
                     }else{$serializer.Serialize($writer,$nativeValue)}
                     $raw=$writer.ToString()
                 }catch{
                     $Token.ThrowIfCancellationRequested()
-                    if($writer.LimitExceeded){continue}
+                    if($writer.LimitExceeded){$skipped.Add([pscustomobject]@{kind=$slot.kind;value=$value});continue}
                     throw
                 }finally{$writer.Dispose()}
             }

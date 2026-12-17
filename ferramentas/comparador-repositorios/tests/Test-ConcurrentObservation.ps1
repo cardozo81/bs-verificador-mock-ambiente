@@ -101,10 +101,22 @@ try{
     if($literalProfile){
         $writer=[CentralBC.Comparator.BoundedJsonTextWriter]::new(16777216,[Threading.CancellationToken]::None)
         try{
-            $history=@($rawPair.package.entries|Where-Object {$_.historyA -and $_.historyA.records.Count -ge 256})[0].historyA
+            $literalHistoryBytes=[Text.Encoding]::UTF8.GetBytes('<History>'+('<Entry Prop="p" User="" NewStr="&#xA; &#x85; &#x2028; &#x2029; &#xE9; &quot;"><Node Name="n"><Parent Name=""/></Node></Entry>'*300)+'</History>')
+            $history=[CentralBC.Comparator.HistoryObservation]::ObserveCaptured($literalHistoryBytes,1000,1000000,[Threading.CancellationToken]::None)
             Assert-True ($null -ne $history -and $literalProfile.TryWrite($writer,$history.PSObject.BaseObject,[Threading.CancellationToken]::None)) 'Qualified literal history writer accepts dense native ordered maps'
             Assert-True ($writer.ToString() -ceq (ConvertTo-Json -InputObject $history -Depth 100 -Compress)) 'Literal history writer exact reference wire'
         }finally{$writer.Dispose()}
+        # Force the no-Json.NET path with real native rows and history, then
+        # restore the host qualification; any nonidentical shape must fall back.
+        $literalRows=[CentralBC.Comparator.ExactText]::Compare(('old'+[char]10)*300,('new'+[char]10)*300,1000,1000000).Rows
+        $literalPair=[pscustomobject]@{package=[pscustomobject]@{entries=@([pscustomobject]@{historyA=$history;historyB=$history;diff=[pscustomobject]@{rows=$literalRows}})}}
+        $savedQualified=$script:BcNativeJsonQualified;$savedKinds=$script:BcNativeJsonKinds
+        try{
+            $script:BcNativeJsonQualified=$false;$script:BcNativeJsonKinds=@{}
+            $literalReference=ConvertTo-BcPairWireJson $literalPair ([Threading.CancellationToken]::None) -ReferenceOnly
+            $literalCandidate=ConvertTo-BcPairWireJson $literalPair ([Threading.CancellationToken]::None)
+            Assert-True ($literalCandidate.json -ceq $literalReference.json -and $literalCandidate.nativeFragments -ge 2 -and (ConvertTo-Json -InputObject $literalPair -Depth 100 -Compress) -ceq $literalReference.json) 'Literal transport preserves exact history, rows and original object graph'
+        }finally{$script:BcNativeJsonQualified=$savedQualified;$script:BcNativeJsonKinds=$savedKinds}
         $writer=[CentralBC.Comparator.BoundedJsonTextWriter]::new(1000,[Threading.CancellationToken]::None)
         try{Assert-True (-not $literalProfile.TryWrite($writer,[char]::ConvertFromUtf32(0x1F600),[Threading.CancellationToken]::None)) 'Supplementary character deliberately falls back'}finally{$writer.Dispose()}
     }
