@@ -185,6 +185,25 @@ try{
                 Assert-True ((Find-BcDeferredDiffMatch $parallel $id $section -Change -Previous -Index $loaded.Count) -eq (Get-BcNextDifference -Rows $loaded -Previous -Index $loaded.Count)) 'Indexed previous difference'
                 $query=[string]$loaded[0].Text
                 Assert-True ((Find-BcDeferredDiffMatch $parallel $id $section -Query $query) -eq (Find-BcDiffLine -Rows $loaded -Query $query)) 'Indexed literal search'
+                foreach($fold in @($false,$true)){
+                    foreach($split in @($false,$true)){
+                        if(-not $fold -and -not $split){continue}
+                        $layout=New-BcDeferredDiffLayout $parallel $id $section -Fold:$fold -Split:$split
+                        $context=if($fold){,@(Get-BcDiffContextIndex -Rows $loaded)}else{$null}
+                        $index=if($split){if($fold){,@(Get-BcSplitIndex -Rows $loaded -ContextIndex $context)}else{,@(Get-BcSplitIndex -Rows $loaded)}}else{,$context}
+                        Assert-True ($layout.Count -eq $index.Count -and $layout.OriginalTotal -eq $loaded.Count) 'Compact layout totals'
+                        foreach($offset in @(0,250,$layout.Count)){
+                            $page=Get-BcDeferredProjectedDiffPage $parallel $id $section $layout -Split:$split -Offset $offset -Limit 100
+                            $oracle=if($split){Get-BcSplitPresentationPage -Rows $loaded -Index $index -Offset $offset -Limit 100}else{Get-BcDiffContextPage -Rows $loaded -Index $index -Offset $offset -Limit 100}
+                            Assert-True ((ConvertTo-Json -InputObject $page -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $oracle -Depth 100 -Compress)) 'Compact projection page matches full oracle'
+                        }
+                        if($layout.Count){
+                            $last=$layout.Get($layout.Count-1)
+                            Assert-True ($layout.Find($loaded.Count-1) -eq $layout.Count-1 -and ($last.start+$last.count) -eq $loaded.Count) 'Compact projection covers last original line'
+                            Assert-True ($layout.NextChanged(-1,$false,[Threading.CancellationToken]::None) -eq (Get-BcProjectedDifference -Rows $loaded -Index $index)) 'Compact projected next change'
+                        }
+                    }
+                }
                 Assert-True ($null -eq $section.rows) 'Indexed queries leave section unhydrated'
             }
             $deferredSections++

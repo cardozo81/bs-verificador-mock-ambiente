@@ -510,6 +510,55 @@ function Get-BcDeferredDiffPage {
     }
     [pscustomobject]@{total=$info.RowCount;offset=$Offset;limit=$Limit;rows=$rows.ToArray()}
 }
+# Build coordinate/flag arrays by reading authenticated chunks in order.
+function New-BcDeferredDiffLayout {
+    param($Session,[int]$Id,$Section,[switch]$Fold,[switch]$Split,
+        [ValidateRange(0,100)][int]$Context=3,[Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info){throw 'Deferred diff has no paged index.'}
+    $builder=[CentralBC.Comparator.DiffLayoutBuilder]::new($info.RowCount,[bool]$Fold,[bool]$Split,$Context)
+    for($chunk=0;$chunk -lt $info.ChunkCount;$chunk++){
+        $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token
+        foreach($row in $items){
+            $Token.ThrowIfCancellationRequested()
+            $builder.Add([string]$row.Kind,[int]$row.LineA,[int]$row.LineB,[int]$row.AlignedLine,($row.InlineStatus -ceq 'Complete'))
+        }
+        $items=$null;$row=$null
+    }
+    $builder.Finish()
+}
+function Get-BcDeferredProjectedDiffPage {
+    param($Session,[int]$Id,$Section,[CentralBC.Comparator.DiffLayoutIndex]$Layout,
+        [switch]$Split,[ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,
+        [Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info -or $Layout.OriginalTotal -ne $info.RowCount){throw 'Deferred layout cardinality mismatch.'}
+    $items=$null;$current=-1
+    $rows=[Collections.Generic.List[object]]::new()
+    $end=[Math]::Min($Layout.Count,$Offset+$Limit)
+    for($i=$Offset;$i -lt $end;$i++){
+        $Token.ThrowIfCancellationRequested()
+        $entry=$Layout.Get($i)
+        if($entry.kind -ceq 'Context'){
+            $display=ConvertTo-BcContextDisplayRow $entry
+        }else{
+            $pair=[Collections.Generic.List[object]]::new()
+            for($j=$entry.start;$j -lt $entry.start+$entry.count;$j++){
+                $chunk=[int][Math]::Floor($j/256.0)
+                if($chunk -ne $current){$items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token;$current=$chunk}
+                $pair.Add((ConvertTo-BcDiffDisplayRow $items[$j-$chunk*256] $j))
+            }
+            if($entry.kind -ceq 'Aligned'){
+                if(-not $Split){throw 'Aligned item in unified layout.'}
+                $rows.Add((ConvertTo-BcAlignedDiffDisplayRow ($pair.ToArray()) $entry.start));continue
+            }
+            $display=$pair[0]
+        }
+        if($Split){$display=ConvertTo-BcSplitSingleDisplayRow $display}
+        $rows.Add($display)
+    }
+    [pscustomobject]@{total=$Layout.Count;offset=$Offset;limit=$Limit;rows=$rows.ToArray();originalTotal=$info.RowCount}
+}
 function Find-BcDeferredDiffMatch {
     param($Session,[int]$Id,$Section,[ValidateRange(-1,2000000)][int]$Index=-1,
         [AllowEmptyString()][string]$Query='', [switch]$Change,[switch]$Previous,
@@ -777,6 +826,11 @@ function Get-BcDiffContextIndex {
     }
     $result.ToArray()
 }
+function ConvertTo-BcContextDisplayRow($item){
+[pscustomobject]@{index=$item.start;kind='Context';hiddenCount=$item.count;original=$null;
+                segments=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});
+                segmentsA=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});segmentsB=@()}
+}
 function Get-BcDiffContextPage {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
@@ -787,9 +841,7 @@ function Get-BcDiffContextPage {
         if($item.kind -ceq 'Row'){
             ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start
         }else{
-            [pscustomobject]@{index=$item.start;kind='Context';hiddenCount=$item.count;original=$null;
-                segments=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});
-                segmentsA=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});segmentsB=@()}
+            ConvertTo-BcContextDisplayRow $item
         }
     })
     [pscustomobject]@{total=$Index.Count;offset=$Offset;limit=$Limit;rows=$page;originalTotal=$Rows.Count}
@@ -829,6 +881,19 @@ function Get-BcSplitIndex {
         if($folded){$entry}else{[pscustomobject]@{kind='Row';start=$start;count=1}}
     }
 }
+function ConvertTo-BcAlignedDiffDisplayRow($pair,[int]$Index){
+$a=if($pair[0].kind -ceq 'Remove'){$pair[0]}else{$pair[1]}
+            $b=if($pair[0].kind -ceq 'Add'){$pair[0]}else{$pair[1]}
+            [pscustomobject]@{kind='Aligned';index=$Index;lineA=$a.lineA;lineB=$b.lineB;
+                textA=$a.textA;textB=$b.textB;endingA=$a.endingA;endingB=$b.endingB;
+                segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
+                eolOnly=($a.eolOnly -and $b.eolOnly);toneA=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Remove'});toneB=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Add'})}
+}
+function ConvertTo-BcSplitSingleDisplayRow($row){
+$row|Add-Member -NotePropertyName toneA -NotePropertyValue $(if($row.kind -ceq 'Remove'){'Remove'}else{'Equal'})
+            $row|Add-Member -NotePropertyName toneB -NotePropertyValue $(if($row.kind -ceq 'Add'){'Add'}else{'Equal'})
+            $row
+}
 function Get-BcSplitPresentationPage {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
@@ -847,21 +912,14 @@ function Get-BcSplitPresentationPage {
                 ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start
                 ConvertTo-BcDiffDisplayRow $Rows[$item.start+1] ($item.start+1)
             }
-            $a=if($pair[0].kind -ceq 'Remove'){$pair[0]}else{$pair[1]}
-            $b=if($pair[0].kind -ceq 'Add'){$pair[0]}else{$pair[1]}
-            [pscustomobject]@{kind='Aligned';index=$item.start;lineA=$a.lineA;lineB=$b.lineB;
-                textA=$a.textA;textB=$b.textB;endingA=$a.endingA;endingB=$b.endingB;
-                segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
-                eolOnly=($a.eolOnly -and $b.eolOnly);toneA=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Remove'});toneB=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Add'})}
+            ConvertTo-BcAlignedDiffDisplayRow $pair $item.start
         }else{
             $row=if($reuse -and $item.kind -ceq 'Row'){
                 $source=$ProjectedRows[$item.start-$ProjectedStart]
                 if($source.index -ne $item.start){throw 'Shared diff row identity mismatch.'}
                 $source.PSObject.Copy()
             }elseif($item.kind -ceq 'Row'){ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start}else{(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]}
-            $row|Add-Member -NotePropertyName toneA -NotePropertyValue $(if($row.kind -ceq 'Remove'){'Remove'}else{'Equal'})
-            $row|Add-Member -NotePropertyName toneB -NotePropertyValue $(if($row.kind -ceq 'Add'){'Add'}else{'Equal'})
-            $row
+            ConvertTo-BcSplitSingleDisplayRow $row
         }
     })
     [pscustomobject]@{total=$Index.Count;offset=$Offset;limit=$Limit;rows=$page;originalTotal=$Rows.Count}

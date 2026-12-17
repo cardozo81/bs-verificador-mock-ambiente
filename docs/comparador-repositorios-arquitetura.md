@@ -191,3 +191,7 @@ O LCS bit-paralelo usa cadeias esparsas por símbolo contendo somente palavras d
 ### Pontuação LCS híbrida
 
 Nos subproblemas Hirschberg com vetor suficientemente longo, o motor mede a frequência de correspondências possíveis. Quando o limite superior do custo de pontuação esparsa é inferior ao custo das atualizações bit-paralelas e cabe no orçamento restante, usa o algoritmo de caudas mínimas (Hunt-Szymanski sem retenção de traço) para calcular todos os escores de prefixo. A reconstrução continua exata; a escolha não fixa âncoras heurísticas. A sondagem e operações de busca são debitadas do orçamento, e a interrupção possui categorias próprias. O benefício depende da distribuição de repetições e deve ser confirmado com benchmarks.
+
+### Consulta paginada de todos os modos textuais
+
+A segmentação inclui também o diff de arquivo avulso. O índice lado a lado/contexto recolhido é construído por lotes autenticados, retendo apenas coordenadas inteiras e flags de projeção, nunca os textos integrais. Alinhamentos recíprocos atravessam limites de lote, o recolhimento mantém a mesma regra de contexto e a navegação usa busca binária por coordenadas originais. A página lê somente os lotes que contêm linhas visíveis. A primeira construção do índice ainda percorre a seção e é síncrona na WPF; o modo unificado sem contexto continua sendo o padrão inicial para seções densas. O formato JSON canônico e o exportador não são alterados. Testes comparam os resultados de cada modo com o oráculo de hidratação completa.
