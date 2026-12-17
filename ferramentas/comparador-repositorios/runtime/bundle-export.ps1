@@ -120,7 +120,7 @@ function Export-BcComparisonBundleToStream {
         [void]$csv.AppendLine('"id","path","alternatePath","category","contentKind","sizeA","sizeB","sha256A","sha256B"')
         $csvBytes=[long]$state.encoding.GetByteCount($csv.ToString())
         $newlineBytes=$state.encoding.GetByteCount([Environment]::NewLine)
-        [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém os binários originais.</p>')
+        [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém uma cópia integral dos repositórios; pode incluir evidências originais capturadas nos limites de prévia.</p>')
         [void]$index.Append('<p>A: '+(ConvertTo-BcHtmlText $Session.initial.rootA)+'</p><p>B: '+(ConvertTo-BcHtmlText $Session.initial.rootB)+'</p>')
         [void]$index.Append('<p>Sessão: '+(ConvertTo-BcHtmlText $Session.id)+' | '+$total+' registros</p><p><a href="manifest.json">Manifesto</a> · <a href="inventory.csv">Inventário CSV</a></p><ul>')
         [void]$index.Append('<li>'+(ConvertTo-BcHtmlText (Get-BcExportFilterSummary $(if($filtered){$criteria}) $total))+'</li>')
@@ -177,7 +177,7 @@ function Export-BcComparisonBundleToStream {
                         $name='diff-'+$id+'-'+$section.id+'-'+$number+'.html'
                         [void]$body.Append('<li><a href="'+$name+'">Linhas de evidência '+($first+1)+'–'+$end+'</a></li>')
                         $diffBody='<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav>'+(New-BcBundleDiffHtml $diffPage $splitPage)
-                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($section.label+' · '+$number) $diffBody)
+                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ('{0} · {1}' -f $section.label,$number) $diffBody)
                     }
                     [void]$body.Append('</ul>')
                 }
@@ -213,12 +213,12 @@ function Export-BcComparisonBundleToStream {
                                     [void]$part.Append('<td><pre>'+(ConvertTo-BcHtmlText $wr.conditionLabel)+'</pre></td></tr>')
                                 }
                                 [void]$part.Append('</tbody></table>')
-                                Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($book.label+' · '+$label+' '+$number) ($part.ToString()))
+                                Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ('{0} · {1} {2}' -f $book.label,$label,$number) ($part.ToString()))
                             }
                             [void]$body.Append('</ul>')
                         }
                     }else{[void]$body.Append('<p>Projeção de conteúdo não estabelecida: '+(ConvertTo-BcHtmlText $book.evidence.contentDiagnostic)+'</p>')}
-                    [void]$body.Append('<h2>Planilhas - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>'+(ConvertTo-BcHtmlText ($book.evidence.status+' - '+$book.evidence.diagnostic))+' | '+$bookTotal+' diferenças</p><ul>')
+                    [void]$body.Append('<h2>Planilhas - '+(ConvertTo-BcHtmlText $book.label)+'</h2><p>'+(ConvertTo-BcHtmlText ('{0} - {1}' -f $book.evidence.status,$book.evidence.diagnostic))+' | '+$bookTotal+' diferenças</p><ul>')
                     for($bookOffset=0;$bookOffset -lt $bookTotal;$bookOffset+=$PageSize){
                         $CancellationToken.ThrowIfCancellationRequested()
                         $bookPage=Get-BcWorkbookPage -Evidence $book.evidence -Offset $bookOffset -Limit $PageSize
@@ -234,7 +234,7 @@ function Export-BcComparisonBundleToStream {
                             [void]$part.Append('</tr>')
                         }
                         [void]$part.Append('</tbody></table>')
-                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($book.label+' · Planilhas '+$number) ($part.ToString()))
+                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ('{0} · Planilhas {1}' -f $book.label,$number) ($part.ToString()))
                     }
                     [void]$body.Append('</ul>')
                 }
@@ -260,10 +260,10 @@ function Export-BcComparisonBundleToStream {
                         [void]$part.Append('<nav><a href="pair-'+$id+'.html">Arquivo</a> · <a href="pair-'+$id+'.json">JSON</a></nav><table><thead><tr><th>Entrada / papel</th><th>Condição</th><th>Bytes e SHA-256 A/B</th><th>Histórico A/B</th><th>ZIP interno / cobertura</th><th>CRC-32 A/B</th></tr></thead><tbody>')
                         foreach($entry in $memberPage.rows){
                             $CancellationToken.ThrowIfCancellationRequested()
-                            [void]$part.Append('<tr><td>'+(ConvertTo-BcHtmlText ($entry.path+' | '+(Get-BcPresentationLabel $entry.role)))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $entry.condition))+'</td><td><pre>'+(ConvertTo-BcHtmlText ('A: '+$entry.sizeA+' | '+$entry.sha256A+[Environment]::NewLine+'B: '+$entry.sizeB+' | '+$entry.sha256B))+'</pre></td><td>'+(ConvertTo-BcHtmlText ($entry.historyA.status+' / '+$entry.historyB.status))+'</td><td>'+(ConvertTo-BcHtmlText $(if($entry.nestedPackage){(Get-BcPresentationLabel $entry.nestedPackage.packageCondition)+' | '+(Get-BcPresentationLabel $entry.nestedPackage.status)+' | '+$entry.nestedPackage.diagnostic}))+'</td><td>'+(ConvertTo-BcHtmlText ($entry.crc32A+' / '+$entry.crc32B))+'</td></tr>')
+                            [void]$part.Append('<tr><td>'+(ConvertTo-BcHtmlText ('{0} | {1}' -f $entry.path,(Get-BcPresentationLabel $entry.role)))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $entry.condition))+'</td><td><pre>'+(ConvertTo-BcHtmlText ('A: '+$entry.sizeA+' | '+$entry.sha256A+[Environment]::NewLine+'B: '+$entry.sizeB+' | '+$entry.sha256B))+'</pre></td><td>'+(ConvertTo-BcHtmlText ('{0} / {1}' -f $entry.historyA.status,$entry.historyB.status))+'</td><td>'+(ConvertTo-BcHtmlText $(if($entry.nestedPackage){(Get-BcPresentationLabel $entry.nestedPackage.packageCondition)+' | '+(Get-BcPresentationLabel $entry.nestedPackage.status)+' | '+$entry.nestedPackage.diagnostic}))+'</td><td>'+(ConvertTo-BcHtmlText ('{0} / {1}' -f $entry.crc32A,$entry.crc32B))+'</td></tr>')
                         }
                         [void]$part.Append('</tbody></table>')
-                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ($row.Path+' · Entradas ZIP '+$number) ($part.ToString()))
+                        Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ('{0} · Entradas ZIP {1}' -f $row.Path,$number) ($part.ToString()))
                     }
                     [void]$body.Append('</ul>')
                 }
@@ -279,7 +279,7 @@ function Export-BcComparisonBundleToStream {
         $manifest=[ordered]@{contractVersion=1;sessionId=$Session.id;status='ObservedStable';publishable=$false;
             initial=$Session.initial;final=$Session.final;counts=$Session.counts;records=$total;algorithm='CentralBC.Comparator.ExactText v2 (bounded literal line and scalar edit scripts); SHA-256';
             csvPolicy='Spreadsheet formula prefix for risky fields; JSON retains literal data.';
-            limitations='Experimental local evidence; no snapshot, signature, original binary files, or certification. Manifest excludes its own hash.';
+            limitations='Experimental local evidence; no snapshot, signature, full repository copy, or certification. May include original evidence captured within preview limits. Manifest excludes its own hash.';
             components=$state.files.ToArray()}
         if($filtered){
             $manifest.contractVersion=2;$manifest.counts=$selectedCounts
