@@ -304,6 +304,17 @@ function Get-BcImagePreviewSections($Detail,[object[]]$Entries){
         [pscustomobject]@{label=$entry.path;preview=$entry.imagePreview;sha256=$(if($entry.imagePreview.side -ceq 'A'){$entry.sha256A}else{$entry.sha256B})}
     }
 }
+# Selective authenticated evidence; missing index is distinct from read failure.
+function Get-BcPresentationEvidenceSegment {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][int]$Id,[Parameter(Mandatory)][string]$Key,
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    Assert-BcReadablePresentationSession $Session
+    if(-not $Session.store.HasSegment($Id,$Key)){return [pscustomobject]@{indexed=$false;key=$Key;value=$null}}
+    $json=$Session.store.ReadSegment($Id,$Key,$CancellationToken)
+    $CancellationToken.ThrowIfCancellationRequested()
+    $value=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    [pscustomobject]@{indexed=$true;key=$Key;value=$value}
+}
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id,
         [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson)

@@ -28,6 +28,17 @@ namespace CentralBC.Comparator {
         internal int LogicalLength;
         internal byte[] LogicalHash;
         internal bool Compressed;
+        internal EvidenceFrame[] Frames;
+        internal Dictionary<string,EvidenceRange> Segments;
+    }
+    internal sealed class EvidenceFrame {
+        internal long PhysicalOffset;
+        internal int PhysicalLength,LogicalOffset,LogicalLength;
+        internal bool Compressed;
+        internal byte[] PhysicalHash,LogicalHash;
+    }
+    internal sealed class EvidenceRange {
+        internal int Offset,Length;
     }
     // Private transport owned by one producer, then consumed once in plan order.
     // Backing stream is a leased delete-on-close workspace, never a source path.
@@ -36,6 +47,7 @@ namespace CentralBC.Comparator {
         private readonly StreamWriter writer;
         private readonly CancellationToken token;
         private bool completed,disposed;
+        private readonly Dictionary<string,EvidenceRange> segments=new Dictionary<string,EvidenceRange>(StringComparer.Ordinal);
         public long Characters {get;private set;}
         public EvidenceJsonSpool(Stream backing,CancellationToken token) {
             if(backing==null||!backing.CanSeek||!backing.CanRead||!backing.CanWrite||backing.Length!=0)
@@ -54,6 +66,20 @@ namespace CentralBC.Comparator {
         public override void Write(string value){if(value!=null){Reserve(value.Length);writer.Write(value);CheckBytes();}}
         public override void Write(char[] buffer,int index,int count){Reserve(count);writer.Write(buffer,index,count);CheckBytes();}
         private void CheckBytes(){if(backing.Length>Int32.MaxValue)throw new IOException("Logical evidence byte limit exceeded.");}
+        public long BeginSegment(){
+            if(completed||disposed)throw new InvalidOperationException("Spool closed.");
+            token.ThrowIfCancellationRequested();writer.Flush();CheckBytes();return backing.Position;
+        }
+        public void EndSegment(string key,long start){
+            long end=BeginSegment();
+            if(String.IsNullOrEmpty(key)||start<0||start>=end||end>Int32.MaxValue||segments.ContainsKey(key))
+                throw new IOException("Invalid evidence segment.");
+            segments.Add(key,new EvidenceRange{Offset=checked((int)start),Length=checked((int)(end-start))});
+        }
+        internal Dictionary<string,EvidenceRange> CopySegments(){
+            if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");
+            return new Dictionary<string,EvidenceRange>(segments,StringComparer.Ordinal);
+        }
         public void Complete(){token.ThrowIfCancellationRequested();writer.Flush();CheckBytes();if(Characters==0||backing.Length==0)throw new IOException("Empty evidence spool.");completed=true;}
         internal Stream OpenRead(){if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");backing.Position=0;return backing;}
         protected override void Dispose(bool disposing){
@@ -237,43 +263,150 @@ namespace CentralBC.Comparator {
                 sha.TransformFinalBlock(new byte[0],0,0);return sha.Hash;
             }
         }
+        // Independent frames preserve exact UTF-8 and permit authenticated ranges.
+        private const int FrameBytes=1024*1024;
         public void AppendSpool(string path,string alternatePath,string category,string contentKind,bool incomplete,EvidenceJsonSpool spool,long? sizeA,long? sizeB,bool hasDirectory,string packageCondition,string definitionReview,CancellationToken token) {
             lock(gate){
-                Check(false);
+                Check(false);long offset=expectedLength;
                 try{
                     if(String.IsNullOrEmpty(path)||String.IsNullOrEmpty(category)||spool==null)throw new ArgumentException("Index identity and spool required.");
                     if(rows.Count>=maxRecords)throw new IOException("Evidence record limit exceeded.");
                     VerifyLength();token.ThrowIfCancellationRequested();
                     Stream source=spool.OpenRead();
-                    int originalLength=checked((int)source.Length),length=originalLength;
-                    long offset=expectedLength,available=maxBytes-offset;
-                    byte[] hash=null,rawHash=null;bool compressed=false;
-                    long mark=Stopwatch.GetTimestamp();
-                    if(compressRecords&&originalLength>=4096){
-                        stream.Position=offset;
-                        using(var packed=new CompressionCandidate(stream,Math.Min(available,(long)originalLength-1),token)){
-                            try{
-                                using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
-                                    rawHash=CopyHash(source,deflate,originalLength,token);
-                                if(packed.Count<originalLength&&packed.Count<=available){
-                                    length=checked((int)packed.Count);hash=packed.Finish();compressed=true;
+                    int originalLength=checked((int)source.Length),pos=0;
+                    var segments=spool.CopySegments();
+                    foreach(var segment in segments.Values)
+                        if(segment.Offset<0||segment.Length<1||segment.Offset>originalLength-segment.Length)
+                            throw new IOException("Evidence segment outside record.");
+                    var frames=new List<EvidenceFrame>();
+                    byte[] raw=new byte[Math.Min(FrameBytes,originalLength)];
+                    stream.Position=offset;
+                    using(var whole=SHA256.Create()){
+                        while(pos<originalLength){
+                            token.ThrowIfCancellationRequested();
+                            int n=Math.Min(raw.Length,originalLength-pos),filled=0;
+                            while(filled<n){
+                                token.ThrowIfCancellationRequested();
+                                int got=source.Read(raw,filled,n-filled);
+                                if(got<=0)throw new IOException("Incomplete evidence spool.");
+                                filled+=got;
+                            }
+                            long mark=Stopwatch.GetTimestamp();
+                            byte[] logicalHash;
+                            using(var sha=SHA256.Create())logicalHash=sha.ComputeHash(raw,0,n);
+                            whole.TransformBlock(raw,0,n,raw,0);
+                            hashTicks+=Stopwatch.GetTimestamp()-mark;
+                            byte[] physical=raw;int physicalCount=n;bool compressed=false;
+                            mark=Stopwatch.GetTimestamp();
+                            if(compressRecords&&n>=4096){
+                                using(var packed=new MemoryStream()){
+                                    using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
+                                        deflate.Write(raw,0,n);
+                                    if(packed.Length<n){physical=packed.ToArray();physicalCount=physical.Length;compressed=true;}
                                 }
-                            }finally{if(!compressed){stream.SetLength(offset);stream.Position=offset;}}
+                            }
+                            compressionTicks+=Stopwatch.GetTimestamp()-mark;
+                            long physicalOffset=stream.Position;
+                            if(physicalCount>maxBytes-physicalOffset)
+                                throw new IOException(String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                                    "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",
+                                    physicalOffset,physicalCount,maxBytes,maxBytes-physicalOffset,n));
+                            byte[] physicalHash=logicalHash;
+                            if(compressed){
+                                mark=Stopwatch.GetTimestamp();
+                                using(var sha=SHA256.Create())physicalHash=sha.ComputeHash(physical,0,physicalCount);
+                                hashTicks+=Stopwatch.GetTimestamp()-mark;
+                            }
+                            mark=Stopwatch.GetTimestamp();stream.Write(physical,0,physicalCount);writeTicks+=Stopwatch.GetTimestamp()-mark;
+                            frames.Add(new EvidenceFrame{PhysicalOffset=physicalOffset,PhysicalLength=physicalCount,LogicalOffset=pos,LogicalLength=n,Compressed=compressed,PhysicalHash=physicalHash,LogicalHash=logicalHash});
+                            pos+=n;
                         }
+                        if(source.ReadByte()!=-1||source.Length!=originalLength)throw new IOException("Evidence spool length changed.");
+                        whole.TransformFinalBlock(new byte[0],0,0);token.ThrowIfCancellationRequested();
+                        long length=stream.Position-offset;
+                        if(stream.Length!=offset+length)throw new IOException("Evidence spool write length mismatch.");
+                        var row=new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=checked((int)length),LogicalLength=originalLength,LogicalHash=whole.Hash,Frames=frames.ToArray(),Segments=segments};
+                        rows.Add(row);expectedLength=offset+length;logicalLength+=originalLength;
                     }
-                    compressionTicks+=Stopwatch.GetTimestamp()-mark;
-                    if(length>available)throw new IOException(String.Format(System.Globalization.CultureInfo.InvariantCulture,
-                        "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",offset,length,maxBytes,available,originalLength));
-                    if(!compressed){
-                        source.Position=0;stream.Position=offset;mark=Stopwatch.GetTimestamp();
-                        hash=CopyHash(source,stream,originalLength,token);writeTicks+=Stopwatch.GetTimestamp()-mark;rawHash=null;
-                    }
-                    token.ThrowIfCancellationRequested();
-                    if(stream.Length!=offset+length)throw new IOException("Evidence spool write length mismatch.");
-                    expectedLength=offset+length;logicalLength+=originalLength;
-                    rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});
                     int count;counts.TryGetValue(category,out count);counts[category]=count+1;
-                }catch{faulted=true;throw;}
+                }catch{
+                    faulted=true;try{stream.SetLength(offset);stream.Position=offset;}catch{}
+                    throw;
+                }
+            }
+        }
+        public string[] SegmentKeys(int id){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var segments=rows[id-1].Segments;
+                if(segments==null)return new string[0];
+                var keys=new List<string>(segments.Keys);keys.Sort(StringComparer.Ordinal);return keys.ToArray();
+            }
+        }
+        public bool HasSegment(int id,string key){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                return key!=null&&rows[id-1].Segments!=null&&rows[id-1].Segments.ContainsKey(key);
+            }
+        }
+        private byte[] ReadFrame(EvidenceFrame frame,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            byte[] physical=new byte[frame.PhysicalLength];stream.Position=frame.PhysicalOffset;
+            int filled=0;
+            while(filled<physical.Length){
+                token.ThrowIfCancellationRequested();
+                int n=stream.Read(physical,filled,physical.Length-filled);
+                if(n<=0)throw new IOException("Incomplete evidence frame.");
+                filled+=n;
+            }
+            using(var sha=SHA256.Create())VerifyHash(sha.ComputeHash(physical),frame.PhysicalHash,"Evidence frame payload hash mismatch.");
+            if(!frame.Compressed)return physical;
+            byte[] raw=new byte[frame.LogicalLength];
+            using(var packed=new MemoryStream(physical,false))
+            using(var deflate=new DeflateStream(packed,CompressionMode.Decompress)){
+                filled=0;
+                while(filled<raw.Length){
+                    token.ThrowIfCancellationRequested();
+                    int n=deflate.Read(raw,filled,raw.Length-filled);
+                    if(n<=0)throw new IOException("Incomplete compressed frame.");
+                    filled+=n;
+                }
+                if(deflate.ReadByte()!=-1)throw new IOException("Evidence frame exceeds logical length.");
+            }
+            using(var sha=SHA256.Create())VerifyHash(sha.ComputeHash(raw),frame.LogicalHash,"Evidence frame logical hash mismatch.");
+            return raw;
+        }
+        private string ReadFramedRange(EvidenceIndexRow row,int offset,int length,bool whole,CancellationToken token){
+            if(offset<0||length<1||offset>row.LogicalLength-length)throw new IOException("Invalid evidence range.");
+            int end=offset+length,pos=offset;
+            var decoder=Utf8.GetDecoder();
+            var result=new StringBuilder(Math.Min(length,65536));
+            char[] chars=new char[Utf8.GetMaxCharCount(Math.Min(FrameBytes,length))];
+            using(var sha=whole?SHA256.Create():null){
+                for(int i=offset/FrameBytes;i<row.Frames.Length&&pos<end;i++){
+                    var frame=row.Frames[i];byte[] raw=ReadFrame(frame,token);
+                    int start=pos-frame.LogicalOffset,n=Math.Min(raw.Length-start,end-pos);
+                    if(start<0||n<=0)throw new IOException("Evidence frame range mismatch.");
+                    if(sha!=null)sha.TransformBlock(raw,start,n,raw,start);
+                    pos+=n;int count=decoder.GetChars(raw,start,n,chars,0,pos==end);
+                    result.Append(chars,0,count);
+                }
+                if(pos!=end)throw new IOException("Incomplete evidence range.");
+                if(sha!=null){sha.TransformFinalBlock(new byte[0],0,0);VerifyHash(sha.Hash,row.LogicalHash,"Evidence record logical hash mismatch.");}
+            }
+            token.ThrowIfCancellationRequested();return result.ToString();
+        }
+        public string ReadSegment(int id,string key,CancellationToken token){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var row=rows[id-1];EvidenceRange range;
+                if(key==null||row.Segments==null||!row.Segments.TryGetValue(key,out range))throw new ArgumentException("Evidence segment not indexed.");
+                try{VerifyLength();return ReadFramedRange(row,range.Offset,range.Length,false,token);}
+                catch(OperationCanceledException){if(!token.IsCancellationRequested)faulted=true;throw;}
+                catch{faulted=true;throw;}
             }
         }
         public void Seal(int expectedCount) {
@@ -545,6 +678,7 @@ namespace CentralBC.Comparator {
                 if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
                 try{
                     VerifyLength();var row=rows[id-1];token.ThrowIfCancellationRequested();
+                    if(row.Frames!=null)return ReadFramedRange(row,0,row.LogicalLength,true,token);
                     // Authenticate compressed bytes before decompression, then hash
                     // the exact window again while decoding. The second check also
                     // guards against a changed backing between the two passes.

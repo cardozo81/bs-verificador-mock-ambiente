@@ -279,7 +279,7 @@ function TryWrite-BcNativeStreamArray {
 # distinguishes AutomationNull in a nested note property from explicit null.
 # Do not recreate scalar properties or coerce them in a recursive projection.
 function Write-BcStreamJsonContainer {
-    param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth)
+    param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth,$SegmentPath)
     $map=$Value -is [Collections.IDictionary]
     $prefix='BCSTREAM'+[guid]::NewGuid().ToString('N')+'_'
     $slots=[Collections.Generic.List[object]]::new()
@@ -308,13 +308,14 @@ function Write-BcStreamJsonContainer {
         $index=[int]$match.Value.Substring($prefix.Length+1,$match.Length-$prefix.Length-2)
         if($index -lt 0 -or $index -ge $slots.Count -or -not $seen.Add($index)){throw 'Incremental JSON marker identity mismatch.'}
         if($match.Index -gt $offset){$Writer.Write($envelope.Substring($offset,$match.Index-$offset))}
-        Write-BcStreamJsonValue -Value $slots[$index].value -Writer $Writer -Token $Token -Depth ($Depth+1)
+        $childPath=Get-BcStreamSegmentPath $SegmentPath ([string]$slots[$index].key)
+        Write-BcStreamJsonValue -Value $slots[$index].value -Writer $Writer -Token $Token -Depth ($Depth+1) -SegmentPath $childPath
         $offset=$match.Index+$match.Length
     }
     if($offset -lt $envelope.Length){$Writer.Write($envelope.Substring($offset))}
 }
-function Write-BcStreamJsonValue {
-    param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth=0)
+function Write-BcStreamJsonCore {
+    param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth=0,$SegmentPath)
     $Token.ThrowIfCancellationRequested()
     if($Depth -gt 100){throw 'Evidence JSON depth exceeds the supported contract.'}
     if($null -eq $Value){$Writer.Write('null');return}
@@ -323,14 +324,17 @@ function Write-BcStreamJsonValue {
         if($profile -and $profile.TryWriteStreamingString($Writer,$Value,$script:BcStreamJsonSupplementary,$Token)){return}
     }
     if($Value -is [Collections.IDictionary] -or $Value.PSObject.BaseObject -is [System.Management.Automation.PSCustomObject]){
-        Write-BcStreamJsonContainer $Value $Writer $Token $Depth;return
+        Write-BcStreamJsonContainer $Value $Writer $Token $Depth $SegmentPath;return
     }
     if($Value -is [array] -or $Value -is [Collections.IList]){
         if($Value -is [array] -and (TryWrite-BcNativeStreamArray $Value $Writer $Token)){return}
-        $Writer.Write('[');$first=$true
+        $Writer.Write('[');$first=$true;$ordinal=0
+        $isMembers=$SegmentPath -and $SegmentPath.EndsWith('/entries',[StringComparison]::Ordinal)
         foreach($entry in $Value){
             if(-not $first){$Writer.Write(',')};$first=$false
-            Write-BcStreamJsonValue -Value $entry -Writer $Writer -Token $Token -Depth ($Depth+1)
+            $childPath=if($isMembers){$SegmentPath+'/'+$ordinal}else{$null}
+            Write-BcStreamJsonValue -Value $entry -Writer $Writer -Token $Token -Depth ($Depth+1) -SegmentPath $childPath
+            $ordinal++
         }
         $Writer.Write(']');return
     }
@@ -340,12 +344,31 @@ function Write-BcStreamJsonValue {
             foreach($property in $Value.PSObject.Properties){
                 if(-not $first){$Writer.Write(',')};$first=$false
                 $Writer.Write([string](ConvertTo-Json -InputObject $property.Name -Compress -WarningAction Stop));$Writer.Write(':')
-                Write-BcStreamJsonValue -Value $property.Value -Writer $Writer -Token $Token -Depth ($Depth+1)
+                $childPath=Get-BcStreamSegmentPath $SegmentPath $property.Name
+                Write-BcStreamJsonValue -Value $property.Value -Writer $Writer -Token $Token -Depth ($Depth+1) -SegmentPath $childPath
             }
             $Writer.Write('}');return
         }
     }
     $Writer.Write([string](ConvertTo-Json -InputObject $Value -Depth ([Math]::Max(1,100-$Depth)) -Compress -WarningAction Stop))
+}
+# Index only known structures; dense arrays do not generate per-line metadata.
+function Get-BcStreamSegmentPath($Parent,[string]$Key){
+    if($null -eq $Parent){return $null}
+    if($Parent -ceq '' -or $Parent -match '/entries/[0-9]+$' -or
+       $Parent -match '/(?:package|packagePreview|nestedPackage|file|exclusiveFile|definitionA|definitionB|diff|Diff|xmlStructure|workbook|workbookPreview)$'){
+        if($Key -cin @('package','packagePreview','nestedPackage','file','exclusiveFile','definitionA','definitionB','entries','diff','Diff','xmlStructure','historyA','historyB','workbook','workbookPreview','literalPreview','LiteralPreview','preview','imagePreview','inventory','independentNodes','differences','rows','Rows','contentRows','xmlComments')){
+            return $Parent+'/'+$Key
+        }
+    }
+    return $null
+}
+function Write-BcStreamJsonValue {
+    param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth=0,$SegmentPath=$null)
+    $indexed=$Writer -is [CentralBC.Comparator.EvidenceJsonSpool] -and -not [string]::IsNullOrEmpty($SegmentPath)
+    if($indexed){$start=$Writer.BeginSegment()}
+    Write-BcStreamJsonCore -Value $Value -Writer $Writer -Token $Token -Depth $Depth -SegmentPath $SegmentPath
+    if($indexed){$Writer.EndSegment($SegmentPath,$start)}
 }
 function New-BcPairWireSpool {
     param($Pair,[Threading.CancellationToken]$Token,$SpoolContext)
@@ -354,7 +377,7 @@ function New-BcPairWireSpool {
     try{
         $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($SpoolContext.A,$SpoolContext.B,$SpoolContext.Directory,$SpoolContext.IdentityA,$SpoolContext.IdentityB)
         $spool=[CentralBC.Comparator.EvidenceJsonSpool]::new($backing,$Token);$backing=$null
-        Write-BcStreamJsonValue -Value $Pair -Writer $spool -Token $Token
+        Write-BcStreamJsonValue -Value $Pair -Writer $spool -Token $Token -SegmentPath ''
         $spool.Complete();$keep=$true
         return ,$spool
     }finally{

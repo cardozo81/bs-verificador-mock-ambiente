@@ -171,3 +171,25 @@ foreach($compress in @($false,$true)){
         Assert-True ($store.Read(1) -ceq $boundary -and $store.Read(2) -ceq '{}') 'Bounded decoding preserves split scalar and adjacent record'
     }finally{$store.Dispose()}
 }
+
+# Selective member crosses frames; later unrelated corruption only fails full read.
+$backing=[IO.MemoryStream]::new()
+$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,8MB,2,$true)
+$spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),[Threading.CancellationToken]::None)
+try{
+    $prefix='{"before":"'+('p'*1048560)+'","member":'
+    $member='{"text":"'+[char]::ConvertFromUtf32(0x1f600)+('m'*1100000)+'"}'
+    $suffix=',"after":"'+('s'*2100000)+'"}'
+    $spool.Write($prefix);$begin=$spool.BeginSegment();$spool.Write($member);$spool.EndSegment('/package/entries/0',$begin)
+    $spool.Write($suffix);$spool.Complete()
+    $store.AppendSpool('segmented.zip',$null,'Different','Zip',$false,$spool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None)
+    $store.Seal(1)
+    Assert-True ($store.HasSegment(1,'/package/entries/0') -and $store.SegmentKeys(1).Count -eq 1) 'Segment index retained'
+    Assert-True ($store.ReadSegment(1,'/package/entries/0',[Threading.CancellationToken]::None) -ceq $member) 'Cross-frame selective exact JSON'
+    Assert-True ($store.Read(1) -ceq ($prefix+$member+$suffix)) 'Framed full record exact reconstruction'
+    $backing.Position=$backing.Length-1;$old=$backing.ReadByte();$backing.Position=$backing.Length-1;$backing.WriteByte([byte]($old -bxor 1))
+    Assert-True ($store.ReadSegment(1,'/package/entries/0',[Threading.CancellationToken]::None) -ceq $member) 'Selective read ignores unrelated frame'
+    $rejected=$false
+    try{[void]$store.Read(1)}catch{$rejected=$true}
+    Assert-True ($rejected -and -not $store.IsSealed) 'Framed full read detects unrelated frame corruption'
+}finally{$spool.Dispose();$store.Dispose()}

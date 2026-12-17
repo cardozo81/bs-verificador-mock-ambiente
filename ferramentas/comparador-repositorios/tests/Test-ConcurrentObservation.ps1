@@ -118,6 +118,16 @@ try{
         $nativeStore.Seal(1)
         Assert-True ($nativeStore.Read(1) -ceq $nativeOracle) 'Native incremental array matches host wire'
     }finally{$nativeSpool.Dispose();$nativeStore.Dispose()}
+    $indexedMembers=0
+    for($id=1;$id -le $parallel.observedCount;$id++){
+        $keys=$parallel.store.SegmentKeys($id)
+        if(-not ($keys -ccontains '/package/entries/0')){continue}
+        $full=ConvertFrom-Json -InputObject $raw[$id-1]
+        $selected=$parallel.store.ReadSegment($id,'/package/entries/0',[Threading.CancellationToken]::None)
+        Assert-True ((ConvertTo-Json -InputObject (ConvertFrom-Json -InputObject $selected) -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $full.package.entries[0] -Depth 100 -Compress)) 'Indexed member matches canonical member'
+        $indexedMembers++
+    }
+    Assert-True ($indexedMembers -gt 0) 'Production package members indexed'
     # Full production graph parity above includes dense histories in both hosts.
     # The reference-only path and candidate must restore the original graph.
     $rawPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.package}|Select-Object -First 1)[0]
