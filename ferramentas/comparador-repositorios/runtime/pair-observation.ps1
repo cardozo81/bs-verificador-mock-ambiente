@@ -137,7 +137,7 @@ function Get-BcPlanItemObservation {
             if($ok -and $zipPreviewCandidate){
                 if($read.CaptureStatus -ceq 'Captured'){
                     $capture=[pscustomobject]@{Evidence=[pscustomobject]@{BinaryStatus='Exclusive';RelativePath=$entry.RelativePath};Left=$(if($side -ceq 'A'){$read});Right=$(if($side -ceq 'B'){$read})}
-                    $zipPreview=Compare-BcCapturedPackage -Captured $capture -ExclusiveSide $side -MaxCaptureBytes $previewBytes -MaxEntries ([Math]::Min($PackageLimits.MaxZipEntries,2000)) -MaxEntryBytes ([Math]::Min($PackageLimits.MaxZipEntryBytes,33554432)) -MaxTotalBytes ([Math]::Min($PackageLimits.MaxZipTotalBytes,67108864)) -MaxXmlBytes ([Math]::Min($PackageLimits.MaxXmlBytes,8388608)) -MaxXmlCharacters ([Math]::Min($PackageLimits.MaxXmlCharacters,8388608)) -MaxXmlNodes ([Math]::Min($PackageLimits.MaxXmlNodes,100000)) -MaxHistoryRecords ([Math]::Min($PackageLimits.MaxHistoryRecords,20000)) -MaxLines $previewLines -MaxCells $MaxCells -MaxResultRows ([Math]::Min($PackageLimits.MaxPackageRows,50000)) -MaxNestedZipDepth 1 -CancellationToken $CancellationToken -StageTimings $stageTimings
+                    $zipPreview=Compare-BcCapturedPackage -Captured $capture -ExclusiveSide $side -MaxCaptureBytes $previewBytes -MaxEntries ([Math]::Min($PackageLimits.MaxZipEntries,2000)) -MaxEntryBytes ([Math]::Min($PackageLimits.MaxZipEntryBytes,33554432)) -MaxTotalBytes ([Math]::Min($PackageLimits.MaxZipTotalBytes,67108864)) -MaxXmlBytes ([Math]::Min($PackageLimits.MaxXmlBytes,8388608)) -MaxXmlCharacters ([Math]::Min($PackageLimits.MaxXmlCharacters,8388608)) -MaxXmlNodes ([Math]::Min($PackageLimits.MaxXmlNodes,100000)) -MaxHistoryRecords ([Math]::Min($PackageLimits.MaxHistoryRecords,20000)) -MaxLines $previewLines -MaxCells $MaxCells -MaxResultRows ([Math]::Min($PackageLimits.MaxPackageRows,50000)) -MaxNestedZipDepth ([Math]::Min($PackageLimits.MaxNestedZipDepth,3)) -CancellationToken $CancellationToken -StageTimings $stageTimings
                     $exclusive|Add-Member -NotePropertyName packagePreview -NotePropertyValue $zipPreview
                 }else{
                     $exclusive|Add-Member -NotePropertyName preview -NotePropertyValue ([pscustomobject]@{status='Unavailable';side=$side;diagnostic=('ZIP preview capture limit exceeded. Observed={0}; Limit={1}.' -f $read.Size,$previewBytes)})
@@ -265,6 +265,9 @@ function Get-BcSupplementaryPackageDiagnostics($Package,[string]$Path,[string]$P
         if($entry.diff.inlineStatus -ceq 'Inconclusive'){[pscustomobject]@{path=$Path;member=$member;kind='InlineLimit';architecturalWorkCeiling=4000000;detail='Full line diff retained.'}}
         if($entry.xmlStructure.doctypeIgnored -or $entry.historyA.doctypeIgnored -or $entry.historyB.doctypeIgnored){[pscustomobject]@{path=$Path;member=$member;kind='ExternalDoctypeIgnored'}}
         if($entry.preview.status -ceq 'Unavailable'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusivePreviewUnavailable';side=$entry.preview.side;maxBytes=$entry.preview.maxBytes;maxLines=$entry.preview.maxLines}}
-        if($entry.nestedPackage){Get-BcSupplementaryPackageDiagnostics $entry.nestedPackage $Path ($member+'!/')}
+        if($entry.nestedPackage){
+            if($Package.exclusiveSide -and $entry.nestedPackage.status -cne 'ObservedInternalBytes'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusiveNestedZipPreviewLimited';side=$Package.exclusiveSide;status=$entry.nestedPackage.status}}
+            Get-BcSupplementaryPackageDiagnostics $entry.nestedPackage $Path ($member+'!/')
+        }
     }
 }

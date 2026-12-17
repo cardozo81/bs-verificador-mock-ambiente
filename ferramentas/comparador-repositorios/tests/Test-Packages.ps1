@@ -102,6 +102,24 @@ try{
     Assert-True ($deep.status -ceq 'ObservedInternalBytes' -and @(Get-BcPackageDisplayEntries $deep)[2].path -ceq 'mid.zip > nested.zip > item.txt') 'Two nested levels preserve hierarchy'
     $depthLimited=Compare-Fixture 'deep.zip' 1000000 1000000 @{MaxNestedZipDepth=1}
     Assert-True ($depthLimited.status -ceq 'Partial' -and $depthLimited.diagnostic -like '*MaxNestedZipDepth*' -and $depthLimited.entries[0].nestedPackage.entries[0].sha256A) 'Depth limit retains verified ancestor and child hash'
+    # The absent side is never represented as an empty archive. Reuse the
+    # same recursive verified reader, with one cumulative tree budget.
+    foreach($side in @('A','B')){
+        $bytes=[IO.File]::ReadAllBytes((Join-Path $(if($side -ceq 'A'){$a}else{$b}) 'deep.zip'))
+        $exclusiveCapture=[pscustomobject]@{
+            Evidence=[pscustomobject]@{BinaryStatus=('Only'+$side);RelativePath='deep.zip'}
+            Left=[pscustomobject]@{Bytes=$(if($side -ceq 'A'){,$bytes});CaptureStatus='Captured'}
+            Right=[pscustomobject]@{Bytes=$(if($side -ceq 'B'){,$bytes});CaptureStatus='Captured'}
+        }
+        $exclusive=Compare-BcCapturedPackage -Captured $exclusiveCapture -ExclusiveSide $side -MaxNestedZipDepth 2
+        $flat=@(Get-BcPackageDisplayEntries $exclusive)
+        Assert-True ($exclusive.status -ceq 'ObservedInternalBytes' -and $exclusive.packageCondition -ceq 'PresenceOnly' -and $flat.Count -eq 3 -and $flat[2].path -ceq 'mid.zip > nested.zip > item.txt') 'Exclusive recursive ZIP inventory'
+        Assert-True ($flat[2].condition -ceq ('Only'+$side) -and $flat[2].preview.status -ceq 'Complete' -and $flat[2].preview.side -ceq $side) 'Exclusive recursive literal preview'
+        $absent=if($side -ceq 'A'){'B'}else{'A'}
+        Assert-True ($null -eq $flat[2].('sha256'+$absent) -and $null -eq $flat[2].('size'+$absent)) 'Absent side has no invented size/hash'
+        $limited=Compare-BcCapturedPackage -Captured $exclusiveCapture -ExclusiveSide $side -MaxNestedZipDepth 1
+        Assert-True ($limited.status -ceq 'Partial' -and $limited.memberCoverage -ceq 'VerifiedAllMembers' -and $limited.diagnostic -like '*MaxNestedZipDepth*') 'Exclusive depth limit preserves verified parent'
+    }
     $brokenNested=[pscustomobject]@{name='nested.zip';bytes=[byte[]]@(1,2,3)}
     New-FixtureZip (Join-Path $a 'bad-nested.zip') @($nestedA,(Entry 'sibling.txt' 'left'))
     New-FixtureZip (Join-Path $b 'bad-nested.zip') @($brokenNested,(Entry 'sibling.txt' 'right'))

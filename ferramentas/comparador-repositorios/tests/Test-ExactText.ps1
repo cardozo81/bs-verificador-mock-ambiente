@@ -81,6 +81,12 @@ Assert-Diff $sa $sb 5940 20000
 $orderedA=-join @(for($i=0;$i -lt 3000;$i++){"left-$i`nsame`n"})
 $orderedB=-join @(for($i=0;$i -lt 3000;$i++){"right-$i`nsame`n"})
 Assert-Diff $orderedA $orderedB 6000 60000
+# Dense repeated surplus lines on the longer side: optimality is proved
+# by matching every line of the shorter side, in both directions.
+$short="a`nb`n"*2000
+$long=("b`na`na`n"*2000)+"b`na`n"
+Assert-Diff $short $long 2002 25000
+Assert-Diff $long $short 2002 25000
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
 Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit matrix limit'
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb","a`nb",1,100)

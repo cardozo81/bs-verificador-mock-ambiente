@@ -218,15 +218,18 @@ function Compare-BcCapturedPackage {
             $textCandidate=-not $key.EndsWith('/') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))
             $both=$left.index.ContainsKey($key) -and $right.index.ContainsKey($key)
             $needsStructure=$key -ceq 'Editor/History.log' -or $key -match '^Definition_[^/\\]+\.xml$'
+            # Exclusive external ZIP trees share the same expansion/entry/row
+            # budgets; bound optional nested capture before reading the member.
+            $needsExclusiveZipCapture=[bool]$ExclusiveSide -and $Depth -lt $MaxNestedZipDepth -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key)
             $needsPairCapture=$both -and ($textCandidate -or [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key) -or [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx'))
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
                 if($left.index.ContainsKey($key)){
-                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0)
+                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $left.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$Budget.previewBytes))
                     $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken $capture
                 }
                 if($right.index.ContainsKey($key)){
-                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0)
+                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $right.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$Budget.previewBytes))
                     $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken $capture
                 }
             }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
@@ -327,6 +330,25 @@ function Compare-BcCapturedPackage {
                     $nested=Compare-BcCapturedPackage -Captured $child -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings
                 }
                 $child=$null
+                $CancellationToken.ThrowIfCancellationRequested()
+                if($nested.status -ceq 'ObservedInternalBytes'){$textStatus='NestedZipInspected'}
+                else{$analysisIncomplete=$true;$textStatus='NestedZipIncomplete'}
+            }
+            if($ExclusiveSide -and $condition -cin @('OnlyA','OnlyB') -and $contentKind -ceq 'Zip'){
+                $single=if($x){$x}else{$y}
+                $reason=if($Depth -ge $MaxNestedZipDepth){'MaxNestedZipDepth: nested ZIP depth limit exceeded.'}elseif($null -eq $single.bytes){'MaxCaptureBytes: nested ZIP capture budget exceeded.'}
+                if($reason){
+                    $nested=[pscustomobject]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';memberCoverage='NotEstablished';diffCoverage='NotEstablished';diagnostic=$reason;entries=@()}
+                }else{
+                    $Budget.previewBytes-=$single.size
+                    $child=[pscustomobject]@{
+                        Evidence=[pscustomobject]@{BinaryStatus=$condition;RelativePath=$key;SizeA=$(if($x){$x.size});SizeB=$(if($y){$y.size})}
+                        Left=[pscustomobject]@{Bytes=$x.bytes;CaptureStatus=$(if($x){'Captured'}else{'Absent'})}
+                        Right=[pscustomobject]@{Bytes=$y.bytes;CaptureStatus=$(if($y){'Captured'}else{'Absent'})}
+                    }
+                    $nested=Compare-BcCapturedPackage -Captured $child -ExclusiveSide $ExclusiveSide -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings
+                    $child=$null
+                }
                 $CancellationToken.ThrowIfCancellationRequested()
                 if($nested.status -ceq 'ObservedInternalBytes'){$textStatus='NestedZipInspected'}
                 else{$analysisIncomplete=$true;$textStatus='NestedZipIncomplete'}

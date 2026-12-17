@@ -185,6 +185,29 @@ namespace CentralBC.Comparator {
             for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();if(values.Contains(b[start+j]))return false;}
             return true;
         }
+        // A full subsequence of the shorter middle proves the maximum possible
+        // LCS cardinality. First prove it without allocating any rows; only
+        // then emit a deterministic, literal reconstruction.
+        private static bool Subsequence(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token) {
+            if(n==m || 2L*(n+m)>budget)return false;
+            bool aShort=n<m;
+            string[] shorter=aShort?a:b,longer=aShort?b:a;
+            int ns=aShort?n:m,nl=aShort?m:n;
+            int i=0;
+            for(int j=0;j<nl && i<ns;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                if(Eq(shorter[start+i],longer[start+j]))i++;
+            }
+            if(i!=ns)return false;
+            i=0;
+            for(int j=0;j<nl;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                if(i<ns && Eq(shorter[start+i],longer[start+j])){
+                    rows.Add(aShort?Same(a,start+i,start+j):Same(a,start+j,start+i));i++;
+                }else rows.Add(aShort?Add(b,start+j):Del(a,start+j));
+            }
+            return true;
+        }
         // Exact linear fast path: when all possible matches can be achieved in
         // ordinal order, the multiset intersection is a proven LCS upper bound.
         // Never publish a heuristic or incomplete alignment.
@@ -213,7 +236,7 @@ namespace CentralBC.Comparator {
         // Exact sparse-match LCS: descending positions for each A item reduce
         // all ordinal matches to an increasing subsequence in B. Abort before
         // publishing any rows if the work/trace budget is exhausted.
-        sealed class MatchNode {public int X,Y,Previous;}
+        struct MatchNode {public int X,Y,Previous;}
         private static bool SparseLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token){
             if((long)n+m>budget)return false;
             long used=(long)n+m;
@@ -274,15 +297,15 @@ namespace CentralBC.Comparator {
                       Eq(a[a.Length-1-suffix],b[b.Length-1-suffix])) { if((suffix&1023)==0)token.ThrowIfCancellationRequested(); suffix++; }
                 int n=a.Length-prefix-suffix,m=b.Length-prefix-suffix;
                 List<DiffRow> rows=new List<DiffRow>();
-                for(int i=0;i<prefix;i++) rows.Add(Same(a,i,i));
+                for(int i=0;i<prefix;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Same(a,i,i));}
                 if(n==0 || m==0) {
-                    for(int i=0;i<n;i++) rows.Add(Del(a,prefix+i));
-                    for(int j=0;j<m;j++) rows.Add(Add(b,prefix+j));
+                    for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
+                    for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
                 } else if(((long)n+1)*((long)m+1)>maxCells) {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
+                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
                 } else {
                     int[,] lcs=new int[n+1,m+1];
                     for(int i=n-1;i>=0;i--) {
@@ -303,7 +326,7 @@ namespace CentralBC.Comparator {
                         } else { rows.Add(Add(b,prefix+y)); y++; }
                     }
                 }
-                for(int i=0;i<suffix;i++) rows.Add(Same(a,a.Length-suffix+i,b.Length-suffix+i));
+                for(int i=0;i<suffix;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Same(a,a.Length-suffix+i,b.Length-suffix+i));}
                 int ia=0,ib=0;
                 foreach(DiffRow row in rows) {
                     if(((ia+ib)&1023)==0)token.ThrowIfCancellationRequested();
