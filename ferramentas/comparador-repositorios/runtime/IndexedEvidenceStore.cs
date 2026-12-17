@@ -56,6 +56,8 @@ namespace CentralBC.Comparator {
         private bool completed,disposed;
         private readonly Dictionary<string,EvidenceRange> segments=new Dictionary<string,EvidenceRange>(StringComparer.Ordinal);
         public long Characters {get;private set;}
+        public long LogicalBytes {get{if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");return backing.Length;}}
+        public int SegmentCount {get{return segments.Count;}}
         public EvidenceJsonSpool(Stream backing,CancellationToken token) {
             if(backing==null||!backing.CanSeek||!backing.CanRead||!backing.CanWrite||backing.Length!=0)
                 throw new ArgumentException("Fresh spool required.");
@@ -113,6 +115,10 @@ namespace CentralBC.Comparator {
         private long expectedLength;
         private long logicalLength;
         private long compressionTicks,hashTicks,writeTicks;
+        private long frameCount,segmentCount,framedRecords;
+        public long FrameCount {get{lock(gate){return frameCount;}}}
+        public long IndexedSegmentCount {get{lock(gate){return segmentCount;}}}
+        public long FramedRecordCount {get{lock(gate){return framedRecords;}}}
         public double CompressionMs {get {lock(gate){return compressionTicks*1000.0/Stopwatch.Frequency;}}}
         public double PayloadHashMs {get {lock(gate){return hashTicks*1000.0/Stopwatch.Frequency;}}}
         public double StreamWriteMs {get {lock(gate){return writeTicks*1000.0/Stopwatch.Frequency;}}}
@@ -340,6 +346,7 @@ namespace CentralBC.Comparator {
                         if(stream.Length!=offset+length)throw new IOException("Evidence spool write length mismatch.");
                         var row=new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=checked((int)length),LogicalLength=originalLength,LogicalHash=whole.Hash,Frames=frames.ToArray(),Segments=segments};
                         rows.Add(row);expectedLength=offset+length;logicalLength+=originalLength;
+                        frameCount+=frames.Count;segmentCount+=segments.Count;framedRecords++;
                     }
                     int count;counts.TryGetValue(category,out count);counts[category]=count+1;
                 }catch{

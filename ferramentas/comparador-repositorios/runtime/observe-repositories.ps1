@@ -49,7 +49,7 @@ function Invoke-BcRepositoryObservation {
         $runtimeIdentity|Add-Member -NotePropertyName assemblySha256 -NotePropertyValue $pinned[1]
         $runtimeIdentity.identityPolicy='PinnedAssemblyBytesObservedNotSignature'
     }
-    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalWeightedAdmissionWithCompletedWindow';outstandingLimit=$outstandingLimit;complexTaskMemoryBasisBytes=$memoryBasis;serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();memoryAtStart=[CentralBC.Comparator.WorkerCapacity]::SampleMemory();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalWeightedAdmissionWithPhysicalAndCommitHeadroom';outstandingLimit=$outstandingLimit;complexTaskMemoryBasisBytes=$memoryBasis;serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     $spoolContext=$null
     if($SpoolDirectory){$spoolContext=[pscustomobject]@{A=$ia.Root;B=$ib.Root;Directory=$SpoolDirectory;IdentityA=$ia.RootIdentity;IdentityB=$ib.RootIdentity}}
     $inconclusive=0
@@ -103,7 +103,7 @@ function Invoke-BcRepositoryObservation {
                         # not a second source read or a cached external profile.
                         if($null -eq $prepared){
                             $prep=[CentralBC.Comparator.WorkerCapacity]::PackagePreparationBytes($plan[$next],$MaxCaptureBytes)
-                            if($prep -gt 0 -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$prep,[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes())){
+                            if($prep -gt 0 -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$prep,[CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes())){
                                 $timer=[Diagnostics.Stopwatch]::StartNew()
                                 $capture=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$plan[$next],[Math]::Min($MaxCaptureBytes,67108864),$linked.Token)
                                 $captureMs=$timer.Elapsed.TotalMilliseconds;$timer.Restart()
@@ -115,7 +115,7 @@ function Invoke-BcRepositoryObservation {
                             }
                         }
                         $estimate=if($null -ne $prepared){$prepared.reservation}else{$nextEstimate}
-                        if(-not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$estimate,[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes())){
+                        if(-not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$estimate,[CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes())){
                             $memoryAdmissionDeferrals++
                             if($lastDeferredOrdinal -ne $next){$distinctDeferredItems++;$lastDeferredOrdinal=$next}
                             break

@@ -62,7 +62,7 @@ function ConvertTo-BcSerializedPair {
     $projectionClock.Stop()
     $CancellationToken.ThrowIfCancellationRequested()
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $spool=$null;$json=$null
+    $spool=$null;$json=$null;$before=$null;$after=$null
     try{
         # Cheap directory/metadata-only pairs cannot contain dense evidence.
         # Avoid a leased spool open/close for these rows.
@@ -70,16 +70,24 @@ function ConvertTo-BcSerializedPair {
             $null -ne $Pair.file.Diff -or $null -ne $Pair.file.LiteralPreview -or
             $null -ne $Pair.exclusiveFile.preview -or $null -ne $Pair.exclusiveFile.packagePreview -or
             $null -ne $Pair.exclusiveFile.workbookPreview -or $null -ne $Pair.exclusiveFile.imagePreview
+        if($dense){$before=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}
         if($null -ne $SpoolContext -and $dense){
             $spool=New-BcPairWireSpool $Pair $CancellationToken $SpoolContext
             $wire=[pscustomobject]@{nativeFragments=0;nativeChars=0;nativeOutcome='IncrementalSpool'}
         }else{$wire=ConvertTo-BcPairWireJson $Pair $CancellationToken;$json=$wire.json}
         $clock.Stop()
+        if($dense){$after=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}
         $CancellationToken.ThrowIfCancellationRequested()
-        [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;spool=$spool;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;nativeFragments=$wire.nativeFragments;nativeChars=$wire.nativeChars;nativeOutcome=$wire.nativeOutcome;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
+        [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;spool=$spool;serializationMemoryBefore=$before;serializationMemoryAfter=$after;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;nativeFragments=$wire.nativeFragments;nativeChars=$wire.nativeChars;nativeOutcome=$wire.nativeOutcome;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
     }catch{
-        if($null -ne $spool){$spool.Dispose()}
-        throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)
+        $cause=$_.Exception
+        if($null -ne $spool){try{$spool.Dispose()}catch{}}
+        $failure=[InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$cause.Message),$cause)
+        $failure.Data['BcFailurePath']=$index.path
+        $failure.Data['BcFailurePhase']='Serialization'
+        if($before){$failure.Data['BcSerializationMemoryBefore']=$before}
+        try{$failure.Data['BcSerializationMemoryAfter']=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}catch{}
+        throw $failure
     }
 }
 function Get-BcPlanItemObservation {

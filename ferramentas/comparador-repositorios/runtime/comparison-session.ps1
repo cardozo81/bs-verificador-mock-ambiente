@@ -23,6 +23,7 @@ function New-BcComparisonSession {
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;projectionMs=0.0;serializedChars=[long]0;largestSerializedChars=0;nativeFragments=[long]0;nativeChars=[long]0;nativeOutcomes=@{};storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false;$observationEvent=$null
+    $memorySamples=0L;$peakPrivate=-1L;$peakWorking=-1L;$peakManaged=-1L;$minPhysical=-1L;$minCommit=-1L;$largestSpool=0L;$spoolTotal=0L
     try{
         if($CancellationToken.IsCancellationRequested){
             return [pscustomobject]@{contractVersion=1;id=$id;status='Cancelled';publishable=$false;store=$null;diagnostic='Cancelled before opening storage.'}
@@ -73,7 +74,17 @@ function New-BcComparisonSession {
                     $outcome=[string]$observationEvent.nativeOutcome
                     if(-not $outcome){$outcome='NotReported'}
                     $state.nativeOutcomes[$outcome]=1+[int]$state.nativeOutcomes[$outcome]
+                    foreach($sample in @($observationEvent.serializationMemoryBefore,$observationEvent.serializationMemoryAfter)){
+                        if($null -eq $sample){continue}
+                        $memorySamples++
+                        $peakPrivate=[Math]::Max($peakPrivate,[long]$sample.privateBytes)
+                        $peakWorking=[Math]::Max($peakWorking,[long]$sample.workingSetBytes)
+                        $peakManaged=[Math]::Max($peakManaged,[long]$sample.managedBytes)
+                        if($sample.availablePhysicalBytes -ge 0 -and ($minPhysical -lt 0 -or $sample.availablePhysicalBytes -lt $minPhysical)){$minPhysical=[long]$sample.availablePhysicalBytes}
+                        if($sample.availableCommitBytes -ge 0 -and ($minCommit -lt 0 -or $sample.availableCommitBytes -lt $minCommit)){$minCommit=[long]$sample.availableCommitBytes}
+                    }
                     $spool=$observationEvent.spool
+                    if($null -ne $spool){$spoolTotal+=[long]$spool.LogicalBytes;$largestSpool=[Math]::Max($largestSpool,[long]$spool.LogicalBytes)}
                     $chars=if($null -ne $spool){[long]$spool.Characters}else{[long]$json.Length}
                     $state.serializedChars+=$chars
                     $state.largestSerializedChars=[Math]::Max([long]$state.largestSerializedChars,$chars)
@@ -135,6 +146,12 @@ function New-BcComparisonSession {
             $state.final.timings|Add-Member -NotePropertyName nativeSerializationOutcomes -NotePropertyValue ([pscustomobject]$state.nativeOutcomes)
             $state.final.timings|Add-Member -NotePropertyName serializedUtf16Chars -NotePropertyValue $state.serializedChars
             $state.final.timings|Add-Member -NotePropertyName largestSerializedPairUtf16Chars -NotePropertyValue $state.largestSerializedChars
+            $state.final.timings|Add-Member -NotePropertyName serializationMemorySamples -NotePropertyValue ([pscustomobject]@{count=$memorySamples;peakPrivateBytes=$peakPrivate;peakWorkingSetBytes=$peakWorking;peakManagedBytes=$peakManaged;minAvailablePhysicalBytes=$minPhysical;minAvailableCommitBytes=$minCommit;policy='Process-wide point samples at dense serialization boundaries; not exclusive worker cost or true continuous peak.'})
+            $state.final.timings|Add-Member -NotePropertyName spoolLogicalBytesTotal -NotePropertyValue $spoolTotal
+            $state.final.timings|Add-Member -NotePropertyName largestSpoolLogicalBytes -NotePropertyValue $largestSpool
+            $state.final.timings|Add-Member -NotePropertyName framedEvidenceRecords -NotePropertyValue $store.FramedRecordCount
+            $state.final.timings|Add-Member -NotePropertyName evidenceFrames -NotePropertyValue $store.FrameCount
+            $state.final.timings|Add-Member -NotePropertyName indexedEvidenceSegments -NotePropertyValue $store.IndexedSegmentCount
             $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue $(if($SerializationMode -ceq 'Workers'){'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'}else{'CoordinatorElapsed; one ordered store consumer'})
             $state.final.timings|Add-Member -NotePropertyName storeAppendIncludingCompressionMs -NotePropertyValue $state.storeAppendMs
             $state.final.timings|Add-Member -NotePropertyName storeCompressionMs -NotePropertyValue $store.CompressionMs
@@ -166,18 +183,23 @@ function New-BcComparisonSession {
         [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;supplementaryDiagnostics=$state.supplementary.ToArray();diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
         $failureMessage=$_.Exception.Message
-        $cause=$_.Exception;$outOfMemory=$false;$serializationFailure=($state.currentPhase -ceq 'Serialization')
+        $cause=$_.Exception;$outOfMemory=$false;$serializationFailure=($state.currentPhase -ceq 'Serialization');$failureMemoryBefore=$null;$failureMemoryAfter=$null
         while($null -ne $cause){
             if($cause -is [OutOfMemoryException]){$outOfMemory=$true}
             if($cause.Message -like '*Serialization failed for *'){$serializationFailure=$true}
+            if($cause.Data.Contains('BcFailurePath')){$state.currentPath=[string]$cause.Data['BcFailurePath']}
+            if($cause.Data.Contains('BcFailurePhase')){$state.currentPhase=[string]$cause.Data['BcFailurePhase']}
+            if($cause.Data.Contains('BcSerializationMemoryBefore')){$failureMemoryBefore=$cause.Data['BcSerializationMemoryBefore']}
+            if($cause.Data.Contains('BcSerializationMemoryAfter')){$failureMemoryAfter=$cause.Data['BcSerializationMemoryAfter']}
             $cause=$cause.InnerException
         }
         $failureKind=if($outOfMemory){'ProcessMemoryExhausted'}elseif($failureMessage -like '*Evidence byte limit exceeded*'){'EvidenceQuotaExceeded'}elseif($state.currentPhase -ceq 'StoreAppend'){'StorageOrRecordFailure'}elseif($serializationFailure){'SerializationFailure'}else{'ObservationFailure'}
         if($serializationFailure -and $state.currentPhase -cne 'StoreAppend'){$state.currentPhase='Serialization'}
         if($state.currentPath){$failureMessage=('Phase={0}; Path={1}; {2}' -f $state.currentPhase,$state.currentPath,$failureMessage)}
+        if($null -eq $failureMemoryAfter){try{$failureMemoryAfter=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}catch{}}
         $used=$null;$logical=$null
         if($null -ne $store){try{$used=$store.PayloadBytes;$logical=$store.LogicalPayloadBytes}catch{}}
-        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$failureMessage;failureKind=$failureKind;failurePath=$state.currentPath;failurePhase=$state.currentPhase;payloadBytes=$used;logicalPayloadBytes=$logical;maxEvidenceBytes=$MaxEvidenceBytes;storageMode=$storageMode}
+        [pscustomobject]@{contractVersion=1;id=$id;status=$(if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'});publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;store=$null;incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);diagnostic=$failureMessage;failureKind=$failureKind;failurePath=$state.currentPath;failurePhase=$state.currentPhase;failureMemoryBefore=$failureMemoryBefore;failureMemoryAfter=$failureMemoryAfter;payloadBytes=$used;logicalPayloadBytes=$logical;maxEvidenceBytes=$MaxEvidenceBytes;storageMode=$storageMode}
     }finally{
         if($null -ne $observationEvent -and $observationEvent.spool){$observationEvent.spool.Dispose()}
         if(-not $keep -and $null -ne $store){$store.Dispose()}

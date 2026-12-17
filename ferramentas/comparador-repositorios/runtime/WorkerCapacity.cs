@@ -2,6 +2,7 @@
 // A failed observation permits only one worker; this is not a RAM guarantee.
 using System;
 using System.Runtime.InteropServices;
+using System.Diagnostics;
 using System.Threading;
 namespace CentralBC.Comparator {
     // Scope is one observation. Count executing plan-item bodies, not queued tasks.
@@ -67,6 +68,14 @@ namespace CentralBC.Comparator {
             return work/throughput;
         }
     }
+    // These are process-wide point samples, not per-worker allocations.
+    public sealed class ComparisonMemorySample {
+        public long availablePhysicalBytes {get;internal set;}
+        public long availableCommitBytes {get;internal set;}
+        public long privateBytes {get;internal set;}
+        public long workingSetBytes {get;internal set;}
+        public long managedBytes {get;internal set;}
+    }
     public static class WorkerCapacity {
         [StructLayout(LayoutKind.Sequential)]
         private struct MemoryStatus {
@@ -77,12 +86,33 @@ namespace CentralBC.Comparator {
         [DllImport("kernel32.dll", SetLastError=true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
-        public static long AvailablePhysicalBytes() {
-            try {
-                var m=new MemoryStatus();m.Length=(uint)Marshal.SizeOf(typeof(MemoryStatus));
-                if(!GlobalMemoryStatusEx(ref m))return -1;
-                return m.AvailPhys>long.MaxValue?long.MaxValue:(long)m.AvailPhys;
-            }catch(DllNotFoundException){return -1;}catch(EntryPointNotFoundException){return -1;}
+        private static bool TryMemoryStatus(out MemoryStatus m){
+            m=new MemoryStatus();m.Length=(uint)Marshal.SizeOf(typeof(MemoryStatus));
+            try{return GlobalMemoryStatusEx(ref m);}
+            catch(DllNotFoundException){return false;}catch(EntryPointNotFoundException){return false;}
+        }
+        private static long Bounded(ulong bytes){return bytes>long.MaxValue?long.MaxValue:(long)bytes;}
+        public static long AvailablePhysicalBytes(){
+            MemoryStatus m;return TryMemoryStatus(out m)?Bounded(m.AvailPhys):-1;
+        }
+        // Windows reports available commit separately from free physical RAM.
+        // Use the smaller headroom for admitting additional concurrent work.
+        public static long AdmissionAvailableBytes(){
+            MemoryStatus m;
+            return TryMemoryStatus(out m)?Math.Min(Bounded(m.AvailPhys),Bounded(m.AvailPageFile)):-1;
+        }
+        public static ComparisonMemorySample SampleMemory(){
+            var sample=new ComparisonMemorySample{availablePhysicalBytes=-1,availableCommitBytes=-1,privateBytes=-1,workingSetBytes=-1,managedBytes=-1};
+            MemoryStatus m;
+            if(TryMemoryStatus(out m)){sample.availablePhysicalBytes=Bounded(m.AvailPhys);sample.availableCommitBytes=Bounded(m.AvailPageFile);}
+            try{
+                using(var process=Process.GetCurrentProcess()){
+                    sample.privateBytes=process.PrivateMemorySize64;
+                    sample.workingSetBytes=process.WorkingSet64;
+                }
+                sample.managedBytes=GC.GetTotalMemory(false);
+            }catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}catch(NotSupportedException){}
+            return sample;
         }
         public static long EstimatePairBytes(PairItem item,int maxCaptureBytes,int maxLines,long maxCells,int complexBasis) {
             // Compressed size cannot safely predict ZIP/Office expansion.
@@ -188,7 +218,7 @@ namespace CentralBC.Comparator {
         public static int Recommend(int requested,int maxCaptureBytes) {
             if(requested<1||requested>8||maxCaptureBytes<1)throw new ArgumentOutOfRangeException();
             if(requested==1)return 1;
-            long available=AvailablePhysicalBytes();
+            long available=AdmissionAvailableBytes();
             // Reserve 1 GiB for process/OS/store, estimate at least 768 MiB per
             // concurrent task including decompression/DOM/diff object expansion.
             long perWorker=Math.Max(768L*1024*1024,8L*maxCaptureBytes+512L*1024*1024);
