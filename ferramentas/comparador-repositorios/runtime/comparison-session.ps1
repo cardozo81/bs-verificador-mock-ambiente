@@ -21,7 +21,7 @@ function New-BcComparisonSession {
     $store=$null;$backing=$null
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;projectionMs=0.0;serializedChars=[long]0;largestSerializedChars=0;nativeFragments=[long]0;nativeChars=[long]0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;projectionMs=0.0;serializedChars=[long]0;largestSerializedChars=0;nativeFragments=[long]0;nativeChars=[long]0;nativeOutcomes=@{};storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -69,6 +69,9 @@ function New-BcComparisonSession {
                     $state.projectionMs+=$observationEvent.projectionMs
                     $state.nativeFragments+=[long]$observationEvent.nativeFragments
                     $state.nativeChars+=[long]$observationEvent.nativeChars
+                    $outcome=[string]$observationEvent.nativeOutcome
+                    if(-not $outcome){$outcome='NotReported'}
+                    $state.nativeOutcomes[$outcome]=1+[int]$state.nativeOutcomes[$outcome]
                     $state.serializedChars+=[long]$json.Length
                     $state.largestSerializedChars=[Math]::Max($state.largestSerializedChars,$json.Length)
                     $mark=$clock.Elapsed.TotalMilliseconds
@@ -123,6 +126,7 @@ function New-BcComparisonSession {
             $state.final.timings|Add-Member -NotePropertyName serializationProjectionMs -NotePropertyValue $state.projectionMs
             $state.final.timings|Add-Member -NotePropertyName nativeSerializedFragments -NotePropertyValue $state.nativeFragments
             $state.final.timings|Add-Member -NotePropertyName nativeSerializedUtf16Chars -NotePropertyValue $state.nativeChars
+            $state.final.timings|Add-Member -NotePropertyName nativeSerializationOutcomes -NotePropertyValue ([pscustomobject]$state.nativeOutcomes)
             $state.final.timings|Add-Member -NotePropertyName serializedUtf16Chars -NotePropertyValue $state.serializedChars
             $state.final.timings|Add-Member -NotePropertyName largestSerializedPairUtf16Chars -NotePropertyValue $state.largestSerializedChars
             $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue $(if($SerializationMode -ceq 'Workers'){'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'}else{'CoordinatorElapsed; one ordered store consumer'})

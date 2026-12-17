@@ -49,7 +49,7 @@ function Get-BcNativeJsonSlots($Package){
 function Test-BcNativeJsonHost {
     # A per-runspace qualification, including Json.NET's host-specific escapes.
     if($null -eq (Get-Variable -Name BcNativeJsonQualified -Scope Script -ErrorAction SilentlyContinue)){
-        $script:BcNativeJsonQualified=$false
+        $script:BcNativeJsonQualified=$false;$script:BcNativeJsonHostReason='HostProbeFailed'
         try{
             $controls=-join @(0..31 | ForEach-Object {[char]$_})
             $literal=$controls+[char]0x85+[char]0x2028+[char]0x2029+[char]0x00E9+[char]::ConvertFromUtf32(0x1F600)+'"\/<>&'
@@ -58,8 +58,11 @@ function Test-BcNativeJsonHost {
             $map.Add('one',[object[]]@($literal));$map.Add('bool',$true);$map.Add('number',[long]9223372036854775807)
             $reference=ConvertTo-Json -InputObject $map -Depth 100 -Compress -WarningAction Stop
             $t='Newtonsoft.Json.JsonConvert' -as [type]
-            if($t){$script:BcNativeJsonQualified=($reference -ceq $t::SerializeObject($map))}
-        }catch{$script:BcNativeJsonQualified=$false}
+            if($t){
+                $script:BcNativeJsonQualified=($reference -ceq $t::SerializeObject($map))
+                $script:BcNativeJsonHostReason=if($script:BcNativeJsonQualified){'HostQualified'}else{'HostWireMismatch'}
+            }else{$script:BcNativeJsonHostReason='HostSerializerUnavailable'}
+        }catch{$script:BcNativeJsonQualified=$false;$script:BcNativeJsonHostReason='HostProbeFailed'}
         $script:BcNativeJsonKinds=@{}
     }
     return $script:BcNativeJsonQualified
@@ -81,11 +84,12 @@ function ConvertTo-BcPairWireJson {
         $slots+=@(Get-BcNativeJsonSlots $Pair.exclusiveFile.packagePreview)
     }
     if($slots.Count -eq 0){
-        return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
+        $outcome=if($ReferenceOnly){'ReferenceRequested'}elseif(-not $nativeEnabled){$script:BcNativeJsonHostReason}else{'NoEligibleFragments'}
+        return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0;nativeOutcome=$outcome}
     }
     $serializerType='Newtonsoft.Json.JsonSerializer' -as [type]
     if(-not $serializerType){
-        return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
+        return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0;nativeOutcome='HostSerializerUnavailable'}
     }
     $serializer=$serializerType::CreateDefault()
     $prefix='BCWIRE'+[guid]::NewGuid().ToString('N')+'_'
@@ -160,8 +164,9 @@ function ConvertTo-BcPairWireJson {
     }
     $Token.ThrowIfCancellationRequested()
     if(-not $fallback -and $null -ne $candidate){
-        return [pscustomobject]@{json=$candidate;nativeFragments=$parts.Count;nativeChars=$chars}
+        return [pscustomobject]@{json=$candidate;nativeFragments=$parts.Count;nativeChars=$chars;nativeOutcome='NativeFragments'}
     }
     $parts.Clear();$cache.Clear();$candidate=$null;$builder=$null;$envelope=$null;$raw=$null
-    [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
+    $outcome=if($fallback){'ReferenceAfterFragmentError'}else{'NoQualifiedFragmentOrBudget'}
+    [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0;nativeOutcome=$outcome}
 }

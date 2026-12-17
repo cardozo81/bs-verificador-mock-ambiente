@@ -84,6 +84,7 @@ function Show-BcComparisonViewer {
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
     $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';workbookSearchMode='Auto';workbookRefreshing=$false;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;loadingRecord=$false;selectedView=$null;rawLoaded=$false;structureLoaded=$false;uuidLoaded=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
+    $presentationMetrics=[pscustomobject]@{selections=0;selectionTotalMs=0.0;selectionMaxMs=0.0;storeReadMs=0.0;jsonParseMs=0.0;projectionMs=0.0;remainingUiMs=0.0;largestRawUtf16Chars=0;rawTabReads=0;rawTabTotalMs=0.0;xmlTabLoads=0;xmlTabTotalMs=0.0;uuidTabLoads=0;uuidTabTotalMs=0.0}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -576,7 +577,7 @@ function Show-BcComparisonViewer {
     $controls.Query.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{$state.offset=0;Update-BcViewerList;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
     $controls.IncompleteDiagnostics.Add_Click({
         try{
-            $path=Show-BcIncompleteDiagnostics $Session $window
+            $path=Show-BcIncompleteDiagnostics $Session $window -PresentationMetrics $presentationMetrics
             if($path){
                 $state.resettingFilters=$true
                 try{
@@ -653,15 +654,17 @@ function Show-BcComparisonViewer {
     function Update-BcDeferredEvidence {
         if($state.loadingRecord -or $null -eq $state.selectedView){return}
         $tab=$controls.EvidenceTabs.SelectedItem
-        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){$controls.Raw.Text=$Session.store.Read([int]$state.selectedView.id);$state.rawLoaded=$true}
-        elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail;$state.structureLoaded=$true}
-        elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true}
+        $clock=[Diagnostics.Stopwatch]::StartNew()
+        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){$controls.Raw.Text=$Session.store.Read([int]$state.selectedView.id);$state.rawLoaded=$true;$presentationMetrics.rawTabReads++;$presentationMetrics.rawTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
+        elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail;$state.structureLoaded=$true;$presentationMetrics.xmlTabLoads++;$presentationMetrics.xmlTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
+        elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true;$presentationMetrics.uuidTabLoads++;$presentationMetrics.uuidTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
     }
     $controls.EvidenceTabs.Add_SelectionChanged({param($sender,$e)
         if($e.OriginalSource -ne $controls.EvidenceTabs){return}
         try{Update-BcDeferredEvidence}catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.Files.Add_SelectionChanged({
+        $selectionClock=[Diagnostics.Stopwatch]::StartNew()
         $state.loadingRecord=$true
         try{
             $state.selectedView=$null;$state.rawLoaded=$false;$state.structureLoaded=$false;$state.uuidLoaded=$false
@@ -701,6 +704,13 @@ function Show-BcComparisonViewer {
             }
             $state.loadingRecord=$false
             Update-BcViewerDiff;Update-BcReviewNotice;Update-BcDeferredEvidence
+            if($null -ne $state.selectedView){
+                $ms=$selectionClock.Elapsed.TotalMilliseconds;$phases=$state.selectedView.timings
+                $presentationMetrics.selections++;$presentationMetrics.selectionTotalMs+=$ms;$presentationMetrics.selectionMaxMs=[Math]::Max($presentationMetrics.selectionMaxMs,$ms)
+                $presentationMetrics.storeReadMs+=$phases.storeReadMs;$presentationMetrics.jsonParseMs+=$phases.jsonParseMs;$presentationMetrics.projectionMs+=$phases.projectionMs
+                $presentationMetrics.remainingUiMs+=[Math]::Max(0,$ms-$phases.storeReadMs-$phases.jsonParseMs-$phases.projectionMs)
+                $presentationMetrics.largestRawUtf16Chars=[Math]::Max($presentationMetrics.largestRawUtf16Chars,$phases.rawUtf16Chars)
+            }
         }catch{$controls.Status.Text=$_.Exception.Message}
         finally{$state.loadingRecord=$false}
     })
@@ -731,7 +741,7 @@ function Show-BcComparisonViewer {
 
 # Local read-only modal. Cause selection filters the modal's paths; main navigation remains explicit.
 function Show-BcIncompleteDiagnostics {
-    param($Session,$Owner,[scriptblock]$EngineeringInteractionTest)
+    param($Session,$Owner,[scriptblock]$EngineeringInteractionTest,$PresentationMetrics)
     $summary=Get-BcIncompleteSummary $Session
     $diagnosticXaml=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Central BC - Diagnóstico de incompletudes" Width="1100" Height="680" MinWidth="780" MinHeight="480" WindowStartupLocation="CenterOwner" Background="#ffffff" FontFamily="Segoe UI" FontSize="13">
@@ -780,7 +790,7 @@ function Show-BcIncompleteDiagnostics {
                 if(-not $choice){return}
                 $dest=$choice.Directory
             }
-            $result=Export-BcIncompleteDiagnosticLog $Session $dest
+            $result=Export-BcIncompleteDiagnosticLog $Session $dest -PresentationMetrics $PresentationMetrics
             [void][Windows.MessageBox]::Show($dialog,('Log técnico salvo em:'+[Environment]::NewLine+$result.Path),'Central BC','OK','Information')
         }catch{[void][Windows.MessageBox]::Show($dialog,$_.Exception.Message,'Falha ao exportar diagnóstico','OK','Error')}
     })

@@ -66,7 +66,7 @@ function ConvertTo-BcSerializedPair {
     catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
     $clock.Stop()
     $CancellationToken.ThrowIfCancellationRequested()
-    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;nativeFragments=$wire.nativeFragments;nativeChars=$wire.nativeChars;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
+    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;nativeFragments=$wire.nativeFragments;nativeChars=$wire.nativeChars;nativeOutcome=$wire.nativeOutcome;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,

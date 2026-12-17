@@ -306,9 +306,12 @@ function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id,
         [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson)
     Assert-BcReadablePresentationSession $Session
+    $clock=[Diagnostics.Stopwatch]::StartNew()
     $json=$Session.store.Read($Id,$CancellationToken)
+    $readMs=$clock.Elapsed.TotalMilliseconds;$rawChars=$json.Length
     $CancellationToken.ThrowIfCancellationRequested()
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    $parseEnd=$clock.Elapsed.TotalMilliseconds
     # WPF can release the raw string as soon as it has parsed the verified record.
     # Its raw tab reads the same sealed record only on explicit access.
     if($OmitRawJson){$json=$null}
@@ -339,7 +342,9 @@ function Get-BcPresentationDetail {
         }
     }
     $overview=Get-BcEvidenceOverview $detail -ProjectedEntries $entries
-    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;imageSections=@(Get-BcImagePreviewSections $detail $overview.entries);noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
+    $view=[pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;imageSections=@(Get-BcImagePreviewSections $detail $overview.entries);noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
+    if($OmitRawJson){$view|Add-Member -NotePropertyName timings -NotePropertyValue ([pscustomobject]@{storeReadMs=$readMs;jsonParseMs=$parseEnd-$readMs;projectionMs=$clock.Elapsed.TotalMilliseconds-$parseEnd;rawUtf16Chars=$rawChars})}
+    $view
 }
 
 
@@ -982,7 +987,7 @@ function Get-BcIncompleteSummary {
 
 # Explicit technical log for a stable or retained diagnostic session, never a certified comparison or full source payload.
 function Export-BcIncompleteDiagnosticLog {
-    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory)
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory,$PresentationMetrics)
     Assert-BcReadablePresentationSession $Session
     $summary=Get-BcIncompleteSummary $Session
     $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
@@ -1002,6 +1007,7 @@ function Export-BcIncompleteDiagnosticLog {
         $writer.WriteLine('Armazenamento: '+$Session.storageMode+' | bytes físicos: '+$Session.payloadBytes+' | bytes lógicos: '+$Session.logicalPayloadBytes+' | quota: '+$Session.maxEvidenceBytes)
         $writer.WriteLine('Workers iniciais: '+$Session.initial.initialWorkerLimit+' | serialização em worker: '+$Session.initial.serializationInWorker)
         $writer.WriteLine('Tempos: '+(ConvertTo-Json -InputObject $Session.final.timings -Compress -Depth 10))
+        if($null -ne $PresentationMetrics){$writer.WriteLine('Consulta WPF (tempos de eventos, sem nomes ou conteúdo): '+(ConvertTo-Json -InputObject $PresentationMetrics -Compress -Depth 5))}
         $writer.WriteLine('Arquivos incompletos: '+$summary.UniqueFiles+' | ocorrências: '+$summary.Occurrences)
         $writer.WriteLine('=== Causas consolidadas ===')
         foreach($group in $summary.Groups){$writer.WriteLine((ConvertTo-Json -InputObject ($group|Select-Object Cause,Files,Parameter,Effective,Observed,Suggested,Configurable) -Compress -Depth 4))}

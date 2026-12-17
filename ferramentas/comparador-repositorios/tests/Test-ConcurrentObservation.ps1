@@ -108,6 +108,8 @@ try{
     [long]$expectedChars=0;$maxChars=0
     foreach($recordJson in $raw){$expectedChars+=$recordJson.Length;$maxChars=[Math]::Max($maxChars,$recordJson.Length)}
     foreach($s in @($serial,$parallel)){
+        $nativeCount=0;foreach($property in $s.final.timings.nativeSerializationOutcomes.PSObject.Properties){$nativeCount+=[int]$property.Value}
+        Assert-True ($nativeCount -eq $s.observedCount) 'Exactly one native serialization outcome per record'
         Assert-True ($s.final.timings.serializedUtf16Chars -eq $expectedChars -and $s.final.timings.largestSerializedPairUtf16Chars -eq $maxChars -and $s.final.timings.serializationProjectionMs -ge 0) 'Serialization metrics match exact wire strings without changing evidence'
     }
     Assert-True (-not $serial.initial.serializationInWorker -and $serial.final.timings.serializationPolicy -like 'CoordinatorElapsed*' -and $parallel.initial.serializationInWorker -and $parallel.final.timings.serializationPolicy -like 'CumulativeWorkerElapsed*') 'Serialization in bounded producer, not persisted in Pair JSON'

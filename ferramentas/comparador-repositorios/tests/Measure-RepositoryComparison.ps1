@@ -219,8 +219,18 @@ try{
                     if($folders.total -ne $(if($Profile -ceq 'Zip563'){2}else{5})){throw "Root folder count mismatch: $($folders.total)"}
                     $timer.Restart()
                     $row=if($page.rows.Count){$page.rows[0]}else{$equalPage=Get-BcPresentationPage $session -Category Equal -Limit 1;$equalPage.rows[0]}
-                    $view=Get-BcPresentationDetail $session $row.Id
+                    $view=Get-BcPresentationDetail $session $row.Id -OmitRawJson
                     $timer.Stop();$detail=$timer.Elapsed.TotalMilliseconds
+                    $detailPhases=$view.timings;$firstDiffPageMs=$null
+                    foreach($section in $view.diffSections){
+                        if($section.rows.Count -eq 0){continue}
+                        $timer.Restart()
+                        $context=@(Get-BcDiffContextIndex -Rows $section.rows)
+                        $projection=@(Get-BcSplitIndex -Rows $section.rows -ContextIndex $context)
+                        $first=Get-BcSplitPresentationPage -Rows $section.rows -Index $projection -Limit 100
+                        $timer.Stop();$firstDiffPageMs=$timer.Elapsed.TotalMilliseconds
+                        break
+                    }
                     $timer.Restart();$overview=Get-BcDirectoryPresentationPage $session -Limit 100;$timer.Stop();$summaryMs=$timer.Elapsed.TotalMilliseconds
                     $exportMs=$null;$exportBytes=$null;$exportStages=$null;$exportExpandedBytes=$null;$exportEntries=$null
                     if($IncludeExport){
@@ -251,7 +261,7 @@ try{
                         expectedEqual=$expected-$changed;observedEqual=[int]$session.counts['Equal'];observedDifferent=[int]$session.counts['Different'];revalidatedFiles=$session.final.revalidatedFiles;
                         files=($expected*2+$exclusive);exclusiveFiles=$exclusive;packagingOnlyPairs=$packagingCount;sourceBytes=$actualBytes;elapsedMs=$elapsed;maxWorkersRequested=$MaxWorkers;initialWorkerLimit=$session.initial.initialWorkerLimit;peakInFlight=$session.final.timings.peakInFlight;peakActiveWorkers=$session.final.timings.peakActiveWorkers;pairsPerMinute=($expected*60000/[Math]::Max(1,$elapsed));stageTimings=$session.final.timings;cpuMs=$cpu;
                         processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;logicalPayloadBytes=$session.logicalPayloadBytes;storageRatio=$($session.payloadBytes/[Math]::Max(1,$session.logicalPayloadBytes));
-                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;summaryQueryMs=$summaryMs;serializationMode=$SerializationMode;exportMs=$exportMs;exportBytes=$exportBytes;exportStages=$exportStages;exportExpandedBytes=$exportExpandedBytes;exportEntries=$exportEntries}
+                        filterMs=$filter;treePageMs=$expand;detailMs=$detail;detailPhases=$detailPhases;firstDiffPageMs=$firstDiffPageMs;summaryQueryMs=$summaryMs;serializationMode=$SerializationMode;exportMs=$exportMs;exportBytes=$exportBytes;exportStages=$exportStages;exportExpandedBytes=$exportExpandedBytes;exportEntries=$exportEntries}
                     $samples.Add($sample)
                 }finally{if($session -and $session.store){$session.store.Dispose()};$session=$null}
                 if(@(Get-ChildItem -LiteralPath $workspace -Force).Count -ne 0){throw 'Benchmark workspace was not fully discarded.'}
@@ -289,7 +299,7 @@ try{
         if($navigationSession.status -cne 'ObservedStable' -or $navigationSession.counts['Different'] -ne 1){throw 'Moderate text probe failed.'}
         $navigationPage=Get-BcPresentationPage $navigationSession -Category Different -Limit 1
         $timer.Restart()
-        $navigationDetail=Get-BcPresentationDetail $navigationSession $navigationPage.rows[0].Id
+        $navigationDetail=Get-BcPresentationDetail $navigationSession $navigationPage.rows[0].Id -OmitRawJson
         $section=$navigationDetail.diffSections[0]
         $rows=@($section.rows)
         $context=@(Get-BcDiffContextIndex -Rows $rows)
