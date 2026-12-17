@@ -226,3 +226,20 @@ try{
     $store.Seal(1)
     Assert-True ($store.Read(1) -ceq $expected) 'Reusable frame buffers preserve exact final short frame'
 }finally{$spool.Dispose();$store.Dispose()}
+
+# Supplementary projection and chunk reads keep exact canonical bytes.
+$memory=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,8MB,1,$true)
+$spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),[Threading.CancellationToken]::None)
+try{
+    $key='/package/definitionA/independentNodes'
+    $spool.Write('{"nodes":');$arrayStart=$spool.BeginSegment();$spool.Write('[')
+    $chunkStart=$spool.BeginSegment();$first=(@(1..256)-join ',');$spool.Write($first);$spool.EndSegment($key+'/@0',$chunkStart)
+    $spool.Write(',');$chunkStart=$spool.BeginSegment();$spool.Write('257');$spool.EndSegment($key+'/@1',$chunkStart)
+    $spool.Write(']');$spool.EndSegment($key,$arrayStart);$spool.SetArraySegmentInfo($key,257,2,$true)
+    $spool.Write('}');$spool.Complete()
+    $store.AppendSpool('supplementary.zip',$null,'Different','Zip',$false,$spool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None);$store.Seal(1)
+    Assert-True ($store.GetArraySegment(1,$key).RowCount -eq 257 -and $store.GetArraySegment(1,$key).ChunkCount -eq 2) 'Indexed array cardinality'
+    Assert-True ($store.ReadArrayChunk(1,$key,0,[Threading.CancellationToken]::None) -ceq ('['+$first+']') -and $store.ReadArrayChunk(1,$key,1,[Threading.CancellationToken]::None) -ceq '[257]') 'Exact chunk JSON'
+    Assert-True ($store.ReadDetailProjection(1,$true,[Threading.CancellationToken]::None) -ceq '{"nodes":[]}') 'Supplementary projection'
+    Assert-True ($store.Read(1) -ceq ('{"nodes":['+$first+',257]}')) 'Canonical array remains intact'
+}finally{$spool.Dispose();$store.Dispose()}

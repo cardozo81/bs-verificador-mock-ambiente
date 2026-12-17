@@ -245,7 +245,7 @@ function Get-BcStreamJsonProfile {
 # Qualify each explicit native row shape against a small real sample.
 # No reference serialization of an entire dense array is attempted.
 function TryWrite-BcNativeStreamArray {
-    param([array]$Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token)
+    param([array]$Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[switch]$ElementsOnly)
     if($Value.Length -lt 64 -or $Value.Rank -ne 1){return $false}
     $kind=$Value.GetType().GetElementType().FullName
     if($kind -ceq 'System.Object'){
@@ -273,6 +273,7 @@ function TryWrite-BcNativeStreamArray {
         }
     }
     if(-not $script:BcStreamNativeKinds[$kind]){return $false}
+    if($ElementsOnly){return $profile.TryWriteStreamingArrayElements($Writer,$Value,$script:BcStreamJsonSupplementary,$Token)}
     return $profile.TryWriteStreamingValue($Writer,$Value.PSObject.BaseObject,$script:BcStreamJsonSupplementary,$Token)
 }
 # The shallow envelope goes through the host itself. In particular PS 5.1
@@ -314,6 +315,34 @@ function Write-BcStreamJsonContainer {
     }
     if($offset -lt $envelope.Length){$Writer.Write($envelope.Substring($offset))}
 }
+# Chunk only arrays with a known evidence schema. No per-row index.
+function Test-BcSupplementaryArrayPath($Path){
+    return ($Path -and $Path -cmatch '/(?:independentNodes|inventory/uuidDeclarations|inventory/uuidReferences|xmlStructure/differences|xmlComments/[AB]|history[AB]/records)$')
+}
+function Test-BcPagedArrayPath($Path){
+    return ((Test-BcSupplementaryArrayPath $Path) -or ($Path -and $Path -cmatch '/entries/[0-9]+/diff/rows$'))
+}
+function Write-BcPagedArray {
+    param([array]$Value,[CentralBC.Comparator.EvidenceJsonSpool]$Writer,[Threading.CancellationToken]$Token,[int]$Depth,[string]$Path)
+    $Writer.Write('[')
+    for($offset=0;$offset -lt $Value.Length;$offset+=256){
+        $Token.ThrowIfCancellationRequested()
+        if($offset -gt 0){$Writer.Write(',')}
+        $start=$Writer.BeginSegment()
+        $count=[Math]::Min(256,$Value.Length-$offset)
+        $chunk=[Array]::CreateInstance($Value.GetType().GetElementType(),$count)
+        [Array]::Copy($Value,$offset,$chunk,0,$count)
+        if(-not (TryWrite-BcNativeStreamArray $chunk $Writer $Token -ElementsOnly)){
+            for($i=0;$i -lt $count;$i++){
+                if($i -gt 0){$Writer.Write(',')}
+                Write-BcStreamJsonValue -Value $chunk[$i] -Writer $Writer -Token $Token -Depth ($Depth+1)
+            }
+        }
+        $key=$Path+'/@'+[string][int]($offset/256)
+        $Writer.EndSegment($key,$start)
+    }
+    $Writer.Write(']')
+}
 function Write-BcStreamJsonCore {
     param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth=0,$SegmentPath)
     $Token.ThrowIfCancellationRequested()
@@ -327,6 +356,9 @@ function Write-BcStreamJsonCore {
         Write-BcStreamJsonContainer $Value $Writer $Token $Depth $SegmentPath;return
     }
     if($Value -is [array] -or $Value -is [Collections.IList]){
+        if($Value -is [array] -and $Writer -is [CentralBC.Comparator.EvidenceJsonSpool] -and (Test-BcPagedArrayPath $SegmentPath)){
+            Write-BcPagedArray $Value $Writer $Token $Depth $SegmentPath;return
+        }
         if($Value -is [array] -and (TryWrite-BcNativeStreamArray $Value $Writer $Token)){return}
         $Writer.Write('[');$first=$true;$ordinal=0
         $isMembers=$SegmentPath -and $SegmentPath.EndsWith('/entries',[StringComparison]::Ordinal)
@@ -356,8 +388,8 @@ function Write-BcStreamJsonCore {
 function Get-BcStreamSegmentPath($Parent,[string]$Key){
     if($null -eq $Parent){return $null}
     if($Parent -ceq '' -or $Parent -match '/entries/[0-9]+$' -or
-       $Parent -match '/(?:package|packagePreview|nestedPackage|file|exclusiveFile|definitionA|definitionB|diff|Diff|xmlStructure|workbook|workbookPreview)$'){
-        if($Key -cin @('package','packagePreview','nestedPackage','file','exclusiveFile','definitionA','definitionB','entries','diff','Diff','xmlStructure','historyA','historyB','workbook','workbookPreview','literalPreview','LiteralPreview','preview','imagePreview','inventory','independentNodes','differences','rows','Rows','contentRows','xmlComments')){
+       $Parent -match '/(?:package|packagePreview|nestedPackage|file|exclusiveFile|definitionA|definitionB|diff|Diff|xmlStructure|workbook|workbookPreview|inventory|historyA|historyB|xmlComments)$'){
+        if($Key -cin @('package','packagePreview','nestedPackage','file','exclusiveFile','definitionA','definitionB','entries','diff','Diff','xmlStructure','historyA','historyB','workbook','workbookPreview','literalPreview','LiteralPreview','preview','imagePreview','inventory','independentNodes','differences','rows','Rows','contentRows','xmlComments','uuidDeclarations','uuidReferences','records','A','B')){
             return $Parent+'/'+$Key
         }
     }
@@ -370,6 +402,9 @@ function Write-BcStreamJsonValue {
     Write-BcStreamJsonCore -Value $Value -Writer $Writer -Token $Token -Depth $Depth -SegmentPath $SegmentPath
     if($indexed){
         $Writer.EndSegment($SegmentPath,$start)
+        if($Value -is [array] -and (Test-BcPagedArrayPath $SegmentPath)){
+            $Writer.SetArraySegmentInfo($SegmentPath,$Value.Length,[int][Math]::Ceiling($Value.Length/256.0),[bool](Test-BcSupplementaryArrayPath $SegmentPath))
+        }
         # Only member text diffs are deferred; workbook/structural/standalone
         # views retain their existing contracts. Reviewability comes from the
         # actual rows, never inferred from the binary condition.

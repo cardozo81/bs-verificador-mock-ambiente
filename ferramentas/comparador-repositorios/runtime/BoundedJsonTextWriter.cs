@@ -232,6 +232,18 @@ namespace CentralBC.Comparator {
             }
             return false;
         }
+        // A chunk is a comma-separated sequence, with the surrounding array
+        // written by the caller. Validate before writing any bytes.
+        public bool TryWriteStreamingArrayElements(TextWriter writer,Array array,bool supplementary,CancellationToken token){
+            if(writer==null||array==null||array.Rank!=1)throw new ArgumentException("Array required.");
+            if(!CanStream(array,0,supplementary,token))return false;
+            bool first=true;
+            foreach(object item in array){
+                token.ThrowIfCancellationRequested();
+                if(!first)writer.Write(',');first=false;Value(writer,item,1,token,supplementary);
+            }
+            return true;
+        }
         public bool TryWriteStreamingValue(TextWriter writer,object value,bool supplementary,CancellationToken token){
             if(writer==null)throw new ArgumentNullException("writer");
             if(!CanStream(value,0,supplementary,token))return false;

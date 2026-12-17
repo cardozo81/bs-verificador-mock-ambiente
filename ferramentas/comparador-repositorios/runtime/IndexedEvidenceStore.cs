@@ -40,7 +40,14 @@ namespace CentralBC.Comparator {
     internal sealed class EvidenceRange {
         internal int Offset,Length;
         internal int DiffRows=-1;
+        internal int ArrayRows=-1,ArrayChunks;
+        internal bool Supplementary;
         internal bool Reviewable;
+    }
+    public sealed class EvidenceArraySegment {
+        public string Key {get;internal set;}
+        public int RowCount {get;internal set;}
+        public int ChunkCount {get;internal set;}
     }
     public sealed class EvidenceDiffSegment {
         public string Key {get;internal set;}
@@ -117,6 +124,13 @@ namespace CentralBC.Comparator {
             if(completed||disposed||count<0||!segments.TryGetValue(key,out range)||range.DiffRows>=0)
                 throw new InvalidOperationException("Invalid diff segment metadata.");
             range.DiffRows=count;range.Reviewable=reviewable;
+        }
+        public void SetArraySegmentInfo(string key,int count,int chunks,bool supplementary){
+            EvidenceRange range;
+            if(completed||disposed||count<0||chunks<0||!segments.TryGetValue(key,out range)||range.ArrayRows>=0)
+                throw new InvalidOperationException("Invalid array segment metadata.");
+            if(chunks!=(count+255L)/256)throw new InvalidOperationException("Invalid array chunk cardinality.");
+            range.ArrayRows=count;range.ArrayChunks=chunks;range.Supplementary=supplementary;
         }
         internal Dictionary<string,EvidenceRange> CopySegments(){
             if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");
@@ -502,12 +516,29 @@ namespace CentralBC.Comparator {
                 result.Append(chars,0,count);
             }
         }
-        public string ReadMemberDiffProjection(int id,CancellationToken token){
+        public EvidenceArraySegment GetArraySegment(int id,string key){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                EvidenceRange range;var segments=rows[id-1].Segments;
+                if(key==null||segments==null||!segments.TryGetValue(key,out range)||range.ArrayRows<0)return null;
+                return new EvidenceArraySegment{Key=key,RowCount=range.ArrayRows,ChunkCount=range.ArrayChunks};
+            }
+        }
+        public string ReadArrayChunk(int id,string key,int chunk,CancellationToken token){
+            lock(gate){
+                var info=GetArraySegment(id,key);
+                if(info==null||chunk<0||chunk>=info.ChunkCount)throw new ArgumentOutOfRangeException("chunk");
+                return "["+ReadSegment(id,key+"/@"+chunk.ToString(System.Globalization.CultureInfo.InvariantCulture),token)+"]";
+            }
+        }
+        public string ReadMemberDiffProjection(int id,CancellationToken token){return ReadDetailProjection(id,false,token);}
+        public string ReadDetailProjection(int id,bool supplementary,CancellationToken token){
             lock(gate){
                 Check(true);
                 if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
                 var row=rows[id-1];var omissions=new List<EvidenceRange>();
-                if(row.Segments!=null)foreach(var range in row.Segments.Values)if(range.DiffRows>0)omissions.Add(range);
+                if(row.Segments!=null)foreach(var range in row.Segments.Values)if(range.DiffRows>0||(supplementary&&range.Supplementary&&range.ArrayRows>0))omissions.Add(range);
                 if(omissions.Count==0)return Read(id,token);
                 omissions.Sort(delegate(EvidenceRange a,EvidenceRange b){return a.Offset.CompareTo(b.Offset);});
                 try{
