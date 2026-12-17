@@ -987,8 +987,10 @@ namespace CentralBC.Comparator {
             int checkpoints=(n-1)/block+1;
             long stateBytes=8L*words*(checkpoints+block+2L);
             if(stateBytes>134217728L){reason="CheckpointMemoryLimit; CheckpointRequiredBytes="+stateBytes;return false;}
-            long upper=2L*n*words;
-            if(upper>wordLimit){reason="CheckpointWordLimit; CheckpointRequiredWork="+upper;return false;}
+            // Forward scoring must fit. Replay consumes only reachable words;
+            // charge each block before computing it, never admit by optimism.
+            long consumed=(long)n*words;
+            if(consumed>wordLimit){reason="CheckpointWordLimit; CheckpointRequiredWork="+consumed+"; CheckpointWorkConsumed=0";return false;}
             token.ThrowIfCancellationRequested();
             Dictionary<string,MaskChain> masks;
             MaskWord[] maskWords=BuildMasks(b,start,m,false,null,null,token,out masks);
@@ -1018,6 +1020,12 @@ namespace CentralBC.Comparator {
                 // Backtracking never increases y: replay only the still reachable
                 // prefix of B, preserving all predecessor choices at block edges.
                 int activeWords=(y+63)/64;
+                long charge=(long)(x-first)*activeWords;
+                if(charge>wordLimit-consumed){
+                    reason="CheckpointWordLimit; CheckpointRequiredWork="+(consumed+charge)+"; CheckpointWorkConsumed="+consumed;
+                    matches.Clear();return false;
+                }
+                consumed+=charge;
                 Array.Copy(saved[first/block],state,activeWords);
                 for(int k=first;k<x;k++){
                     AdvanceBitScore(state,heads[k],maskWords,activeWords,token);

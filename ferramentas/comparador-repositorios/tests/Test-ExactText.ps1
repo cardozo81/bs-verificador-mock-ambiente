@@ -427,3 +427,15 @@ Assert-True (-not [bool]$checkpoint.Invoke($null,$call) -and $rows.Count -eq 0) 
 [object[]]$call=@($a,$b,1,2,2,1L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
 Assert-True ([bool]$reduced.Invoke($null,$call) -and $rows.Count -eq 4) 'Disjoint reduction restores both sides'
 Assert-True ($rows[0].LineA -eq 2 -and $rows[1].LineA -eq 3 -and $rows[2].LineB -eq 2 -and $rows[3].LineB -eq 3) 'Original offset preserved by shared emitter'
+
+# Replay must not charge unreachable columns. 128 rows x 2 words
+# require 256 forward words, but the full two-pass upper bound is 512.
+# A diagonal reconstruction traverses a smaller replay region.
+[string[]]$a=@(for($i=0;$i -lt 128;$i++){"value-$i`n"})
+[string[]]$b=$a.Clone()
+$rows=[System.Collections.Generic.List[CentralBC.Comparator.DiffRow]]::new()
+[object[]]$call=@($a,$b,0,128,128,480L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
+Assert-True ([bool]$checkpoint.Invoke($null,$call) -and $rows.Count -eq 128 -and @($rows|Where-Object {$_.Kind -cne 'Equal'}).Count -eq 0) 'Replay charges reachable words rather than full worst case'
+$rows.Clear()
+[object[]]$call=@($a,$b,0,128,128,256L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
+Assert-True (-not [bool]$checkpoint.Invoke($null,$call) -and $rows.Count -eq 0 -and $call[8] -like '*CheckpointWorkConsumed=256*') 'Replay refuses insufficient budget without partial emission'
