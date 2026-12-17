@@ -14,6 +14,13 @@ function Write-FixtureZip($path,$xml){
         $entry.LastWriteTime=[DateTimeOffset]::new(2024,1,1,0,0,0,[TimeSpan]::Zero)
         $data=$entry.Open()
         try{$bytes=[Text.Encoding]::UTF8.GetBytes($xml);$data.Write($bytes,0,$bytes.Length)}finally{$data.Dispose()}
+        $history=$archive.CreateEntry('Editor/History.log')
+        $history.LastWriteTime=$entry.LastWriteTime
+        $data=$history.Open()
+        try{
+            $h='<History>'+('<Entry Prop="p" User="" NewStr="&#xA; &#x85; &#x2028; &#x2029; &#x1F600; &quot;"><Node Name="n"><Parent Name=""/></Node></Entry>'*300)+'</History>'
+            $bytes=[Text.Encoding]::UTF8.GetBytes($h);$data.Write($bytes,0,$bytes.Length)
+        }finally{$data.Dispose()}
     }finally{if($archive){$archive.Dispose()}else{$stream.Dispose()}}
 }
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-concurrent-'+[guid]::NewGuid().ToString('N'))
@@ -62,6 +69,16 @@ try{
     for($id=1;$id -le $serial.observedCount;$id++){
         Assert-True ($serial.store.Read($id) -ceq $raw[$id-1]) "Serialized transport changed raw evidence at record $id"
         Assert-True ($serial.store.Read($id) -ceq $parallel.store.Read($id)) "Exact ordinal evidence differs at record $id"
+    }
+    # Full production graph parity above includes dense histories in both hosts.
+    # The reference-only path and candidate must restore the original graph.
+    $rawPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.package}|Select-Object -First 1)[0]
+    $reference=ConvertTo-BcPairWireJson $rawPair ([Threading.CancellationToken]::None) -ReferenceOnly
+    $candidate=ConvertTo-BcPairWireJson $rawPair ([Threading.CancellationToken]::None)
+    Assert-True ($candidate.json -ceq $reference.json -and (ConvertTo-Json -InputObject $rawPair -Depth 100 -Compress) -ceq $reference.json) 'Native fragments preserve exact Pair JSON and restore original graph'
+    if(Test-BcNativeJsonHost){
+        Write-Host "NATIVE FRAGMENTS: $($candidate.nativeFragments)"
+        Assert-True ($candidate.nativeFragments -gt 0) 'Qualified native host uses dense history fragments'
     }
     [long]$expectedChars=0;$maxChars=0
     foreach($recordJson in $raw){$expectedChars+=$recordJson.Length;$maxChars=[Math]::Max($maxChars,$recordJson.Length)}

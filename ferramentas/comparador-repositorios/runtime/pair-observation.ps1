@@ -2,9 +2,10 @@
 # No persistence, progress UI, source mutation or cross-pair caching.
 . (Join-Path $PSScriptRoot 'compare-package.ps1')
 . (Join-Path $PSScriptRoot 'comparator-config.ps1')
+. (Join-Path $PSScriptRoot 'pair-wire-json.ps1')
 function New-BcPairStageTimings {
     return [ordered]@{captureAndShaMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
-        zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipStreamOnlyBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
+        zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipStreamOnlyBytes=[long]0;zipEqualCandidateBytes=[long]0;zipCollisionRecaptureBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
         definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0}
 }
 function Get-BcEvidenceIndexRow {
@@ -60,11 +61,11 @@ function ConvertTo-BcSerializedPair {
     $projectionClock.Stop()
     $CancellationToken.ThrowIfCancellationRequested()
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    try{$json=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop}
+    try{$wire=ConvertTo-BcPairWireJson $Pair $CancellationToken;$json=$wire.json}
     catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
     $clock.Stop()
     $CancellationToken.ThrowIfCancellationRequested()
-    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
+    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;nativeFragments=$wire.nativeFragments;nativeChars=$wire.nativeChars;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,

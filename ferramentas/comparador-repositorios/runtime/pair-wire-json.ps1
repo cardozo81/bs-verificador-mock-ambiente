@@ -1,0 +1,107 @@
+# Accelerate only explicit native wire fragments. PowerShell remains the
+# serializer of the envelope and every unsupported shape. No new dependency.
+function Get-BcNativeJsonSlots($Package){
+    if($null -eq $Package){return}
+    foreach($side in @('A','B')){
+        $d=$Package.('definition'+$side)
+        if($null -ne $d -and $d.independentNodes -is [CentralBC.Comparator.XmlInventoryRecord[]] -and $d.independentNodes.Length -ge 256){
+            [pscustomobject]@{owner=$d;name='independentNodes';kind='Inventory'}
+        }
+    }
+    foreach($e in $Package.entries){
+        foreach($name in @('historyA','historyB')){
+            $h=$e.$name
+            if($h -is [Collections.Specialized.OrderedDictionary] -and $h.records -is [object[]] -and $h.records.Length -ge 256){
+                [pscustomobject]@{owner=$e;name=$name;kind='History'}
+            }
+        }
+        Get-BcNativeJsonSlots $e.nestedPackage
+    }
+}
+function Test-BcNativeJsonHost {
+    # A per-runspace qualification, including Json.NET's host-specific escapes.
+    if($null -eq (Get-Variable -Name BcNativeJsonQualified -Scope Script -ErrorAction SilentlyContinue)){
+        $script:BcNativeJsonQualified=$false
+        try{
+            $controls=-join @(0..31 | ForEach-Object {[char]$_})
+            $literal=$controls+[char]0x85+[char]0x2028+[char]0x2029+[char]0x00E9+[char]::ConvertFromUtf32(0x1F600)+'"\/<>&'
+            $map=[Collections.Specialized.OrderedDictionary]::new()
+            $map.Add('null',$null);$map.Add('empty','');$map.Add('emptyArray',[object[]]@())
+            $map.Add('one',[object[]]@($literal));$map.Add('bool',$true);$map.Add('number',[long]9223372036854775807)
+            $reference=ConvertTo-Json -InputObject $map -Depth 100 -Compress -WarningAction Stop
+            $t='Newtonsoft.Json.JsonConvert' -as [type]
+            if($t){$script:BcNativeJsonQualified=($reference -ceq $t::SerializeObject($map))}
+        }catch{$script:BcNativeJsonQualified=$false}
+        $script:BcNativeJsonKinds=@{}
+    }
+    return $script:BcNativeJsonQualified
+}
+function ConvertTo-BcPairWireJson {
+    param($Pair,[Threading.CancellationToken]$Token,[switch]$ReferenceOnly)
+    $Token.ThrowIfCancellationRequested()
+    $slots=@()
+    if(-not $ReferenceOnly -and $null -ne $Pair.package){
+        $slots=@(Get-BcNativeJsonSlots $Pair.package)
+    }
+    if(-not $ReferenceOnly -and $null -ne $Pair.exclusiveFile.packagePreview){
+        $slots+=@(Get-BcNativeJsonSlots $Pair.exclusiveFile.packagePreview)
+    }
+    if($slots.Count -eq 0 -or -not (Test-BcNativeJsonHost)){
+        return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
+    }
+    $t='Newtonsoft.Json.JsonConvert' -as [type]
+    $prefix='BCWIRE'+[guid]::NewGuid().ToString('N')+'_'
+    $parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    $restore=New-Object 'System.Collections.Generic.List[object]'
+    [long]$chars=0;$candidate=$null;$fallback=$false
+    try{
+        foreach($slot in $slots){
+            $Token.ThrowIfCancellationRequested()
+            $value=$slot.owner.($slot.name)
+            $raw=$t::SerializeObject($value.PSObject.BaseObject)
+            # First actual fragment of each known native type must also match
+            # its reference wire exactly before enabling that type in this runspace.
+            if(-not $script:BcNativeJsonKinds.ContainsKey($slot.kind)){
+                $reference=ConvertTo-Json -InputObject $value -Depth 100 -Compress -WarningAction Stop
+                $script:BcNativeJsonKinds[$slot.kind]=($raw -ceq $reference)
+                $reference=$null
+            }
+            if(-not $script:BcNativeJsonKinds[$slot.kind]){continue}
+            # Bound retained fragment strings independently; never increase quotas.
+            if($chars+$raw.Length -gt 16777216){break}
+            $marker=$prefix+$restore.Count
+            $restore.Add([pscustomobject]@{owner=$slot.owner;name=$slot.name;value=$value})
+            $parts.Add($marker,$raw);$chars+=$raw.Length
+            $slot.owner.($slot.name)=$marker
+        }
+        if($restore.Count -gt 0){
+            $envelope=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop
+            $matches=[regex]::Matches($envelope,('"'+$prefix+'[0-9]+"'))
+            if($matches.Count -ne $parts.Count){throw 'Native wire marker count mismatch.'}
+            $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            $builder=[Text.StringBuilder]::new();$offset=0
+            foreach($match in $matches){
+                $Token.ThrowIfCancellationRequested()
+                $key=$match.Value.Substring(1,$match.Length-2)
+                if(-not $parts.ContainsKey($key) -or -not $seen.Add($key)){throw 'Native wire marker identity mismatch.'}
+                [void]$builder.Append($envelope,$offset,$match.Index-$offset)
+                [void]$builder.Append($parts[$key]);$offset=$match.Index+$match.Length
+            }
+            [void]$builder.Append($envelope,$offset,$envelope.Length-$offset)
+            $candidate=$builder.ToString()
+        }
+    }catch{
+        $Token.ThrowIfCancellationRequested()
+        $cause=$_.Exception
+        while($null -ne $cause){if($cause -is [OutOfMemoryException]){throw};$cause=$cause.InnerException}
+        $fallback=$true
+    }finally{
+        foreach($item in $restore){$item.owner.($item.name)=$item.value}
+    }
+    $Token.ThrowIfCancellationRequested()
+    if(-not $fallback -and $null -ne $candidate){
+        return [pscustomobject]@{json=$candidate;nativeFragments=$parts.Count;nativeChars=$chars}
+    }
+    $parts.Clear();$candidate=$null;$builder=$null;$envelope=$null;$raw=$null
+    [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
+}

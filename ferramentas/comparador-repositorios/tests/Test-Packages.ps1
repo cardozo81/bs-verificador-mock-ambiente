@@ -162,6 +162,13 @@ try{
     try{$verified=[CentralBC.Comparator.ZipIntegrity]::ReadEntry($mem,$record,1024,[Threading.CancellationToken]::None,$false)
         Assert-True ($null -eq $verified.bytes -and $verified.size -eq 1 -and $verified.sha256 -ceq [CentralBC.Comparator.ZipIntegrity]::Sha256([Text.Encoding]::UTF8.GetBytes('a'))) 'Stream-only verified same bytes and hash'
     }finally{$mem.Dispose()}
+    # Equal large text members avoid capture only after independently verified hashes.
+    $largeEqual=('q'*1100000)
+    New-FixtureZip (Join-Path $a 'equal-large-member.zip') @((Entry 'large.txt' $largeEqual),(Entry 'marker.txt' 'A'))
+    New-FixtureZip (Join-Path $b 'equal-large-member.zip') @((Entry 'large.txt' $largeEqual),(Entry 'marker.txt' 'B'))
+    $largeResult=Compare-Fixture 'equal-large-member.zip' 4000000 4000000
+    $largeRow=@($largeResult.entries|Where-Object {$_.path -ceq 'large.txt'})[0]
+    Assert-True ($largeResult.status -ceq 'ObservedInternalBytes' -and $largeRow.condition -ceq 'Equal' -and $largeRow.sha256A -ceq $largeRow.sha256B -and $largeRow.sizeA -eq 1100000) 'Large equal member verified without requiring text capture'
     # A BOM difference is real binary evidence, not a textual or XML structural edit.
     $sameXml='<Product name="EncodingFixture" modelType="api"><Item>same</Item></Product>'
     $plainBytes=[Text.Encoding]::UTF8.GetBytes($sameXml)

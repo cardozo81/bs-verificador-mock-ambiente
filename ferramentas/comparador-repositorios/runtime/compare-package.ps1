@@ -237,15 +237,22 @@ function Compare-BcCapturedPackage {
             $imageCandidate=-not $both -and [CentralBC.Comparator.RasterPreview]::IsCandidate($key)
             $imageLimit=[int][Math]::Min(4194304,[Math]::Min($MaxCaptureBytes,$Budget.previewBytes))
             $needsPairCapture=$both -and ($textCandidate -or [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key) -or [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx'))
+            # CRC and declared size are only a hint to defer large allocations.
+            # Both streams still undergo independent length/CRC/SHA verification.
+            $deferCapture=$false
+            if($needsPairCapture -and -not $needsStructure){
+                $lr=$left.index[$key].record;$rr=$right.index[$key].record
+                $deferCapture=$lr.Length -ge 1048576 -and $lr.Length -eq $rr.Length -and $lr.Crc32 -eq $rr.Crc32
+            }
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
                 if($left.index.ContainsKey($key)){
                     $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $left.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $left.index[$key].record.Length -le $imageLimit)
-                    $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken $capture
+                    $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken ($capture -and -not $deferCapture)
                 }
                 if($right.index.ContainsKey($key)){
                     $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $right.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $right.index[$key].record.Length -le $imageLimit)
-                    $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken $capture
+                    $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken ($capture -and -not $deferCapture)
                 }
             }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
             foreach($verified in @($x,$y)){
@@ -257,6 +264,26 @@ function Compare-BcCapturedPackage {
                 if($null -eq $verified.bytes){$StageTimings['zipStreamOnlyBytes']+=$verified.size}
             }
             $condition=if($null -eq $x){'OnlyB'}elseif($null -eq $y){'OnlyA'}elseif($x.size -eq $y.size -and $x.sha256 -ceq $y.sha256){'Equal'}else{'Different'}
+            if($deferCapture){
+                $StageTimings['zipEqualCandidateBytes']+=($x.size+$y.size)
+                if($condition -ceq 'Different'){
+                    # CRC collision: recapture both immutable archive members.
+                    # Reject any discrepancy with the first independent hashes.
+                    $mark=$stageClock.Elapsed.TotalMilliseconds
+                    try{
+                        $oldA=$x.sha256;$oldB=$y.sha256
+                        $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken $true
+                        $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken $true
+                        if($x.sha256 -cne $oldA -or $y.sha256 -cne $oldB){throw 'ZIP member hash changed between verified reads.'}
+                        foreach($verified in @($x,$y)){
+                            $StageTimings['zipReadAndDecompressMs']+=$verified.readAndDecompressMs
+                            $StageTimings['zipCrcMs']+=$verified.crcMs
+                            $StageTimings['zipShaMs']+=$verified.shaMs
+                            $StageTimings['zipCollisionRecaptureBytes']+=$verified.size
+                        }
+                    }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
+                }
+            }
             if($condition -ne 'Equal'){$different=$true}
             $contentKind=if($key.EndsWith('/')){'Directory'}else{[CentralBC.Comparator.ContentPolicy]::Kind($key)}
             $textStatus=if($contentKind -ceq 'BinaryImage'){'NotApplicableBinaryImage'}elseif($contentKind -ceq 'BinaryDocument'){'NotApplicableBinaryDocument'}elseif($contentKind -ceq 'Zip'){'NotApplicableNestedZip'}else{'NotApplicable'}
