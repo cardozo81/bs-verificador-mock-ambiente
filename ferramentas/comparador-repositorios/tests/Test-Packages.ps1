@@ -303,6 +303,8 @@ try{
         @{a='<?xml version="1.0"?><r><x/><y a="1"><z/></y></r>';b='<r><x>value</x></r>'},
         @{a='<r xmlns:p="urn:p"><p:q p:a="1"/></r>';b='<r xmlns:q="urn:p"><q:q q:a="1"/></r>'},
         @{a='<r a="1" b="2"><!--same--></r>';b='<r b="2" a="1"><!--same--></r>'},
+        @{a="<?xml version='1.0' encoding='UTF-8' standalone='yes'?>`n<?test raw?><r xml:space='preserve'> &amp; &#x41; <![CDATA[x]]> </r>";b="<?xml version='1.0' encoding='UTF-8' standalone='no'?>`n<?test other?><r xml:space='preserve'> &amp; &#x42; <![CDATA[y]]> </r>"},
+        @{a='<r><x><a><b/></a></x><z/></r>';b='<r><x/><z><b/></z></r>'},
         @{a=('<r>'+('<x a="v"/> '*3000)+'</r>');b=('<r>'+('<x a="v"/> '*2999)+'<x a="changed"/> </r>')}
     )){
         $docA=[Xml.XmlDocument]::new();$docB=[Xml.XmlDocument]::new()
@@ -315,9 +317,13 @@ try{
         Assert-True ((ConvertTo-Json -InputObject $expected -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $actual.Differences -Depth 20 -Compress)) 'Direct XML positional differences match full-map oracle'
         Assert-True ((ConvertTo-Json -InputObject $left.Comments -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $actual.CommentsA -Depth 10 -Compress)) 'Direct XML comments A'
         Assert-True ((ConvertTo-Json -InputObject $right.Comments -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $actual.CommentsB -Depth 10 -Compress)) 'Direct XML comments B'
+        $streamed=[CentralBC.Comparator.StreamingXmlComparison]::Compare([Text.Encoding]::UTF8.GetBytes($fixture.a),[Text.Encoding]::UTF8.GetBytes($fixture.b),33554432,20000,128,$token)
+        Assert-True ((ConvertTo-Json -InputObject $actual -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $streamed -Depth 20 -Compress)) 'Incremental XML differences and comments equal DOM oracle'
         $limited=Compare-BcXmlStructure -A $docA -B $docB -MaxNodes 1
         Assert-True ($limited.status -ceq 'Inconclusive' -and $limited.differences.Count -eq 0 -and $limited.diagnostic -like '*MaxXmlNodes*') 'Direct XML limit never emits partial structural diff'
     }
+    $streamLimit=Compare-BcCapturedXml -A ([Text.Encoding]::UTF8.GetBytes('<r><x/></r>')) -B ([Text.Encoding]::UTF8.GetBytes('<r/>')) -RelativePath 'a.xml' -MaxNodes 1
+    Assert-True ($streamLimit.status -ceq 'Inconclusive' -and $streamLimit.differences.Count -eq 0 -and $streamLimit.diagnostic -like '*MaxXmlNodes*') 'Streaming XML node limit fails closed'
     $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'
     $svgA='<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 20010904//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">'+[char]10+$svgA
     $svgB=$svgA.Replace('width="1"','width="2"')

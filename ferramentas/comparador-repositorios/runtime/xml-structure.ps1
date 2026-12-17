@@ -63,6 +63,19 @@ function Read-BcCapturedXml {
 function Compare-BcCapturedXml {
     param([byte[]]$A,[byte[]]$B,[string]$RelativePath,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     try{
+        if($null -eq $A -or $null -eq $B){throw 'Original XML capture unavailable.'}
+        $largest=[Math]::Max($A.LongLength,$B.LongLength)
+        if($largest -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $largest,$MaxBytes)}
+        try{
+            $observed=[CentralBC.Comparator.StreamingXmlComparison]::Compare($A,$B,$MaxCharacters,$MaxNodes,128,$CancellationToken)
+            return [pscustomobject]@{status=$(if($observed.Differences.Length){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$observed.Differences;
+                xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$observed.CommentsA;B=$observed.CommentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
+        }catch{
+            $CancellationToken.ThrowIfCancellationRequested()
+            $cause=$_.Exception
+            while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+            if($cause -isnot [Xml.XmlException] -and $cause -isnot [NotSupportedException]){throw}
+        }
         $ignoredA=$false;$ignoredB=$false
         $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath -DtdIgnored ([ref]$ignoredA)
         $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath -DtdIgnored ([ref]$ignoredB)

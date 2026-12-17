@@ -239,11 +239,11 @@ function Export-BcComparisonBundleToStream {
                     [void]$body.Append('</ul>')
                 }
                 [void]$body.Append('<h2>Resumo da evidência</h2><pre>'+(ConvertTo-BcHtmlText $view.overview.summary)+'</pre>')
-                $image=$record.exclusiveFile.imagePreview
-                if($image.status -ceq 'Captured'){
-                    $png=[CentralBC.Comparator.RasterPreview]::Open($image.base64,$record.exclusiveFile.sha256,[int]$image.maxBytes,$CancellationToken)
+                foreach($section in @($view.imageSections)){
+                    $image=$section.preview
+                    $png=[CentralBC.Comparator.RasterPreview]::Open($image.base64,$section.sha256,[int]$image.maxBytes,$CancellationToken)
                     $encoded=[Convert]::ToBase64String($png)
-                    [void]$body.Append('<h2>Prévia PNG — somente '+(ConvertTo-BcHtmlText $image.side)+'</h2><p>O outro lado não contém o arquivo. Não é comparação de pixels.</p><img alt="Imagem capturada" style="max-width:100%;height:auto" src="data:image/png;base64,'+$encoded+'">')
+                    [void]$body.Append('<h2>Prévia PNG — '+(ConvertTo-BcHtmlText $section.label)+' — somente '+(ConvertTo-BcHtmlText $image.side)+'</h2><p>O outro lado não contém o arquivo. Não é comparação de pixels.</p><img alt="Imagem capturada" style="max-width:100%;height:auto" src="data:image/png;base64,'+$encoded+'">')
                 }
                 if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure -or $null -ne $record.package.definitionA.inventory -or $null -ne $record.package.definitionB.inventory){
                     [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')

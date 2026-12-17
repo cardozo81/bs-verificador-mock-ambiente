@@ -63,7 +63,7 @@ function Invoke-BcRepositoryObservation {
     $pool=$null;$linked=$null;$peakInFlight=0;$next=0
     [long]$pendingBytes=0;[long]$peakReservedBytes=0;[long]$memoryAdmissionDeferrals=0
     $pending=New-Object 'System.Collections.Generic.Queue[object]'
-    $peakReady=0;$headWaitMs=0.0
+    $peakReady=0;$headWaitMs=0.0;$lastEstimatedOrdinal=-1;[long]$nextEstimate=0;[long]$distinctDeferredItems=0;$lastDeferredOrdinal=-1
     $activity=[CentralBC.Comparator.WorkerActivity]::new()
     [long]$observedBytes=0
     try{
@@ -84,8 +84,17 @@ function Invoke-BcRepositoryObservation {
                     foreach($queued in $pending){if($queued.async.IsCompleted){$ready++}else{$running++}}
                     $peakReady=[Math]::Max($peakReady,$ready)
                     while($next -lt $plan.Length -and $pending.Count -lt $outstandingLimit -and $running -lt $limit -and -not $CancellationToken.IsCancellationRequested){
-                        $estimate=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$next],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis)
-                        if(-not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$estimate,[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes())){$memoryAdmissionDeferrals++;break}
+                        # Reuse deterministic reservation across polls, not the RAM reading.
+                        if($lastEstimatedOrdinal -ne $next){
+                            $nextEstimate=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$next],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis)
+                            $lastEstimatedOrdinal=$next
+                        }
+                        $estimate=$nextEstimate
+                        if(-not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($pendingBytes,$estimate,[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes())){
+                            $memoryAdmissionDeferrals++
+                            if($lastDeferredOrdinal -ne $next){$distinctDeferredItems++;$lastDeferredOrdinal=$next}
+                            break
+                        }
                         $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs)
                         $task|Add-Member -NotePropertyName reservationBytes -NotePropertyValue $estimate
                         $pending.Enqueue($task);$next++;$pendingBytes+=$estimate;$running++
@@ -204,7 +213,7 @@ function Invoke-BcRepositoryObservation {
         contractVersion=1;event='Final';status=$status;publishable=$false
         revalidationA=$ra;revalidationB=$rb;contentRevalidationChanges=$contentChanges.ToArray();revalidatedPairs=$pairedObserved;revalidatedExclusiveFiles=$exclusiveObserved;revalidatedConflictFiles=$conflictObserved;revalidatedFiles=$checked;finishedUtc=[DateTime]::UtcNow;inconclusivePairs=$inconclusive
         diagnosticsA=$fa.Diagnostics;diagnosticsB=$fb.Diagnostics
-        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;outstandingLimit=$outstandingLimit;peakCompletedWaiting=$peakReady;ordinalHeadWaitMs=$headWaitMs;peakActiveWorkers=$activity.Peak;peakEstimatedReservationBytes=$peakReservedBytes;memoryAdmissionDeferrals=$memoryAdmissionDeferrals;observedSourceBytes=$observedBytes;revalidatedSourceBytes=$revalidatedBytes;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
+        timings=[pscustomobject]@{inventoryMs=$inventoryMs;pairingMs=($pairingEnd-$inventoryMs);comparisonAndConsumerMs=($comparisonEnd-$pairingEnd);rehashMs=($rehashEnd-$comparisonEnd);finalInventoryMs=($finalEnd-$rehashEnd);totalMs=$finalEnd;workerStageTotalsMs=[pscustomobject]$stageTimings;initialWorkerLimit=$workerLimit;peakInFlight=$peakInFlight;outstandingLimit=$outstandingLimit;peakCompletedWaiting=$peakReady;ordinalHeadWaitMs=$headWaitMs;peakActiveWorkers=$activity.Peak;peakEstimatedReservationBytes=$peakReservedBytes;memoryAdmissionDeferrals=$memoryAdmissionDeferrals;distinctMemoryDeferredItems=$distinctDeferredItems;observedSourceBytes=$observedBytes;revalidatedSourceBytes=$revalidatedBytes;rehashWorkerLimit=$rehashWorkerLimit;timingPolicy='Worker stage elapsed totals may overlap; packageTotal includes package sub-stages; comparisonAndConsumer is wall time including pipeline consumer. Do not sum inclusive groups.'}
         limitation='Experimental observation only. Final observed-file hashes and inventory metadata are separate observations, not an atomic snapshot.'
     }
 }

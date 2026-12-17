@@ -224,7 +224,7 @@ function Compare-BcCapturedPackage {
         $mainCandidatesB=@($right.index.Keys|Where-Object {$_ -match '^Definition_[^/\\]+\.xml$'})
         foreach($key in $ordered){
             $CancellationToken.ThrowIfCancellationRequested()
-            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null;$preview=$null;$literalPreview=$null
+            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null;$preview=$null;$literalPreview=$null;$imagePreview=$null
             $textCandidate=-not $key.EndsWith('/') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))
             $both=$left.index.ContainsKey($key) -and $right.index.ContainsKey($key)
             $needsStructure=$key -ceq 'Editor/History.log' -or $key -match '^Definition_[^/\\]+\.xml$'
@@ -232,15 +232,17 @@ function Compare-BcCapturedPackage {
             # budgets; bound optional nested capture before reading the member.
             $previewTreeBudget=if($ExclusiveSide){$Budget}else{$Budget.exclusiveChildBudget}
             $needsExclusiveZipCapture=-not $both -and $Depth -lt $MaxNestedZipDepth -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key)
+            $imageCandidate=-not $both -and [CentralBC.Comparator.RasterPreview]::IsCandidate($key)
+            $imageLimit=[int][Math]::Min(4194304,[Math]::Min($MaxCaptureBytes,$Budget.previewBytes))
             $needsPairCapture=$both -and ($textCandidate -or [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key) -or [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx'))
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
                 if($left.index.ContainsKey($key)){
-                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $left.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes))
+                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $left.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $left.index[$key].record.Length -le $imageLimit)
                     $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken $capture
                 }
                 if($right.index.ContainsKey($key)){
-                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $right.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes))
+                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $right.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $right.index[$key].record.Length -le $imageLimit)
                     $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken $capture
                 }
             }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
@@ -286,6 +288,11 @@ function Compare-BcCapturedPackage {
                 $single=if($x){$x}else{$y};$side=if($x){'A'}else{'B'}
                 $preview=New-BcExclusiveTextPreview $single.bytes $single.size $side ([int]$Budget.previewBytes) $Budget.previewLines $CancellationToken
                 if($preview.status -ceq 'Complete'){$Budget.previewBytes-=$single.size;$Budget.previewLines-=$preview.lineCount}
+            }
+            if($imageCandidate -and $condition -cin @('OnlyA','OnlyB')){
+                $single=if($x){$x}else{$y};$side=if($x){'A'}else{'B'}
+                $imagePreview=[CentralBC.Comparator.RasterPreview]::Capture($single.bytes,$side,$imageLimit,$CancellationToken)
+                if($imagePreview.status -ceq 'Captured'){$Budget.previewBytes-=$single.size}
             }
             $role=if($key -ceq 'Editor/History.log'){'HistoryRaw'}elseif($key -match '^Definition_[^/\\]+\.xml$'){'MainXmlCandidate'}else{'Entry'}
             # Keep only the unique main XML verified bytes per side, no redundant decompression.
@@ -376,7 +383,7 @@ function Compare-BcCapturedPackage {
                 if($workbook.status -ceq 'Inconclusive' -or ($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$analysisIncomplete=$true;if(($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.contentRows=@();$workbook.contentStatus='NotEstablished';$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
                 else{$Budget.remainingRows-=($workbook.rows.Count+$workbook.contentRows.Count)}
             }
-            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview})
+            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview;imagePreview=$imagePreview})
         }
         $CancellationToken.ThrowIfCancellationRequested()
         $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'

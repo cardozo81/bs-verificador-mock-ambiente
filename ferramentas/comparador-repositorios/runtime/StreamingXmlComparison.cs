@@ -1,0 +1,110 @@
+// Secure incremental positional comparison over previously captured bytes.
+using System;
+using System.IO;
+using System.Xml;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+namespace CentralBC.Comparator {
+    public static class StreamingXmlComparison {
+        private sealed class Cursor {
+            public readonly XmlReader Reader;
+            public readonly List<XmlObservedComment> Comments=new List<XmlObservedComment>();
+            public bool Has;
+            private readonly int maxNodes,maxDepth;
+            private readonly CancellationToken token;
+            private int count=1; // document at "/"
+            public Cursor(XmlReader r,int n,int d,CancellationToken t){Reader=r;maxNodes=n;maxDepth=d;token=t;}
+            public void Advance(){token.ThrowIfCancellationRequested();Has=Reader.Read();token.ThrowIfCancellationRequested();}
+            private void Count(int depth){
+                token.ThrowIfCancellationRequested();
+                if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
+                if(count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
+                count++;
+            }
+            private XmlObservedNode Record(){
+                string name=Reader.Name,value=Reader.Value;
+                switch(Reader.NodeType){
+                    case XmlNodeType.Element: value=null;break;
+                    case XmlNodeType.Attribute: break;
+                    case XmlNodeType.Text: name="#text";break;
+                    case XmlNodeType.CDATA: name="#cdata-section";break;
+                    case XmlNodeType.Whitespace: name="#whitespace";break;
+                    case XmlNodeType.SignificantWhitespace: name="#significant-whitespace";break;
+                    case XmlNodeType.Comment: name="#comment";break;
+                    case XmlNodeType.ProcessingInstruction: break;
+                    case XmlNodeType.XmlDeclaration:
+                        var doc=new XmlDocument();doc.XmlResolver=null;
+                        value=doc.CreateXmlDeclaration(Reader.GetAttribute("version"),Reader.GetAttribute("encoding"),Reader.GetAttribute("standalone")).Value;
+                        break;
+                    default:throw new NotSupportedException("XML node requires the existing DOM observation.");
+                }
+                return new XmlObservedNode{nodeType=Reader.NodeType.ToString(),name=name,namespaceUri=Reader.NamespaceURI,value=value};
+            }
+            public XmlObservedNode Node(string path,int depth){
+                Count(depth);var n=Record();
+                if(Reader.NodeType==XmlNodeType.Comment)Comments.Add(new XmlObservedComment{position=path,value=n.value});
+                return n;
+            }
+            public Dictionary<string,XmlObservedNode> Attributes(string path,int depth){
+                if(Reader.NodeType!=XmlNodeType.Element||Reader.AttributeCount==0)return null;
+                if(Reader.AttributeCount>maxNodes-count)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
+                var result=new Dictionary<string,XmlObservedNode>(Reader.AttributeCount,StringComparer.Ordinal);
+                for(int i=0;i<Reader.AttributeCount;i++){
+                    Reader.MoveToAttribute(i);Count(depth);string ns=Reader.NamespaceURI;
+                    result.Add(path+"@"+ns.Length.ToString(CultureInfo.InvariantCulture)+":"+ns+":"+Reader.LocalName,Record());
+                }
+                Reader.MoveToElement();return result;
+            }
+            public bool AtChild(int depth){return Has&&Reader.Depth==depth&&Reader.NodeType!=XmlNodeType.EndElement;}
+        }
+        private static void Difference(string path,XmlObservedNode a,XmlObservedNode b,List<XmlObservedDifference> result){
+            if(a!=null&&b!=null&&a.nodeType==b.nodeType&&a.name==b.name&&a.namespaceUri==b.namespaceUri&&String.Equals(a.value,b.value,StringComparison.Ordinal))return;
+            result.Add(new XmlObservedDifference{position=path,condition=a==null?"OnlyB":b==null?"OnlyA":"Different",A=a,B=b});
+        }
+        private static void Visit(Cursor a,Cursor b,bool hasA,bool hasB,string path,int depth,List<XmlObservedDifference> result,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            Difference(path,hasA?a.Node(path,depth):null,hasB?b.Node(path,depth):null,result);
+            var attrsA=hasA?a.Attributes(path,depth):null;var attrsB=hasB?b.Attributes(path,depth):null;
+            if(attrsA!=null)foreach(var attr in attrsA){
+                token.ThrowIfCancellationRequested();XmlObservedNode other=null;
+                if(attrsB!=null)attrsB.TryGetValue(attr.Key,out other);
+                Difference(attr.Key,attr.Value,other,result);
+            }
+            if(attrsB!=null)foreach(var attr in attrsB){
+                token.ThrowIfCancellationRequested();
+                if(attrsA==null||!attrsA.ContainsKey(attr.Key))Difference(attr.Key,null,attr.Value,result);
+            }
+            bool childrenA=hasA&&a.Reader.NodeType==XmlNodeType.Element&&!a.Reader.IsEmptyElement;
+            bool childrenB=hasB&&b.Reader.NodeType==XmlNodeType.Element&&!b.Reader.IsEmptyElement;
+            if(hasA)a.Advance();if(hasB)b.Advance();int i=0;
+            while((childrenA&&a.AtChild(depth))||(childrenB&&b.AtChild(depth)))
+                Visit(a,b,childrenA&&a.AtChild(depth),childrenB&&b.AtChild(depth),path+(++i).ToString(CultureInfo.InvariantCulture)+"/",depth+1,result,token);
+            if(childrenA){
+                if(!a.Has||a.Reader.NodeType!=XmlNodeType.EndElement||a.Reader.Depth!=depth-1)throw new XmlException("Unexpected end of XML element.");
+                a.Advance();
+            }
+            if(childrenB){
+                if(!b.Has||b.Reader.NodeType!=XmlNodeType.EndElement||b.Reader.Depth!=depth-1)throw new XmlException("Unexpected end of XML element.");
+                b.Advance();
+            }
+        }
+        public static XmlDocumentComparison Compare(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,CancellationToken token){
+            if(a==null||b==null||maxCharacters<1||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
+            token.ThrowIfCancellationRequested();
+            var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};
+            using(var sa=new MemoryStream(a,false))
+            using(var sb=new MemoryStream(b,false))
+            using(var ra=XmlReader.Create(sa,settings))
+            using(var rb=XmlReader.Create(sb,settings)){
+                var x=new Cursor(ra,maxNodes,maxDepth,token);var y=new Cursor(rb,maxNodes,maxDepth,token);
+                var result=new List<XmlObservedDifference>();x.Advance();y.Advance();int i=0;
+                while(x.Has||y.Has)Visit(x,y,x.Has,y.Has,"/"+(++i).ToString(CultureInfo.InvariantCulture)+"/",1,result,token);
+                result.Sort(delegate(XmlObservedDifference u,XmlObservedDifference v){return StringComparer.Ordinal.Compare(u.position,v.position);});
+                Comparison<XmlObservedComment> order=delegate(XmlObservedComment u,XmlObservedComment v){return StringComparer.Ordinal.Compare(u.position,v.position);};
+                x.Comments.Sort(order);y.Comments.Sort(order);token.ThrowIfCancellationRequested();
+                return new XmlDocumentComparison{Differences=result.ToArray(),CommentsA=x.Comments.ToArray(),CommentsB=y.Comments.ToArray()};
+            }
+        }
+    }
+}

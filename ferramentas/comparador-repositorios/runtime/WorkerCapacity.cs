@@ -21,8 +21,8 @@ namespace CentralBC.Comparator {
     // This state never participates in evidence or memory admission.
     public sealed class PairProgressEstimate {
         private readonly int[] groups;
-        private readonly int[] remaining=new int[24],samples=new int[24];
-        private readonly double[] elapsed=new double[24];
+        private readonly int[] remaining=new int[48],samples=new int[48];
+        private readonly double[] elapsed=new double[48];
         private double totalWork;
         private int completed;
         public PairProgressEstimate(PairItem[] plan) {
@@ -37,7 +37,10 @@ namespace CentralBC.Comparator {
                 string p=e.RelativePath;
                 int k=ContentPolicy.IsZipCandidate(p)||p.EndsWith(".xls",StringComparison.OrdinalIgnoreCase)||p.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)?5:
                     ContentPolicy.IsXmlCandidate(p)?4:ContentPolicy.IsTextCandidate(p)||ContentPolicy.IsExtensionlessCandidate(p)?3:2;
-                if(item.Condition!="PairedFile")k=1;
+                // Exclusive ZIP/Office/text previews have different cost from
+                // paired analyses and from simple binary presence observations.
+                if(item.Condition=="OnlyA"||item.Condition=="OnlyB")k+=6;
+                else if(item.Condition!="PairedFile")k=1;
                 kind=Math.Max(kind,k);
             }
             int size=bytes<=65536?0:bytes<=1048576?1:bytes<=16777216?2:3;

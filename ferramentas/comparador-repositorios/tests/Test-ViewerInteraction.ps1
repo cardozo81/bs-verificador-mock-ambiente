@@ -335,6 +335,22 @@ try{
             Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.ReviewInfo.Text.Contains('0/3')) 'Review reversible'
         }
     }finally{if($reviewSession.store){$reviewSession.store.Dispose()}}
+    $imageA=Join-Path $root 'image-A';$imageB=Join-Path $root 'image-B'
+    foreach($dir in @($imageA,$imageB)){[void][IO.Directory]::CreateDirectory($dir)}
+    $png=[Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC')
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'a.png'),$png)
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'b.png'),$png)
+    $imageSession=New-BcComparisonSession -A $imageA -B $imageB
+    try{
+        Assert-True ($imageSession.status -ceq 'ObservedStable') 'Unilateral PNG session stable'
+        Show-BcComparisonViewer $imageSession -EngineeringInteractionTest {
+            param($window,$controls)
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.ImageTab -and $null -ne $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageLabelB.Text.Contains('inexistente')) 'PNG A displays without synthetic B'
+            $controls.Files.SelectedIndex=1
+            Assert-True ($null -eq $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('inexistente')) 'Switch to B clears previous A image'
+        }
+    }finally{if($imageSession.store){$imageSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
     $excelSession=$null
     try{

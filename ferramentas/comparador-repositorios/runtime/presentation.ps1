@@ -291,6 +291,17 @@ function Get-BcLiteralPreviewSections($Preview,[int]$Id,[string]$Label){
         [pscustomobject]@{id=(-2*$Id-$idOffset);label=($Label+' — original '+$side+$suffix+'; '+$other+' não exibido nesta seção, não ausente');status='LiteralPreview';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectLiteral([string]$evidence.Text,$side,[int]$Preview.MaxLines))}
     }
 }
+# Common WPF/HTML projection of verified unilateral raster captures.
+function Get-BcImagePreviewSections($Detail,[object[]]$Entries){
+    $f=$Detail.exclusiveFile
+    if($f.imagePreview.status -ceq 'Captured'){
+        [pscustomobject]@{label=$f.path;preview=$f.imagePreview;sha256=$f.sha256}
+    }
+    foreach($entry in $Entries){
+        if($entry.imagePreview.status -cne 'Captured'){continue}
+        [pscustomobject]@{label=$entry.path;preview=$entry.imagePreview;sha256=$(if($entry.imagePreview.side -ceq 'A'){$entry.sha256A}else{$entry.sha256B})}
+    }
+}
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
     Assert-BcReadablePresentationSession $Session
@@ -321,7 +332,7 @@ function Get-BcPresentationDetail {
         }
     }
     $overview=Get-BcEvidenceOverview $detail
-    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
+    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;imageSections=@(Get-BcImagePreviewSections $detail $overview.entries);noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
 }
 
 
@@ -463,6 +474,11 @@ function Format-BcEntryEvidence {
     $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
     if($Entry.crc32A -or $Entry.crc32B){$lines.Add('CRC-32 verificado A/B: '+$Entry.crc32A+' / '+$Entry.crc32B)}
     $lines.Add('Texto: '+(Get-BcPresentationLabel $Entry.textStatus))
+    if($Entry.imagePreview){
+        $p=$Entry.imagePreview
+        if($p.status -ceq 'Captured'){$lines.Add('Prévia PNG: '+$p.width+' × '+$p.height+' px; somente '+$p.side+'. Consulte Imagem.')}
+        else{$lines.Add('Prévia PNG indisponível: '+$p.diagnostic)}
+    }
     if($Entry.preview){
         $lines.Add('Prévia unilateral '+$Entry.preview.side+': '+$Entry.preview.status)
         if($Entry.preview.status -ceq 'Complete'){$lines.Add('Linhas: '+$Entry.preview.lineCount+' | Codificação: '+$Entry.preview.encoding+' | BOM: '+$Entry.preview.bom)}

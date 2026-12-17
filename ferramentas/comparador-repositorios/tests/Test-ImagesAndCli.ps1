@@ -71,6 +71,37 @@ try{
     $limitedPreview=[CentralBC.Comparator.RasterPreview]::Capture($png,'B',1,[Threading.CancellationToken]::None)
     Assert-True ($limitedPreview.status -ceq 'Unavailable') 'Image byte budget'
     [IO.File]::Delete((Join-Path $a 'valid.png'))
+    # ZIP members use the same verified byte capture and shared presentation.
+    foreach($side in @('A','B')){
+        $dir=if($side -ceq 'A'){$a}else{$b}
+        $stream=[IO.File]::Open((Join-Path $dir 'pictures.zip'),[IO.FileMode]::CreateNew)
+        $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+        try{
+            $member=$zip.CreateEntry($side+'.png');$output=$member.Open()
+            try{$output.Write($png,0,$png.Length)}finally{$output.Dispose()}
+        }finally{$zip.Dispose()}
+    }
+    . (Join-Path $runtime 'bundle-export.ps1')
+    $imagesSession=New-BcComparisonSession -A $a -B $b
+    $bundle=[IO.MemoryStream]::new();$archive=$null
+    try{
+        Assert-True ($imagesSession.status -ceq 'ObservedStable') 'ZIP raster preview does not invalidate mandatory comparison'
+        $page=Get-BcPresentationPage $imagesSession -Query 'pictures.zip' -SearchMode Exact
+        Assert-True ($page.total -eq 1) 'ZIP image record found'
+        $id=$page.rows[0].Id;$view=Get-BcPresentationDetail $imagesSession $id
+        Assert-True ($view.imageSections.Count -eq 2 -and $view.imageSections[0].preview.side -ceq 'A' -and $view.imageSections[1].preview.side -ceq 'B') 'Both unilateral internal PNGs retained'
+        foreach($section in $view.imageSections){
+            $captured=[CentralBC.Comparator.RasterPreview]::Open($section.preview.base64,$section.sha256,$section.preview.maxBytes,[Threading.CancellationToken]::None)
+            Assert-True ([Convert]::ToBase64String($captured) -ceq [Convert]::ToBase64String($png)) 'Internal PNG matches verified SHA'
+        }
+        $built=Export-BcComparisonBundleToStream $imagesSession $bundle -Filter @{Query='pictures.zip';SearchMode='Exact'}
+        Assert-True ($built.status -ceq 'BuiltExperimental') 'Filtered offline PNG bundle'
+        $bundle.Position=0;$archive=[IO.Compression.ZipArchive]::new($bundle,[IO.Compression.ZipArchiveMode]::Read,$true)
+        $reader=[IO.StreamReader]::new($archive.GetEntry(('pair-'+$id+'.html')).Open())
+        try{$html=$reader.ReadToEnd()}finally{$reader.Dispose()}
+        Assert-True ([regex]::Matches($html,'src="data:image/png;base64,').Count -eq 2 -and $html.Contains('A.png') -and $html.Contains('B.png')) 'Both image sections embedded offline'
+    }finally{if($archive){$archive.Dispose()};$bundle.Dispose();if($imagesSession.store){$imagesSession.store.Dispose()}}
+    [IO.File]::Delete((Join-Path $a 'pictures.zip'));[IO.File]::Delete((Join-Path $b 'pictures.zip'))
     [IO.File]::WriteAllText((Join-Path $b 'icon.svg'),'<!DOCTYPE svg [<!ENTITY e SYSTEM "file:///C:/not-read">]><svg>&e;</svg>')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $svg=@($events|Where-Object {$_.file.RelativePath -ceq 'icon.svg'})[0]

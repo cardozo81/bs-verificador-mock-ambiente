@@ -271,6 +271,7 @@ function Get-BcSupplementaryPackageDiagnostics($Package,[string]$Path,[string]$P
     foreach($entry in $Package.entries){
         $member=$Prefix+$entry.path
         if($entry.diff.inlineStatus -ceq 'Inconclusive'){[pscustomobject]@{path=$Path;member=$member;kind='InlineLimit';architecturalWorkCeiling=4000000;detail='Full line diff retained.'}}
+        if($entry.imagePreview -and $entry.imagePreview.status -cne 'Captured'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusiveImagePreviewUnavailable';side=$entry.imagePreview.side;bytes=$(if($entry.condition -ceq 'OnlyA'){$entry.sizeA}else{$entry.sizeB});maxBytes=$entry.imagePreview.maxBytes;reason=$entry.imagePreview.diagnostic}}
         if($entry.literalPreview){[pscustomobject]@{path=$Path;member=$member;kind='LiteralPreviewWithoutAlignment';bytes=$entry.literalPreview.CapturedBytes;linesA=$entry.literalPreview.LineCountA;linesB=$entry.literalPreview.LineCountB;maxLines=$entry.literalPreview.MaxLines}}
         if($entry.xmlStructure.doctypeIgnored -or $entry.historyA.doctypeIgnored -or $entry.historyB.doctypeIgnored){[pscustomobject]@{path=$Path;member=$member;kind='ExternalDoctypeIgnored';sideA=[bool]($entry.xmlStructure.doctypeIgnored.A -or $entry.historyA.doctypeIgnored);sideB=[bool]($entry.xmlStructure.doctypeIgnored.B -or $entry.historyB.doctypeIgnored)}}
         if($entry.preview.status -ceq 'Unavailable'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusivePreviewUnavailable';side=$entry.preview.side;maxBytes=$entry.preview.maxBytes;maxLines=$entry.preview.maxLines}}
