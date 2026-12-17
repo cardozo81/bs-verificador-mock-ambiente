@@ -365,6 +365,15 @@ function Get-BcEvidenceArrayCount($Owner,[string]$Name,[switch]$NonNull){
     if($NonNull){return @($Owner.$Name|Where-Object {$null -ne $_}).Count}
     return @($Owner.$Name).Count
 }
+# Parse arrays in the same nested-object context as the canonical Pair.
+# Windows PowerShell 5.1 has different top-level array pipeline/wrapper
+# semantics; unwrapping after pipeline enumeration does not preserve shape.
+function ConvertFrom-BcEvidenceArrayJson {
+    param([Parameter(Mandatory)][string]$Json,[int]$ExpectedCount)
+    $envelope=ConvertFrom-Json -InputObject ('{"items":'+$Json+'}') -ErrorAction Stop
+    if($envelope.items -isnot [array] -or $envelope.items.Length -ne $ExpectedCount){throw 'Indexed evidence array cardinality mismatch.'}
+    return ,@($envelope.items)
+}
 function Get-BcEvidenceArrayItems {
     param($Owner,[string]$Name,$Session,[int]$Id,[int]$Skip=0,[int]$Limit=[int]::MaxValue)
     if($null -eq $Owner -or $Limit -le 0){return}
@@ -384,10 +393,9 @@ function Get-BcEvidenceArrayItems {
     $emitted=0
     for($chunk=[int][Math]::Floor($Skip/256.0);$chunk -lt $info.ChunkCount -and $emitted -lt $Limit;$chunk++){
         $json=$Session.store.ReadArrayChunk($Id,$info.Key,$chunk,[Threading.CancellationToken]::None)
-        $items=@(ConvertFrom-Json -InputObject $json -ErrorAction Stop);$json=$null
-        if($items.Count -eq 1 -and $items[0] -is [array]){$items=$items[0]}
         $expected=[Math]::Min(256,$info.RowCount-$chunk*256)
-        if($items.Count -ne $expected){throw 'Supplementary chunk cardinality mismatch.'}
+        $items=ConvertFrom-BcEvidenceArrayJson -Json $json -ExpectedCount $expected
+        $json=$null
         $start=[Math]::Max(0,$Skip-$chunk*256)
         for($j=$start;$j -lt $items.Count -and $emitted -lt $Limit;$j++){
             $items[$j];$emitted++
@@ -459,10 +467,7 @@ function Get-BcDeferredMemberDiffRows {
     if(-not $Section.lazyKey){return ,@($Section.rows)}
     $json=$Session.store.ReadSegment($Id,[string]$Section.lazyKey,$CancellationToken)
     $CancellationToken.ThrowIfCancellationRequested()
-    $rows=@(ConvertFrom-Json -InputObject $json -ErrorAction Stop)
-    # Some hosts preserve a JSON array as a single pipeline object.
-    if($rows.Count -eq 1 -and $rows[0] -is [array]){$rows=$rows[0]}
-    if($rows.Count -ne [int]$Section.rowCount){throw 'Deferred member diff cardinality mismatch.'}
+    $rows=ConvertFrom-BcEvidenceArrayJson -Json $json -ExpectedCount ([int]$Section.rowCount)
     $reviewable=$false
     foreach($line in $rows){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}
     if($reviewable -ne [bool]$Section.indexedReviewable){throw 'Deferred member reviewability mismatch.'}

@@ -131,6 +131,18 @@ try{
         $indexedMembers++
     }
     Assert-True ($indexedMembers -gt 0) 'Production package members indexed'
+    # Array JSON must be interpreted as the same nested shape as Pair evidence
+    # on Windows PowerShell 5.1 and pwsh, even for nested nulls and singletons.
+    foreach($fixture in @(
+        @{json='[]';count=0},
+        @{json='[{"Kind":"Add","LineA":null,"LineB":1,"ChangedSpans":[]}]';count=1},
+        @{json='[{"Kind":"Remove","LineA":1,"LineB":null,"ChangedSpans":[{"Start":0,"Length":1}]},{"Kind":"Add","LineA":null,"LineB":1,"ChangedSpans":[]}]';count=2}
+    )){
+        $canonical=ConvertFrom-Json -InputObject ('{"items":'+$fixture.json+'}') -ErrorAction Stop
+        $actual=ConvertFrom-BcEvidenceArrayJson -Json $fixture.json -ExpectedCount $fixture.count
+        Assert-True ($actual -is [array] -and $actual.Length -eq $fixture.count) 'Deferred array shape'
+        Assert-True ((ConvertTo-Json -InputObject $actual -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject @($canonical.items) -Depth 100 -Compress)) 'Deferred array nested host wire parity'
+    }
     $deferredSections=0
     for($id=1;$id -le $parallel.observedCount;$id++){
         $lazy=Get-BcPresentationDetail $parallel $id -OmitRawJson -LazyMemberDiff
@@ -141,7 +153,7 @@ try{
             if(-not $section.lazyKey){continue}
             Assert-True ($null -eq $section.rows -and $section.id -eq $expected.id -and $section.label -ceq $expected.label) 'Deferred section identity and initial memory'
             $loaded=Get-BcDeferredMemberDiffRows $parallel $id $section
-            Assert-True ((ConvertTo-Json -InputObject $loaded -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $expected.rows -Depth 100 -Compress)) 'Deferred rows equal full projection'
+            Assert-True ((ConvertTo-Json -InputObject $loaded -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $expected.rows -Depth 100 -Compress)) ('Deferred rows equal full projection: record={0}; section={1}; actualType={2}; expectedType={3}; count={4}/{5}' -f $id,$section.id,$loaded.GetType().FullName,$expected.rows.GetType().FullName,$loaded.Count,$expected.rows.Count)
             $deferredSections++
         }
     }
