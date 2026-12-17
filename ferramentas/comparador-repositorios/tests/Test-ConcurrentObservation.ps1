@@ -163,7 +163,7 @@ try{
         Assert-True ($actual -is [array] -and $actual.Length -eq $fixture.count) 'Deferred array shape'
         Assert-True ((ConvertTo-Json -InputObject $actual -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject @($canonical.items) -Depth 100 -Compress)) 'Deferred array nested host wire parity'
     }
-    $deferredSections=0
+    $deferredSections=0;$standaloneDeferred=0
     for($id=1;$id -le $parallel.observedCount;$id++){
         $lazy=Get-BcPresentationDetail $parallel $id -OmitRawJson -LazyMemberDiff
         $fullView=Get-BcPresentationDetail $parallel $id -OmitRawJson
@@ -206,10 +206,12 @@ try{
                 }
                 Assert-True ($null -eq $section.rows) 'Indexed queries leave section unhydrated'
             }
+            if($section.lazyKey -ceq '/file/Diff/Rows'){$standaloneDeferred++}
             $deferredSections++
         }
     }
-    Assert-True ($deferredSections -gt 0) 'Production member diffs deferred'
+    Assert-True ($deferredSections -gt $standaloneDeferred) 'Production member diffs deferred'
+    Assert-True ($standaloneDeferred -gt 0) 'Production standalone diffs deferred'
     $supplementaryArrays=0
     for($id=1;$id -le $parallel.observedCount;$id++){
         $view=Get-BcPresentationDetail $parallel $id -OmitRawJson -LazySupplementary
