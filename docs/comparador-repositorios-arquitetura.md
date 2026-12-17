@@ -151,3 +151,5 @@ O orçamento lógico do spool é conferido no bloco UTF-8 antes de escrever, e n
 ### Paginação de arrays de evidência
 
 Arrays conhecidos de inventário XML, UUID, comentários, diferenças estruturais, histórico e linhas de diff de membros ZIP possuem intervalos adicionais de 256 itens. Os intervalos referenciam os mesmos bytes do registro canônico. A leitura de um lote autentica os quadros correspondentes e retorna JSON válido, preservando a ordem. A projeção suplementar é opt-in e não altera o JSON original. O tamanho por lote é limitado por cardinalidade, não pelo tamanho de um valor literal individual.
+
+A projeção WPF também omite arrays indexados de histórico, inventários independentes, UUID, comentários e diferenças estruturais. Contagens vêm da cardinalidade observada; as abas de estrutura e membro consultam somente os primeiros 100 itens dos resumos. UUID sem filtros consulta diretamente os lotes da página, e com filtros percorre lotes mantendo apenas a página de resultados. A listagem JSON da aba de membro é identificada como metadados projetados; o JSON integral permanece acessível na aba de evidência. A exportação continua usando o registro integral.

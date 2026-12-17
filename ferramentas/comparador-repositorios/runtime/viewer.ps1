@@ -251,7 +251,7 @@ function Show-BcComparisonViewer {
     $controls.UuidSide.SelectedIndex=0;$controls.UuidResolution.SelectedIndex=0
     function Update-BcUuidPage {
         if($null -eq $state.package){$controls.UuidRows.ItemsSource=$null;$controls.UuidInfo.Text='';$state.uuidTotal=0;return}
-        $page=Get-BcUuidEvidencePage -Package $state.package -Query $controls.UuidQuery.Text -Side ([string]$controls.UuidSide.SelectedValue) -Resolution ([string]$controls.UuidResolution.SelectedValue) -Offset $state.uuidOffset -Limit 100
+        $page=Get-BcUuidEvidencePage -Package $state.package -Query $controls.UuidQuery.Text -Side ([string]$controls.UuidSide.SelectedValue) -Resolution ([string]$controls.UuidResolution.SelectedValue) -Offset $state.uuidOffset -Limit 100 -Session $Session -Id ([int]$state.reviewRecordId)
         $state.uuidTotal=$page.total
         $controls.UuidRows.ItemsSource=@($page.rows|Select-Object *,@{Name='resolutionLabel';Expression={switch -CaseSensitive ($_.resolution){'Unique'{'Única'} 'Missing'{'Não localizada'} 'Ambiguous'{'Ambígua'} 'Empty'{'Vazia'} default{$_.resolution}}}})
         $controls.UuidInfo.Text=Format-BcViewerRange $page.offset $page.rows.Count $page.total
@@ -674,7 +674,7 @@ function Show-BcComparisonViewer {
         $tab=$controls.EvidenceTabs.SelectedItem
         $clock=[Diagnostics.Stopwatch]::StartNew()
         if($tab -eq $controls.RawTab -and -not $state.rawLoaded){$controls.Raw.Text=$Session.store.Read([int]$state.selectedView.id);$state.rawLoaded=$true;$presentationMetrics.rawTabReads++;$presentationMetrics.rawTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
-        elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail;$state.structureLoaded=$true;$presentationMetrics.xmlTabLoads++;$presentationMetrics.xmlTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
+        elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail -Session $Session -Id ([int]$state.reviewRecordId);$state.structureLoaded=$true;$presentationMetrics.xmlTabLoads++;$presentationMetrics.xmlTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
         elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true;$presentationMetrics.uuidTabLoads++;$presentationMetrics.uuidTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
     }
     $controls.EvidenceTabs.Add_SelectionChanged({param($sender,$e)
@@ -695,7 +695,7 @@ function Show-BcComparisonViewer {
             $controls.ImageSource.ItemsSource=$null;$controls.ImageA.Source=$null;$controls.ImageB.Source=$null;$controls.ImageTab.Visibility='Collapsed';$controls.ImageNotice.Text='';$controls.ImageLabelA.Text='';$controls.ImageLabelB.Text=''
             $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$state.memberEntries=@();$controls.MemberQuery.Clear();$controls.MemberCondition.SelectedIndex=0;Apply-BcMemberFilter;$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
-                $view=Get-BcPresentationDetail $Session $row.Id -OmitRawJson -LazyMemberDiff
+                $view=Get-BcPresentationDetail $Session $row.Id -OmitRawJson -LazySupplementary
                 $state.selectedView=$view;$controls.Selected.Text=$row.Path
                 $controls.Overview.Text=$view.overview.summary
                 $controls.ImageSource.ItemsSource=@($view.imageSections)
@@ -737,7 +737,7 @@ function Show-BcComparisonViewer {
     $controls.Members.Add_SelectionChanged({
         try{
             $entry=$controls.Members.SelectedItem;$controls.MemberEvidence.Text=''
-            if($null -ne $entry){$controls.MemberEvidence.Text=Format-BcEntryEvidence $entry}
+            if($null -ne $entry){$controls.MemberEvidence.Text=Format-BcEntryEvidence $entry -Session $Session -Id ([int]$state.reviewRecordId)}
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.Sections.Add_SelectionChanged({if($state.reviewRefresh -or $state.loadingRecord){return};try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null;Update-BcViewerDiff;Update-BcReviewNotice}catch{$controls.Status.Text=$_.Exception.Message}})

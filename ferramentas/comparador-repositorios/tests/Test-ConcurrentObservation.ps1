@@ -146,6 +146,25 @@ try{
         }
     }
     Assert-True ($deferredSections -gt 0) 'Production member diffs deferred'
+    $supplementaryArrays=0
+    for($id=1;$id -le $parallel.observedCount;$id++){
+        $view=Get-BcPresentationDetail $parallel $id -OmitRawJson -LazySupplementary
+        $fullView=Get-BcPresentationDetail $parallel $id -OmitRawJson
+        Assert-True ($view.overview.summary -ceq $fullView.overview.summary) 'Supplementary projection preserves overview counts'
+        foreach($query in @('','synthetic')){
+            $actual=Get-BcUuidEvidencePage $view.detail.package -Query $query -Offset 0 -Limit 5 -Session $parallel -Id $id
+            $expected=Get-BcUuidEvidencePage $fullView.detail.package -Query $query -Offset 0 -Limit 5
+            Assert-True ((ConvertTo-Json -InputObject $actual -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $expected -Depth 100 -Compress)) 'Selective UUID page preserves query and total'
+        }
+        if($view.detail.package -or $view.detail.xmlStructure){
+            Assert-True ((Format-BcXmlEvidence $view.detail -Session $parallel -Id $id) -ceq (Format-BcXmlEvidence $fullView.detail)) 'Selective XML summary preserves exact counts and samples'
+        }
+        foreach($key in $parallel.store.SegmentKeys($id)){
+            $info=$parallel.store.GetArraySegment($id,$key)
+            if($null -ne $info -and $info.RowCount -gt 0){$supplementaryArrays++}
+        }
+    }
+    Assert-True ($supplementaryArrays -gt 0) 'Production arrays have paged indexes'
     # Full production graph parity above includes dense histories in both hosts.
     # The reference-only path and candidate must restore the original graph.
     $rawPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.package}|Select-Object -First 1)[0]

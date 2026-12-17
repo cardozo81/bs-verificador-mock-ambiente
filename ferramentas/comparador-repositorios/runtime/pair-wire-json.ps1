@@ -389,6 +389,7 @@ function Get-BcStreamSegmentPath($Parent,[string]$Key){
     if($null -eq $Parent){return $null}
     if($Parent -ceq '' -or $Parent -match '/entries/[0-9]+$' -or
        $Parent -match '/(?:package|packagePreview|nestedPackage|file|exclusiveFile|definitionA|definitionB|diff|Diff|xmlStructure|workbook|workbookPreview|inventory|historyA|historyB|xmlComments)$'){
+        if($Key -cin @('A','B') -and $Parent -cnotmatch '/xmlComments$'){return $null}
         if($Key -cin @('package','packagePreview','nestedPackage','file','exclusiveFile','definitionA','definitionB','entries','diff','Diff','xmlStructure','historyA','historyB','workbook','workbookPreview','literalPreview','LiteralPreview','preview','imagePreview','inventory','independentNodes','differences','rows','Rows','contentRows','xmlComments','uuidDeclarations','uuidReferences','records','A','B')){
             return $Parent+'/'+$Key
         }

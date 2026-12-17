@@ -186,7 +186,7 @@ function Get-BcDefinitionNodesFromEvidence {
 function Get-BcUuidEvidencePage {
     param($Package,[string]$Query='',[ValidateSet('Both','A','B')][string]$Side='Both',
           [ValidateSet('All','Unique','Missing','Ambiguous','Empty')][string]$Resolution='All',
-          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,$Session,[int]$Id)
     $rows=New-Object 'System.Collections.Generic.List[object]'
     $total=0
     foreach($current in @('A','B')){
@@ -194,25 +194,38 @@ function Get-BcUuidEvidencePage {
         $inv=$Package.('definition'+$current).inventory
         if($null -eq $inv){continue}
         foreach($kind in @('uuidDeclarations','uuidReferences')){
-            foreach($item in @($inv.$kind)){
-                if($null -eq $item){continue}
-                if($Resolution -cne 'All' -and $item.resolution -cne $Resolution){continue}
+            $deferred=$null
+            if($inv.bcArraySegments){$deferred=$inv.bcArraySegments[$kind]}
+            $unfiltered=$null -ne $deferred -and -not $Query -and $Resolution -ceq 'All'
+            $skip=0;$take=[int]::MaxValue
+            if($unfiltered){
+                $skip=[Math]::Min($deferred.RowCount,[Math]::Max(0,$Offset-$total))
+                $take=[Math]::Min($Limit-$rows.Count,$deferred.RowCount-$skip)
+            }
+            # Stream matching chunks into the bounded page. Only an unfiltered
+            # indexed array can skip directly by ordinal.
+            Get-BcEvidenceArrayItems $inv $kind $Session $Id -Skip $skip -Limit $take | ForEach-Object {
+                $item=$_
+                if($null -eq $item){return}
+                if($Resolution -cne 'All' -and $item.resolution -cne $Resolution){return}
                 if($Query){
                     $match=$false
                     foreach($field in @($item.value,$item.name,$item.position,$item.ownerPosition,$item.uniqueDeclarationPosition)){
                         if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
                     }
-                    if(-not $match){continue}
+                    if(-not $match){return}
                 }
-                if($total -ge $Offset -and $rows.Count -lt $Limit){
+                if(($unfiltered -or $total -ge $Offset) -and $rows.Count -lt $Limit){
                     $rows.Add([pscustomobject]@{side=$current;kind=$item.kind;name=$item.name;value=$item.value;position=$item.position;ownerPosition=$item.ownerPosition;resolution=$item.resolution;declarationCount=$item.declarationCount;uniqueDeclarationPosition=$item.uniqueDeclarationPosition})
                 }
-                $total++
+                if(-not $unfiltered){$total++}
             }
+            if($unfiltered){$total+=$deferred.RowCount}
         }
     }
     [pscustomobject]@{total=$total;offset=$Offset;rows=$rows.ToArray()}
 }
+
 function Get-BcNoTextDiffMessage {
     param($Detail)
     if($null -eq $Detail){return 'Selecione um arquivo para consultar a evidência.'}
@@ -323,17 +336,78 @@ function Get-BcPresentationEvidenceSegment {
     $value=ConvertFrom-Json -InputObject $json -ErrorAction Stop
     [pscustomobject]@{indexed=$true;key=$Key;value=$value}
 }
+# Presentation-only annotations on omitted arrays. The canonical record and
+# the export projection never receive these properties.
+function Add-BcSupplementaryArrayIndex($Session,[int]$Id,$Detail){
+    foreach($key in $Session.store.SegmentKeys($Id)){
+        if($key -cnotmatch '/(?:independentNodes|inventory/uuidDeclarations|inventory/uuidReferences|xmlStructure/differences|xmlComments/[AB]|history[AB]/records)$'){continue}
+        $info=$Session.store.GetArraySegment($Id,$key)
+        if($null -eq $info -or $info.RowCount -eq 0){continue}
+        $parts=$key.TrimStart('/').Split('/')
+        $owner=$Detail
+        for($i=0;$i -lt $parts.Length-1;$i++){
+            if($null -eq $owner){throw 'Indexed supplementary evidence parent missing.'}
+            if($owner -is [array]){$owner=$owner[[int]$parts[$i]]}
+            else{$owner=$owner.($parts[$i])}
+        }
+        if($null -eq $owner){throw 'Indexed supplementary evidence parent missing.'}
+        $name=$parts[$parts.Length-1]
+        if($null -eq $owner.PSObject.Properties[$name] -or @($owner.$name).Count -ne 0){throw 'Supplementary projection did not omit indexed array.'}
+        if($null -eq $owner.PSObject.Properties['bcArraySegments']){$owner|Add-Member -NotePropertyName bcArraySegments -NotePropertyValue @{}}
+        $owner.bcArraySegments[$name]=$info
+    }
+}
+function Get-BcEvidenceArrayCount($Owner,[string]$Name,[switch]$NonNull){
+    if($null -eq $Owner){return 0}
+    $info=$null
+    if($Owner.bcArraySegments){$info=$Owner.bcArraySegments[$Name]}
+    if($null -ne $info){return [int]$info.RowCount}
+    if($NonNull){return @($Owner.$Name|Where-Object {$null -ne $_}).Count}
+    return @($Owner.$Name).Count
+}
+function Get-BcEvidenceArrayItems {
+    param($Owner,[string]$Name,$Session,[int]$Id,[int]$Skip=0,[int]$Limit=[int]::MaxValue)
+    if($null -eq $Owner -or $Limit -le 0){return}
+    $info=$null
+    if($Owner.bcArraySegments){$info=$Owner.bcArraySegments[$Name]}
+    if($null -eq $info){
+        $index=0;$emitted=0
+        foreach($item in $Owner.$Name){
+            if($index++ -lt $Skip){continue}
+            if($emitted -ge $Limit){break}
+            $item;$emitted++
+        }
+        return
+    }
+    if($null -eq $Session){throw 'Deferred evidence requires an authenticated session.'}
+    Assert-BcReadablePresentationSession $Session
+    $emitted=0
+    for($chunk=[int][Math]::Floor($Skip/256.0);$chunk -lt $info.ChunkCount -and $emitted -lt $Limit;$chunk++){
+        $json=$Session.store.ReadArrayChunk($Id,$info.Key,$chunk,[Threading.CancellationToken]::None)
+        $items=@(ConvertFrom-Json -InputObject $json -ErrorAction Stop);$json=$null
+        if($items.Count -eq 1 -and $items[0] -is [array]){$items=$items[0]}
+        $expected=[Math]::Min(256,$info.RowCount-$chunk*256)
+        if($items.Count -ne $expected){throw 'Supplementary chunk cardinality mismatch.'}
+        $start=[Math]::Max(0,$Skip-$chunk*256)
+        for($j=$start;$j -lt $items.Count -and $emitted -lt $Limit;$j++){
+            $items[$j];$emitted++
+        }
+        $items=$null
+    }
+}
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id,
-        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson,[switch]$LazyMemberDiff)
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson,[switch]$LazyMemberDiff,[switch]$LazySupplementary)
     Assert-BcReadablePresentationSession $Session
+    if($LazySupplementary){$LazyMemberDiff=$true}
     if($LazyMemberDiff -and -not $OmitRawJson){throw 'Selective detail requires omission of raw JSON.'}
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $json=if($LazyMemberDiff){$Session.store.ReadMemberDiffProjection($Id,$CancellationToken)}else{$Session.store.Read($Id,$CancellationToken)}
+    $json=if($LazySupplementary){$Session.store.ReadDetailProjection($Id,$true,$CancellationToken)}elseif($LazyMemberDiff){$Session.store.ReadMemberDiffProjection($Id,$CancellationToken)}else{$Session.store.Read($Id,$CancellationToken)}
     $readMs=$clock.Elapsed.TotalMilliseconds;$rawChars=$json.Length
     $CancellationToken.ThrowIfCancellationRequested()
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
     $parseEnd=$clock.Elapsed.TotalMilliseconds
+    if($LazySupplementary){Add-BcSupplementaryArrayIndex $Session $Id $detail}
     # WPF can release the raw string as soon as it has parsed the verified record.
     # Its raw tab reads the same sealed record only on explicit access.
     if($OmitRawJson){$json=$null}
@@ -466,7 +540,7 @@ function Get-BcEvidenceOverview {
         $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256+' | '+$f.status)
     }
     if($null -ne $Detail.xmlStructure){
-        $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+@($Detail.xmlStructure.differences).Count)
+        $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+(Get-BcEvidenceArrayCount $Detail.xmlStructure 'differences'))
         if($Detail.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}
     }
     if($Detail.workbook){$lines.Add('Excel: '+$Detail.workbook.status+' | Diferenças projetadas: '+@($Detail.workbook.rows).Count+' | '+$Detail.workbook.diagnostic)}
@@ -495,13 +569,13 @@ function Get-BcEvidenceOverview {
                 if($definition.inventory){
                     $inv=$definition.inventory
                     $lines.Add('Inventário XML '+$side+': '+$inv.status+' | Nós: '+$inv.nodeCount+' | Elementos: '+$inv.elementCount+' | Atributos: '+$inv.attributeCount)
-                    $lines.Add('UUID '+$side+': '+@($inv.uuidDeclarations|Where-Object {$null -ne $_}).Count+' declarações candidatas | '+@($inv.uuidReferences|Where-Object {$null -ne $_}).Count+' referências candidatas')
+                    $lines.Add('UUID '+$side+': '+(Get-BcEvidenceArrayCount $inv 'uuidDeclarations' -NonNull)+' declarações candidatas | '+(Get-BcEvidenceArrayCount $inv 'uuidReferences' -NonNull)+' referências candidatas')
                     if($inv.diagnostic){$lines.Add([string]$inv.diagnostic)}
                 }
                 if($definition.diagnostic){$lines.Add('Diagnóstico '+$side+': '+$definition.diagnostic)}
             }
         }
-        if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças estruturais XML: '+@($package.xmlStructure.differences).Count)}
+        if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças estruturais XML: '+(Get-BcEvidenceArrayCount $package.xmlStructure 'differences'))}
         $entries=if($PSBoundParameters.ContainsKey('ProjectedEntries')){,@($ProjectedEntries)}else{,@(Get-BcPackageDisplayEntries $package)}
         $lines.Add('Entradas ZIP no nível externo: '+@($package.entries|Where-Object {$null -ne $_}).Count)
         $lines.Add('Entradas ZIP exibidas (todos os níveis observados): '+$entries.Count)
@@ -523,14 +597,14 @@ function Get-BcEvidenceOverview {
         foreach($conflict in @($package.pathConflicts|Where-Object {$null -ne $_}|Select-Object -First 20)){
             $lines.Add($conflict.path+' | A: '+$conflict.kindA+' | B: '+$conflict.kindB)
         }
-        if($package.xmlStructure.xmlComments){$lines.Add('Comentários XML observados: A '+@($package.xmlStructure.xmlComments.A).Count+' | B '+@($package.xmlStructure.xmlComments.B).Count)}
+        if($package.xmlStructure.xmlComments){$lines.Add('Comentários XML observados: A '+(Get-BcEvidenceArrayCount $package.xmlStructure.xmlComments 'A')+' | B '+(Get-BcEvidenceArrayCount $package.xmlStructure.xmlComments 'B'))}
         if($package.diagnostic){$lines.Add('Diagnóstico ZIP: '+$package.diagnostic)}
     }
     [pscustomobject]@{summary=($lines.ToArray() -join [Environment]::NewLine);entries=$entries}
 }
 # Human-readable view of confirmed history fields, no guessed prior values.
 function Format-BcEntryEvidence {
-    param([Parameter(Mandatory)]$Entry)
+    param([Parameter(Mandatory)]$Entry,$Session,[int]$Id)
     $lines=New-Object 'System.Collections.Generic.List[string]'
     $lines.Add('Entrada: '+$Entry.path+' | '+(Get-BcPresentationLabel $Entry.condition)+' | '+(Get-BcPresentationLabel $Entry.role))
     $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
@@ -553,7 +627,7 @@ function Format-BcEntryEvidence {
         if($nested.diagnostic){$lines.Add('Diagnóstico ZIP interno: '+$nested.diagnostic)}
         if($nested.definitionA -or $nested.definitionB){
             $lines.Add((Get-BcEvidenceOverview ([pscustomobject]@{package=$nested})).summary)
-            if($nested.xmlStructure -or $nested.definitionA.inventory -or $nested.definitionB.inventory){$lines.Add((Format-BcXmlEvidence ([pscustomobject]@{package=$nested})))}
+            if($nested.xmlStructure -or $nested.definitionA.inventory -or $nested.definitionB.inventory){$lines.Add((Format-BcXmlEvidence ([pscustomobject]@{package=$nested}) -Session $Session -Id $Id))}
         }
     }
     elseif($Entry.condition -ceq 'Different' -and $Entry.textStatus -ceq 'NotApplicableNestedZip'){$lines.Add('ZIP aninhado: tamanho e SHA-256 do membro verificados; conteúdo interno do ZIP aninhado não inspecionado.')}
@@ -561,18 +635,26 @@ function Format-BcEntryEvidence {
     foreach($side in @('A','B')){
         $history=$Entry.('history'+$side)
         if($null -eq $history){continue}
-        $records=@($history.records|Where-Object {$null -ne $_})
+        $recordCount=Get-BcEvidenceArrayCount $history 'records' -NonNull
+        $records=@(Get-BcEvidenceArrayItems $history 'records' $Session $Id -Limit 100 | Where-Object {$null -ne $_})
         if($history.status -ceq 'PartialKnownFields'){$lines.Add('Projeção semântica parcial; XML literal integral preservado no JSON, sem inferência de significado.')}
-        $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$records.Count)
+        $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$recordCount)
         if($history.diagnostic){$lines.Add([string]$history.diagnostic)}
         foreach($record in @($records|Select-Object -First 100)){
             $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$record.newValue))
         }
-        if($records.Count -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
+        if($recordCount -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
     }
-    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+@($Entry.xmlStructure.differences).Count);if($Entry.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}}
-    $lines.Add('--- Evidência estruturada da entrada ---')
-    $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
+    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+(Get-BcEvidenceArrayCount $Entry.xmlStructure 'differences'));if($Entry.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}}
+    if($Session -and $Entry.evidenceSegmentKey){
+        # This is a compact projection: deferred arrays are intentionally not
+        # represented as empty canonical evidence in the displayed JSON.
+        $lines.Add('--- Metadados da entrada (projeção; conteúdo integral na Evidência JSON) ---')
+        $lines.Add((ConvertTo-Json -InputObject ($Entry|Select-Object path,role,contentKind,condition,sizeA,sizeB,sha256A,sha256B,crc32A,crc32B,textStatus) -Depth 10 -WarningAction Stop))
+    }else{
+        $lines.Add('--- Evidência estruturada da entrada ---')
+        $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
+    }
     $lines.ToArray() -join [Environment]::NewLine
 }
 function Get-BcEntryOverview {
@@ -755,14 +837,15 @@ function Get-BcProjectedDifference {
     return -1
 }
 function Format-BcXmlEvidence {
-    param($Detail)
+    param($Detail,$Session,[int]$Id)
     $structure=$Detail.xmlStructure
     if($null -eq $structure -and $null -ne $Detail.package){$structure=$Detail.package.xmlStructure}
     if($null -eq $structure -and $null -eq $Detail.package){return 'Nenhuma estrutura XML comparada nesta evidência.'}
     $lines=New-Object 'System.Collections.Generic.List[string]'
     if($null -eq $structure){$lines.Add('Sem comparação estrutural: XML principal ausente ou caminho interno distinto. Inventários independentes abaixo, quando disponíveis.')}
-    $diff=@($structure.differences|Where-Object {$null -ne $_})
-    if($null -ne $structure){$lines.Add('XML: '+(Get-BcPresentationLabel $structure.status)+' | Alinhamento: '+$structure.alignment+' | Diferenças: '+$diff.Count)}
+    $diffCount=Get-BcEvidenceArrayCount $structure 'differences' -NonNull
+    $diff=@(Get-BcEvidenceArrayItems $structure 'differences' $Session $Id -Limit 100 | Where-Object {$null -ne $_})
+    if($null -ne $structure){$lines.Add('XML: '+(Get-BcPresentationLabel $structure.status)+' | Alinhamento: '+$structure.alignment+' | Diferenças: '+$diffCount)}
     $lines.Add('Posição ordinal de filhos; não equivale a identidade por UUID.')
     if($structure.diagnostic){$lines.Add([string]$structure.diagnostic)}
     foreach($d in @($diff|Select-Object -First 100)){
@@ -773,13 +856,14 @@ function Format-BcXmlEvidence {
             else{$lines.Add($side+': '+$node.nodeType+' | '+$node.name+' | namespace: '+$node.namespaceUri+' | valor: '+$node.value)}
         }
     }
-    if($diff.Count -gt 100){$lines.Add('Resumo: primeiros 100 itens. Evidência JSON contem todos os itens capturados.')}
+    if($diffCount -gt 100){$lines.Add('Resumo: primeiros 100 itens. Evidência JSON contem todos os itens capturados.')}
     if($structure.xmlComments){
         foreach($side in @('A','B')){
-            $comments=@($structure.xmlComments.$side|Where-Object {$null -ne $_})
-            $lines.Add('Comentários XML '+$side+': '+$comments.Count)
+            $commentCount=Get-BcEvidenceArrayCount $structure.xmlComments $side -NonNull
+            $comments=@(Get-BcEvidenceArrayItems $structure.xmlComments $side $Session $Id -Limit 100 | Where-Object {$null -ne $_})
+            $lines.Add('Comentários XML '+$side+': '+$commentCount)
             foreach($item in @($comments|Select-Object -First 100)){$lines.Add($item.position+' | '+$item.value)}
-            if($comments.Count -gt 100){$lines.Add('Resumo: primeiros 100 comentários; demais na evidência JSON.')}
+            if($commentCount -gt 100){$lines.Add('Resumo: primeiros 100 comentários; demais na evidência JSON.')}
         }
         $lines.Add([string]$structure.xmlComments.limitation)
     }
@@ -790,24 +874,26 @@ function Format-BcXmlEvidence {
             $lines.Add('Inventário Definition '+$side+' | '+$definition.entry+' | Tipo: '+$definition.metadata.modelType+' | '+$inv.status)
             if($inv.diagnostic){$lines.Add([string]$inv.diagnostic);continue}
             foreach($kind in @('uuidDeclarations','uuidReferences')){
-                $items=@($inv.$kind|Where-Object {$null -ne $_})
-                $lines.Add($(if($kind -ceq 'uuidDeclarations'){'Declarações candidatas'}else{'Referências candidatas'})+': '+$items.Count)
+                $itemCount=Get-BcEvidenceArrayCount $inv $kind -NonNull
+                $items=@(Get-BcEvidenceArrayItems $inv $kind $Session $Id -Limit 100 | Where-Object {$null -ne $_})
+                $lines.Add($(if($kind -ceq 'uuidDeclarations'){'Declarações candidatas'}else{'Referências candidatas'})+': '+$itemCount)
                 foreach($item in @($items|Select-Object -First 100)){
                     $lines.Add($item.position+' | '+$item.name+' | '+$item.value+' | '+$item.resolution+' ('+$item.declarationCount+')')
                 }
-                if($items.Count -gt 100){$lines.Add('Resumo dos primeiros 100; JSON contém todas as ocorrências capturadas.')}
+                if($itemCount -gt 100){$lines.Add('Resumo dos primeiros 100; JSON contém todas as ocorrências capturadas.')}
             }
             if($side -ceq 'B' -and $Detail.package.nodeInventoryPolicy -ceq 'AWithOrdinalDeltaB'){
                 $lines.Add('Inventário B integral reconstruível a partir dos nós A e diferenças posicionais verificadas; JSON contém a representação sem duplicação.')
             }
             if($null -ne $definition.independentNodes){
-                $nodes=@($definition.independentNodes)
-                $lines.Add('Nós XML independentes '+$side+': '+$nodes.Count)
+                $nodeCount=Get-BcEvidenceArrayCount $definition 'independentNodes'
+                $nodes=@(Get-BcEvidenceArrayItems $definition 'independentNodes' $Session $Id -Limit 100)
+                $lines.Add('Nós XML independentes '+$side+': '+$nodeCount)
                 foreach($record in @($nodes|Select-Object -First 100)){
                     $node=$record.node
                     $lines.Add($record.position+' | '+$node.nodeType+' | '+$node.name+' | namespace: '+$node.namespaceUri+' | valor: '+$node.value)
                 }
-                if($nodes.Count -gt 100){$lines.Add('Resumo dos primeiros 100 nós; JSON contém todos os nós capturados.')}
+                if($nodeCount -gt 100){$lines.Add('Resumo dos primeiros 100 nós; JSON contém todos os nós capturados.')}
             }
             $lines.Add([string]$inv.limitation)
         }
