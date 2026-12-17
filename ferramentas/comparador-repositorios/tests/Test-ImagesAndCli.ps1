@@ -70,6 +70,16 @@ try{
     Assert-True ($badPreview.status -ceq 'Unavailable' -and $null -eq $badPreview.base64) 'Bad PNG checksum rejects optional preview'
     $limitedPreview=[CentralBC.Comparator.RasterPreview]::Capture($png,'B',1,[Threading.CancellationToken]::None)
     Assert-True ($limitedPreview.status -ceq 'Unavailable') 'Image byte budget'
+    foreach($encoded in @(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==',
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNo+A8AAgIBgG5WixMAAAAASUVORK5CYII='
+    )){
+        $gray=[Convert]::FromBase64String($encoded)
+        $grayPreview=[CentralBC.Comparator.RasterPreview]::Capture($gray,'A',4194304,[Threading.CancellationToken]::None)
+        Assert-True ($grayPreview.status -ceq 'Captured' -and $grayPreview.width -eq 1 -and $grayPreview.height -eq 1) 'Static grayscale PNG with and without alpha'
+        $grayOpen=[CentralBC.Comparator.RasterPreview]::Open($grayPreview.base64,[CentralBC.Comparator.ZipIntegrity]::Sha256($gray),4194304,[Threading.CancellationToken]::None)
+        Assert-True ([Convert]::ToBase64String($grayOpen) -ceq $encoded) 'Grayscale preview verifies exact source bytes'
+    }
     [IO.File]::Delete((Join-Path $a 'valid.png'))
     # ZIP members use the same verified byte capture and shared presentation.
     foreach($side in @('A','B')){

@@ -104,6 +104,15 @@ try{
     [IO.File]::WriteAllText($invalidA,'valid');[IO.File]::WriteAllBytes($invalidB,[byte[]]@(255))
     $invalid=New-BcComparisonSession -A $a -B $b
     Assert-True ($invalid.status -ceq 'Partial' -and $null -eq $invalid.store -and $invalid.incompleteCount -eq 1 -and $invalid.incompleteDiagnostics[0].path -ceq 'invalid.skye' -and $invalid.incompleteDiagnostics[0].text -ceq 'Inconclusive') 'Partial diagnostic without publishing a partial session'
+    $memberFixture=[pscustomobject]@{status='Partial';entries=@(
+        [pscustomobject]@{path='Editor/History.log';condition='Different';contentKind='DeclaredText';historyB=[pscustomobject]@{status='Inconclusive';diagnostic='MaxHistoryRecords: History record limit exceeded. Observed=21; Limit=20.'}},
+        [pscustomobject]@{path='nested.zip';condition='Different';contentKind='Zip';nestedPackage=[pscustomobject]@{status='Partial';diagnostic='MaxXmlNodes: XML structure limit exceeded. Observed at least=101; Limit=100.';entries=@([pscustomobject]@{path='doc.xml';condition='Different';contentKind='DeclaredText';xmlStructure=[pscustomobject]@{status='Inconclusive';diagnostic='MaxXmlNodes: XML structure limit exceeded. Observed at least=101; Limit=100.'}})}},
+        [pscustomobject]@{path='optional.xlsx';condition='OnlyA';contentKind='BinaryDocument';workbook=[pscustomobject]@{status='Inconclusive';diagnostic='MaxPackageRows: workbook difference budget exceeded.'}}
+    )}
+    $memberRows=@(Get-BcIncompleteMemberDiagnostics $memberFixture 'package.zip')
+    Assert-True (@($memberRows|Where-Object {$_.member -ceq 'Editor/History.log' -and $_.side -ceq 'B' -and $_.cause -ceq 'MaxHistoryRecords' -and $_.observed -eq 21}).Count -eq 1) 'Member diagnostic keeps side and exact observed limit'
+    Assert-True (@($memberRows|Where-Object {$_.member -ceq 'nested.zip!/doc.xml' -and $_.cause -ceq 'MaxXmlNodes' -and $_.lowerBound}).Count -eq 1) 'Nested diagnostic retains full member identity and lower bound'
+    Assert-True (@($memberRows|Where-Object {$_.member -ceq 'optional.xlsx'}).Count -eq 0) 'Optional workbook failures are not incomplete causes'
     # More than the envelope's 100 diagnostic samples, plus a real limited ZIP.
     . (Join-Path $runtime 'presentation.ps1')
     Add-Type -AssemblyName System.IO.Compression
