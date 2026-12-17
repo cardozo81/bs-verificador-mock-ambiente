@@ -502,6 +502,10 @@ function Compare-BcCapturedPackage {
             }
             $result.nodeInventoryPolicy='IndependentObservedSides'
         }
+        # The result now owns all evidence needed for the wire. Drop DOMs and
+        # traversal wrappers before coverage and diagnostic projection.
+        $da=$null;$db=$null;$d=$null;$tree=$null;$treeA=$null;$treeB=$null
+        $nodes=$null;$inventory=$null;$mainBytesA=$null;$mainBytesB=$null
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
         foreach($side in @('A','B')){
             $definition=$result['definition'+$side]

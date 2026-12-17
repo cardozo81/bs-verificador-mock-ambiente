@@ -212,3 +212,15 @@ Assert-Diff $da $db 2600 20000
 $da=('left'+[char]10)*500+('X'+[char]10)*600+('Y'+[char]10)*400+('tailA'+[char]10)*500
 $db=('right'+[char]10)*500+('X'+[char]10)*400+('Y'+[char]10)*600+('tailB'+[char]10)*500
 Assert-Diff $da $db 2400 25000
+
+# Dense reversed runs have a known optimum strictly below the multiset bound.
+# The full matrix/trace cannot fit this budget; bit-parallel exact fallback can.
+$bitA=('A'+[char]10)*3000+('B'+[char]10)*3000
+$bitB=('B'+[char]10)*3000+('A'+[char]10)*3000
+Assert-Diff $bitA $bitB 6000 3000000
+# Cross-word boundaries and mixed repeated symbols: compare to independent oracle.
+for($case=0;$case -lt 12;$case++){
+    $x=-join @(for($i=0;$i -lt 180;$i++){$alphabet[$rng.Next($alphabet.Count)]+[char]10})
+    $y=-join @(for($i=0;$i -lt 193;$i++){$alphabet[$rng.Next($alphabet.Count)]+[char]10})
+    Assert-Diff $x $y (Get-EditCost $x $y) 30000
+}

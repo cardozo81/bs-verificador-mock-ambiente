@@ -422,6 +422,98 @@ namespace CentralBC.Comparator {
             while(y<m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+y++));}
             return true;
         }
+        // Exact bit-parallel LCS prefix scores. Dense masks are useful only for
+        // limited alphabets; cap their aggregate allocation independently.
+        // Work counts scanned items, allocated mask words, and processed words.
+        private static bool Spend(ref long work,long units){
+            if(units<0||units>work)return false;work-=units;return true;
+        }
+        private static int[] BitScores(string[] a,int ai,int n,string[] b,int bi,int m,bool reverse,ref long work,CancellationToken token){
+            int words=(m+63)/64;
+            if(!Spend(ref work,(long)n*words+n+m+words+m+1))return null;
+            var masks=new Dictionary<string,ulong[]>(StringComparer.Ordinal);
+            long maskWords=0;
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                string key=b[reverse?bi+m-1-j:bi+j];ulong[] mask;
+                if(!masks.TryGetValue(key,out mask)){
+                    maskWords+=words;
+                    if(maskWords>1048576L||!Spend(ref work,words))return null;
+                    mask=new ulong[words];masks.Add(key,mask);
+                }
+                mask[j>>6]|=1UL<<(j&63);
+            }
+            var state=new ulong[words];
+            for(int i=0;i<n;i++){
+                token.ThrowIfCancellationRequested();
+                ulong[] mask;
+                if(!masks.TryGetValue(a[reverse?ai+n-1-i:ai+i],out mask))continue;
+                ulong carry=1,borrow=0;
+                for(int w=0;w<words;w++){
+                    if((w&4095)==0)token.ThrowIfCancellationRequested();
+                    ulong old=state[w],xx=old|mask[w],yy=(old<<1)|carry;
+                    carry=old>>63;
+                    ulong delta=unchecked(xx-yy-borrow);
+                    borrow=(xx<yy||(borrow!=0&&xx==yy))?1UL:0UL;
+                    state[w]=xx&~delta;
+                }
+            }
+            int[] scores=new int[m+1];
+            for(int j=0;j<m;j++){
+                if((j&4095)==0)token.ThrowIfCancellationRequested();
+                scores[j+1]=scores[j]+(int)((state[j>>6]>>(j&63))&1UL);
+            }
+            return scores;
+        }
+        // Hirschberg reconstruction using the exact prefix score vectors.
+        // No partial script escapes: accumulate only coordinates until success.
+        private static bool BitMatches(string[] a,int ai,int n,string[] b,int bi,int m,ref long work,List<int> matches,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            if(n==0||m==0)return true;
+            if(n==1){
+                if(!Spend(ref work,m))return false;
+                for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();if(Eq(a[ai],b[bi+j])){matches.Add(ai);matches.Add(bi+j);break;}}
+                return true;
+            }
+            if(m==1){
+                if(!Spend(ref work,n))return false;
+                for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();if(Eq(a[ai+i],b[bi])){matches.Add(ai+i);matches.Add(bi);break;}}
+                return true;
+            }
+            int left=n/2;
+            int[] forward=BitScores(a,ai,left,b,bi,m,false,ref work,token);
+            if(forward==null)return false;
+            int[] backward=BitScores(a,ai+left,n-left,b,bi,m,true,ref work,token);
+            if(backward==null||!Spend(ref work,m+1L))return false;
+            int split=0,best=-1;
+            for(int j=0;j<=m;j++){
+                if((j&4095)==0)token.ThrowIfCancellationRequested();
+                int score=forward[j]+backward[m-j];if(score>best){best=score;split=j;}
+            }
+            forward=null;backward=null;
+            if(best==0)return true;
+            int before=matches.Count;
+            if(!BitMatches(a,ai,left,b,bi,split,ref work,matches,token)||
+               !BitMatches(a,ai+left,n-left,b,bi+split,m-split,ref work,matches,token))return false;
+            if((matches.Count-before)/2!=best)throw new InvalidOperationException("Bit-parallel LCS reconstruction invariant failed.");
+            return true;
+        }
+        private static bool BitParallelLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token){
+            long work=budget;
+            if(!Spend(ref work,(long)n+m))return false;
+            var matches=new List<int>();
+            if(!BitMatches(a,start,n,b,start,m,ref work,matches,token))return false;
+            int x=start,y=start;
+            for(int k=0;k<matches.Count;k+=2){
+                token.ThrowIfCancellationRequested();
+                while(x<matches[k]){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,x++));}
+                while(y<matches[k+1]){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,y++));}
+                rows.Add(Same(a,x++,y++));
+            }
+            while(x<start+n){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,x++));}
+            while(y<start+m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,y++));}
+            return true;
+        }
         // Exact LCS with common prefix/suffix reduction. Bounded matrix; baseline candidate,
         // with bounded Myers for large divergent regions. No partial scripts are returned.
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells) {
@@ -454,7 +546,7 @@ namespace CentralBC.Comparator {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token,true)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
+                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token,true) && !BitParallelLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
                 } else {
                     // Two score rows plus two-bit decisions, same tie rule.
                     long cells=(long)n*m;

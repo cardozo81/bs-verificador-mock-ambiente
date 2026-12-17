@@ -143,7 +143,9 @@ function Get-BcPlanItemObservation {
         if($evidence.BinaryStatus -ceq 'Different' -and [IO.Path]::GetExtension($evidence.RelativePath) -iin @('.xls','.xlsx')){
             $workbook=Compare-BcCapturedWorkbook -Path $evidence.RelativePath -A $captured.Left.Bytes -B $captured.Right.Bytes -Limits $PackageLimits -CancellationToken $CancellationToken
         }
-        $captured=$null
+        # The observed hash/metadata and evidence are retained; neither original
+        # capture nor the last raw reader belongs to the serializable Pair graph.
+        $captured=$null;$read=$null;$PreparedCapture=$null
         if($evidence.BinaryStatus -ceq 'Inconclusive' -or $evidence.TextStatus -ceq 'Inconclusive' -or
            ($null -ne $internal -and $internal.status -cne 'ObservedInternalBytes') -or
            ($null -ne $xml -and $xml.status -ceq 'Inconclusive') -or
@@ -196,6 +198,7 @@ function Get-BcPlanItemObservation {
                 if($item.Condition -ceq 'TypeConflict'){$conflictObserved++}else{$exclusiveObserved++}
             }else{$inconclusive++}
             if($item.Condition -ceq 'TypeConflict'){$conflict=$exclusive;$exclusive=$null}
+            $read=$null;$capture=$null
         }
     }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
     if($CancellationToken.IsCancellationRequested){return}

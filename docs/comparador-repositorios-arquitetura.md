@@ -157,3 +157,7 @@ A projeção WPF também omite arrays indexados de histórico, inventários inde
 ### Exportação seletiva
 
 O ZIP de exportação recebe a evidência JSON canônica em fluxo: cada quadro é autenticado antes de ser copiado e o hash lógico integral é conferido antes de registrar o componente no manifesto. Uma falha descarta o staging não publicado. A projeção HTML usa as consultas seletivas de XML e histórico e carrega um diff interno por vez; filtros, nomes, contagens e arquivos JSON integrais permanecem no contrato. Registros do caminho de referência conservam a leitura compatível. Não há limite novo sobre o conteúdo exportado; prevalecem as quotas configuradas.
+
+### Diff exato de alfabetos densos
+
+Após esgotar os atalhos e motores exatos anteriores, o comparador pode usar vetores de pontuação LCS bit-paralelos com reconstrução Hirschberg. O fallback limita palavras processadas e metadados de máscaras; não altera scripts produzidos pelos caminhos anteriores, nem publica candidatos parciais. A reconstrução A/B permanece obrigatória. Também são descartadas referências transitórias a DOMs, capturas e leitores antes da projeção/serialização. Isso não equivale ainda a produzir todo o grafo de observação diretamente em disco.
