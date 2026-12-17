@@ -747,7 +747,12 @@ function Show-BcComparisonViewer {
         if($state.loadingRecord -or $null -eq $state.selectedView){return}
         $tab=$controls.EvidenceTabs.SelectedItem
         $clock=[Diagnostics.Stopwatch]::StartNew()
-        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){$controls.Raw.Text=$Session.store.Read([int]$state.selectedView.id);$state.rawLoaded=$true;$presentationMetrics.rawTabReads++;$presentationMetrics.rawTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
+        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){
+            $rawId=[int]$state.selectedView.id
+            $controls.Raw.Text=if($Session.store.RecordLogicalBytes($rawId) -gt [CentralBC.Comparator.IndexedEvidenceStore]::MaxMaterializedEvidenceBytes){
+                'Evidência integral preservada. O JSON bruto excede o limite de visualização em memória; utilize as abas paginadas ou a exportação de evidências.'
+            }else{$Session.store.Read($rawId)}
+            $state.rawLoaded=$true;$presentationMetrics.rawTabReads++;$presentationMetrics.rawTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
         elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail -Session $Session -Id ([int]$state.reviewRecordId);$state.structureLoaded=$true;$presentationMetrics.xmlTabLoads++;$presentationMetrics.xmlTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
         elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true;$presentationMetrics.uuidTabLoads++;$presentationMetrics.uuidTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
     }

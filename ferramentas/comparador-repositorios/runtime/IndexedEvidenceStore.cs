@@ -23,9 +23,9 @@ namespace CentralBC.Comparator {
         public long? SizeB { get; internal set; }
         public bool HasDirectory { get; internal set; }
         internal long Offset;
-        internal int Length;
+        internal long Length;
         internal byte[] PayloadHash;
-        internal int LogicalLength;
+        internal long LogicalLength;
         internal byte[] LogicalHash;
         internal bool Compressed;
         internal EvidenceFrame[] Frames;
@@ -33,12 +33,13 @@ namespace CentralBC.Comparator {
     }
     internal sealed class EvidenceFrame {
         internal long PhysicalOffset;
-        internal int PhysicalLength,LogicalOffset,LogicalLength;
+        internal int PhysicalLength,LogicalLength;
+        internal long LogicalOffset;
         internal bool Compressed;
         internal byte[] PhysicalHash,LogicalHash;
     }
     internal sealed class EvidenceRange {
-        internal int Offset,Length;
+        internal long Offset,Length;
         internal int DiffRows=-1;
         internal int ArrayRows=-1,ArrayChunks;
         internal bool Supplementary;
@@ -63,6 +64,8 @@ namespace CentralBC.Comparator {
         private readonly CancellationToken token;
         private bool completed,disposed;
         private readonly Dictionary<string,EvidenceRange> segments=new Dictionary<string,EvidenceRange>(StringComparer.Ordinal);
+        // Independent per-record logical safety ceiling, not a physical store quota.
+        public const long MaxLogicalRecordBytes=8589934592L;
         public long Characters {get;private set;}
         public long LogicalBytes {get{if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");return bounded.Written;}}
         public int SegmentCount {get{return segments.Count;}}
@@ -98,7 +101,7 @@ namespace CentralBC.Comparator {
         private void Reserve(int n) {
             if(completed||disposed)throw new InvalidOperationException("Spool closed.");
             token.ThrowIfCancellationRequested();
-            if(n>Int32.MaxValue-Characters)throw new IOException("Logical evidence character limit exceeded.");
+            if(n>MaxLogicalRecordBytes-Characters)throw new IOException("Logical evidence character limit exceeded.");
             Characters+=n;
         }
         public override void Write(char value){Reserve(1);writer.Write(value);}
@@ -117,7 +120,7 @@ namespace CentralBC.Comparator {
             public override void Write(byte[] buffer,int offset,int count){
                 token.ThrowIfCancellationRequested();
                 if(buffer==null||offset<0||count<0||offset>buffer.Length-count)throw new ArgumentException("Invalid write range.");
-                if(count>Int32.MaxValue-Written)throw new IOException("Logical evidence byte limit exceeded.");
+                if(count>MaxLogicalRecordBytes-Written)throw new IOException("Logical evidence byte limit exceeded.");
                 target.Write(buffer,offset,count);Written+=count;
             }
             public override void Flush(){/* private buffered backing; Complete flushes it */}
@@ -136,9 +139,9 @@ namespace CentralBC.Comparator {
         }
         public void EndSegment(string key,long start){
             long end=BeginSegment();
-            if(String.IsNullOrEmpty(key)||start<0||start>=end||end>Int32.MaxValue||segments.ContainsKey(key))
+            if(String.IsNullOrEmpty(key)||start<0||start>=end||end>MaxLogicalRecordBytes||segments.ContainsKey(key))
                 throw new IOException("Invalid evidence segment.");
-            segments.Add(key,new EvidenceRange{Offset=checked((int)start),Length=checked((int)(end-start))});
+            segments.Add(key,new EvidenceRange{Offset=start,Length=end-start});
         }
         public void SetDiffSegmentInfo(string key,int count,bool reviewable){
             EvidenceRange range;
@@ -172,7 +175,8 @@ namespace CentralBC.Comparator {
         // Private process-to-process transport. Only a completed spool can be
         // sent. A receiving spool remains unavailable until the full header,
         // payload, digest and EOF have been verified. No giant JSON string.
-        private const int TransportMagic=0x31435042; // BPC1
+        private const int LegacyTransportMagic=0x31435042; // BPC1
+        private const int TransportMagic=0x32435042; // BPC2, 64-bit logical ranges
         private const int TransportHeaderLimit=32*1024*1024;
         private static readonly UTF8Encoding TransportUtf8=new UTF8Encoding(false,true);
         private static void WriteTransportString(BinaryWriter w,string value,int limit){
@@ -198,7 +202,7 @@ namespace CentralBC.Comparator {
             byte[] header;
             using(var mem=new MemoryStream())
             using(var w=new BinaryWriter(mem,TransportUtf8,true)){
-                w.Write(TransportMagic);w.Write(checked((int)LogicalBytes));w.Write(checked((int)Characters));
+                w.Write(TransportMagic);w.Write(LogicalBytes);w.Write(Characters);
                 WriteTransportString(w,envelope,8*1024*1024);
                 if(segments.Count>262144)throw new IOException("Isolated evidence segment limit exceeded.");
                 w.Write(segments.Count);
@@ -234,7 +238,7 @@ namespace CentralBC.Comparator {
         public static ReceivedTransport ReadTransport(Stream input,Stream target,long maxLogicalBytes,CancellationToken cancellation){
             EvidenceJsonSpool spool=null;
             try{
-                if(input==null||!input.CanRead||maxLogicalBytes<1||maxLogicalBytes>Int32.MaxValue)throw new ArgumentException("Invalid isolated transport.");
+                if(input==null||!input.CanRead||maxLogicalBytes<1||maxLogicalBytes>MaxLogicalRecordBytes)throw new ArgumentException("Invalid isolated transport.");
                 spool=new EvidenceJsonSpool(target,cancellation);target=null;
                 using(var reader=new BinaryReader(input,TransportUtf8,true))
                 using(var sha=SHA256.Create()){
@@ -243,11 +247,13 @@ namespace CentralBC.Comparator {
                     if(headerLength<20||headerLength>TransportHeaderLimit)throw new IOException("Invalid isolated evidence header.");
                     byte[] header=ReadTransportBytes(reader,headerLength);
                     sha.TransformBlock(header,0,header.Length,header,0);
-                    string envelope;int length,characters;
+                    string envelope;long length,characters;
                     using(var mem=new MemoryStream(header,false))
                     using(var h=new BinaryReader(mem,TransportUtf8,true)){
-                        if(h.ReadInt32()!=TransportMagic)throw new IOException("Invalid isolated evidence version.");
-                        length=h.ReadInt32();characters=h.ReadInt32();
+                        int version=h.ReadInt32();
+                        if(version!=TransportMagic&&version!=LegacyTransportMagic)throw new IOException("Invalid isolated evidence version.");
+                        bool legacy=version==LegacyTransportMagic;
+                        length=legacy?(long)h.ReadInt32():h.ReadInt64();characters=legacy?(long)h.ReadInt32():h.ReadInt64();
                         if(length<1||length>maxLogicalBytes||characters<1||characters>length)throw new IOException("Isolated evidence logical limit exceeded.");
                         envelope=ReadTransportString(h,8*1024*1024);
                         int count=h.ReadInt32();
@@ -255,7 +261,7 @@ namespace CentralBC.Comparator {
                         for(int i=0;i<count;i++){
                             cancellation.ThrowIfCancellationRequested();
                             string key=ReadTransportString(h,16384);
-                            var v=new EvidenceRange{Offset=h.ReadInt32(),Length=h.ReadInt32(),DiffRows=h.ReadInt32(),ArrayRows=h.ReadInt32(),ArrayChunks=h.ReadInt32(),Supplementary=h.ReadBoolean(),Reviewable=h.ReadBoolean()};
+                            var v=new EvidenceRange{Offset=legacy?(long)h.ReadInt32():h.ReadInt64(),Length=legacy?(long)h.ReadInt32():h.ReadInt64(),DiffRows=h.ReadInt32(),ArrayRows=h.ReadInt32(),ArrayChunks=h.ReadInt32(),Supplementary=h.ReadBoolean(),Reviewable=h.ReadBoolean()};
                             if(v.Offset<0||v.Length<1||v.Offset>length-v.Length||v.DiffRows< -1||v.ArrayRows< -1||
                                v.ArrayChunks<0||(v.ArrayRows<0?v.ArrayChunks!=0:v.ArrayChunks!=(v.ArrayRows+255L)/256)||
                                (v.DiffRows>=0&&v.ArrayRows>=0&&v.DiffRows!=v.ArrayRows)||
@@ -264,10 +270,10 @@ namespace CentralBC.Comparator {
                         }
                         if(mem.Position!=mem.Length)throw new IOException("Unexpected isolated evidence header data.");
                     }
-                    var buffer=new byte[65536];int remaining=length;
+                    var buffer=new byte[65536];long remaining=length;
                     while(remaining>0){
                         cancellation.ThrowIfCancellationRequested();
-                        int n=input.Read(buffer,0,Math.Min(remaining,buffer.Length));
+                        int n=input.Read(buffer,0,(int)Math.Min(remaining,buffer.Length));
                         if(n<=0)throw new EndOfStreamException("Incomplete isolated evidence payload.");
                         sha.TransformBlock(buffer,0,n,buffer,0);spool.bounded.Write(buffer,0,n);remaining-=n;
                     }
@@ -479,18 +485,19 @@ namespace CentralBC.Comparator {
                     if(rows.Count>=maxRecords)throw new IOException("Evidence record limit exceeded.");
                     VerifyLength();token.ThrowIfCancellationRequested();
                     Stream source=spool.OpenRead();
-                    int originalLength=checked((int)source.Length),pos=0;
+                    long originalLength=source.Length,pos=0;
+                    if(originalLength<1||originalLength>EvidenceJsonSpool.MaxLogicalRecordBytes)throw new IOException("Invalid logical record length.");
                     var segments=spool.CopySegments();
                     foreach(var segment in segments.Values)
                         if(segment.Offset<0||segment.Length<1||segment.Offset>originalLength-segment.Length)
                             throw new IOException("Evidence segment outside record.");
                     var frames=new List<EvidenceFrame>();
-                    byte[] raw=new byte[Math.Min(FrameBytes,originalLength)];
+                    byte[] raw=new byte[(int)Math.Min(FrameBytes,originalLength)];
                     stream.Position=offset;
                     using(var whole=SHA256.Create()){
                         while(pos<originalLength){
                             token.ThrowIfCancellationRequested();
-                            int n=Math.Min(raw.Length,originalLength-pos),filled=0;
+                            int n=(int)Math.Min(raw.Length,originalLength-pos),filled=0;
                             while(filled<n){
                                 token.ThrowIfCancellationRequested();
                                 int got=source.Read(raw,filled,n-filled);
@@ -531,7 +538,7 @@ namespace CentralBC.Comparator {
                         whole.TransformFinalBlock(new byte[0],0,0);token.ThrowIfCancellationRequested();
                         long length=stream.Position-offset;
                         if(stream.Length!=offset+length)throw new IOException("Evidence spool write length mismatch.");
-                        var row=new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=checked((int)length),LogicalLength=originalLength,LogicalHash=whole.Hash,Frames=frames.ToArray(),Segments=segments};
+                        var row=new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,LogicalLength=originalLength,LogicalHash=whole.Hash,Frames=frames.ToArray(),Segments=segments};
                         rows.Add(row);expectedLength=offset+length;logicalLength+=originalLength;
                         frameCount+=frames.Count;segmentCount+=segments.Count;framedRecords++;
                     }
@@ -596,17 +603,25 @@ namespace CentralBC.Comparator {
             using(var sha=SHA256.Create())VerifyHash(sha.ComputeHash(raw,0,frame.LogicalLength),frame.LogicalHash,"Evidence frame logical hash mismatch.");
             return raw;
         }
-        private string ReadFramedRange(EvidenceIndexRow row,int offset,int length,bool whole,CancellationToken token){
+        // Strings are only a bounded projection, never the representation of a large record.
+        public const long MaxMaterializedEvidenceBytes=536870912L;
+        private static void RequireMaterializable(long length){
+            if(length>MaxMaterializedEvidenceBytes)throw new InvalidOperationException("Evidence exceeds the materialized view limit; use authenticated pages or streamed export.");
+        }
+        private string ReadFramedRange(EvidenceIndexRow row,long offset,long length,bool whole,CancellationToken token){
             if(offset<0||length<1||offset>row.LogicalLength-length)throw new IOException("Invalid evidence range.");
-            int end=offset+length,pos=offset;
+            RequireMaterializable(length);
+            long end=offset+length,pos=offset;
             var decoder=Utf8.GetDecoder();
-            var result=new StringBuilder(Math.Min(length,65536));
-            char[] chars=new char[Utf8.GetMaxCharCount(Math.Min(FrameBytes,length))];
-            var buffers=new FrameBuffers(Math.Min(FrameBytes,row.LogicalLength));
+            var result=new StringBuilder((int)Math.Min(length,65536));
+            char[] chars=new char[Utf8.GetMaxCharCount((int)Math.Min(FrameBytes,length))];
+            var buffers=new FrameBuffers((int)Math.Min(FrameBytes,row.LogicalLength));
             using(var sha=whole?SHA256.Create():null){
-                for(int i=offset/FrameBytes;i<row.Frames.Length&&pos<end;i++){
+                for(int i=checked((int)(offset/FrameBytes));i<row.Frames.Length&&pos<end;i++){
                     var frame=row.Frames[i];byte[] raw=ReadFrame(frame,buffers,token);
-                    int start=pos-frame.LogicalOffset,n=Math.Min(frame.LogicalLength-start,end-pos);
+                    long relative=pos-frame.LogicalOffset;
+                    if(relative<0||relative>=frame.LogicalLength)throw new IOException("Evidence frame range mismatch.");
+                    int start=(int)relative,n=(int)Math.Min(frame.LogicalLength-relative,end-pos);
                     if(start<0||n<=0)throw new IOException("Evidence frame range mismatch.");
                     if(sha!=null)sha.TransformBlock(raw,start,n,raw,start);
                     pos+=n;int count=decoder.GetChars(raw,start,n,chars,0,pos==end);
@@ -635,17 +650,19 @@ namespace CentralBC.Comparator {
             internal readonly FrameBuffers Buffers;
             internal ProjectionCursor(int capacity){Buffers=new FrameBuffers(capacity);}
         }
-        private void AppendVisible(EvidenceIndexRow row,int start,int end,StringBuilder result,ProjectionCursor cursor,char[] chars,CancellationToken token){
+        private void AppendVisible(EvidenceIndexRow row,long start,long end,StringBuilder result,ProjectionCursor cursor,char[] chars,CancellationToken token){
             if(start==end)return;
             var decoder=Utf8.GetDecoder();
-            int pos=start;
+            long pos=start;
             while(pos<end){
                 token.ThrowIfCancellationRequested();
-                int i=pos/FrameBytes;
+                int i=checked((int)(pos/FrameBytes));
                 if(i>=row.Frames.Length)throw new IOException("Projection outside evidence.");
                 if(cursor.Index!=i){cursor.Raw=ReadFrame(row.Frames[i],cursor.Buffers,token);cursor.Index=i;}
-                int offset=pos-row.Frames[i].LogicalOffset;
-                int n=Math.Min(row.Frames[i].LogicalLength-offset,end-pos);
+                long relative=pos-row.Frames[i].LogicalOffset;
+                if(relative<0||relative>=row.Frames[i].LogicalLength)throw new IOException("Projection frame mismatch.");
+                int offset=(int)relative;
+                int n=(int)Math.Min(row.Frames[i].LogicalLength-relative,end-pos);
                 if(offset<0||n<=0)throw new IOException("Projection frame mismatch.");
                 pos+=n;
                 int count=decoder.GetChars(cursor.Raw,offset,n,chars,0,pos==end);
@@ -677,12 +694,20 @@ namespace CentralBC.Comparator {
                 if(row.Segments!=null)foreach(var range in row.Segments.Values)if(range.DiffRows>0||(supplementary&&range.Supplementary&&range.ArrayRows>0))omissions.Add(range);
                 if(omissions.Count==0)return Read(id,token);
                 omissions.Sort(delegate(EvidenceRange a,EvidenceRange b){return a.Offset.CompareTo(b.Offset);});
+                long visible=row.LogicalLength,previousEnd=0;
+                foreach(var range in omissions){
+                    if(range.Offset<previousEnd||range.Length<1||range.Offset>row.LogicalLength-range.Length){
+                        faulted=true;throw new IOException("Overlapping or invalid projection range.");
+                    }
+                    previousEnd=range.Offset+range.Length;visible=checked(visible-range.Length+2);
+                }
+                RequireMaterializable(visible);
                 try{
                     VerifyLength();token.ThrowIfCancellationRequested();
-                    int capacity=Math.Min(FrameBytes,row.LogicalLength);
+                    int capacity=(int)Math.Min(FrameBytes,row.LogicalLength);
                     var text=new StringBuilder();var cursor=new ProjectionCursor(capacity);
                     char[] chars=new char[Utf8.GetMaxCharCount(capacity)];
-                    int pos=0;
+                    long pos=0;
                     foreach(var range in omissions){
                         if(range.Offset<pos||range.Length<1||range.Offset>row.LogicalLength-range.Length)
                             throw new IOException("Overlapping or invalid projection range.");
@@ -695,7 +720,7 @@ namespace CentralBC.Comparator {
                 catch{faulted=true;throw;}
             }
         }
-        public int RecordLogicalBytes(int id){
+        public long RecordLogicalBytes(int id){
             lock(gate){Check(true);if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");return rows[id-1].LogicalLength;}
         }
         // The target is an unpublished staging stream. If any validation fails,
@@ -709,14 +734,14 @@ namespace CentralBC.Comparator {
                 if(row.Frames==null){
                     // Reference records retain the original compatibility path.
                     string json=Read(id,token);
-                    return ZipIntegrity.WriteUtf8(target,json,row.LogicalLength,token);
+                    return ZipIntegrity.WriteUtf8(target,json,checked((int)row.LogicalLength),token);
                 }
                 bool writing=false;
                 try{
                     VerifyLength();
-                    var buffers=new FrameBuffers(Math.Min(FrameBytes,row.LogicalLength));
+                    var buffers=new FrameBuffers((int)Math.Min(FrameBytes,row.LogicalLength));
                     using(var sha=SHA256.Create()){
-                        int total=0;
+                        long total=0;
                         foreach(var frame in row.Frames){
                             token.ThrowIfCancellationRequested();
                             if(frame.LogicalOffset!=total||frame.LogicalLength>row.LogicalLength-total)throw new IOException("Evidence frame sequence mismatch.");
@@ -741,6 +766,7 @@ namespace CentralBC.Comparator {
                 if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
                 var row=rows[id-1];EvidenceRange range;
                 if(key==null||row.Segments==null||!row.Segments.TryGetValue(key,out range))throw new ArgumentException("Evidence segment not indexed.");
+                RequireMaterializable(range.Length);
                 try{VerifyLength();return ReadFramedRange(row,range.Offset,range.Length,false,token);}
                 catch(OperationCanceledException){if(!token.IsCancellationRequested)faulted=true;throw;}
                 catch{faulted=true;throw;}
@@ -992,7 +1018,7 @@ namespace CentralBC.Comparator {
             byte[] bytes=new byte[65536];
             char[] chars=new char[Utf8.GetMaxCharCount(bytes.Length)];
             Decoder decoder=Utf8.GetDecoder();
-            var text=new StringBuilder(Math.Min(length,65536));
+            var text=new StringBuilder((int)Math.Min(length,65536));
             using(var sha=SHA256.Create()){
                 int total=0;
                 while(total<length){
@@ -1013,22 +1039,23 @@ namespace CentralBC.Comparator {
             lock(gate) {
                 Check(true);
                 if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var row=rows[id-1];RequireMaterializable(row.LogicalLength);
                 try{
-                    VerifyLength();var row=rows[id-1];token.ThrowIfCancellationRequested();
+                    VerifyLength();token.ThrowIfCancellationRequested();
                     if(row.Frames!=null)return ReadFramedRange(row,0,row.LogicalLength,true,token);
                     // Authenticate compressed bytes before decompression, then hash
                     // the exact window again while decoding. The second check also
                     // guards against a changed backing between the two passes.
                     if(row.Compressed){
-                        using(var verify=new RecordWindow(stream,row.Offset,row.Length,token))
+                        using(var verify=new RecordWindow(stream,row.Offset,checked((int)row.Length),token))
                             VerifyHash(verify.Finish(),row.PayloadHash,"Evidence payload hash mismatch.");
                     }
-                    using(var window=new RecordWindow(stream,row.Offset,row.Length,token)){
+                    using(var window=new RecordWindow(stream,row.Offset,checked((int)row.Length),token)){
                         string result;
                         if(row.Compressed){
                             using(var deflate=new DeflateStream(window,CompressionMode.Decompress,true))
-                                result=DecodeRecord(deflate,row.LogicalLength,row.LogicalHash,token);
-                        }else result=DecodeRecord(window,row.LogicalLength,row.PayloadHash,token);
+                                result=DecodeRecord(deflate,checked((int)row.LogicalLength),row.LogicalHash,token);
+                        }else result=DecodeRecord(window,checked((int)row.LogicalLength),row.PayloadHash,token);
                         VerifyHash(window.Finish(),row.PayloadHash,"Evidence payload hash mismatch.");
                         token.ThrowIfCancellationRequested();return result;
                     }

@@ -114,7 +114,7 @@ namespace CentralBC.Comparator {
                     started=true;
                     if(!AssignProcessToJobObject(job,process.Handle))throw new IOException("Isolated child job assignment failed.");
                     Stream stdout=process.StandardOutput.BaseStream,stderr=process.StandardError.BaseStream,owned=target;
-                    read=Task.Factory.StartNew(delegate{return EvidenceJsonSpool.ReadTransport(stdout,owned,Int32.MaxValue,token);},
+                    read=Task.Factory.StartNew(delegate{return EvidenceJsonSpool.ReadTransport(stdout,owned,EvidenceJsonSpool.MaxLogicalRecordBytes,token);},
                         CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
                     target=null;
                     errors=Task.Factory.StartNew(delegate{DrainErrors(stderr);},CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);

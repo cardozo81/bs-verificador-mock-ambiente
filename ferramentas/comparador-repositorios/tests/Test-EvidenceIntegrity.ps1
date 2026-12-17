@@ -310,3 +310,19 @@ try{
     $source.Dispose();$pipe.Dispose()
 }
 Write-Host 'PASS isolated process evidence transport, integrity, bounds and cleanup'
+
+# Verify 64-bit transport metadata on the ordinary, quick path. A declared
+# oversized length with truncated payload must not become a readable spool.
+$spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),$token)
+$pipe=[IO.MemoryStream]::new()
+try{
+    $spool.Write('{"x":1}');$spool.Complete();$spool.WriteTransport($pipe,'{}',$token)
+    $wire=$pipe.ToArray()
+    Assert-True ([BitConverter]::ToInt32($wire,4) -eq 0x32435042) '64-bit isolated protocol version'
+    Assert-True ([BitConverter]::ToInt64($wire,8) -eq $spool.LogicalBytes) '64-bit logical length'
+    [Array]::Copy([BitConverter]::GetBytes(2147483648L),0,$wire,8,8)
+    $input=[IO.MemoryStream]::new($wire);$target=[IO.MemoryStream]::new();$rejected=$false
+    try{try{$unexpected=[CentralBC.Comparator.EvidenceJsonSpool]::ReadTransport($input,$target,8GB,$token);$unexpected.Dispose()}catch{$rejected=$true}
+        Assert-True ($rejected -and -not $target.CanRead) 'Truncated large logical transfer rejected'
+    }finally{$input.Dispose();$target.Dispose()}
+}finally{$pipe.Dispose();$spool.Dispose()}
