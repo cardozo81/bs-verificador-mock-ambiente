@@ -59,7 +59,43 @@ namespace CentralBC.Comparator {
         public XmlObservedComment[] CommentsA {get;internal set;}
         public XmlObservedComment[] CommentsB {get;internal set;}
     }
+    public sealed class XmlNodeProfile {
+        public long Nodes {get;internal set;}
+        public long Elements {get;internal set;}
+        public long Attributes {get;internal set;}
+        public long Comments {get;internal set;}
+        public long TextUnits {get;internal set;}
+        public int MaxDepth {get;internal set;}
+        internal string Describe(string suffix){
+            return "Nodes"+suffix+"="+Nodes+"; Elements"+suffix+"="+Elements+
+                "; Attributes"+suffix+"="+Attributes+"; Comments"+suffix+"="+Comments+
+                "; TextUnits"+suffix+"="+TextUnits+"; Depth"+suffix+"="+MaxDepth;
+        }
+    }
     public static class XmlStructuralObservation {
+        // Cardinality preflight over the secured DOM: no paths, records,
+        // UUID strings or comment arrays are allocated. Counts include the
+        // document node and attributes exactly as the inventory motor does.
+        private static void ProfileNode(XmlNode node,int depth,int maxDepth,XmlNodeProfile profile,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
+            profile.Nodes++;profile.MaxDepth=Math.Max(profile.MaxDepth,depth);
+            switch(node.NodeType){
+                case XmlNodeType.Element:
+                    profile.Elements++;profile.Attributes+=node.Attributes.Count;profile.Nodes+=node.Attributes.Count;break;
+                case XmlNodeType.Comment:profile.Comments++;break;
+                case XmlNodeType.Text:case XmlNodeType.CDATA:case XmlNodeType.Whitespace:case XmlNodeType.SignificantWhitespace:
+                    profile.TextUnits++;break;
+            }
+            for(XmlNode child=node.FirstChild;child!=null;child=child.NextSibling)ProfileNode(child,depth+1,maxDepth,profile,token);
+        }
+        public static XmlNodeProfile Profile(XmlDocument document,int maxDepth,CancellationToken token){
+            if(document==null||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML profiling parameters.");
+            var result=new XmlNodeProfile();ProfileNode(document,0,maxDepth,result,token);return result;
+        }
+        private static void CheckProfile(XmlNodeProfile profile,int maxNodes){
+            if(profile.Nodes>maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed="+profile.Nodes+"; Limit="+maxNodes+"; "+profile.Describe("")+".");
+        }
         private static XmlObservedNode Record(XmlNode n) {
             return new XmlObservedNode{nodeType=n.NodeType.ToString(),name=n.Name,namespaceUri=n.NamespaceURI,value=n.Value};
         }
@@ -123,6 +159,9 @@ namespace CentralBC.Comparator {
         }
         private static XmlObservedTree ObserveCore(XmlDocument document,int maxNodes,int maxDepth,bool inventory,bool retainNodes,bool retainRecords,CancellationToken token) {
             if(document==null||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
+            // Reject oversized inventories before materializing a large graph.
+            // The exact count, unlike the former limit+1, supports diagnosis.
+            CheckProfile(Profile(document,maxDepth,token),maxNodes);
             var nodes=retainNodes?new Dictionary<string,XmlObservedNode>(StringComparer.Ordinal):null;
             var records=retainRecords?new List<XmlInventoryRecord>():null;
             var comments=new List<XmlObservedComment>();
@@ -231,6 +270,11 @@ namespace CentralBC.Comparator {
         }
         public static XmlDocumentComparison CompareDocuments(XmlDocument a,XmlDocument b,int maxNodes,int maxDepth,CancellationToken token) {
             if(a==null||b==null||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
+            var profileA=Profile(a,maxDepth,token);var profileB=Object.ReferenceEquals(a,b)?profileA:Profile(b,maxDepth,token);
+            if(profileA.Nodes>maxNodes||profileB.Nodes>maxNodes)
+                throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed="+Math.Max(profileA.Nodes,profileB.Nodes)+
+                    "; Limit="+maxNodes+"; "+profileA.Describe("A")+"; "+profileB.Describe("B")+"; BlockingSide="+
+                    (profileA.Nodes>maxNodes?(profileB.Nodes>maxNodes?"A/B":"A"):"B")+".");
             int countA=0,countB=0;
             var commentsA=new List<XmlObservedComment>();var commentsB=new List<XmlObservedComment>();
             var differences=new List<XmlObservedDifference>();

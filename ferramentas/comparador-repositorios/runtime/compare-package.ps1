@@ -468,7 +468,10 @@ function Compare-BcCapturedPackage {
                     if($side -ceq 'A'){$treeA=$tree}else{$treeB=$tree}
                 }catch{
                     $CancellationToken.ThrowIfCancellationRequested()
-                    $inventory=[pscustomobject]@{status='Inconclusive';diagnostic=$_.Exception.Message}
+                    $cause=$_.Exception
+                    while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+                    if($cause -is [OutOfMemoryException]){throw}
+                    $inventory=[pscustomobject]@{status='Inconclusive';diagnostic=$cause.Message}
                     $analysisIncomplete=$true
                 }
             }
@@ -497,8 +500,17 @@ function Compare-BcCapturedPackage {
         if($null -eq $result.nodeInventoryPolicy){
             # If A failed independently, B still needs its own full inventory.
             if($null -ne $treeB -and $null -eq $result.definitionB.independentNodes){
-                if($null -eq $treeB.Nodes -and $null -eq $treeB.Records){$treeB=[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($db.document,$MaxXmlNodes,128,$CancellationToken)}
-                $result.definitionB.independentNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($treeB,$CancellationToken)
+                try{
+                    if($null -eq $treeB.Nodes -and $null -eq $treeB.Records){$treeB=[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($db.document,$MaxXmlNodes,128,$CancellationToken)}
+                    $result.definitionB.independentNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($treeB,$CancellationToken)
+                }catch{
+                    $CancellationToken.ThrowIfCancellationRequested()
+                    $cause=$_.Exception
+                    while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+                    if($cause -is [OutOfMemoryException]){throw}
+                    $result.definitionB.inventory=[pscustomobject]@{status='Inconclusive';diagnostic=$cause.Message}
+                    $analysisIncomplete=$true
+                }
             }
             $result.nodeInventoryPolicy='IndependentObservedSides'
         }

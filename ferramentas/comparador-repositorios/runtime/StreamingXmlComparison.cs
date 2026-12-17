@@ -132,7 +132,41 @@ namespace CentralBC.Comparator {
                 b.Advance();
             }
         }
+        private static XmlNodeProfile Profile(byte[] bytes,long maxCharacters,int maxDepth,CancellationToken token){
+            var result=new XmlNodeProfile{Nodes=1};
+            var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};
+            using(var stream=new MemoryStream(bytes,false))
+            using(var reader=XmlReader.Create(stream,settings)){
+                while(reader.Read()){
+                    token.ThrowIfCancellationRequested();
+                    if(reader.NodeType==XmlNodeType.EndElement)continue;
+                    int depth=reader.Depth+1;
+                    if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
+                    result.MaxDepth=Math.Max(result.MaxDepth,depth);result.Nodes++;
+                    switch(reader.NodeType){
+                        case XmlNodeType.Element:result.Elements++;result.Attributes+=reader.AttributeCount;result.Nodes+=reader.AttributeCount;break;
+                        case XmlNodeType.Comment:result.Comments++;break;
+                        case XmlNodeType.Text:case XmlNodeType.CDATA:case XmlNodeType.Whitespace:case XmlNodeType.SignificantWhitespace:result.TextUnits++;break;
+                    }
+                }
+            }
+            return result;
+        }
         public static XmlDocumentComparison Compare(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,CancellationToken token){
+            try{return CompareCore(a,b,maxCharacters,maxNodes,maxDepth,token);}
+            catch(InvalidOperationException ex){
+                if(!ex.Message.StartsWith("MaxXmlNodes: XML structure limit exceeded",StringComparison.Ordinal))throw;
+                // Count over the already verified bytes, with the same secure
+                // parser and no allocation of structural records or paths.
+                var pa=Profile(a,maxCharacters,maxDepth,token);
+                var pb=Object.ReferenceEquals(a,b)?pa:Profile(b,maxCharacters,maxDepth,token);
+                if(pa.Nodes<=maxNodes&&pb.Nodes<=maxNodes)throw;
+                throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed="+Math.Max(pa.Nodes,pb.Nodes)+
+                    "; Limit="+maxNodes+"; "+pa.Describe("A")+"; "+pb.Describe("B")+"; BlockingSide="+
+                    (pa.Nodes>maxNodes?(pb.Nodes>maxNodes?"A/B":"A"):"B")+".");
+            }
+        }
+        private static XmlDocumentComparison CompareCore(byte[] a,byte[] b,long maxCharacters,int maxNodes,int maxDepth,CancellationToken token){
             if(a==null||b==null||maxCharacters<1||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
             token.ThrowIfCancellationRequested();
             var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};

@@ -23,7 +23,11 @@ function Compare-BcXmlStructure {
         [pscustomobject]@{status=$(if($observed.Differences.Length){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$observed.Differences;
             xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$observed.CommentsA;B=$observed.CommentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
     }catch{
-        [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
+        $CancellationToken.ThrowIfCancellationRequested()
+        $cause=$_.Exception
+        while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+        if($cause -is [OutOfMemoryException]){throw}
+        [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$cause.Message}
     }
 }
 
@@ -87,6 +91,10 @@ function Compare-BcCapturedXml {
         if($ignoredA -or $ignoredB){$result|Add-Member -NotePropertyName doctypeIgnored -NotePropertyValue ([pscustomobject]@{A=$ignoredA;B=$ignoredB;policy='ExternalDeclarationNotResolved; original text retained; no DTD validation'})}
         $result
     }catch{
-        [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
+        $CancellationToken.ThrowIfCancellationRequested()
+        $cause=$_.Exception
+        while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+        if($cause -is [OutOfMemoryException]){throw}
+        [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$cause.Message}
     }
 }

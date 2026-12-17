@@ -363,6 +363,11 @@ try{
     $mapRecords=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($mapTree,$recordToken)
     Assert-True ($null -eq $recordTree.Nodes -and $directRecords.Count -eq $mapRecords.Count -and (ConvertTo-Json -InputObject $directRecords -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapRecords -Depth 20 -Compress)) 'Compact direct records preserve complete sorted positional inventory'
     Assert-True ((ConvertTo-Json -InputObject $recordTree.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress) -and (ConvertTo-Json -InputObject $recordTree.Comments -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Comments -Depth 20 -Compress)) 'Compact inventory UUID and comment evidence identical'
+    $profile=[CentralBC.Comparator.XmlStructuralObservation]::Profile($recordDoc,128,$recordToken)
+    Assert-True ($profile.Nodes -eq $mapTree.Inventory.nodeCount -and $profile.Elements -eq $mapTree.Inventory.elementCount -and $profile.Attributes -eq $mapTree.Inventory.attributeCount -and $profile.Comments -eq $mapTree.Inventory.commentCount) 'Preflight counts exactly the inventory contract'
+    $message=''
+    try{[void][CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($recordDoc,2,128,$recordToken)}catch{$cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException};$message=$cause.Message}
+    Assert-True ($message -like ('*Observed='+$profile.Nodes+'; Limit=2;*') -and $message -like '*Attributes=*') 'Inventory rejection has exact total rather than limit+1'
     $recordSummary=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($recordDoc,100,128,$recordToken)
     Assert-True ((ConvertTo-Json -InputObject $recordSummary.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress)) 'Summary avoids noncandidate attribute paths without losing counts or UUIDs'
 
@@ -374,6 +379,7 @@ try{
     Assert-True ((ConvertTo-Json -InputObject $bomDom -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $bomStream -Depth 20 -Compress)) 'UTF-16 BOM and character reference evidence equivalent'
     $streamLimit=Compare-BcCapturedXml -A ([Text.Encoding]::UTF8.GetBytes('<r><x/></r>')) -B ([Text.Encoding]::UTF8.GetBytes('<r/>')) -RelativePath 'a.xml' -MaxNodes 1
     Assert-True ($streamLimit.status -ceq 'Inconclusive' -and $streamLimit.differences.Count -eq 0 -and $streamLimit.diagnostic -like '*MaxXmlNodes*') 'Streaming XML node limit fails closed'
+    Assert-True ($streamLimit.diagnostic -like '*Observed=3; Limit=1; NodesA=3;*' -and $streamLimit.diagnostic -like '*NodesB=2;*' -and $streamLimit.diagnostic -like '*BlockingSide=A/B*') 'Streaming limit profiles both sides securely'
     $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'
     $svgA='<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 20010904//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">'+[char]10+$svgA
     $svgB=$svgA.Replace('width="1"','width="2"')
