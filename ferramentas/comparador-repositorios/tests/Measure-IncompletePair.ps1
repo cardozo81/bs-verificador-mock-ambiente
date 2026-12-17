@@ -8,6 +8,13 @@ param(
     [switch]$RunDiff,
     [switch]$RunCompactAlignment,
     [switch]$IncludeMemberNames,
+    [switch]$RunProductionEvidence,
+    [string]$WorkspaceDirectory,
+    [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes=8589934592,
+    [ValidateRange(1,1000000)][int]$MaxPackageRows=1000000,
+    [ValidateRange(1,100000)][int]$MaxHistoryRecords=100000,
+    [ValidateRange(1,268435456)][long]$MaxHistoryXmlCharacters=268435456,
+    [ValidateRange(1,6)][int]$MaxNestedZipDepth=6,
     [ValidateRange(1,268435456)][int]$MaxCaptureBytes=134217728,
     [ValidateRange(1,268435456)][int]$MaxEntryBytes=268435456,
     [ValidateRange(1,1073741824)][long]$MaxTotalBytes=536870912,
@@ -18,6 +25,7 @@ param(
     [ValidateRange(1,32000000)][long]$MaxCells=32000000
 )
 $ErrorActionPreference='Stop'
+if($RunProductionEvidence -and [string]::IsNullOrWhiteSpace($WorkspaceDirectory)){throw 'Production evidence requires an explicit separate workspace.'}
 $runtime=Join-Path $PSScriptRoot '../runtime'
 & (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
 . (Join-Path $runtime 'pair-observation.ps1')
@@ -49,7 +57,7 @@ function Get-SafeSideProfile($capture,[string]$name){
     }
     [pscustomobject]@{profile=[pscustomobject]$profile;decoded=$decoded}
 }
-$left=$null;$right=$null;$a=$null;$b=$null
+$left=$null;$right=$null;$a=$null;$b=$null;$production=$null
 $results=[Collections.Generic.List[object]]::new()
 try{
     $a=[CentralBC.Comparator.ReadOnlyFiles]::Read($FileA,$MaxCaptureBytes,$true)
@@ -98,6 +106,48 @@ try{
         $entry.elapsedMs=$clock.Elapsed.TotalMilliseconds-$mark
         $results.Add([pscustomobject]$entry)
     }
+    if($RunProductionEvidence){
+        # Close the profiling archives and reuse the exact verified captures.
+        # A production probe includes the actual package producer, indexed
+        # spool, authenticated append and seal, not just a candidate algorithm.
+        $left.archive.Dispose();$right.archive.Dispose();$left=$null;$right=$null
+        $aRoot=[IO.Path]::GetDirectoryName([CentralBC.Comparator.ReadOnlyFiles]::LocalPath($FileA))
+        $bRoot=[IO.Path]::GetDirectoryName([CentralBC.Comparator.ReadOnlyFiles]::LocalPath($FileB))
+        $workspace=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath($WorkspaceDirectory)
+        $spool=$null;$backing=$null;$store=$null;$package=$null
+        $before=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()
+        $productionClock=[Diagnostics.Stopwatch]::StartNew()
+        try{
+            # Establish a leased workspace outside both source directories
+            # before any production processing or temporary evidence write.
+            $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($aRoot,$bRoot,$workspace)
+            $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1,$true);$backing=$null
+            if($a.Size -eq $b.Size -and $a.Sha256 -ceq $b.Sha256){
+                $production=[pscustomobject]@{status='IdenticalOriginalBytes';memberCoverage='NotRequired';serialized=$false;elapsedMs=$productionClock.Elapsed.TotalMilliseconds}
+            }else{
+                $capture=[pscustomobject]@{Evidence=[pscustomobject]@{BinaryStatus='Different';RelativePath='diagnostic.zip'};Left=$a;Right=$b}
+                $timings=New-BcPairStageTimings
+                $package=Compare-BcCapturedPackage -Captured $capture -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxXmlBytes $MaxEntryBytes -MaxXmlCharacters ([Math]::Min($MaxXmlCharacters,134217728)) -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxHistoryXmlCharacters ([int]$MaxHistoryXmlCharacters) -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxPackageRows -MaxNestedZipDepth $MaxNestedZipDepth -CancellationToken $token -StageTimings $timings -CompactSpool
+                $issues=@(foreach($issue in @(Get-BcIncompleteMemberDiagnostics $package 'diagnostic.zip')){
+                    # Only allowlisted categorical/numeric fields. No names,
+                    # paths, raw parser diagnostics, UUIDs or source content.
+                    [pscustomobject]@{side=$issue.side;engine=$issue.engine;cause=$issue.cause;observed=$issue.observed;lowerBound=$issue.lowerBound;profile=$issue.profile}
+                })
+                $notices=@(foreach($notice in @(Get-BcSupplementaryPackageDiagnostics $package 'diagnostic.zip')){
+                    if($notice.kind -ceq 'CompactXmlInventory'){[pscustomobject]@{kind=$notice.kind;side=$notice.side;nodes=$notice.nodes;estimatedBytes=$notice.estimatedBytes}}
+                    elseif($notice.kind -ceq 'CompactTextEvidence'){[pscustomobject]@{kind=$notice.kind;linesA=$notice.linesA;linesB=$notice.linesB;logicalRows=$notice.logicalRows;changedRows=$notice.changedRows;indexBytes=$notice.indexBytes}}
+                })
+                $spool=New-BcPairWireSpool ([pscustomobject]@{package=$package}) $token ([pscustomobject]@{A=$aRoot;B=$bRoot;Directory=$workspace})
+                $logical=$spool.LogicalBytes
+                $store.AppendSpool('diagnostic.zip',$null,'Different','Zip',($package.status -cne 'ObservedInternalBytes'),$spool,$a.Size,$b.Size,$false,$package.packageCondition,$null,$token)
+                $store.Seal(1)
+                $production=[pscustomobject]@{status=$package.status;memberCoverage=$package.memberCoverage;serialized=$true;logicalBytes=$logical;physicalBytes=$store.PayloadBytes;segments=$store.IndexedSegmentCount;incomplete=$issues;compact=$notices;timings=[pscustomobject]$timings;elapsedMs=$productionClock.Elapsed.TotalMilliseconds;memoryBefore=$before;memoryAfter=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}
+            }
+        }finally{
+            if($spool){$spool.Dispose()};if($store){$store.Dispose()};if($backing){$backing.Dispose()}
+            $package=$null;$capture=$null
+        }
+    }
     # Final re-read verifies both explicit captures. This is not a full
     # repository inventory/revalidation and cannot certify a session.
     $againA=[CentralBC.Comparator.ReadOnlyFiles]::Read($FileA,0,$false)
@@ -107,7 +157,7 @@ try{
     if(-not $stable){throw 'Explicit source pair changed; profile not established.'}
     [pscustomobject]@{status='ObservedDiagnosticOnly';policy='Explicit verified ZIP pair; no full repository comparison or source contents';sourceABytes=$a.Size;sourceBBytes=$b.Size;
         limits=[pscustomobject]@{maxCaptureBytes=$MaxCaptureBytes;maxEntryBytes=$MaxEntryBytes;maxTotalBytes=$MaxTotalBytes;maxEntries=$MaxEntries;maxXmlCharacters=$MaxXmlCharacters;maxLines=$MaxLines;maxXmlNodes=$MaxXmlNodes;maxCells=$MaxCells};
-        members=$results.ToArray();elapsedMs=$clock.Elapsed.TotalMilliseconds;memory=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}|ConvertTo-Json -Depth 10
+        members=$results.ToArray();production=$production;elapsedMs=$clock.Elapsed.TotalMilliseconds;memory=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}|ConvertTo-Json -Depth 10
 }finally{
     if($left){$left.archive.Dispose()};if($right){$right.archive.Dispose()}
 }

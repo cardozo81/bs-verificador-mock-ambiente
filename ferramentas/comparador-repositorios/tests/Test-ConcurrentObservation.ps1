@@ -50,6 +50,13 @@ try{
     Assert-True ($targetProfile.status -ceq 'ObservedDiagnosticOnly' -and $targetProfile.members.Count -eq 2 -and @($targetProfile.members|Where-Object {$_.A.xmlStatus -ceq 'Observed' -and $_.B.xmlStatus -ceq 'Observed'}).Count -eq 2) 'Explicit pair diagnostic observes both XML members without repository traversal'
     Assert-True ($null -eq $targetProfile.members[0].PSObject.Properties['member'] -and @($targetProfile.members|Where-Object {$_.diffStatus -ceq 'Complete'}).Count -eq 2) 'Explicit pair diagnostic omits member names and provides diff status'
     Assert-True (@($targetProfile.members|Where-Object {$_.compactAlignment.status -ceq 'Aligned' -and $_.compactAlignment.indexBytes -gt 0 -and $_.compactAlignment.rows -gt 0}).Count -eq 2) 'Explicit pair diagnostic can establish compact alignment without disclosing content'
+    # Production replay runs in its own supervised process. No raw source or
+    # persistent spool survives; parent validates bounded JSON and exit status.
+    $isolated=& (Join-Path $PSScriptRoot 'Invoke-IsolatedPairDiagnostic.ps1') -FileA (Join-Path $a 'fixture-0.zip') -FileB (Join-Path $b 'fixture-0.zip') -WorkspaceDirectory $workspace -TimeoutSeconds 180
+    Assert-True ($isolated.status -ceq 'ObservedDiagnosticOnly' -and $isolated.childExitCode -eq 0 -and $isolated.profile.production.status -ceq 'ObservedInternalBytes' -and $isolated.profile.production.serialized -and $isolated.profile.production.segments -gt 0) ('Isolated production replay: '+$isolated.status)
+    Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Isolated replay disposes temporary evidence'
+    $missing=& (Join-Path $PSScriptRoot 'Invoke-IsolatedPairDiagnostic.ps1') -FileA (Join-Path $a 'missing.zip') -FileB (Join-Path $b 'fixture-0.zip') -WorkspaceDirectory $workspace -TimeoutSeconds 180
+    Assert-True ($missing.status -ceq 'ChildFailed' -and $missing.childExitCode -eq 92 -and $null -eq $missing.profile) 'Isolated failure returns no raw child diagnostic'
     $plan=[CentralBC.Comparator.Pairing]::Plan([CentralBC.Comparator.Discovery]::Inventory($a,100),[CentralBC.Comparator.Discovery]::Inventory($b,100))
     $heavy=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'fixture-0.zip'})[0]
     $light=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'diff.skye'})[0]
