@@ -137,24 +137,29 @@ namespace CentralBC.Comparator {
             public double shaMs {get;internal set;}
         }
         public static VerifiedEntry ReadEntry(Stream source,ZipRecord record,int maxEntryBytes,CancellationToken token) {
+            return ReadEntry(source,record,maxEntryBytes,token,true);
+        }
+        public static VerifiedEntry ReadEntry(Stream source,ZipRecord record,int maxEntryBytes,CancellationToken token,bool capture) {
             if(source==null||record==null||record.Length<0||record.Length>maxEntryBytes||record.Length>Int32.MaxValue)
                 throw new InvalidDataException("ZIP entry exceeds byte limit.");
-            byte[] data=new byte[(int)record.Length];
+            int length=(int)record.Length;
+            byte[] data=new byte[capture?length:Math.Min(65536,length)];
             uint crc=0xffffffffU;
             long readTicks=0,crcTicks=0,shaTicks=0;
             using(var sha=SHA256.Create()) {
                 int offset=0;
-                while(offset<data.Length) {
+                while(offset<length) {
                     token.ThrowIfCancellationRequested();
                     long mark=Stopwatch.GetTimestamp();
-                    int n=source.Read(data,offset,Math.Min(65536,data.Length-offset));
+                    int bufferOffset=capture?offset:0;
+                    int n=source.Read(data,bufferOffset,Math.Min(65536,length-offset));
                     readTicks+=Stopwatch.GetTimestamp()-mark;
                     if(n<=0)throw new InvalidDataException("ZIP entry length or CRC-32 mismatch.");
                     mark=Stopwatch.GetTimestamp();
-                    for(int i=offset;i<offset+n;i++)crc=Table[(int)((crc^data[i])&255)]^(crc>>8);
+                    for(int i=bufferOffset;i<bufferOffset+n;i++)crc=Table[(int)((crc^data[i])&255)]^(crc>>8);
                     crcTicks+=Stopwatch.GetTimestamp()-mark;
                     mark=Stopwatch.GetTimestamp();
-                    sha.TransformBlock(data,offset,n,data,offset);
+                    sha.TransformBlock(data,bufferOffset,n,data,bufferOffset);
                     shaTicks+=Stopwatch.GetTimestamp()-mark;
                     offset+=n;
                 }
@@ -169,7 +174,7 @@ namespace CentralBC.Comparator {
                 string digest=BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant();
                 shaTicks+=Stopwatch.GetTimestamp()-finalMark;
                 double ms=1000.0/Stopwatch.Frequency;
-                return new VerifiedEntry{bytes=data,size=data.LongLength,sha256=digest,readAndDecompressMs=readTicks*ms,crcMs=crcTicks*ms,shaMs=shaTicks*ms};
+                return new VerifiedEntry{bytes=capture?data:null,size=length,sha256=digest,readAndDecompressMs=readTicks*ms,crcMs=crcTicks*ms,shaMs=shaTicks*ms};
             }
         }
         public static string Sha256(byte[] bytes) {

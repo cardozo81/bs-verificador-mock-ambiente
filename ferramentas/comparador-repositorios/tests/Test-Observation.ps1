@@ -93,6 +93,6 @@ try{
     [IO.File]::WriteAllText((Join-Path $b 'right/same.zip'),'not a zip')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $homonyms=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.exclusiveFile.path -like '*same.zip'})
-    Assert-True ($homonyms.Count -eq 2 -and @($homonyms|Where-Object {$null -ne $_.package -or $null -ne $_.file -or $_.exclusiveFile.status -cne 'Observed'}).Count -eq 0) 'Exclusive homonymous ZIPs are hashed only, never opened as a paired package'
+    Assert-True ($homonyms.Count -eq 2 -and @($homonyms|Where-Object {$null -ne $_.package -or $null -ne $_.file -or $_.exclusiveFile.status -cne 'Observed'}).Count -eq 0) 'Exclusive homonymous ZIPs remain independent; optional preview never creates a paired package'
     Write-Host 'PASS provisional streaming observation and final revalidation'
 }finally{if(Test-Path -LiteralPath $root){Remove-Item -LiteralPath $root -Recurse -Force}}

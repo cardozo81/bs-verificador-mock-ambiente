@@ -121,6 +121,14 @@ try{
     New-FixtureZip (Join-Path $b 'outer-presence.zip') @((Entry 'only-b.txt' 'b'))
     $presence=Compare-Fixture 'outer-presence.zip'
     Assert-True ($presence.status -ceq 'ObservedInternalBytes' -and $presence.diffCoverage -ceq 'PresenceOnly' -and $presence.packageCondition -ceq 'InternalContentDifferent') 'Generic ZIP presence-only coverage'
+    Assert-True ($presence.entries[0].preview.status -ceq 'Complete' -and $presence.entries[0].preview.side -ceq 'A' -and $presence.entries[0].preview.text -ceq 'a' -and $presence.entries[1].preview.side -ceq 'B') 'Presence-only member preview preserves condition and text'
+    # Stream-only integrity must still verify length, CRC and SHA, without allocating a member-sized buffer.
+    $bytes=[Text.Encoding]::UTF8.GetBytes('stream-only synthetic')
+    $record=[CentralBC.Comparator.ZipIntegrity]::Inspect([IO.File]::ReadAllBytes((Join-Path $a 'outer-presence.zip')),10,1024,1024)[0]
+    $mem=[IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes('a'))
+    try{$verified=[CentralBC.Comparator.ZipIntegrity]::ReadEntry($mem,$record,1024,[Threading.CancellationToken]::None,$false)
+        Assert-True ($null -eq $verified.bytes -and $verified.size -eq 1 -and $verified.sha256 -ceq [CentralBC.Comparator.ZipIntegrity]::Sha256([Text.Encoding]::UTF8.GetBytes('a'))) 'Stream-only verified same bytes and hash'
+    }finally{$mem.Dispose()}
     # A BOM difference is real binary evidence, not a textual or XML structural edit.
     $sameXml='<Product name="EncodingFixture" modelType="api"><Item>same</Item></Product>'
     $plainBytes=[Text.Encoding]::UTF8.GetBytes($sameXml)

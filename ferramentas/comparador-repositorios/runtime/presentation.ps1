@@ -213,7 +213,7 @@ function Get-BcNoTextDiffMessage {
     if($null -eq $Detail){return 'Selecione um arquivo para consultar a evidência.'}
     if($Detail.package){
         if($Detail.package.diffCoverage -ceq 'BinaryOnly'){return 'Conteúdo interno diferente, comprovado por tamanho/SHA-256. Os membros divergentes não possuem diff textual/estrutural suportado. Consulte ZIP; não é igualdade nem falha de integridade.'}
-        if($Detail.package.diffCoverage -ceq 'PresenceOnly'){return 'Diferenças de presença nas entradas internas. Consulte ZIP para os membros exclusivos; não há par textual a comparar.'}
+        if($Detail.package.diffCoverage -ceq 'PresenceOnly'){return 'Diferenças de presença nas entradas internas. Consulte ZIP para os membros exclusivos e as prévias textuais disponíveis.'}
         if($Detail.package.memberCoverage -cne 'VerifiedAllMembers' -and $Detail.package.status -cne 'ObservedInternalBytes'){
             return ('Análise interna incompleta. Ausência de diff não prova igualdade. Consulte Resumo e ZIP. Diagnóstico: '+$Detail.package.diagnostic)
         }
@@ -283,6 +283,9 @@ function Get-BcPresentationDetail {
     Assert-BcReadablePresentationSession $Session
     $json=$Session.store.Read($Id)
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    # UI/export projection only: the canonical record retains optional ZIP
+    # evidence under exclusiveFile, not a fabricated paired package.
+    if($null -eq $detail.package -and $detail.exclusiveFile.packagePreview){$detail.package=$detail.exclusiveFile.packagePreview}
     $sections=New-Object 'System.Collections.Generic.List[object]'
     if($null -ne $detail.file -and $null -ne $detail.file.Diff){
         $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
@@ -296,6 +299,9 @@ function Get-BcPresentationDetail {
         $entryNumber++
         if($null -ne $entry.diff){
             $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
+        }elseif($entry.preview.status -ceq 'Complete'){
+            $p=$entry.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
+            $sections.Add([pscustomobject]@{id=$entryNumber;label=($entry.path+' — somente '+$p.side+'; '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
         }
     }
     $overview=Get-BcEvidenceOverview $detail
@@ -436,6 +442,11 @@ function Format-BcEntryEvidence {
     $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
     if($Entry.crc32A -or $Entry.crc32B){$lines.Add('CRC-32 verificado A/B: '+$Entry.crc32A+' / '+$Entry.crc32B)}
     $lines.Add('Texto: '+(Get-BcPresentationLabel $Entry.textStatus))
+    if($Entry.preview){
+        $lines.Add('Prévia unilateral '+$Entry.preview.side+': '+$Entry.preview.status)
+        if($Entry.preview.status -ceq 'Complete'){$lines.Add('Linhas: '+$Entry.preview.lineCount+' | Codificação: '+$Entry.preview.encoding+' | BOM: '+$Entry.preview.bom)}
+        elseif($Entry.preview.diagnostic){$lines.Add('Limitação complementar: '+$Entry.preview.diagnostic)}
+    }
     if($Entry.nestedPackage){
         $nested=$Entry.nestedPackage
         $lines.Add('ZIP aninhado: '+(Get-BcPresentationLabel $nested.packageCondition)+' | '+(Get-BcPresentationLabel $nested.status)+' | '+(Get-BcPresentationLabel $nested.diffCoverage))

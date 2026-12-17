@@ -86,8 +86,8 @@ namespace CentralBC.Comparator {
                     if(rows.Count>=maxRecords) throw new IOException("Evidence record limit exceeded.");
                     VerifyLength();
                     long offset=expectedLength;
-                    int originalLength=Utf8.GetByteCount(json);
                     byte[] raw=Utf8.GetBytes(json);
+                    int originalLength=raw.Length; // Avoid a separate full UTF-8 length pass.
                     byte[] bytes=raw;
                     bool compressed=false;
                     // Small records stay plain. Only keep compression when it actually shrinks the record.

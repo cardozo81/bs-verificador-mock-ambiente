@@ -2,6 +2,7 @@
 // No semantic inference, normalization, latest-record or mock filter.
 using System;
 using System.Collections.Specialized;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Xml;
@@ -43,30 +44,40 @@ namespace CentralBC.Comparator {
         public static OrderedDictionary Observe(XmlDocument document,int maxRecords,CancellationToken token) {
             if(document==null||maxRecords<1||maxRecords>100000)throw new ArgumentException("Invalid history observation parameters.");
             token.ThrowIfCancellationRequested();
-            // Exactly the old XPath vocabulary/order; do not flatten or infer unknown fields.
-            XmlNodeList nodes=document.SelectNodes("//*[local-name()='Entry']");
-            int count=nodes.Count;
-            if(count==0)return Map("status","PartialKnownFields","records",new object[0],
-                "diagnostic","Valid XML without recognized Entry records; no proprietary semantics inferred.");
-            if(count>maxRecords)throw new InvalidOperationException(String.Format(CultureInfo.InvariantCulture,
-                "MaxHistoryRecords: History record limit exceeded. Observed={0}; Limit={1}.",count,maxRecords));
-            var records=new object[count];
+            // Native depth-first document order, equivalent to the old local-name XPath.
+            // Do not materialize an unbounded XPath result or recurse through deep XML.
+            var records=new List<object>(Math.Min(maxRecords,1024));
             bool partial=false;
             int i=0;
-            foreach(XmlElement entry in nodes) {
+            for(XmlNode current=document.FirstChild;current!=null;) {
                 token.ThrowIfCancellationRequested();
+                var entry=current as XmlElement;
+                // Traverse element descendants only, matching XPath's element axis.
+                XmlNode next=current is XmlElement?current.FirstChild:null;
+                if(next==null) {
+                    XmlNode cursor=current;
+                    while(cursor!=null && cursor!=document && cursor.NextSibling==null)cursor=cursor.ParentNode;
+                    next=cursor==null||cursor==document?null:cursor.NextSibling;
+                }
+                current=next;
+                if(entry==null||!String.Equals(entry.LocalName,"Entry",StringComparison.Ordinal))continue;
+                i++;
+                if(i>maxRecords)continue; // Count exactly; never allocate records beyond the limit.
                 var node=UniqueChild(entry,"Node",token);
                 var parent=UniqueChild(node,"Parent",token);
                 bool recognized=entry.HasAttribute("Prop")&&node!=null;
                 if(!recognized)partial=true;
-                records[i]=Map("index",i+1,"status",recognized?"RecognizedFields":"UnrecognizedShape",
+                records.Add(Map("index",i,"status",recognized?"RecognizedFields":"UnrecognizedShape",
                     "property",Attribute(entry,"Prop"),"user",Attribute(entry,"User"),"timestampLiteral",Attribute(entry,"Timestamp"),
                     "newValue",Attribute(entry,"NewStr"),"nodeName",Attribute(node,"Name"),"nodeType",Attribute(node,"Type"),
                     "parentName",Attribute(parent,"Name"),"attributes",Attributes(entry,token),"nodeAttributes",Attributes(node,token),
-                    "parentAttributes",Attributes(parent,token));
-                i++;
+                    "parentAttributes",Attributes(parent,token)));
             }
-            return Map("status",partial?"PartialKnownFields":"ObservedKnownFields","records",records,
+            if(i==0)return Map("status","PartialKnownFields","records",new object[0],
+                "diagnostic","Valid XML without recognized Entry records; no proprietary semantics inferred.");
+            if(i>maxRecords)throw new InvalidOperationException(String.Format(CultureInfo.InvariantCulture,
+                "MaxHistoryRecords: History record limit exceeded. Observed={0}; Limit={1}.",i,maxRecords));
+            return Map("status",partial?"PartialKnownFields":"ObservedKnownFields","records",records.ToArray(),
                 "diagnostic","Literal attributes only; complete proprietary semantics and variants not certified.");
         }
     }

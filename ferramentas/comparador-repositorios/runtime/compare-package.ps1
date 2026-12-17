@@ -62,10 +62,25 @@ function Open-BcComparisonPackage {
     }
 }
 function Read-BcVerifiedPackageEntry {
-    param($Entry,[int]$MaxEntryBytes,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    param($Entry,[int]$MaxEntryBytes,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[bool]$Capture=$true)
     $stream=$Entry.entry.Open()
-    try{[CentralBC.Comparator.ZipIntegrity]::ReadEntry($stream,$Entry.record,$MaxEntryBytes,$CancellationToken)}
+    try{[CentralBC.Comparator.ZipIntegrity]::ReadEntry($stream,$Entry.record,$MaxEntryBytes,$CancellationToken,$Capture)}
     finally{$stream.Dispose()}
+}
+# Optional compact literal evidence. An absent side is never a synthetic file.
+function New-BcExclusiveTextPreview {
+    param([byte[]]$Bytes,[long]$Size,[string]$Side,[int]$MaxBytes,[int]$MaxLines,[Threading.CancellationToken]$Token)
+    $preview=[ordered]@{status='Unavailable';side=$Side;maxBytes=$MaxBytes;maxLines=$MaxLines;diagnostic=$null}
+    if($null -eq $Bytes -or $Size -gt $MaxBytes -or $MaxBytes -lt 1 -or $MaxLines -lt 1){
+        $preview.diagnostic=('Preview byte/line budget unavailable. Observed={0}; Byte limit={1}; Line limit={2}.' -f $Size,$MaxBytes,$MaxLines)
+    }else{
+        try{
+            $decoded=[CentralBC.Comparator.ExactText]::Decode($Bytes,$MaxBytes,$Token)
+            $count=[CentralBC.Comparator.ExactText]::Lines($decoded.Text,$MaxLines,$Token).Length
+            $preview.status='Complete';$preview['text']=$decoded.Text;$preview['encoding']=$decoded.EncodingName;$preview['bom']=$decoded.HasBom;$preview['lineCount']=$count
+        }catch{$Token.ThrowIfCancellationRequested();$preview.diagnostic=$_.Exception.Message}
+    }
+    [pscustomobject]$preview
 }
 function Get-BcComparisonDefinition {
     param($Package,[string]$PhysicalName,[int]$MaxEntryBytes,[int]$MaxXmlBytes=67108864,[int]$MaxXmlCharacters=67108864,[byte[]]$VerifiedMainBytes,[string]$VerifiedMainPath)
@@ -135,27 +150,31 @@ function Compare-BcCapturedPackage {
         [ValidateRange(0,6)][int]$Depth=0,
         [System.Collections.IDictionary]$Budget,
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [System.Collections.IDictionary]$StageTimings
+        [System.Collections.IDictionary]$StageTimings,
+        [ValidateSet('','A','B')][string]$ExclusiveSide=''
     )
     $ErrorActionPreference='Stop'
     if($null -eq $StageTimings){$StageTimings=@{}}
     if($null -eq $Budget){$Budget=@{entriesA=$MaxEntries;entriesB=$MaxEntries;bytesA=$MaxTotalBytes;bytesB=$MaxTotalBytes;remainingRows=$MaxResultRows}}
+    if(-not $Budget.Contains('previewBytes')){$Budget['previewBytes']=[long][Math]::Min($MaxCaptureBytes,8388608);$Budget['previewLines']=[int][Math]::Min($MaxLines,50000)}
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@();definitionReview=$null}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         if($Depth -gt $MaxNestedZipDepth){throw 'MaxNestedZipDepth: nested ZIP depth limit exceeded.'}
-        if($Captured.Evidence.BinaryStatus -ne 'Different' -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
-            throw 'A divergent, observed ZIP pair is required.'
+        if((-not $ExclusiveSide -and $Captured.Evidence.BinaryStatus -ne 'Different') -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
+            throw 'An observed divergent ZIP pair or explicit exclusive ZIP side is required.'
         }
-        if($null -eq $Captured.Left.Bytes -or $null -eq $Captured.Right.Bytes){
+        if(($ExclusiveSide -cne 'B' -and $null -eq $Captured.Left.Bytes) -or ($ExclusiveSide -cne 'A' -and $null -eq $Captured.Right.Bytes)){
             throw ('MaxCaptureBytes: original ZIP capture unavailable. A={0} bytes ({1}); B={2} bytes ({3}); configured capture={4} bytes.' -f $Captured.Evidence.SizeA,$Captured.Left.CaptureStatus,$Captured.Evidence.SizeB,$Captured.Right.CaptureStatus,$MaxCaptureBytes)
         }
         $mark=$stageClock.Elapsed.TotalMilliseconds
         try{
-            $left=Open-BcComparisonPackage $Captured.Left.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes $Budget 'A' $CancellationToken
-            $right=Open-BcComparisonPackage $Captured.Right.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes $Budget 'B' $CancellationToken
+            # Absent side has no archive, no hash and no Definition.
+            $missing=[pscustomobject]@{archive=$null;index=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);paths=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::OrdinalIgnoreCase)}
+            $left=if($ExclusiveSide -ceq 'B'){$missing}else{Open-BcComparisonPackage $Captured.Left.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes $Budget 'A' $CancellationToken}
+            $right=if($ExclusiveSide -ceq 'A'){$missing}else{Open-BcComparisonPackage $Captured.Right.Bytes $MaxEntries $MaxEntryBytes $MaxTotalBytes $Budget 'B' $CancellationToken}
         }finally{$StageTimings['zipOpenAndValidateMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
         $conflicts=New-Object 'System.Collections.Generic.List[object]'
         [string[]]$pathKeys=@($left.paths.Keys);[Array]::Sort($pathKeys,[StringComparer]::Ordinal)
@@ -178,11 +197,21 @@ function Compare-BcCapturedPackage {
         $mainCandidatesB=@($right.index.Keys|Where-Object {$_ -match '^Definition_[^/\\]+\.xml$'})
         foreach($key in $ordered){
             $CancellationToken.ThrowIfCancellationRequested()
-            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null
+            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null;$preview=$null
+            $textCandidate=-not $key.EndsWith('/') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))
+            $both=$left.index.ContainsKey($key) -and $right.index.ContainsKey($key)
+            $needsStructure=$key -ceq 'Editor/History.log' -or $key -match '^Definition_[^/\\]+\.xml$'
+            $needsPairCapture=$both -and ($textCandidate -or [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key) -or [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx'))
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
-                if($left.index.ContainsKey($key)){$x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken}
-                if($right.index.ContainsKey($key)){$y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken}
+                if($left.index.ContainsKey($key)){
+                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0)
+                    $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken $capture
+                }
+                if($right.index.ContainsKey($key)){
+                    $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0)
+                    $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken $capture
+                }
             }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
             foreach($verified in @($x,$y)){
                 if($null -eq $verified){continue}
@@ -190,6 +219,7 @@ function Compare-BcCapturedPackage {
                 $StageTimings['zipCrcMs']+=$verified.crcMs
                 $StageTimings['zipShaMs']+=$verified.shaMs
                 $StageTimings['zipVerifiedMemberBytes']+=$verified.size
+                if($null -eq $verified.bytes){$StageTimings['zipStreamOnlyBytes']+=$verified.size}
             }
             $condition=if($null -eq $x){'OnlyB'}elseif($null -eq $y){'OnlyA'}elseif($x.size -eq $y.size -and $x.sha256 -ceq $y.sha256){'Equal'}else{'Different'}
             if($condition -ne 'Equal'){$different=$true}
@@ -215,6 +245,11 @@ function Compare-BcCapturedPackage {
                         rows=@(if($comparison.Diff){$comparison.Diff.Rows})
                     }
                 }
+            }
+            if($condition -cin @('OnlyA','OnlyB') -and $textCandidate){
+                $single=if($x){$x}else{$y};$side=if($x){'A'}else{'B'}
+                $preview=New-BcExclusiveTextPreview $single.bytes $single.size $side ([int]$Budget.previewBytes) $Budget.previewLines $CancellationToken
+                if($preview.status -ceq 'Complete'){$Budget.previewBytes-=$single.size;$Budget.previewLines-=$preview.lineCount}
             }
             $role=if($key -ceq 'Editor/History.log'){'HistoryRaw'}elseif($key -match '^Definition_[^/\\]+\.xml$'){'MainXmlCandidate'}else{'Entry'}
             # Keep only the unique main XML verified bytes per side, no redundant decompression.
@@ -285,15 +320,17 @@ function Compare-BcCapturedPackage {
                 if($workbook.status -ceq 'Inconclusive' -or ($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$analysisIncomplete=$true;if(($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.contentRows=@();$workbook.contentStatus='NotEstablished';$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
                 else{$Budget.remainingRows-=($workbook.rows.Count+$workbook.contentRows.Count)}
             }
-            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested})
+            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview})
         }
         $CancellationToken.ThrowIfCancellationRequested()
         $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}
         $mark=$stageClock.Elapsed.TotalMilliseconds
         try{
-            $da=Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesA $mainPathA
-            $db=Get-BcComparisonDefinition $right $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesB $mainPathB
+            $absentDefinition=[pscustomobject]@{status='Absent';metadata=$null;document=$null;entry=$null;diagnostic=$null}
+            $da=if($ExclusiveSide -ceq 'B'){$absentDefinition}else{Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesA $mainPathA}
+            # Equal verified main bytes at the same path need only one DOM parse.
+            $db=if($ExclusiveSide -ceq 'A'){$absentDefinition}elseif($da.status -ceq 'Recognized' -and $mainPathA -and $mainPathA -ceq $mainPathB -and [object]::ReferenceEquals($mainBytesA,$mainBytesB)){$da}else{Get-BcComparisonDefinition $right $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesB $mainPathB}
             $mainBytesA=$null;$mainBytesB=$null
         }finally{$StageTimings['definitionReadAndParseMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
         # Inventory each recognized Definition independently, regardless of modelType/subModelType.
@@ -347,9 +384,9 @@ function Compare-BcCapturedPackage {
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}
         foreach($side in @('A','B')){
             $definition=$result['definition'+$side]
-            $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} default{'DefinitionCandidate'}}
+            $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} 'Absent'{'Absent'} default{'DefinitionCandidate'}}
         }
-        $result.definitionReview=Get-BcDefinitionReview $result
+        if($ExclusiveSide){$result.packageCondition='PresenceOnly';$result['exclusiveSide']=$ExclusiveSide}else{$result.definitionReview=Get-BcDefinitionReview $result}
         if($analysisIncomplete){$result.diffCoverage='Partial'}
         elseif(-not $different){$result.diffCoverage='NoContentDifference'}
         else{
@@ -396,8 +433,8 @@ function Compare-BcCapturedPackage {
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
         $result.memberCoverage='NotEstablished';$result.packageKindA='NotEstablished';$result.packageKindB='NotEstablished';$result.diffCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null;$result.definitionReview=$null
     }finally{
-        if($null -ne $left){$left.archive.Dispose()}
-        if($null -ne $right){$right.archive.Dispose()}
+        if($null -ne $left.archive){$left.archive.Dispose()}
+        if($null -ne $right.archive){$right.archive.Dispose()}
     }
     if($Depth -eq 0){
         $result['nestedBudget']=[pscustomobject]@{

@@ -41,6 +41,9 @@ namespace CentralBC.Comparator {
             for(int i=0;i<2;i++) foreach(var e in sides[i]) {
                 if(e.Kind!="File")continue;
                 string path=e.RelativePath;
+                // A bounded exclusive ZIP preview can still allocate a DOM and inventories.
+                if((item.Condition=="OnlyA"||item.Condition=="OnlyB")&&ContentPolicy.IsZipCandidate(path)&&e.Size.GetValueOrDefault()<=Math.Min(maxCaptureBytes,8388608))
+                    return 1536*MiB;
                 if(item.Condition=="PairedFile" && (ContentPolicy.IsZipCandidate(path)||ContentPolicy.IsXmlCandidate(path)||
                    path.EndsWith(".xls",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)))
                     return Math.Max(768*MiB,8L*complexBasis+512*MiB);
