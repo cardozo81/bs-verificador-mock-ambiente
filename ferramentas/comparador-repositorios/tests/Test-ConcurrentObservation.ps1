@@ -329,6 +329,27 @@ try{
     Assert-True ($export.timings.buildMs -ge 0 -and $export.timings.verifyMs -ge 0 -and $export.timings.publishMs -ge 0) 'Export stage instrumentation'
     [IO.File]::Delete($export.path)
     $serial.store.Dispose();$serial=$null;$parallel.store.Dispose();$parallel=$null
+    # Exercise a real paged XML inventory in both serialization placements
+    # and the ordinary RAM path. Identical successful evidence is byte exact.
+    $denseRootA=Join-Path $root 'denseA';$denseRootB=Join-Path $root 'denseB'
+    foreach($dir in @($denseRootA,$denseRootB)){[void][IO.Directory]::CreateDirectory($dir)}
+    $denseXmlA='<Product name="DenseA" modelType="api">'+(('<Item a="same">'+('x'*48)+'</Item>'+"`n")*18000)+'</Product>'
+    $denseXmlB=$denseXmlA.Replace('DenseA','DenseB')
+    Write-FixtureZip (Join-Path $denseRootA 'dense.zip') $denseXmlA
+    Write-FixtureZip (Join-Path $denseRootB 'dense.zip') $denseXmlB
+    $denseReference=$null;$denseDisk=$null
+    try{
+        $denseReference=New-BcComparisonSession -A $denseRootA -B $denseRootB -MaxWorkers 1
+        Assert-True ($denseReference.status -ceq 'ObservedStable') ('Dense RAM reference: '+$denseReference.diagnostic)
+        foreach($mode in @('Coordinator','Workers')){
+            $denseDisk=New-BcComparisonSession -A $denseRootA -B $denseRootB -MaxWorkers 1 -WorkspaceDirectory $workspace -SerializationMode $mode
+            Assert-True ($denseDisk.status -ceq 'ObservedStable' -and $denseDisk.store.Read(1) -ceq $denseReference.store.Read(1)) ('Dense paged XML exact canonical parity: '+$mode+' '+$denseDisk.diagnostic)
+            $segment=$denseDisk.store.GetArraySegment(1,'/package/definitionA/independentNodes')
+            Assert-True ($segment.RowCount -gt 16384 -and @($denseDisk.supplementaryDiagnostics|Where-Object {$_.kind -ceq 'CompactXmlInventory'}).Count -gt 0) 'Real session uses authenticated compact XML pages'
+            $denseDisk.store.Dispose();$denseDisk=$null
+        }
+    }finally{if($denseDisk.store){$denseDisk.store.Dispose()};if($denseReference.store){$denseReference.store.Dispose()}}
+    $denseXmlA=$null;$denseXmlB=$null;$denseReference=$null
     $defaults=Get-BcComparatorLimits -Path (Join-Path $root 'absent.psd1')
     $example=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.example.psd1')
     foreach($key in @('MaxCaptureBytes','MaxLines','MaxCells','MaxWorkers')){Assert-True ($defaults[$key] -eq $example[$key]) "Example/default mismatch: $key"}

@@ -39,8 +39,8 @@ namespace CentralBC.Comparator {
                 if(count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
                 count++;
             }
-            private XmlObservedNode Record(){
-                string name=Reader.Name,value=Reader.Value;
+            private void RecordFields(out string name,out string value){
+                name=Reader.Name;value=Reader.Value;
                 switch(Reader.NodeType){
                     case XmlNodeType.Element: value=null;break;
                     case XmlNodeType.Attribute: break;
@@ -56,7 +56,14 @@ namespace CentralBC.Comparator {
                         break;
                     default:throw new NotSupportedException("XML node requires the existing DOM observation.");
                 }
+            }
+            private XmlObservedNode Record(){
+                string name,value;RecordFields(out name,out value);
                 return new XmlObservedNode{nodeType=Reader.NodeType.ToString(),name=name,namespaceUri=Reader.NamespaceURI,value=value};
+            }
+            private void AddPageRecord(XmlInventoryPages pages,string path){
+                string name,value;RecordFields(out name,out value);
+                pages.Add(path,Reader.NodeType.ToString(),name,Reader.NamespaceURI,value);
             }
             public XmlObservedNode Node(string path,int depth){
                 Count(depth);var n=Record();
@@ -113,9 +120,10 @@ namespace CentralBC.Comparator {
                     return true;
                 }finally{Reader.MoveToElement();other.Reader.MoveToElement();}
             }
-            public XmlObservedNode InventoryNode(string path,int depth,bool retain){
+            public XmlObservedNode InventoryNode(string path,int depth,bool retain,XmlInventoryPages pages){
                 Count(depth);
                 if(Reader.NodeType==XmlNodeType.Comment)AddComment(path,Reader.Value);
+                if(pages!=null){AddPageRecord(pages,path);return null;}
                 if(retain)return Record();
                 switch(Reader.NodeType){
                     case XmlNodeType.Element:case XmlNodeType.Text:case XmlNodeType.CDATA:case XmlNodeType.Whitespace:
@@ -134,7 +142,7 @@ namespace CentralBC.Comparator {
                     if(records==null&&pages==null&&!uuid)continue;
                     string ns=Reader.NamespaceURI,key=path+"@"+ns.Length.ToString(CultureInfo.InvariantCulture)+":"+ns+":"+Reader.LocalName;
                     if(records!=null)records.Add(new XmlInventoryRecord{position=key,node=Record()});
-                    if(pages!=null)pages.Add(key,Record());
+                    if(pages!=null)AddPageRecord(pages,key);
                     if(uuid)AddOccurrence(occurrences,Reader.LocalName,Reader.Name,ns,key,path,Reader.Value,budget);
                 }
                 Reader.MoveToElement();
@@ -240,10 +248,9 @@ namespace CentralBC.Comparator {
             var reader=cursor.Reader;
             XmlNodeType type=reader.NodeType;
             string local=reader.LocalName,name=reader.Name,ns=reader.NamespaceURI;
-            XmlObservedNode node=cursor.InventoryNode(path,depth,records!=null||pages!=null);
+            XmlObservedNode node=cursor.InventoryNode(path,depth,records!=null,pages);
             summary.nodeCount++;
             if(records!=null)records.Add(new XmlInventoryRecord{position=path,node=node});
-            if(pages!=null)pages.Add(path,node);
             bool candidate=type==XmlNodeType.Element&&IsUuid(local),scalar=true;
             bool children=type==XmlNodeType.Element&&!reader.IsEmptyElement;
             StringBuilder value=candidate?new StringBuilder():null;

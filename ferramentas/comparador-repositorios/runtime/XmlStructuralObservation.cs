@@ -41,6 +41,9 @@ namespace CentralBC.Comparator {
         private struct Entry {public string Position,Type,Name,Namespace,Value;}
         private readonly List<Entry> entries;
         private readonly XmlRetainedBudget budget;
+        // Bounded ordinal pool; never use process-global String.Intern.
+        // Shared short names/values are retained once per inventory.
+        private Dictionary<string,string> atoms=new Dictionary<string,string>(StringComparer.Ordinal);
         private bool sealedIndex;
         public int Count {get{return entries.Count;}}
         public long EstimatedBytes {get{return budget.Used;}}
@@ -51,11 +54,23 @@ namespace CentralBC.Comparator {
             budget.Charge(48L*count);
             entries=new List<Entry>(count);
         }
+        private string Atom(string value){
+            if(value==null)return null;
+            if(value.Length>64){budget.Charge(0,value);return value;}
+            string existing;
+            if(atoms.TryGetValue(value,out existing))return existing;
+            if(atoms.Count>=32768){budget.Charge(0,value);return value;}
+            // Include conservative dictionary growth/slot overhead.
+            budget.Charge(96,value);atoms.Add(value,value);return value;
+        }
         internal void Add(string position,XmlObservedNode node){
-            if(sealedIndex||entries.Count==entries.Capacity||node==null)throw new InvalidOperationException("Compact XML inventory cardinality invariant failed.");
-            // Charge retained strings, even if the reader happens to share them.
-            budget.Charge(0,position,node.nodeType,node.name,node.namespaceUri,node.value);
-            entries.Add(new Entry{Position=position,Type=node.nodeType,Name=node.name,Namespace=node.namespaceUri,Value=node.value});
+            if(node==null)throw new ArgumentNullException("node");
+            Add(position,node.nodeType,node.name,node.namespaceUri,node.value);
+        }
+        internal void Add(string position,string type,string name,string ns,string value){
+            if(sealedIndex||entries.Count==entries.Capacity)throw new InvalidOperationException("Compact XML inventory cardinality invariant failed.");
+            budget.Charge(0,position);
+            entries.Add(new Entry{Position=position,Type=Atom(type),Name=Atom(name),Namespace=Atom(ns),Value=Atom(value)});
         }
         internal void Seal(int expected,CancellationToken token){
             if(sealedIndex||entries.Count!=expected)throw new InvalidOperationException("Compact XML inventory cardinality invariant failed.");
@@ -68,7 +83,7 @@ namespace CentralBC.Comparator {
                 if((i&4095)==0)token.ThrowIfCancellationRequested();
                 if(StringComparer.Ordinal.Compare(entries[i-1].Position,entries[i].Position)>=0)throw new InvalidOperationException("Compact XML inventory position invariant failed.");
             }
-            token.ThrowIfCancellationRequested();sealedIndex=true;
+            token.ThrowIfCancellationRequested();atoms=null;sealedIndex=true;
         }
         public XmlInventoryRecord[] ReadPage(int offset,int limit,CancellationToken token){
             if(!sealedIndex)throw new InvalidOperationException("Compact XML inventory not established.");

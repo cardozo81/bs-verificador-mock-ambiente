@@ -457,6 +457,12 @@ try{
     $denied=$false
     try{[void][CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryPagedCaptured($pagedBytes,1048576,100000,128,$true,1024,$recordToken)}catch{$denied=$_.Exception.Message -like '*MaxCompactXmlEvidenceBytes*'}
     Assert-True $denied 'Paged inventory budget fails closed'
+    # Repeated short names/values share storage; the retained estimate must
+    # include the index and positions, not charge identical atoms per row.
+    $repeatedBytes=[Text.Encoding]::UTF8.GetBytes(('<r>'+('<x a="same"/>'*20000)+'</r>'))
+    $repeated=[CentralBC.Comparator.StreamingXmlComparison]::ObserveInventoryPagedCaptured($repeatedBytes,1048576,100000,128,$true,5MB,$recordToken)
+    Assert-True ($repeated.Pages.Count -eq 40002 -and $repeated.RetainedEstimateBytes -le 5MB) 'Bounded atom pooling retains repetitive XML under the measured estimate budget'
+    $repeated=$null;$repeatedBytes=$null
     $paged=$null;$pagedOracle=$null;$pagedDoc=$null
     # Large, strictly parsed main Definitions use the streaming production
     # path. Compare records and metadata to independent small-memory oracle.
