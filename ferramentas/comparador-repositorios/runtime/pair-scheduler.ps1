@@ -1,19 +1,20 @@
 # Only the observation coordinator owns the pool and the ordered bounded queue.
 # Workers receive trusted functions, immutable inventory/plan inputs and the token.
 function Start-BcPlanItemTask {
-    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token,$Activity,$PackageLimits,[bool]$SerializePair=$false)
+    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token,$Activity,$PackageLimits,[bool]$SerializePair=$false,$PreparedCapture=$null)
     $ps=[PowerShell]::Create()
     try{
         $ps.RunspacePool=$Pool
         $command=@'
-param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity,$packageLimits,$serializePair)
+param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity,$packageLimits,$serializePair,$preparedCapture)
 $ErrorActionPreference='Stop'
 if(-not (Test-Path Function:\Get-BcPlanItemObservation)){. $engine}
 $activity.Enter()
-try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair}finally{$activity.Exit()}
+try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair $preparedCapture}finally{$activity.Exit()}
 '@
         [void]$ps.AddScript($command,$false)
         foreach($arg in @($Engine,$A,$B,$Item,$MaxCaptureBytes,$MaxLines,$MaxCells,$Token,$Activity,$PackageLimits,$SerializePair)){[void]$ps.AddArgument($arg)}
+        [void]$ps.AddArgument($PreparedCapture)
         $async=$ps.BeginInvoke()
         [pscustomobject]@{powerShell=$ps;async=$async;received=$false;result=$null}
     }catch{$ps.Dispose();throw}

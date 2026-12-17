@@ -132,6 +132,52 @@ namespace CentralBC.Comparator {
             }
             return estimate;
         }
+        // A single bounded capture can be prepared before admitting a deep
+        // package task. Never infer expansion from compressed file size.
+        public static long PackagePreparationBytes(PairItem item,int maxCaptureBytes){
+            const long MiB=1024L*1024;
+            if(item==null||item.Condition!="PairedFile"||item.A.Length!=1||item.B.Length!=1)return 0;
+            string path=item.A[0].RelativePath;
+            if(!ContentPolicy.IsZipCandidate(path)&&!path.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase))return 0;
+            long a=item.A[0].Size.GetValueOrDefault(-1),b=item.B[0].Size.GetValueOrDefault(-1);
+            long limit=Math.Min(maxCaptureBytes,16*MiB);
+            if(a<0||b<0||a>limit||b>limit)return 0;
+            return 768*MiB+2*(a+b);
+        }
+        // Called only on the exact stable captures subsequently consumed by
+        // the worker. The classic directory validation supplies bounded
+        // declared expansion, not proof of member content/integrity.
+        public static long ProfileCapturedPackage(CapturedPair captured,long previous,int maxEntries,int maxEntryBytes,long maxTotalBytes,long maxCells,CancellationToken token){
+            const long MiB=1024L*1024;
+            token.ThrowIfCancellationRequested();
+            if(captured==null||captured.Evidence==null||captured.Left==null||captured.Right==null||
+               captured.Evidence.BinaryStatus=="Inconclusive"||captured.Left.Bytes==null||captured.Right.Bytes==null)return previous;
+            long source=captured.Left.Bytes.LongLength+captured.Right.Bytes.LongLength;
+            if(captured.Evidence.BinaryStatus=="Equal")return Math.Min(previous,768*MiB+2*source);
+            if(captured.Evidence.BinaryStatus!="Different")return previous;
+            try{
+                long expanded=0,entries=0;
+                foreach(var bytes in new[]{captured.Left.Bytes,captured.Right.Bytes}){
+                    var records=ZipIntegrity.Inspect(bytes,maxEntries,maxEntryBytes,maxTotalBytes,token);
+                    entries+=records.Length;
+                    foreach(var r in records){
+                        token.ThrowIfCancellationRequested();
+                        // A nested archive/Office member can have independent
+                        // expansion; retain the full original reservation.
+                        if(ContentPolicy.IsZipCandidate(r.Name)||r.Name.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)||
+                           r.Name.EndsWith(".xls",StringComparison.OrdinalIgnoreCase))return previous;
+                        expanded+=r.Length;
+                    }
+                }
+                // Explicit allowances for source buffers, decoded/structural
+                // objects, positional paths, JSON and worst configured diff
+                // trace. Still an admission estimate, never a hard RAM bound.
+                long estimate=512*MiB+4*source+512*expanded+4096*entries+32*maxCells;
+                return Math.Min(previous,Math.Max(768*MiB,estimate));
+            }catch(System.IO.InvalidDataException){return previous;}
+             catch(ArgumentException){return previous;}
+             catch(OverflowException){return previous;}
+        }
         public static bool CanAdmit(long pendingBytes,long nextBytes,long availableBytes) {
             if(pendingBytes<0||nextBytes<=0)throw new ArgumentOutOfRangeException();
             if(pendingBytes==0)return true; // at least one task, subject to existing engine limits

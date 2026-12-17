@@ -42,6 +42,11 @@ try{
     $heavy=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'fixture-0.zip'})[0]
     $light=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'diff.skye'})[0]
     $heavyBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($heavy,268435456,500000,16000000,1073741824)
+    $prep=[CentralBC.Comparator.WorkerCapacity]::PackagePreparationBytes($heavy,268435456)
+    $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile([CentralBC.Comparator.Discovery]::Inventory($a,100),[CentralBC.Comparator.Discovery]::Inventory($b,100),$heavy,268435456)
+    $profile=[CentralBC.Comparator.WorkerCapacity]::ProfileCapturedPackage($captured,$heavyBytes,2000,67108864,268435456,16000000,[Threading.CancellationToken]::None)
+    Assert-True ($prep -ge 768MB -and $profile -ge 768MB -and $profile -lt $heavyBytes) 'Bounded stable captures support a lower estimate only after directory validation'
+    $captured=$null
     $lightBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($light,268435456,500000,16000000,1073741824)
     Assert-True ($lightBytes -lt $heavyBytes -and [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$heavyBytes,4GB) -and -not [CentralBC.Comparator.WorkerCapacity]::CanAdmit($lightBytes,$lightBytes,-1)) 'Weighted admission distinguishes light and complex tasks; fails conservative under pressure'
     $smallXml=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'small.xml'})[0]
@@ -91,6 +96,7 @@ try{
     Assert-True ($parallel.final.timings.peakActiveWorkers -ge 1 -and $parallel.final.timings.peakActiveWorkers -le $parallel.initial.initialWorkerLimit -and $parallel.final.timings.peakActiveWorkers -le $parallel.final.timings.peakInFlight -and $serial.final.timings.peakActiveWorkers -eq 1) 'Actual executing worker bound'
     Assert-True ($parallel.final.timings.observedSourceBytes -eq $serial.final.timings.observedSourceBytes -and $parallel.final.timings.revalidatedSourceBytes -eq $parallel.final.timings.observedSourceBytes) 'Observed source bytes and rehash scope'
     Assert-True ($parallel.final.timings.distinctMemoryDeferredItems -ge 0 -and $parallel.final.timings.distinctMemoryDeferredItems -le $parallel.final.timings.memoryAdmissionDeferrals -and $parallel.final.timings.distinctMemoryDeferredItems -le $parallel.initial.pairCount) 'Distinct memory deferrals bounded by items and attempts'
+    Assert-True ($parallel.final.timings.profiledPackagePairs -ge $parallel.final.timings.reducedPackageReservations -and $parallel.final.timings.profiledPackagePairs -le 6 -and $parallel.final.timings.estimatedReservationReductionBytes -ge 0) 'Package profiling limited to eligible ordinal pairs'
     Assert-True ($parallel.final.timings.completedInvocationsCollectedEarly -ge 0 -and $parallel.final.timings.completedInvocationsCollectedEarly -le $parallel.observedCount) 'Early invocation collection is bounded by actual records'
     Write-Host "PEAK EXECUTING WORKERS: $($parallel.final.timings.peakActiveWorkers)"
     if($parallel.final.timings.peakActiveWorkers -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}

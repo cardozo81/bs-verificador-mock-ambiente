@@ -4,7 +4,7 @@
 . (Join-Path $PSScriptRoot 'comparator-config.ps1')
 . (Join-Path $PSScriptRoot 'pair-wire-json.ps1')
 function New-BcPairStageTimings {
-    return [ordered]@{captureAndShaMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
+    return [ordered]@{captureAndShaMs=0.0;admissionProfileMs=0.0;sourceStreamReadMs=0.0;sourceShaMs=0.0;sourceCaptureCopyMs=0.0;fileComparisonMs=0.0;packageTotalMs=0.0;standaloneXmlParseAndDiffMs=0.0;exclusiveReadAndShaMs=0.0;
         zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipStreamOnlyBytes=[long]0;zipEqualCandidateBytes=[long]0;zipCollisionRecaptureBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
         definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0}
 }
@@ -69,19 +69,27 @@ function ConvertTo-BcSerializedPair {
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false)
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null)
     $ErrorActionPreference='Stop'
     if($CancellationToken.IsCancellationRequested){return}
     if($PackageLimits.Count -eq 0){$PackageLimits=Get-BcPackageLimitDefaults}
-    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $clock=[Diagnostics.Stopwatch]::StartNew();$preparedElapsed=0.0
     if($null -eq $StageTimings){$stageTimings=New-BcPairStageTimings}
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $inconclusive=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null;$workbook=$null
     if($item.Condition -ceq 'PairedFile'){
-        $mark=$clock.Elapsed.TotalMilliseconds
-        $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
-        $stageTimings['captureAndShaMs']+=$clock.Elapsed.TotalMilliseconds-$mark
+        if($null -ne $PreparedCapture){
+            $captured=$PreparedCapture.captured
+            $stageTimings['captureAndShaMs']+=$PreparedCapture.captureMs
+            $stageTimings['admissionProfileMs']+=$PreparedCapture.profileMs
+            $preparedElapsed=$PreparedCapture.captureMs+$PreparedCapture.profileMs
+            $PreparedCapture=$null
+        }else{
+            $mark=$clock.Elapsed.TotalMilliseconds
+            $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$item,$MaxCaptureBytes,$CancellationToken)
+            $stageTimings['captureAndShaMs']+=$clock.Elapsed.TotalMilliseconds-$mark
+        }
         foreach($read in @($captured.Left,$captured.Right)){
             $stageTimings['sourceStreamReadMs']+=$read.StreamReadMs;$stageTimings['sourceShaMs']+=$read.ShaMs;$stageTimings['sourceCaptureCopyMs']+=$read.CaptureCopyMs
         }
@@ -174,7 +182,7 @@ function Get-BcPlanItemObservation {
         try{$event=ConvertTo-BcSerializedPair $event $CancellationToken}catch{if($CancellationToken.IsCancellationRequested){return};throw}
     }
     [pscustomobject]@{pair=$event;observed=$observed.ToArray();inconclusive=$inconclusive;
-        pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings;elapsedItemMs=$clock.Elapsed.TotalMilliseconds}
+        pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings;elapsedItemMs=($clock.Elapsed.TotalMilliseconds+$preparedElapsed)}
 }
 
 

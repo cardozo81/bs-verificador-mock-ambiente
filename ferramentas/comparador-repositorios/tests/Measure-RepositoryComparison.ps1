@@ -229,7 +229,20 @@ try{
                         # Only the exact generated benchmark export is removed.
                         [IO.File]::Delete($export.path)
                     }
-                    $sample=[pscustomobject]@{profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
+                    # A canonical ordinal digest makes separately executed
+                    # baseline/candidate runs comparable without exposing payloads.
+                    $hash=[Security.Cryptography.SHA256]::Create()
+                    try{
+                        for($recordId=1;$recordId -le $session.observedCount;$recordId++){
+                            $wire=$session.store.Read($recordId)
+                            $digest=[CentralBC.Comparator.ZipIntegrity]::Sha256([Text.Encoding]::UTF8.GetBytes($wire))
+                            $recordBytes=[Text.Encoding]::ASCII.GetBytes($digest)
+                            [void]$hash.TransformBlock($recordBytes,0,$recordBytes.Length,$recordBytes,0)
+                        }
+                        [void]$hash.TransformFinalBlock([byte[]]@(),0,0)
+                        $wireDigest=[BitConverter]::ToString($hash.Hash).Replace('-','').ToLowerInvariant()
+                    }finally{$hash.Dispose()}
+                    $sample=[pscustomobject]@{ordinalWireDigest=$wireDigest;profile=$Profile;zipDifferencePercent=$percent;actualDifferentZipPairs=$changed;mode=$mode;repeat=$repeat;
                         expectedEqual=$expected-$changed;observedEqual=[int]$session.counts['Equal'];observedDifferent=[int]$session.counts['Different'];revalidatedFiles=$session.final.revalidatedFiles;
                         files=($expected*2+$exclusive);exclusiveFiles=$exclusive;packagingOnlyPairs=$packagingCount;sourceBytes=$actualBytes;elapsedMs=$elapsed;maxWorkersRequested=$MaxWorkers;initialWorkerLimit=$session.initial.initialWorkerLimit;peakInFlight=$session.final.timings.peakInFlight;peakActiveWorkers=$session.final.timings.peakActiveWorkers;pairsPerMinute=($expected*60000/[Math]::Max(1,$elapsed));stageTimings=$session.final.timings;cpuMs=$cpu;
                         processWorkingSetBytes=$working;processPeakWorkingSetBytes=$peak;payloadBytes=$session.payloadBytes;logicalPayloadBytes=$session.logicalPayloadBytes;storageRatio=$($session.payloadBytes/[Math]::Max(1,$session.logicalPayloadBytes));

@@ -57,6 +57,7 @@ function ConvertTo-BcPairWireJson {
     try{
         foreach($slot in $slots){
             $Token.ThrowIfCancellationRequested()
+            if($script:BcNativeJsonKinds.ContainsKey($slot.kind) -and -not $script:BcNativeJsonKinds[$slot.kind]){continue}
             $value=$slot.owner.($slot.name)
             $raw=$t::SerializeObject($value.PSObject.BaseObject)
             # First actual fragment of each known native type must also match
