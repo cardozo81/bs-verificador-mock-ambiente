@@ -161,3 +161,7 @@ O ZIP de exportação recebe a evidência JSON canônica em fluxo: cada quadro �
 ### Diff exato de alfabetos densos
 
 Após esgotar os atalhos e motores exatos anteriores, o comparador pode usar vetores de pontuação LCS bit-paralelos com reconstrução Hirschberg. O fallback limita palavras processadas e metadados de máscaras; não altera scripts produzidos pelos caminhos anteriores, nem publica candidatos parciais. A reconstrução A/B permanece obrigatória. Também são descartadas referências transitórias a DOMs, capturas e leitores antes da projeção/serialização. Isso não equivale ainda a produzir todo o grafo de observação diretamente em disco.
+
+### Serialização incremental compatível com o host
+
+Quando a qualificação do escritor nativo não permite acelerar um array conhecido, o próprio serializador do PowerShell pode serializar lotes de até 256 itens. Antes da chamada, o esquema explícito limita conservadoramente o tamanho escapado a 2 Mi caracteres UTF-16; lotes maiores são subdivididos, e valores individuais que não cabem permanecem no caminho incremental anterior. A delimitação e os índices de 256 itens são preservados, independentemente das subdivisões internas. Nenhum limite comparativo, quota ou contrato canônico é alterado. Os testes verificam a paridade de wire no caminho de host independentemente da qualificação nativa. O ganho de tempo e memória depende da distribuição de tamanhos e deve ser medido em homologação.

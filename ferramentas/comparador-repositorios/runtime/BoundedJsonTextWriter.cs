@@ -99,7 +99,43 @@ namespace CentralBC.Comparator {
             if(!CanStreamString(value,supplementary,token))return false;
             StringValue(w,value,token,supplementary);return true;
         }
+        // Conservative host JSON bound: every UTF-16 unit may expand to a
+        // six-character escape. No large string, reflection or serialization
+        // is needed to decide whether a host batch is safe.
+        private sealed class HostBatchBudget : TextWriter {
+            private long remaining;
+            public bool Exceeded {get;private set;}
+            public HostBatchBudget(int maximum){remaining=maximum;}
+            public override Encoding Encoding {get{return System.Text.Encoding.UTF8;}}
+            public void Charge(long count){
+                if(count>remaining){Exceeded=true;throw new InvalidOperationException("Host batch budget exceeded.");}
+                remaining-=count;
+            }
+            public override void Write(char value){Charge(1);}
+            public override void Write(string value){if(value!=null)Charge(value.Length);}
+        }
+        public static bool IsHostBatchShape(Array array){
+            if(array==null||array.Rank!=1)return false;
+            Type type=array.GetType().GetElementType();
+            if(type==typeof(DiffRow)||type==typeof(XmlObservedDifference)||type==typeof(XmlInventoryRecord)||
+               type==typeof(XmlObservedComment)||type==typeof(UuidOccurrence)||type==typeof(OrderedDictionary))return true;
+            return type==typeof(object)&&array.Length>0&&array.GetValue(0) is OrderedDictionary;
+        }
+        public static bool CanSerializeHostBatch(Array array,int maximum,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            if(!IsHostBatchShape(array)||array.Length==0||array.Length>256||maximum<1||maximum>2097152)return false;
+            using(var budget=new HostBatchBudget(maximum)){
+                try{
+                    var schema=new LiteralJsonWire(new Dictionary<char,string>());
+                    schema.Value(budget,array,0,token,true);
+                    return true;
+                }catch(NotSupportedException){return false;}
+                catch(InvalidOperationException){if(budget.Exceeded)return false;throw;}
+            }
+        }
         private void StringValue(TextWriter w,string value,CancellationToken token,bool supplementary=false){
+            var budget=w as HostBatchBudget;
+            if(budget!=null){token.ThrowIfCancellationRequested();budget.Charge(2L+6L*value.Length);return;}
             w.Write('"');int start=0;
             for(int i=0;i<value.Length;i++){
                 if((i&4095)==0)token.ThrowIfCancellationRequested();

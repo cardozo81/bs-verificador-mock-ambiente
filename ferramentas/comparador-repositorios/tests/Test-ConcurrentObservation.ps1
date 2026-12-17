@@ -121,6 +121,26 @@ try{
         $nativeStore.Seal(1)
         Assert-True ($nativeStore.Read(1) -ceq $nativeOracle) 'Native incremental array matches host wire'
     }finally{$nativeSpool.Dispose();$nativeStore.Dispose()}
+    # Exercise the host fallback even when the native profile qualifies.
+    $hostToken=[Threading.CancellationToken]::None
+    $hostWriter=[IO.StringWriter]::new()
+    try{
+        Assert-True (TryWrite-BcHostStreamArray $diffFixture.Rows $hostWriter $hostToken 1) 'Known rows accepted by bounded host batching'
+        Assert-True (('['+$hostWriter.ToString()+']') -ceq (ConvertTo-Json -InputObject $diffFixture.Rows -Depth 99 -Compress)) 'Host array element wire parity'
+    }finally{$hostWriter.Dispose()}
+    $historyChunk=[object[]]@([ordered]@{literal=[char]::ConvertFromUtf32(0x1f600);empty=@();nil=$null},[ordered]@{literal=('z'*400000);empty=@('x');nil=$null})
+    Assert-True (-not [CentralBC.Comparator.LiteralJsonWire]::CanSerializeHostBatch($historyChunk,2097152,$hostToken)) 'Worst-case expansion rejects an oversized host batch before serialization'
+    $hostWriter=[IO.StringWriter]::new()
+    try{
+        Write-BcBoundedHostArrayElements $historyChunk $hostWriter $hostToken 1
+        Assert-True (('['+$hostWriter.ToString()+']') -ceq (ConvertTo-Json -InputObject $historyChunk -Depth 99 -Compress)) 'Split fallback preserves oversized, null and supplementary literals'
+    }finally{$hostWriter.Dispose()}
+    $hostWriter=[IO.StringWriter]::new()
+    try{
+        $single=[CentralBC.Comparator.DiffRow[]]@($diffFixture.Rows[0])
+        Assert-True (TryWrite-BcHostStreamArray $single $hostWriter $hostToken 1) 'Singleton array retains host array envelope'
+        Assert-True (('['+$hostWriter.ToString()+']') -ceq (ConvertTo-Json -InputObject $single -Depth 99 -Compress)) 'Singleton host batch parity'
+    }finally{$hostWriter.Dispose()}
     $indexedMembers=0
     for($id=1;$id -le $parallel.observedCount;$id++){
         $keys=$parallel.store.SegmentKeys($id)

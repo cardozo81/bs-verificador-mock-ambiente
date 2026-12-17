@@ -315,6 +315,37 @@ function Write-BcStreamJsonContainer {
     }
     if($offset -lt $envelope.Length){$Writer.Write($envelope.Substring($offset))}
 }
+# On Windows PowerShell the native writer may not qualify. Batch the
+# existing host serializer instead of invoking it per property/per row.
+# The explicit native schema bounds the worst-case escaped size first.
+function TryWrite-BcHostStreamArray {
+    param([array]$Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth)
+    if(-not [CentralBC.Comparator.LiteralJsonWire]::CanSerializeHostBatch($Value,2097152,$Token)){return $false}
+    $json=ConvertTo-Json -InputObject $Value -Depth ([Math]::Max(1,100-$Depth)) -Compress -WarningAction Stop
+    $Token.ThrowIfCancellationRequested()
+    if($json.Length -gt 2097152 -or $json.Length -lt 2 -or $json[0] -ne '[' -or $json[$json.Length-1] -ne ']'){return $false}
+    $Writer.Write($json.Substring(1,$json.Length-2))
+    return $true
+}
+function Write-BcBoundedHostArrayElements {
+    param([array]$Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth)
+    if($Value.Length -eq 0){return}
+    if(TryWrite-BcHostStreamArray $Value $Writer $Token $Depth){return}
+    if($Value.Length -eq 1){
+        Write-BcStreamJsonValue -Value $Value[0] -Writer $Writer -Token $Token -Depth ($Depth+1)
+        return
+    }
+    $left=[int][Math]::Floor($Value.Length/2)
+    $right=$Value.Length-$left
+    $type=$Value.GetType().GetElementType()
+    $part=[Array]::CreateInstance($type,$left)
+    [Array]::Copy($Value,0,$part,0,$left)
+    Write-BcBoundedHostArrayElements $part $Writer $Token $Depth
+    $Writer.Write(',')
+    $part=[Array]::CreateInstance($type,$right)
+    [Array]::Copy($Value,$left,$part,0,$right)
+    Write-BcBoundedHostArrayElements $part $Writer $Token $Depth
+}
 # Chunk only arrays with a known evidence schema. No per-row index.
 function Test-BcSupplementaryArrayPath($Path){
     return ($Path -and $Path -cmatch '/(?:independentNodes|inventory/uuidDeclarations|inventory/uuidReferences|xmlStructure/differences|xmlComments/[AB]|history[AB]/records)$')
@@ -333,9 +364,13 @@ function Write-BcPagedArray {
         $chunk=[Array]::CreateInstance($Value.GetType().GetElementType(),$count)
         [Array]::Copy($Value,$offset,$chunk,0,$count)
         if(-not (TryWrite-BcNativeStreamArray $chunk $Writer $Token -ElementsOnly)){
-            for($i=0;$i -lt $count;$i++){
-                if($i -gt 0){$Writer.Write(',')}
-                Write-BcStreamJsonValue -Value $chunk[$i] -Writer $Writer -Token $Token -Depth ($Depth+1)
+            if([CentralBC.Comparator.LiteralJsonWire]::IsHostBatchShape($chunk)){
+                Write-BcBoundedHostArrayElements $chunk $Writer $Token $Depth
+            }else{
+                for($i=0;$i -lt $count;$i++){
+                    if($i -gt 0){$Writer.Write(',')}
+                    Write-BcStreamJsonValue -Value $chunk[$i] -Writer $Writer -Token $Token -Depth ($Depth+1)
+                }
             }
         }
         $key=$Path+'/@'+[string][int]($offset/256)
@@ -360,6 +395,18 @@ function Write-BcStreamJsonCore {
             Write-BcPagedArray $Value $Writer $Token $Depth $SegmentPath;return
         }
         if($Value -is [array] -and (TryWrite-BcNativeStreamArray $Value $Writer $Token)){return}
+        if($Value -is [array] -and [CentralBC.Comparator.LiteralJsonWire]::IsHostBatchShape($Value)){
+            $Writer.Write('[')
+            for($offset=0;$offset -lt $Value.Length;$offset+=256){
+                $Token.ThrowIfCancellationRequested()
+                if($offset -gt 0){$Writer.Write(',')}
+                $count=[Math]::Min(256,$Value.Length-$offset)
+                $chunk=[Array]::CreateInstance($Value.GetType().GetElementType(),$count)
+                [Array]::Copy($Value,$offset,$chunk,0,$count)
+                Write-BcBoundedHostArrayElements $chunk $Writer $Token $Depth
+            }
+            $Writer.Write(']');return
+        }
         $Writer.Write('[');$first=$true;$ordinal=0
         $isMembers=$SegmentPath -and $SegmentPath.EndsWith('/entries',[StringComparison]::Ordinal)
         foreach($entry in $Value){
