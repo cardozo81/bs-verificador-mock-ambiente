@@ -218,7 +218,8 @@ function Get-BcPlanItemObservationCore {
         if($CancellationToken.IsCancellationRequested){return}
         $mark=$clock.Elapsed.TotalMilliseconds
         try{
-            $evidence=[CentralBC.Comparator.PairCoordinator]::CompareCaptured($captured,$MaxCaptureBytes,$MaxLines,$MaxCells,$CancellationToken)
+            if($null -ne $SpoolContext){$evidence=[CentralBC.Comparator.PairCoordinator]::CompareCapturedForSpool($captured,$MaxCaptureBytes,$MaxLines,$MaxCells,$CancellationToken)}
+            else{$evidence=[CentralBC.Comparator.PairCoordinator]::CompareCaptured($captured,$MaxCaptureBytes,$MaxLines,$MaxCells,$CancellationToken)}
         }catch{
             if($CancellationToken.IsCancellationRequested){return}
             throw
@@ -247,6 +248,23 @@ function Get-BcPlanItemObservationCore {
         }
         # The observed hash/metadata and evidence are retained; neither original
         # capture nor the last raw reader belongs to the serializable Pair graph.
+        # Preserve exactly the ordinary PairEvidence/DiffResult public
+        # property names, ordering and null values. Only Rows uses a page source.
+        $compact=$evidence.GetCompactRows()
+        if($null -ne $compact){
+            $fileMap=[ordered]@{}
+            foreach($property in $evidence.PSObject.Properties){
+                if($property.Name -ceq 'Diff'){
+                    $diffMap=[ordered]@{}
+                    foreach($field in $evidence.Diff.PSObject.Properties){
+                        if($field.Name -ceq 'Rows'){$diffMap[$field.Name]=$compact}else{$diffMap[$field.Name]=$field.Value}
+                    }
+                    $fileMap[$property.Name]=[pscustomobject]$diffMap
+                }else{$fileMap[$property.Name]=$property.Value}
+            }
+            $evidence=[pscustomobject]$fileMap
+            $compact=$null
+        }
         $captured=$null;$read=$null;$PreparedCapture=$null
         if($evidence.BinaryStatus -ceq 'Inconclusive' -or $evidence.TextStatus -ceq 'Inconclusive' -or
            ($null -ne $internal -and $internal.status -cne 'ObservedInternalBytes') -or
@@ -465,6 +483,10 @@ function Get-BcIncompletePackageMessages {
 
 # Metadata-only technical events; never include text, formula or XML values.
 function Get-BcSupplementaryDiagnostics($Pair,[string]$Path){
+    if($Pair.file.Diff.Rows -is [CentralBC.Comparator.CompactTextAlignment]){
+        $plan=$Pair.file.Diff.Rows
+        [pscustomobject]@{path=$Path;member=$null;kind='CompactTextEvidence';linesA=$plan.LinesA;linesB=$plan.LinesB;logicalRows=$plan.RowCount;changedRows=$plan.ChangedRows;runs=$plan.RunCount;indexBytes=$plan.IndexBytes;contextOverflowRows=$plan.ContextOverflowRows}
+    }
     if($Pair.file.Diff.InlineStatus -ceq 'Inconclusive'){[pscustomobject]@{path=$Path;member=$null;kind='InlineLimit';architecturalWorkCeiling=4000000;detail='Full line diff retained.'}}
     if($Pair.file.LiteralPreview){[pscustomobject]@{path=$Path;member=$null;kind='LiteralPreviewWithoutAlignment';bytes=$Pair.file.LiteralPreview.CapturedBytes;linesA=$Pair.file.LiteralPreview.LineCountA;linesB=$Pair.file.LiteralPreview.LineCountB;maxLines=$Pair.file.LiteralPreview.MaxLines}}
     if($Pair.xmlStructure.doctypeIgnored){[pscustomobject]@{path=$Path;member=$null;kind='ExternalDoctypeIgnored';sideA=[bool]$Pair.xmlStructure.doctypeIgnored.A;sideB=[bool]$Pair.xmlStructure.doctypeIgnored.B}}

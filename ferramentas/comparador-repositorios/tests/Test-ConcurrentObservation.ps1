@@ -357,6 +357,25 @@ try{
         }
     }finally{if($denseDisk.store){$denseDisk.store.Dispose()};if($denseReference.store){$denseReference.store.Dispose()}}
     $denseXmlA=$null;$denseXmlB=$null;$denseReference=$null
+    # Standalone text must share the exact compact spool contract, not just
+    # ZIP members. Test both placements and compare with ordinary RAM evidence.
+    [IO.File]::Delete((Join-Path $denseRootA 'dense.zip'));[IO.File]::Delete((Join-Path $denseRootB 'dense.zip'))
+    $common=("context`n"*20000)
+    [IO.File]::WriteAllText((Join-Path $denseRootA 'dense.skye'),$common+"left`r`n"+$common,[Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $denseRootB 'dense.skye'),$common+"right`n"+$common,[Text.UTF8Encoding]::new($false))
+    $common=$null
+    try{
+        $denseReference=New-BcComparisonSession -A $denseRootA -B $denseRootB -MaxWorkers 1
+        Assert-True ($denseReference.status -ceq 'ObservedStable') 'Standalone dense RAM reference'
+        foreach($mode in @('Coordinator','Workers')){
+            $denseDisk=New-BcComparisonSession -A $denseRootA -B $denseRootB -MaxWorkers 1 -WorkspaceDirectory $workspace -SerializationMode $mode
+            Assert-True ($denseDisk.status -ceq 'ObservedStable' -and $denseDisk.store.Read(1) -ceq $denseReference.store.Read(1)) ('Standalone compact wire parity: '+$mode+' '+$denseDisk.diagnostic)
+            $segment=$denseDisk.store.GetArraySegment(1,'/file/Diff/Rows')
+            Assert-True ($segment.RowCount -eq 40002 -and @($denseDisk.supplementaryDiagnostics|Where-Object {$_.kind -ceq 'CompactTextEvidence'}).Count -eq 1) 'Standalone paged evidence established'
+            $denseDisk.store.Dispose();$denseDisk=$null
+        }
+    }finally{if($denseDisk.store){$denseDisk.store.Dispose()};if($denseReference.store){$denseReference.store.Dispose()}}
+    $denseReference=$null
     # Recovery primitives never promote binary-only observations to complete.
     $invA=[CentralBC.Comparator.Discovery]::Inventory($a,100);$invB=[CentralBC.Comparator.Discovery]::Inventory($b,100)
     $recovered=[CentralBC.Comparator.PairCoordinator]::RecoverBinaryOnly($invA,$invB,$heavy,[Threading.CancellationToken]::None)

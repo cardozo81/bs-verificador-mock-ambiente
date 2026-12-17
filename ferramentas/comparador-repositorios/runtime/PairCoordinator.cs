@@ -21,6 +21,9 @@ namespace CentralBC.Comparator {
         public string TextPolicy { get; internal set; }
         public string FileReview { get; internal set; }
         public LiteralPairPreview LiteralPreview { get; internal set; }
+        // Internal storage is not a new public wire property.
+        internal CompactTextAlignment CompactRows;
+        public CompactTextAlignment GetCompactRows(){return CompactRows;}
     }
     // Transient original captures; never serialize this object into a workspace.
     public sealed class CapturedPair {
@@ -87,6 +90,12 @@ namespace CentralBC.Comparator {
             return CompareCaptured(captured,maxBytes,maxLines,maxCells,CancellationToken.None);
         }
         public static PairEvidence CompareCaptured(CapturedPair captured,int maxBytes,int maxLines,long maxCells,CancellationToken token) {
+            return CompareCapturedCore(captured,maxBytes,maxLines,maxCells,false,token);
+        }
+        public static PairEvidence CompareCapturedForSpool(CapturedPair captured,int maxBytes,int maxLines,long maxCells,CancellationToken token){
+            return CompareCapturedCore(captured,maxBytes,maxLines,maxCells,true,token);
+        }
+        private static PairEvidence CompareCapturedCore(CapturedPair captured,int maxBytes,int maxLines,long maxCells,bool spool,CancellationToken token){
             token.ThrowIfCancellationRequested();
             if(captured==null) throw new ArgumentNullException("captured");
             PairEvidence result=captured.Evidence;
@@ -111,8 +120,14 @@ namespace CentralBC.Comparator {
                 return result;
             }
             result.TextPolicy=ContentPolicy.IsExtensionlessCandidate(relative)?"ExtensionlessStrictDecodeCandidate":"DeclaredTextExtension";
-            var compared=TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,token);
+            var compared=spool?TextComparison.CompareForSpool(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,maxLines,
+                maxLines==1000000?1000000:0,token):TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,token);
             result.TextStatus=compared.Status; result.Diagnostic=compared.Diagnostic; result.Diff=compared.Diff;
+            result.CompactRows=compared.Compact;
+            if(compared.Compact!=null){
+                result.Diff=new DiffResult{Status="Complete",InlineStatus=compared.Compact.InlineStatus,
+                    InlineDiagnostic=compared.Compact.InlineDiagnostic};
+            }
             if(compared.Status=="Inconclusive"&&left.Bytes!=null&&right.Bytes!=null)
                 result.LiteralPreview=TextComparison.Preview(compared,left.Bytes.LongLength,right.Bytes.LongLength,Math.Min(maxBytes,8388608),50000,token);
             if(left.CaptureStatus=="LimitExceeded" || right.CaptureStatus=="LimitExceeded")

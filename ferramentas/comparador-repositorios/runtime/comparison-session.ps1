@@ -66,6 +66,7 @@ function New-BcComparisonSession {
                             $CancellationToken.ThrowIfCancellationRequested()
                             if(-not $RetainDiagnosticPartial -or $null -eq $spoolContext -or
                                $observationEvent.identity.Condition -cne 'PairedFile' -or
+                               $observationEvent.file -isnot [CentralBC.Comparator.PairEvidence] -or
                                $observationEvent.file.BinaryStatus -cnotin @('Equal','Different') -or
                                -not (Test-BcManagedMemoryFailure $_.Exception) -or
                                [CentralBC.Comparator.WorkerCapacity]::AdmissionAvailableBytes() -lt 512MB){throw}
