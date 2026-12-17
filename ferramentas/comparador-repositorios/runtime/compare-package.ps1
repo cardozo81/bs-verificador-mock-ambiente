@@ -301,7 +301,7 @@ function Compare-BcCapturedPackage {
                 if($textStatus -eq 'Inconclusive'){$analysisIncomplete=$true}
                 if($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $Budget.remainingRows){
                     $textStatus='Inconclusive';$analysisIncomplete=$true
-                    $text=[pscustomobject]@{status='Inconclusive';diagnostic='MaxPackageRows: package result row budget exceeded.';rows=@()}
+                    $text=[pscustomobject]@{status='Inconclusive';diagnostic=('MaxPackageRows: package result row budget exceeded. Observed={0}; Limit={1}; RequiredRows={0}; RemainingRows={1}.' -f $comparison.Diff.Rows.Length,$Budget.remainingRows);rows=@()}
                 }else{
                     if($null -ne $comparison.Diff){$Budget.remainingRows-=$comparison.Diff.Rows.Length}
                     $text=[pscustomobject]@{
@@ -567,6 +567,11 @@ function Compare-BcCapturedPackage {
             $result.diagnostic=if($reasons.Count){(@($reasons | Select-Object -First 8) -join '; ')}else{'Package analysis incomplete; inspect internal evidence.'}
         }
     }catch{
+        $cause=$_.Exception
+        while($null -ne $cause){
+            if($cause -is [OutOfMemoryException]){throw}
+            $cause=$cause.InnerException
+        }
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
         $result.memberCoverage='NotEstablished';$result.packageKindA='NotEstablished';$result.packageKindB='NotEstablished';$result.diffCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null;$result.definitionReview=$null
     }finally{

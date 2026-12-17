@@ -1169,12 +1169,15 @@ function Get-BcIncompleteSummary {
             else{$effective=$parameters.packageLimits.$key}
             if($null -ne $effective){
                 if($effective -ge $ceiling -or ($null -ne $maxObserved -and $maxObserved -gt $ceiling)){
-                    $suggested='Teto atingido ou insuficiente';$configurable='Sem margem suficiente'
+                    $suggested=if($key -ceq 'MaxCells'){'Otimizar motor; consultar perfil de alinhamento'}elseif($key -cin @('MaxLines','MaxXmlNodes','MaxPackageRows')){'Rever representação/paginação; consultar cardinalidade'}else{'Teto atingido ou insuficiente'}
+                    $configurable='Sem margem suficiente'
                 }else{
                     $candidate=[long][Math]::Min([double]$ceiling,[Math]::Max([double]$effective*1.5,[double]$maxObserved))
                     $suggested=[string]$candidate
                     if($key -ceq 'MaxZipEntryBytes' -and $candidate -gt $parameters.packageLimits.MaxZipTotalBytes){$suggested+='; elevar MaxZipTotalBytes também'}
                     $configurable='Possível; validar'
+                    if($key -ceq 'MaxCells'){$suggested+=' (não garante alinhamento)'}
+                    if($key -cin @('MaxLines','MaxXmlNodes','MaxPackageRows')){$suggested+=' (validar memória e evidência)'}
                 }
             }
         }

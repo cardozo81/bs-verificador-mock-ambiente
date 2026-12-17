@@ -32,6 +32,7 @@ function Get-BcCapturedHistory {
         $CancellationToken.ThrowIfCancellationRequested()
         $cause=$_.Exception
         while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+        if($cause -is [OutOfMemoryException]){throw}
         [pscustomobject]@{status='Inconclusive';records=@();diagnostic=$cause.Message}
     }
 }

@@ -181,3 +181,7 @@ O fallback exato por partições elimina apenas linhas que não possuem qualquer
 ### Pré-contagem estrutural e diagnóstico causal XML
 
 O inventário DOM verifica previamente a cardinalidade integral de nós e atributos, sem materializar posições ou registros. Quando não cabe no limite, o diagnóstico informa a quantidade real, discriminando elementos, atributos, comentários, unidades de texto e profundidade. A comparação DOM informa as duas cardinalidades e o lado bloqueante. A comparação XML sequencial realiza a contagem adicional apenas após atingir o limite de nós, usando os bytes já verificados e a mesma política de parser sem resolução de DTD. O orçamento de nós não foi elevado; nenhum inventário truncado é apresentado como completo. Cancelamento e esgotamento de memória não são reclassificados como simples falha estrutural.
+
+### Diagnóstico causal consultável
+
+A lista consolidada mantém a contagem arquivo × causa. Cada ocorrência de membro ou arquivo registra separadamente motor, lado bloqueante quando comprovado, mensagem técnica e perfil numérico permitido. Dimensões teóricas de matriz e pares potenciais não são tratados como trabalho efetivamente executado. O modal exibe a evidência causal do arquivo selecionado, sem exigir exportação. A sugestão de ajuste não implica garantia de completude; ao atingir o teto, orienta a intervenção arquitetural correspondente. O diagnóstico local permanece sujeito à revisão antes de compartilhamento. OOM em observação de pacote/histórico é propagada ao coordenador, sem retry no processo comprometido.

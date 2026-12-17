@@ -113,6 +113,11 @@ try{
     Assert-True (@($memberRows|Where-Object {$_.member -ceq 'Editor/History.log' -and $_.side -ceq 'B' -and $_.cause -ceq 'MaxHistoryRecords' -and $_.observed -eq 21}).Count -eq 1) 'Member diagnostic keeps side and exact observed limit'
     Assert-True (@($memberRows|Where-Object {$_.member -ceq 'nested.zip!/doc.xml' -and $_.cause -ceq 'MaxXmlNodes' -and $_.lowerBound}).Count -eq 1) 'Nested diagnostic retains full member identity and lower bound'
     Assert-True (@($memberRows|Where-Object {$_.member -ceq 'optional.xlsx'}).Count -eq 0) 'Optional workbook failures are not incomplete causes'
+    $profile=Get-BcLimitDiagnosticProfile 'Diff work/trace limit exceeded (exact engines exhausted). Limit=32000000; LinesA=20000; LinesB=30000; MatrixCells=600050001; MatchingPairs=200000; LastFallback=CompactLcsBudgetOrMaskLimit; CompactA=10000; CompactB=12000; BlocksAttempted=2; WorkRemaining=0.'
+    Assert-True ($profile.MatrixCells -eq 600050001 -and $profile.MatchingPairs -eq 200000 -and $profile.LastFallback -ceq 'CompactLcsBudgetOrMaskLimit' -and $profile.WorkRemaining -eq 0) 'Numeric work profile remains distinct from observed limit'
+    $lineFixture=[pscustomobject]@{status='Partial';entries=@([pscustomobject]@{path='history.log';condition='Different';contentKind='DeclaredText';textStatus='Inconclusive';diff=[pscustomobject]@{status='Inconclusive';diagnostic='Line limit exceeded. Observed=40; Limit=10; LinesA=5; LinesB=40; BlockingSide=B.'}})}
+    $lineRow=@(Get-BcIncompleteMemberDiagnostics $lineFixture 'package.zip')[0]
+    Assert-True ($lineRow.side -ceq 'B' -and $lineRow.observed -eq 40 -and -not $lineRow.lowerBound -and $lineRow.profile.LinesA -eq 5 -and $lineRow.profile.LinesB -eq 40) 'Member profile identifies blocking side without inferring corruption'
     # More than the envelope's 100 diagnostic samples, plus a real limited ZIP.
     . (Join-Path $runtime 'presentation.ps1')
     Add-Type -AssemblyName System.IO.Compression

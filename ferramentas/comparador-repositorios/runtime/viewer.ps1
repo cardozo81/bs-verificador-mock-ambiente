@@ -820,7 +820,7 @@ function Show-BcIncompleteDiagnostics {
   <Style TargetType="DataGrid"><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="SelectionMode" Value="Single"/><Setter Property="GridLinesVisibility" Value="Horizontal"/></Style>
  </Window.Resources>
  <Grid Margin="16">
-  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="3*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
   <StackPanel Margin="0,0,0,8"><TextBlock FontSize="20" FontWeight="SemiBold" Text="Diagnóstico de incompletudes"/><TextBlock Name="Totals" Margin="0,4" TextWrapping="Wrap"/><TextBlock Foreground="#57606a" TextWrapping="Wrap" Text="Causas reconhecidas no diagnóstico original; um arquivo pode ter mais de uma causa. Valores em unidades do parâmetro (bytes, linhas, nós etc.); — = indisponível. Sugestões não são aplicadas automaticamente."/></StackPanel>
   <DataGrid Name="Causes" Grid.Row="1">
    <DataGrid.Columns><DataGridTextColumn Header="Causa" Binding="{Binding Label}" Width="2*"/><DataGridTextColumn Header="Arquivos" Binding="{Binding Files}" Width="70"/><DataGridTextColumn Header="Parâmetro" Binding="{Binding Parameter}" Width="155"/><DataGridTextColumn Header="Efetivo" Binding="{Binding Effective}" Width="100"/><DataGridTextColumn Header="Observado (máx.)" Binding="{Binding Observed}" Width="125"/><DataGridTextColumn Header="Ajuste sugerido" Binding="{Binding Suggested}" Width="2*"/><DataGridTextColumn Header="Configurável" Binding="{Binding Configurable}" Width="145"/></DataGrid.Columns>
@@ -829,14 +829,15 @@ function Show-BcIncompleteDiagnostics {
   <DataGrid Name="Paths" Grid.Row="3">
    <DataGrid.Columns><DataGridTextColumn Header="Caminho relativo" Binding="{Binding Path}" Width="*"><DataGridTextColumn.CellStyle><Style TargetType="DataGridCell"><Setter Property="ToolTip" Value="{Binding Path}"/></Style></DataGridTextColumn.CellStyle></DataGridTextColumn><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="150"/><DataGridTextColumn Header="Observado" Binding="{Binding ObservedLabel}" Width="130"/></DataGrid.Columns>
   </DataGrid>
-  <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="ExportDiagnostic" Content="Exportar log técnico"/><Button Name="Locate" Content="Localizar arquivo no comparador" IsEnabled="False"/><Button Name="Close" Content="Fechar"/></StackPanel>
+  <DockPanel Grid.Row="4" Margin="0,8,0,0"><TextBlock DockPanel.Dock="Top" FontWeight="SemiBold" Text="Evidência causal do arquivo selecionado"/><TextBox Name="CauseDetail" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Detalhamento técnico de causas"/></DockPanel>
+  <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="ExportDiagnostic" Content="Exportar log técnico"/><Button Name="Locate" Content="Localizar arquivo no comparador" IsEnabled="False"/><Button Name="Close" Content="Fechar"/></StackPanel>
  </Grid>
 </Window>
 '@
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($diagnosticXaml))
     try{$dialog=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     if($Owner){$dialog.Owner=$Owner}
-    $dc=@{};foreach($name in @('Totals','Causes','Affected','Paths','ExportDiagnostic','Locate','Close')){$dc[$name]=$dialog.FindName($name)}
+    $dc=@{};foreach($name in @('Totals','Causes','Affected','Paths','CauseDetail','ExportDiagnostic','Locate','Close')){$dc[$name]=$dialog.FindName($name)}
     $selection=[pscustomobject]@{Path=$null}
     $dc.Totals.Text=('{0} arquivos únicos incompletos | {1} ocorrências consolidadas (arquivo × causa)' -f $summary.UniqueFiles,$summary.Occurrences)
     if($Session.status -ceq 'ObservedStable'){$dialog.Title='Central BC - Execução e log técnico'}
@@ -848,9 +849,24 @@ function Show-BcIncompleteDiagnostics {
         $group=$dc.Causes.SelectedItem
         $dc.Paths.ItemsSource=@(if($group){$group.Rows|Select-Object Path,ContentKind,@{Name='ObservedLabel';Expression={if($null -eq $_.Observed){'—'}else{$(if($_.LowerBound){'≥ '})+[string]$_.Observed}}}})
         $dc.Affected.Text=if($group){'Arquivos afetados: '+$group.Files+' | '+$group.Label}else{'Selecione uma causa'}
-        $dc.Locate.IsEnabled=$false
+        $dc.Locate.IsEnabled=$false;$dc.CauseDetail.Text=''
     })
-    $dc.Paths.Add_SelectionChanged({$dc.Locate.IsEnabled=($null -ne $dc.Paths.SelectedItem)})
+    $dc.Paths.Add_SelectionChanged({
+        $selected=$dc.Paths.SelectedItem
+        $dc.Locate.IsEnabled=($null -ne $selected);$dc.CauseDetail.Text=''
+        if($null -eq $selected){return}
+        $issue=@($Session.allIncompleteDiagnostics|Where-Object {[string]::Equals($_.path,$selected.Path,[StringComparison]::Ordinal)}|Select-Object -First 1)[0]
+        if($null -eq $issue){return}
+        $cause=$dc.Causes.SelectedItem.Cause
+        $detail=@(foreach($item in $issue.memberDiagnostics){
+            if($item.cause -cne $cause){continue}
+            ('{0} | lado {1} | motor {2}' -f $(if($item.member){$item.member}else{'Arquivo'}),$item.side,$item.engine)
+            if($item.diagnostic){$item.diagnostic}
+            ''
+        })
+        if(-not $detail.Count){$detail=@($issue.diagnostic)+@($issue.details)}
+        $dc.CauseDetail.Text=$detail -join [Environment]::NewLine
+    })
     $dc.Locate.Add_Click({if($dc.Paths.SelectedItem){$selection.Path=[string]$dc.Paths.SelectedItem.Path;$dialog.Close()}})
     $dc.ExportDiagnostic.Add_Click({
         try{
