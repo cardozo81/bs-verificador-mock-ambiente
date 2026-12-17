@@ -947,6 +947,96 @@ namespace CentralBC.Comparator {
             while(ib<start+m){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
             reason=null;return true;
         }
+
+        // Exact checkpoint reconstruction: the bit vector encodes successive
+        // differences of the LCS prefix scores. At a mismatch, a zero bit
+        // permits moving left; a one bit proves that moving up preserves score.
+        // Matching literals may always take the diagonal. Checkpoints + one
+        // replay block replace the quadratic decision graph and repeated
+        // Hirschberg scoring. No approximate anchor is accepted.
+        private static bool CheckpointLcs(string[] a,string[] b,int start,int n,int m,long wordLimit,List<DiffRow> rows,CancellationToken token,out string reason){
+            reason="CheckpointAdmission";
+            if(n<1||m<1||(long)n+m>1000000)return false;
+            int words=(m+63)/64, block=Math.Max(1,(int)Math.Sqrt(n));
+            int checkpoints=(n-1)/block+1;
+            long stateBytes=8L*words*(checkpoints+block+2L);
+            if(stateBytes>134217728L){reason="CheckpointMemoryLimit; RequiredBytes="+stateBytes;return false;}
+            long upper=2L*n*words;
+            if(upper>wordLimit){reason="CheckpointWordLimit; RequiredWork="+upper;return false;}
+            token.ThrowIfCancellationRequested();
+            var masks=new Dictionary<string,MaskChain>(StringComparer.Ordinal);
+            var entries=new List<MaskWord>(Math.Min(m,65536));
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                string key=b[start+j];MaskChain chain;
+                bool exists=masks.TryGetValue(key,out chain);
+                int word=j>>6;ulong bit=1UL<<(j&63);
+                if(exists&&entries[chain.Tail].Word==word){
+                    MaskWord last=entries[chain.Tail];last.Bits|=bit;entries[chain.Tail]=last;continue;
+                }
+                int index=entries.Count;entries.Add(new MaskWord{Word=word,Bits=bit,Next=-1});
+                if(exists){MaskWord last=entries[chain.Tail];last.Next=index;entries[chain.Tail]=last;chain.Tail=index;}
+                else chain=new MaskChain{Head=index,Tail=index};
+                masks[key]=chain;
+            }
+            // Convert linked sparse masks to a contiguous array for hot scoring.
+            MaskWord[] maskWords=entries.ToArray();entries=null;
+            int[] heads=new int[n];
+            for(int i=0;i<n;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                MaskChain chain;heads[i]=masks.TryGetValue(a[start+i],out chain)?chain.Head:-1;
+            }
+            masks=null;
+            var saved=new ulong[checkpoints][];
+            var state=new ulong[words];
+            for(int i=0;i<n;i++){
+                token.ThrowIfCancellationRequested();
+                if(i%block==0)saved[i/block]=(ulong[])state.Clone();
+                CheckpointStep(state,heads[i],maskWords,token);
+            }
+            int optimum=0;
+            foreach(ulong word in state){ulong v=word;while(v!=0){v&=v-1;optimum++;}}
+            var replay=new ulong[block][];
+            for(int k=0;k<block;k++)replay[k]=new ulong[words];
+            var reverse=new List<DiffRow>();
+            int x=n,y=m,matched=0;
+            while(x>0&&y>0){
+                token.ThrowIfCancellationRequested();
+                int first=((x-1)/block)*block;
+                Array.Copy(saved[first/block],state,words);
+                for(int k=first;k<x;k++){
+                    CheckpointStep(state,heads[k],maskWords,token);
+                    Array.Copy(state,replay[k-first],words);
+                }
+                while(x>first&&y>0){
+                    if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
+                    if(Eq(a[start+x-1],b[start+y-1])){
+                        reverse.Add(Same(a,start+--x,start+--y));matched++;
+                    }else if((replay[x-first-1][(y-1)>>6]&(1UL<<((y-1)&63)))==0){
+                        reverse.Add(Add(b,start+--y));
+                    }else reverse.Add(Del(a,start+--x));
+                }
+            }
+            while(x>0){if((x&1023)==0)token.ThrowIfCancellationRequested();reverse.Add(Del(a,start+--x));}
+            while(y>0){if((y&1023)==0)token.ThrowIfCancellationRequested();reverse.Add(Add(b,start+--y));}
+            if(matched!=optimum)throw new InvalidOperationException("Checkpoint LCS optimality invariant failed.");
+            reverse.Reverse();rows.AddRange(reverse);reason=null;return true;
+        }
+        private static void CheckpointStep(ulong[] state,int next,MaskWord[] entries,CancellationToken token){
+            token.ThrowIfCancellationRequested();
+            if(next<0)return;
+            ulong carry=1,borrow=0;
+            for(int w=0;w<state.Length;w++){
+                if((w&4095)==0)token.ThrowIfCancellationRequested();
+                ulong mask=0;
+                if(next>=0&&entries[next].Word==w){MaskWord entry=entries[next];mask=entry.Bits;next=entry.Next;}
+                ulong old=state[w],xx=old|mask,yy=(old<<1)|carry;
+                carry=old>>63;
+                ulong delta=unchecked(xx-yy-borrow);
+                borrow=(xx<yy||(borrow!=0&&xx==yy))?1UL:0UL;
+                state[w]=xx&~delta;
+            }
+        }
         // Numeric-only profile of a failed exact alignment. No content,
         // hashes of literals or proprietary identifiers enter diagnostics.
         private static string ExplainDiffLimit(string[] a,string[] b,int start,int n,int m,int suffix,long budget,string bitReason,string partitionReason,CancellationToken token){
@@ -1139,11 +1229,12 @@ namespace CentralBC.Comparator {
                             // At the legacy maximum only, allow a separate bounded
                             // linear-memory score-work reserve. Never enlarge the
                             // quadratic matrix, Myers trace or inline work limits.
-                            string extendedReason="NotAdmitted";
-                            if(maxCells!=32000000L || (long)n+m>1000000L ||
-                               !BitParallelLcs(a,b,prefix,n,m,128000000L,rows,token,out extendedReason)){
+                            string extendedReason="NotAdmitted",checkpointReason="NotAdmitted";
+                            if((maxCells!=32000000L || (long)n+m>1000000L ||
+                               !BitParallelLcs(a,b,prefix,n,m,128000000L,rows,token,out extendedReason)) &&
+                               (maxCells!=32000000L || !CheckpointLcs(a,b,prefix,n,m,6000000000L,rows,token,out checkpointReason))){
                                 string message=ExplainDiffLimit(a,b,prefix,n,m,suffix,maxCells,bitReason,partitionReason,token);
-                                if(maxCells==32000000L)message+=" ExtendedScoreWorkLimit=128000000; ExtendedFallback="+extendedReason+".";
+                                if(maxCells==32000000L)message+=" ExtendedScoreWorkLimit=128000000; ExtendedFallback="+extendedReason+"; CheckpointFallback="+checkpointReason+".";
                                 return Partial(message);
                             }
                         }

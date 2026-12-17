@@ -245,6 +245,13 @@ function Compare-BcCapturedPackage {
         $Budget['remainingCompactContextRows']=if($CompactSpool -and -not $ExclusiveSide -and $Depth -eq 0 -and $MaxLines -eq 1000000 -and $MaxResultRows -eq 1000000){1000000}else{0}
         $Budget['maxCompactContextRows']=$Budget.remainingCompactContextRows
     }
+    # Dedicated aggregate reserve for recognized main structural differences.
+    # Only disk-backed maximum-cardinality sessions qualify; nested packages
+    # share this reserve, and history/text cannot consume it.
+    if(-not $Budget.Contains('remainingMainXmlRows')){
+        $Budget['remainingMainXmlRows']=if($CompactSpool -and -not $ExclusiveSide -and $Depth -eq 0 -and $MaxResultRows -eq 1000000){1000000}else{0}
+        $Budget['maxMainXmlRows']=$Budget.remainingMainXmlRows
+    }
     if(-not $Budget.Contains('remainingCompactXmlBytes')){
         $Budget['remainingCompactXmlBytes']=if($CompactSpool -and -not $ExclusiveSide -and $Depth -eq 0){536870912L}else{0L}
         $Budget['maxCompactXmlBytes']=$Budget.remainingCompactXmlBytes
@@ -579,13 +586,16 @@ function Compare-BcCapturedPackage {
         if($null -ne $mainRow -and $null -ne $treeA -and $null -ne $treeB){
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
+                # Dedicated reserve is used exclusively when admitted, rather
+                # than competing with other members for the regular rows.
+                $mainRowBudget=if($Budget.maxMainXmlRows -gt 0){[int]$Budget.remainingMainXmlRows}else{[int]$Budget.remainingRows}
                 $result.xmlStructure=if([object]::ReferenceEquals($treeA,$treeB)){Compare-BcObservedXmlTrees $treeA $treeB -CancellationToken $CancellationToken}
                     elseif($CompactSpool -and $da.streamed -and $db.streamed -and [Math]::Max($da.profile.Nodes,$db.profile.Nodes) -ge 16384){
                         # Strict readers only; never fall back to an expanded DOM.
                         $effectiveNodes=if($MaxXmlNodes -eq 1000000){2000000}else{$MaxXmlNodes}
                         try{
                             if($Budget.remainingCompactXmlBytes -le 0){throw 'MaxCompactXmlEvidenceBytes: retained XML evidence budget exceeded. Observed at least=1; Limit=0.'}
-                            $native=[CentralBC.Comparator.StreamingXmlComparison]::CompareBounded($mainBytesA,$mainBytesB,$MaxXmlCharacters,$effectiveNodes,128,[int]$Budget.remainingRows,[long][Math]::Min(134217728,$Budget.remainingCompactXmlBytes),$CancellationToken)
+                            $native=[CentralBC.Comparator.StreamingXmlComparison]::CompareBounded($mainBytesA,$mainBytesB,$MaxXmlCharacters,$effectiveNodes,128,$mainRowBudget,[long][Math]::Min(134217728,$Budget.remainingCompactXmlBytes),$CancellationToken)
                             $Budget.remainingCompactXmlBytes-=$native.RetainedEstimateBytes
                             [pscustomobject]@{status=$(if($native.Differences.Length){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$native.Differences;
                                 xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$native.CommentsA;B=$native.CommentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
@@ -603,13 +613,14 @@ function Compare-BcCapturedPackage {
                     }else{Compare-BcXmlStructure -A $da.document -B $db.document -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
                 $CancellationToken.ThrowIfCancellationRequested()
                 if($result.xmlStructure.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
-                elseif($result.xmlStructure.differences.Count -gt $Budget.remainingRows){
+                elseif($result.xmlStructure.differences.Count -gt $mainRowBudget){
                     # Full independent node inventories remain available; no truncated delta
                     # may be represented as a reconstructible B inventory.
-                    $result.xmlStructure=[pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();xmlComments=$result.xmlStructure.xmlComments;diagnostic=('MaxPackageRows: main XML structural difference budget exceeded. Observed={0}; Limit={1}; RequiredRows={0}; RemainingRows={1}.' -f $result.xmlStructure.differences.Count,$Budget.remainingRows)}
+                    $result.xmlStructure=[pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();xmlComments=$result.xmlStructure.xmlComments;diagnostic=('MaxPackageRows: main XML structural difference budget exceeded. Observed={0}; Limit={1}; RequiredRows={0}; RemainingRows={1}.' -f $result.xmlStructure.differences.Count,$mainRowBudget)}
                     $analysisIncomplete=$true
                 }else{
-                    $Budget.remainingRows-=$result.xmlStructure.differences.Count
+                    if($Budget.maxMainXmlRows -gt 0){$Budget.remainingMainXmlRows-=$result.xmlStructure.differences.Count}
+                    else{$Budget.remainingRows-=$result.xmlStructure.differences.Count}
                     $result.nodeInventoryPolicy='AWithOrdinalDeltaB'
                 }
             }
@@ -701,7 +712,11 @@ function Compare-BcCapturedPackage {
             maxDepth=$MaxNestedZipDepth;maxEntriesPerSide=$MaxEntries;maxExpandedBytesPerSide=$MaxTotalBytes;maxDiffRows=$MaxResultRows
             reservedEntriesA=$MaxEntries-$Budget.entriesA;reservedEntriesB=$MaxEntries-$Budget.entriesB
             reservedBytesA=$MaxTotalBytes-$Budget.bytesA;reservedBytesB=$MaxTotalBytes-$Budget.bytesB
-            retainedDiffRows=$MaxResultRows-$Budget.remainingRows+$Budget.maxCompactContextRows-$Budget.remainingCompactContextRows
+            retainedDiffRows=$MaxResultRows-$Budget.remainingRows+$Budget.maxCompactContextRows-$Budget.remainingCompactContextRows+$Budget.maxMainXmlRows-$Budget.remainingMainXmlRows
+        }
+        if($Budget.maxMainXmlRows -gt 0){
+            $result.nestedBudget|Add-Member -NotePropertyName maxMainXmlRows -NotePropertyValue $Budget.maxMainXmlRows
+            $result.nestedBudget|Add-Member -NotePropertyName retainedMainXmlRows -NotePropertyValue ($Budget.maxMainXmlRows-$Budget.remainingMainXmlRows)
         }
         if($Budget.maxCompactContextRows -gt $Budget.remainingCompactContextRows){
             $result.nestedBudget|Add-Member -NotePropertyName maxCompactContextRows -NotePropertyValue $Budget.maxCompactContextRows

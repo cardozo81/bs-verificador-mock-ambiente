@@ -369,3 +369,18 @@ $blockOne=("a`nb`n"*12000);$blockTwo=("c`nd`n"*12000)
 $left=$blockOne+$blockTwo;$right=$blockTwo+$blockOne
 Assert-Diff $left $right 48000 32000000
 $left=$null;$right=$null;$blockOne=$null;$blockTwo=$null
+
+# Exercise checkpoint scorer directly: ordinary small cases may use another
+# exact engine first. Compare against the independent DP oracle and verify
+# both original sequences, including cross-word boundaries and literal EOL.
+$checkpoint=[CentralBC.Comparator.ExactText].GetMethod('CheckpointLcs',[Reflection.BindingFlags]'NonPublic,Static')
+foreach($case in 0..19){
+    [string[]]$a=@(for($i=0;$i -lt (65+$case*3);$i++){'v'+$rng.Next(9)+[char]10})
+    [string[]]$b=@(for($i=0;$i -lt (129-$case*2);$i++){'v'+$rng.Next(9)+[char]10})
+    $rows=New-Object 'System.Collections.Generic.List[CentralBC.Comparator.DiffRow]'
+    [object[]]$argsForCheckpoint=@($a,$b,0,$a.Length,$b.Length,1000000L,$rows,[Threading.CancellationToken]::None,$null)
+    Assert-True ([bool]$checkpoint.Invoke($null,$argsForCheckpoint)) 'Checkpoint exact engine admitted'
+    Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Add'}|ForEach-Object {$_.Text})) -ceq (-join $a)) 'Checkpoint reconstructs A'
+    Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Remove'}|ForEach-Object {$_.Text})) -ceq (-join $b)) 'Checkpoint reconstructs B'
+    Assert-True (@($rows|Where-Object {$_.Kind -cne 'Equal'}).Count -eq (Get-EditCost (-join $a) (-join $b))) 'Checkpoint optimal cost against oracle'
+}
