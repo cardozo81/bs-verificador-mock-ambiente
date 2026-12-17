@@ -31,13 +31,16 @@ namespace CentralBC.Comparator {
             for(int i=0;i<pairs.Length;i+=2)result.Add((string)pairs[i],pairs[i+1]);
             return result;
         }
+        private static readonly object[] EmptyAttributes=new object[0];
         private static object[] Attributes(XmlElement e,CancellationToken token) {
-            if(e==null)return new object[0];
+            if(e==null||e.Attributes.Count==0)return EmptyAttributes;
             var result=new object[e.Attributes.Count];
             for(int i=0;i<result.Length;i++) {
                 token.ThrowIfCancellationRequested();
                 XmlAttribute a=e.Attributes[i];
-                result[i]=Map("name",a.Name,"namespaceUri",a.NamespaceURI,"value",a.Value);
+                var fields=new OrderedDictionary(3,StringComparer.Ordinal);
+                fields.Add("name",a.Name);fields.Add("namespaceUri",a.NamespaceURI);fields.Add("value",a.Value);
+                result[i]=fields;
             }
             return result;
         }

@@ -51,6 +51,16 @@ try{
     Assert-True ((Get-BcPresentationPage $session -Category Different -ReviewPriority ReviewHigh -Limit 1).total -eq 1 -and (Get-BcPresentationPage $session -ReviewPriority ReviewIdeal -Limit 1).total -eq 0) 'Review filter combines with binary category'
     Assert-True (@($session.store.ChangedPaths('Different','Different','','',$false,'',$false,'',$false,'Contains',$false,'ReviewHigh')).Count -eq 1) 'TXT index honors review filter'
     Assert-True ($view.diffSections.Count -eq 1) 'One official diff section'
+    $bytesA=[Text.Encoding]::UTF8.GetBytes("a`r`nb")
+    $bytesB=[Text.Encoding]::UTF8.GetBytes("x`ny")
+    $token=[Threading.CancellationToken]::None
+    $failed=[CentralBC.Comparator.TextComparison]::Compare($bytesA,$bytesB,100,10,1,$token)
+    $literal=[CentralBC.Comparator.TextComparison]::Preview($failed,$bytesA.Length,$bytesB.Length,100,10,$token)
+    $sections=@(Get-BcLiteralPreviewSections $literal 0 'Arquivo')
+    Assert-True ($failed.Status -ceq 'Inconclusive' -and $failed.Diff.Rows.Length -eq 0 -and $sections.Count -eq 2 -and $sections[0].status -ceq 'LiteralPreview') 'Literal fallback separate from failed alignment'
+    $neutral=(Get-BcDiffPresentationPage -Rows $sections[1].rows -Limit 1).rows[0]
+    Assert-True ($neutral.kind -ceq 'LiteralB' -and $null -eq $neutral.textA -and $neutral.textB -ceq 'x' -and $neutral.original -ceq "x`n") 'Neutral projection keeps only observed side'
+    Assert-True ($null -eq [CentralBC.Comparator.TextComparison]::Preview($failed,$bytesA.Length,$bytesB.Length,1,10,$token)) 'Preview cumulative byte quota'
     $diff=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Limit 1
     $next=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Offset 1 -Limit 1
     Assert-True ($diff.total -eq 2 -and $diff.rows[0].original -ceq $left -and $diff.rows[0].ending -ceq 'CRLF' -and $next.rows[0].original -ceq $right -and $next.rows[0].ending -ceq 'LF') 'Exact original and terminator'

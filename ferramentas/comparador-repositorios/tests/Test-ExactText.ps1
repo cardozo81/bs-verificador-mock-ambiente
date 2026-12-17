@@ -31,6 +31,8 @@ foreach($literal in @('',"a","a`r","a`n","a`r`n","`n`n","a`rb`nc`r`nd")){
 $blocked=$false
 try{[void][CentralBC.Comparator.ExactText]::CountLines("a`nb",1,[Threading.CancellationToken]::None)}catch{$blocked=$_.Exception.Message -like '*Line limit exceeded*'}
 Assert-True $blocked 'Count enforces same line limit'
+$neutral=[CentralBC.Comparator.ExactText]::ProjectLiteral("a`r`nb",'B',10)
+Assert-True ($neutral.Length -eq 2 -and $neutral[0].Kind -ceq 'LiteralB' -and $null -eq $neutral[0].LineA -and $neutral[0].LineB -eq 1 -and $neutral[0].Text -ceq "a`r`n" -and $neutral[0].ChangedSpans.Length -eq 0) 'Neutral literal lines never claim alignment'
 Assert-Diff '' '' 0
 Assert-Diff '' "a`n" 1
 Assert-Diff "a`n" '' 1

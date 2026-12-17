@@ -53,6 +53,9 @@ function Get-BcPresentationLabel {
         'NotApplicableNestedZip' {'ZIP interno: somente evidência binária do membro'}
         'NestedZipInspected' {'ZIP interno inspecionado'}
         'NestedZipIncomplete' {'Inspeção do ZIP interno incompleta'}
+        'LiteralA' {'Original A — sem alinhamento'}
+        'LiteralB' {'Original B — sem alinhamento'}
+        'LiteralPreview' {'Prévia literal sem alinhamento'}
         'Add' {'Adição'}
         'Remove' {'Remoção'}
         'Context' {'Contexto'}
@@ -151,9 +154,9 @@ function Get-BcDiffPresentationPage {
         $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $length -Spans $spans -Kind $row.Kind)
         [pscustomobject]@{index=$i;kind=$row.Kind;lineA=$row.LineA;lineB=$row.LineB;
             text=$body;ending=$ending;original=$value;eolOnly=($row.EolOnly -eq $true);
-            textA=$(if($row.Kind -cne 'Add'){$body});textB=$(if($row.Kind -cne 'Remove'){$body});
-            endingA=$(if($row.Kind -cne 'Add'){$ending});endingB=$(if($row.Kind -cne 'Remove'){$ending});
-            spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cne 'Add'){$segments});segmentsB=@(if($row.Kind -cne 'Remove'){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
+            textA=$(if($row.Kind -cnotin @('Add','LiteralB')){$body});textB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$body});
+            endingA=$(if($row.Kind -cnotin @('Add','LiteralB')){$ending});endingB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$ending});
+            spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cnotin @('Add','LiteralB')){$segments});segmentsB=@(if($row.Kind -cnotin @('Remove','LiteralA')){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
     })
     [pscustomobject]@{total=$Rows.Count;offset=$Offset;limit=$Limit;rows=$page}
 }
@@ -278,6 +281,16 @@ function Get-BcPackageMemberPage {
     }
     [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
 }
+function Get-BcLiteralPreviewSections($Preview,[int]$Id,[string]$Label){
+    if($null -eq $Preview -or $Preview.Policy -cne 'IndependentLiteralSidesNotAligned'){return}
+    foreach($side in @('A','B')){
+        $other=if($side -ceq 'A'){'B'}else{'A'}
+        $evidence=$Preview.$side
+        $idOffset=if($side -ceq 'A'){1}else{2}
+        $suffix=if([string]$evidence.Text -ceq ''){' (arquivo vazio)'}else{''}
+        [pscustomobject]@{id=(-2*$Id-$idOffset);label=($Label+' — original '+$side+$suffix+'; '+$other+' não exibido nesta seção, não ausente');status='LiteralPreview';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectLiteral([string]$evidence.Text,$side,[int]$Preview.MaxLines))}
+    }
+}
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
     Assert-BcReadablePresentationSession $Session
@@ -288,7 +301,8 @@ function Get-BcPresentationDetail {
     if($null -eq $detail.package -and $detail.exclusiveFile.packagePreview){$detail.package=$detail.exclusiveFile.packagePreview}
     if($null -eq $detail.workbook -and $detail.exclusiveFile.workbookPreview){$detail.workbook=$detail.exclusiveFile.workbookPreview}
     $sections=New-Object 'System.Collections.Generic.List[object]'
-    if($null -ne $detail.file -and $null -ne $detail.file.Diff){
+    if($detail.file.LiteralPreview){foreach($section in @(Get-BcLiteralPreviewSections $detail.file.LiteralPreview 0 'Arquivo')){$sections.Add($section)}}
+    elseif($null -ne $detail.file -and $null -ne $detail.file.Diff){
         $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
     }
     if($detail.exclusiveFile.preview.status -ceq 'Complete'){
@@ -298,7 +312,8 @@ function Get-BcPresentationDetail {
     $entryNumber=0
     foreach($entry in @(Get-BcPackageDisplayEntries $detail.package)){
         $entryNumber++
-        if($null -ne $entry.diff){
+        if($entry.literalPreview){foreach($section in @(Get-BcLiteralPreviewSections $entry.literalPreview $entryNumber $entry.path)){$sections.Add($section)}}
+        elseif($null -ne $entry.diff){
             $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
         }elseif($entry.preview.status -ceq 'Complete'){
             $p=$entry.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
@@ -608,7 +623,7 @@ function Get-BcSplitCapturedLineForCopy {
         if(-not $Side){throw 'Selecione a coluna A ou B para copiar a linha alinhada.'}
         return [string]$Row.('original'+$Side)
     }
-    if(($Row.kind -ceq 'Remove' -and $Side -ceq 'B') -or ($Row.kind -ceq 'Add' -and $Side -ceq 'A')){
+    if(($Row.kind -cin @('Remove','LiteralA') -and $Side -ceq 'B') -or ($Row.kind -cin @('Add','LiteralB') -and $Side -ceq 'A')){
         throw 'A coluna selecionada não contém linha capturada.'
     }
     Get-BcCapturedLineForCopy $Row

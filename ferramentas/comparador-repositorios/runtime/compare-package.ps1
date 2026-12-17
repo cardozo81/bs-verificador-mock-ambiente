@@ -224,7 +224,7 @@ function Compare-BcCapturedPackage {
         $mainCandidatesB=@($right.index.Keys|Where-Object {$_ -match '^Definition_[^/\\]+\.xml$'})
         foreach($key in $ordered){
             $CancellationToken.ThrowIfCancellationRequested()
-            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null;$preview=$null
+            $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null;$preview=$null;$literalPreview=$null
             $textCandidate=-not $key.EndsWith('/') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))
             $both=$left.index.ContainsKey($key) -and $right.index.ContainsKey($key)
             $needsStructure=$key -ceq 'Editor/History.log' -or $key -match '^Definition_[^/\\]+\.xml$'
@@ -276,6 +276,11 @@ function Compare-BcCapturedPackage {
                         rows=@(if($comparison.Diff){$comparison.Diff.Rows})
                     }
                 }
+                if($textStatus -ceq 'Inconclusive' -and $null -ne $x.bytes -and $null -ne $y.bytes){
+                    $literalPreview=[CentralBC.Comparator.TextComparison]::Preview($comparison,$x.size,$y.size,$Budget.previewBytes,$Budget.previewLines,$CancellationToken)
+                    if($literalPreview){$Budget.previewBytes-=$literalPreview.CapturedBytes;$Budget.previewLines-=($literalPreview.LineCountA+$literalPreview.LineCountB)}
+                }
+                $comparison=$null
             }
             if($condition -cin @('OnlyA','OnlyB') -and $textCandidate){
                 $single=if($x){$x}else{$y};$side=if($x){'A'}else{'B'}
@@ -371,7 +376,7 @@ function Compare-BcCapturedPackage {
                 if($workbook.status -ceq 'Inconclusive' -or ($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$analysisIncomplete=$true;if(($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.contentRows=@();$workbook.contentStatus='NotEstablished';$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
                 else{$Budget.remainingRows-=($workbook.rows.Count+$workbook.contentRows.Count)}
             }
-            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview})
+            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview})
         }
         $CancellationToken.ThrowIfCancellationRequested()
         $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'

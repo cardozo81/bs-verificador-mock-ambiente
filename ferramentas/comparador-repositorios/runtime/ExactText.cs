@@ -127,6 +127,17 @@ namespace CentralBC.Comparator {
             }
             return count;
         }
+        // Independent original side, never an edit or alignment.
+        public static DiffRow[] ProjectLiteral(string text,string side,int maxLines) {
+            if(side!="A"&&side!="B")throw new ArgumentException("Literal side required.");
+            string[] lines=Lines(text,maxLines);
+            var rows=new DiffRow[lines.Length];
+            var empty=new TextSpan[0];
+            for(int i=0;i<lines.Length;i++)
+                rows[i]=new DiffRow{Kind="Literal"+side,LineA=side=="A"?(int?)(i+1):null,LineB=side=="B"?(int?)(i+1):null,
+                    Text=lines[i],ChangedSpans=empty,InlineStatus="NotApplicable"};
+            return rows;
+        }
         // Unilateral preview is a projection, not a pairwise alignment.
         public static DiffRow[] ProjectExclusive(string text,string side,int maxLines) {
             if(side!="A" && side!="B") throw new ArgumentException("Exclusive side required.");
@@ -345,21 +356,32 @@ namespace CentralBC.Comparator {
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
                     } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
                 } else {
-                    int[,] lcs=new int[n+1,m+1];
+                    // Two score rows plus two-bit decisions, same tie rule.
+                    long cells=(long)n*m;
+                    var decisions=new byte[(int)((cells+3)/4)];
+                    var next=new int[m+1];var current=new int[m+1];
                     for(int i=n-1;i>=0;i--) {
                         token.ThrowIfCancellationRequested();
+                        current[m]=0;
                         for(int j=m-1;j>=0;j--) {
                             if((j&4095)==0)token.ThrowIfCancellationRequested();
-                            lcs[i,j]=Eq(a[prefix+i],b[prefix+j]) ? 1+lcs[i+1,j+1] :
-                                Math.Max(lcs[i+1,j],lcs[i,j+1]);
+                            int choice;
+                            if(Eq(a[prefix+i],b[prefix+j])){current[j]=1+next[j+1];choice=0;}
+                            else if(next[j]>=current[j+1]){current[j]=next[j];choice=1;}
+                            else{current[j]=current[j+1];choice=2;}
+                            long cell=(long)i*m+j;
+                            decisions[(int)(cell/4)]|=(byte)(choice<<((int)(cell%4)*2));
                         }
+                        var swap=next;next=current;current=swap;
                     }
                     int x=0,y=0;
                     while(x<n || y<m) {
                         if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
-                        if(x<n && y<m && Eq(a[prefix+x],b[prefix+y])) {
+                        long cell=(long)x*m+y;
+                        int choice=x==n?2:y==m?1:(decisions[(int)(cell/4)]>>((int)(cell%4)*2))&3;
+                        if(choice==0) {
                             rows.Add(Same(a,prefix+x,prefix+y)); x++; y++;
-                        } else if(x<n && (y==m || lcs[x+1,y]>=lcs[x,y+1])) {
+                        } else if(choice==1) {
                             rows.Add(Del(a,prefix+x)); x++;
                         } else { rows.Add(Add(b,prefix+y)); y++; }
                     }

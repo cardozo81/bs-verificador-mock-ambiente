@@ -188,10 +188,10 @@ function Show-BcComparisonViewer {
         $ids=[Collections.Generic.HashSet[int]]::new()
         foreach($section in @($View.diffSections)){
             $reviewable=$false
-            foreach($line in @($section.rows)){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}
+            if($section.status -cne 'LiteralPreview'){foreach($line in @($section.rows)){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}}
             $section|Add-Member -NotePropertyName reviewable -NotePropertyValue $reviewable -Force
             if($reviewable){$state.reviewableCount++;[void]$ids.Add([int]$section.id)}
-            $prefix=if(-not $reviewable){'[Sem diff] '}elseif($state.reviewed.Contains((Get-BcReviewKey $section))){'[Revisada] '}else{'[Pendente] '}
+            $prefix=if($section.status -ceq 'LiteralPreview'){'[Prévia sem diff] '}elseif(-not $reviewable){'[Sem diff] '}elseif($state.reviewed.Contains((Get-BcReviewKey $section))){'[Revisada] '}else{'[Pendente] '}
             $section|Add-Member -NotePropertyName reviewLabel -NotePropertyValue ($prefix+$section.label) -Force
         }
         for($i=0;$i -lt $state.memberEntries.Count;$i++){
@@ -383,7 +383,7 @@ function Show-BcComparisonViewer {
             $controls.Split.ItemsSource=@($page.rows);$controls.Unified.ItemsSource=$null
         }
         $state.diffTotal=$page.total
-        $controls.DiffInfo.Text=(Format-BcViewerRange $page.offset $page.rows.Count $page.total)+" itens | $(@($section.rows).Count) linhas de evidência | "+(Get-BcInlinePresentationLabel $section.inlineStatus)
+        $controls.DiffInfo.Text=(Format-BcViewerRange $page.offset $page.rows.Count $page.total)+" itens | $(@($section.rows).Count) linhas de evidência | "+$(if($section.status -ceq 'LiteralPreview'){'Prévia literal; alinhamento indisponível'}else{Get-BcInlinePresentationLabel $section.inlineStatus})
         $controls.DiffPrev.IsEnabled=$state.diffOffset -gt 0
         $controls.DiffNext.IsEnabled=($state.diffOffset+$state.limit) -lt $state.diffTotal
     }
@@ -411,7 +411,7 @@ function Show-BcComparisonViewer {
         if($position -ge 0 -and $position -lt $active.Items.Count){
             $item=$active.Items[$position]
             if($controls.Mode.SelectedIndex -eq 0){
-                $column=if($section.rows[$Index].Kind -ceq 'Add'){$active.Columns[4]}else{$active.Columns[1]}
+                $column=if($section.rows[$Index].Kind -cin @('Add','LiteralB')){$active.Columns[4]}else{$active.Columns[1]}
                 $active.CurrentCell=[Windows.Controls.DataGridCellInfo]::new($item,$column)
                 $active.SelectedCells.Clear();$active.SelectedCells.Add($active.CurrentCell)
                 $active.ScrollIntoView($item,$column)

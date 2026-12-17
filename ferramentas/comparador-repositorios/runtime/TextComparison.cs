@@ -10,7 +10,27 @@ namespace CentralBC.Comparator {
         public TextEvidence B { get; internal set; }
         public DiffResult Diff { get; internal set; }
     }
+    public sealed class LiteralPairPreview {
+        public TextEvidence A {get;internal set;}
+        public TextEvidence B {get;internal set;}
+        public int LineCountA {get;internal set;}
+        public int LineCountB {get;internal set;}
+        public int MaxLines {get;internal set;}
+        public long CapturedBytes {get;internal set;}
+        public string Policy {get;internal set;}
+    }
     public static class TextComparison {
+        public static LiteralPairPreview Preview(TextComparisonResult result,long bytesA,long bytesB,long maxBytes,int maxLines,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            if(result==null||result.A==null||result.B==null||maxLines<1||maxBytes<0||
+                bytesA<0||bytesB<0||bytesA>maxBytes||bytesB>maxBytes-bytesA)return null;
+            try {
+                int a=ExactText.CountLines(result.A.Text,maxLines,token),b=ExactText.CountLines(result.B.Text,maxLines,token);
+                if(b>maxLines-a)return null;
+                return new LiteralPairPreview{A=result.A,B=result.B,LineCountA=a,LineCountB=b,MaxLines=maxLines,
+                    CapturedBytes=bytesA+bytesB,Policy="IndependentLiteralSidesNotAligned"};
+            }catch(InvalidOperationException){return null;}
+        }
         public static TextComparisonResult Compare(byte[] a,byte[] b,int maxBytes,int maxLines,long maxCells) {
             return Compare(a,b,maxBytes,maxLines,maxCells,CancellationToken.None);
         }

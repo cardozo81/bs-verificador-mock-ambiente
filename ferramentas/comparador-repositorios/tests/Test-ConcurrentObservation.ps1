@@ -62,8 +62,9 @@ try{
         Assert-True ($serial.store.Read($id) -ceq $parallel.store.Read($id)) "Exact ordinal evidence differs at record $id"
     }
     Assert-True (-not $serial.initial.serializationInWorker -and $serial.final.timings.serializationPolicy -like 'CoordinatorElapsed*' -and $parallel.initial.serializationInWorker -and $parallel.final.timings.serializationPolicy -like 'CumulativeWorkerElapsed*') 'Serialization in bounded producer, not persisted in Pair JSON'
-    Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.initialWorkerLimit) 'Bounded queue'
-    Assert-True ($parallel.final.timings.peakActiveWorkers -ge 1 -and $parallel.final.timings.peakActiveWorkers -le $parallel.final.timings.peakInFlight -and $serial.final.timings.peakActiveWorkers -eq 1) 'Actual executing worker bound'
+    Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.outstandingLimit) 'Bounded queue including completed results'
+    Assert-True ($parallel.initial.outstandingLimit -le 2*$parallel.initial.initialWorkerLimit -and $parallel.final.timings.peakCompletedWaiting -le $parallel.initial.outstandingLimit -and $parallel.final.timings.ordinalHeadWaitMs -ge 0) 'Bounded ordered completion window and timing'
+    Assert-True ($parallel.final.timings.peakActiveWorkers -ge 1 -and $parallel.final.timings.peakActiveWorkers -le $parallel.initial.initialWorkerLimit -and $parallel.final.timings.peakActiveWorkers -le $parallel.final.timings.peakInFlight -and $serial.final.timings.peakActiveWorkers -eq 1) 'Actual executing worker bound'
     Assert-True ($parallel.final.timings.observedSourceBytes -eq $serial.final.timings.observedSourceBytes -and $parallel.final.timings.revalidatedSourceBytes -eq $parallel.final.timings.observedSourceBytes) 'Observed source bytes and rehash scope'
     Write-Host "PEAK EXECUTING WORKERS: $($parallel.final.timings.peakActiveWorkers)"
     if($parallel.final.timings.peakActiveWorkers -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}

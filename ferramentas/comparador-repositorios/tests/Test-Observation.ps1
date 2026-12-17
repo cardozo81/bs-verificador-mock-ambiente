@@ -14,6 +14,8 @@ try{
     $events=@(Invoke-BcRepositoryObservation $a $b)
     Assert-True ($events.Count -eq 3 -and $events[0].event -ceq 'Initial' -and $events[1].provisional -and $events[2].event -ceq 'Final') 'Observation protocol'
     Assert-True ($events[1].file.TextStatus -ceq 'Different' -and $events[2].status -ceq 'ObservedStable' -and -not $events[2].publishable) 'No certified publication'
+    $limited=@(Invoke-BcRepositoryObservation $a $b -MaxCells 1)
+    Assert-True ($limited[-1].status -ceq 'Partial' -and $limited[1].file.LiteralPreview.A.Text -ceq 'A' -and $limited[1].file.LiteralPreview.B.Text -ceq 'B' -and $limited[1].file.Diff.Rows.Length -eq 0) 'External literal fallback retains incomplete status'
     $events=@(Invoke-BcRepositoryObservation $a $b | ForEach-Object {
         if($_.event -ceq 'Pair'){[IO.File]::WriteAllText((Join-Path $b 'added.txt'),'new')}
         $_
