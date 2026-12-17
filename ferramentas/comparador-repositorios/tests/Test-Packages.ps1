@@ -486,6 +486,11 @@ try{
         $limited=Compare-Fixture 'xml-overflow.zip' 8000000 8000000 @{CompactSpool=$true;MaxXmlNodes=999999;MaxXmlCharacters=8000000;MaxXmlBytes=8000000}
         Assert-True ($limited.status -ceq 'Partial' -and $limited.definitionA.inventory.diagnostic -like '*MaxXmlNodes*Limit=999999*') 'Smaller explicit XML limit remains enforced'
     }finally{[IO.File]::Delete((Join-Path $a 'xml-overflow.zip'));[IO.File]::Delete((Join-Path $b 'xml-overflow.zip'))}
+    # The same strict structural path is available outside a main Definition.
+    $ordinary=Compare-BcCapturedXml -A ([Text.Encoding]::UTF8.GetBytes($denseXmlA)) -B ([Text.Encoding]::UTF8.GetBytes($denseXmlB)) -RelativePath 'ordinary.xml' -MaxCharacters 8000000 -MaxBytes 8000000 -MaxNodes 1000000 -BoundedSpool
+    Assert-True ($ordinary.status -ceq 'Different' -and $ordinary.differences.Count -eq 1 -and $ordinary.bcRetainedEstimateBytes -gt 0) 'Ordinary XML bounded route extends cardinality'
+    $ordinaryLimited=Compare-BcCapturedXml -A ([Text.Encoding]::UTF8.GetBytes($denseXmlA)) -B ([Text.Encoding]::UTF8.GetBytes($denseXmlB)) -RelativePath 'ordinary.xml' -MaxCharacters 8000000 -MaxBytes 8000000 -MaxNodes 999999 -BoundedSpool
+    Assert-True ($ordinaryLimited.status -ceq 'Inconclusive' -and $ordinaryLimited.diagnostic -like '*MaxXmlNodes*Limit=999999*') 'Ordinary XML retains smaller operator limit'
     $denseXmlA=$null;$denseXmlB=$null;$limited=$null
     $denied=$false
     try{[void][CentralBC.Comparator.StreamingXmlComparison]::CompareBounded([Text.Encoding]::UTF8.GetBytes('<r><x/><y/></r>'),[Text.Encoding]::UTF8.GetBytes('<r><a/><b/></r>'),1024,100,128,1,1MB,$recordToken)}catch{$denied=$_.Exception.Message -like '*MaxPackageRows*'}

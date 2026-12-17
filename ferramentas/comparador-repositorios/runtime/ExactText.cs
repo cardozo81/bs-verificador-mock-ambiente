@@ -1135,8 +1135,18 @@ namespace CentralBC.Comparator {
                     if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token,true) && !BitParallelLcs(a,b,prefix,n,m,maxCells,rows,token,out bitReason)){
                         string partitionReason;
                         if(!PartitionedLcs(a,b,prefix,n,m,maxCells,rows,token,out partitionReason) &&
-                           !WeightedRunLcs(a,b,prefix,n,m,maxCells,rows,token))
-                            return Partial(ExplainDiffLimit(a,b,prefix,n,m,suffix,maxCells,bitReason,partitionReason,token));
+                           !WeightedRunLcs(a,b,prefix,n,m,maxCells,rows,token)){
+                            // At the legacy maximum only, allow a separate bounded
+                            // linear-memory score-work reserve. Never enlarge the
+                            // quadratic matrix, Myers trace or inline work limits.
+                            string extendedReason="NotAdmitted";
+                            if(maxCells!=32000000L || (long)n+m>1000000L ||
+                               !BitParallelLcs(a,b,prefix,n,m,128000000L,rows,token,out extendedReason)){
+                                string message=ExplainDiffLimit(a,b,prefix,n,m,suffix,maxCells,bitReason,partitionReason,token);
+                                if(maxCells==32000000L)message+=" ExtendedScoreWorkLimit=128000000; ExtendedFallback="+extendedReason+".";
+                                return Partial(message);
+                            }
+                        }
                     }
                     }
                 } else {

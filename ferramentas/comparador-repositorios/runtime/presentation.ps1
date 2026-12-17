@@ -1225,6 +1225,7 @@ function Get-BcIncompleteSummary {
             $maxObserved=($values|Measure-Object Observed -Maximum).Maximum
             $lower=@($values|Where-Object {$_.Observed -eq $maxObserved -and $_.LowerBound}).Count -gt 0
         }
+        if($key -ceq 'MaxCompactXmlEvidenceBytes'){$configurable='Proteção arquitetural';$suggested='Consultar cardinalidade e memória; não elevar indiscriminadamente'}
         if($key -in @('ZipIntegrity','ZipUnsupported','TextEncoding','XmlDepth','XmlDtd','SourceConsistency','SourceRead','XmlSyntax')){$configurable='Não por estes limites';$suggested='Inspecionar evidência original'}
         if($bounds.ContainsKey($key)){
             $ceiling=[long]$bounds[$key]

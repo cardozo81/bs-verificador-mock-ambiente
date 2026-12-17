@@ -148,7 +148,10 @@ function Get-BcPlanItemObservation {
         }
         if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath)){
             $mark=$clock.Elapsed.TotalMilliseconds
-            try{$xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes -RelativePath $evidence.RelativePath -MaxCharacters $PackageLimits.MaxXmlCharacters -MaxBytes $PackageLimits.MaxXmlBytes -MaxNodes $PackageLimits.MaxXmlNodes -CancellationToken $CancellationToken}
+            try{
+                $xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes -RelativePath $evidence.RelativePath -MaxCharacters $PackageLimits.MaxXmlCharacters -MaxBytes $PackageLimits.MaxXmlBytes -MaxNodes $PackageLimits.MaxXmlNodes -CancellationToken $CancellationToken -BoundedSpool:($null -ne $SpoolContext)
+                if($xml.PSObject.Properties['bcRetainedEstimateBytes']){$xml.PSObject.Properties.Remove('bcRetainedEstimateBytes')}
+            }
             finally{$stageTimings['standaloneXmlParseAndDiffMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
         }
         if($CancellationToken.IsCancellationRequested){return}
@@ -292,7 +295,7 @@ function Get-BcIncompleteCauseRows {
 # from Observed: a theoretical matrix size is not actual work consumed.
 function Get-BcLimitDiagnosticProfile([string]$Message){
     $metrics=[ordered]@{}
-    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','RequiredWork','MaskEntries','BlockA','BlockB','BitWorkRemaining','BitRequiredWork','BitMaskEntries','BitBlockA','BitBlockB','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows')){
+    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','RequiredWork','MaskEntries','BlockA','BlockB','BitWorkRemaining','BitRequiredWork','BitMaskEntries','BitBlockA','BitBlockB','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows','ExtendedScoreWorkLimit')){
         $hit=[regex]::Match($Message,('(?:^|[.;\s])'+$key+'=(\d+)(?=[;\.\s]|$)'))
         if($hit.Success){
             [long]$number=0

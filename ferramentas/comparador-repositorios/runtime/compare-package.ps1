@@ -426,7 +426,13 @@ function Compare-BcCapturedPackage {
             # Main Definition structure remains the shared reader's responsibility.
             if($condition -ceq 'Different' -and $role -cne 'MainXmlCandidate' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($key)){
                 $mark=$stageClock.Elapsed.TotalMilliseconds
-                try{$entryXml=Compare-BcCapturedXml -A $x.bytes -B $y.bytes -RelativePath $key -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
+                try{
+                    $entryXml=Compare-BcCapturedXml -A $x.bytes -B $y.bytes -RelativePath $key -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken -BoundedSpool:$CompactSpool -MaxDifferences ([int]$Budget.remainingRows) -RemainingRetainedBytes ([long]$Budget.remainingCompactXmlBytes)
+                    if($entryXml.PSObject.Properties['bcRetainedEstimateBytes']){
+                        $Budget.remainingCompactXmlBytes-=$entryXml.bcRetainedEstimateBytes
+                        $entryXml.PSObject.Properties.Remove('bcRetainedEstimateBytes')
+                    }
+                }
                 finally{$StageTimings['zipOtherXmlParseAndDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 if($entryXml.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
                 elseif($entryXml.differences.Count -gt $Budget.remainingRows){
@@ -697,11 +703,7 @@ function Compare-BcCapturedPackage {
             reservedBytesA=$MaxTotalBytes-$Budget.bytesA;reservedBytesB=$MaxTotalBytes-$Budget.bytesB
             retainedDiffRows=$MaxResultRows-$Budget.remainingRows+$Budget.maxCompactContextRows-$Budget.remainingCompactContextRows
         }
-        if($Budget.maxCompactXmlBytes -gt 0){
-            $result.nestedBudget|Add-Member -NotePropertyName maxCompactXmlEvidenceBytes -NotePropertyValue $Budget.maxCompactXmlBytes
-            $result.nestedBudget|Add-Member -NotePropertyName retainedCompactXmlEstimateBytes -NotePropertyValue ($Budget.maxCompactXmlBytes-$Budget.remainingCompactXmlBytes)
-        }
-        if($Budget.maxCompactContextRows -gt 0){
+        if($Budget.maxCompactContextRows -gt $Budget.remainingCompactContextRows){
             $result.nestedBudget|Add-Member -NotePropertyName maxCompactContextRows -NotePropertyValue $Budget.maxCompactContextRows
             $result.nestedBudget|Add-Member -NotePropertyName retainedCompactContextRows -NotePropertyValue ($Budget.maxCompactContextRows-$Budget.remainingCompactContextRows)
         }

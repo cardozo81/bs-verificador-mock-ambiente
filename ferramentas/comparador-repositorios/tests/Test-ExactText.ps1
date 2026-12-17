@@ -361,3 +361,11 @@ Assert-True (-not $rejected.EvidenceReady) 'Insufficient overflow reserve fails 
 $rejected=[CentralBC.Comparator.ExactText]::PlanCompactEvidence($left,$right,1000000,32000000,1,1000000,$compactToken)
 Assert-True (-not $rejected.EvidenceReady) 'Context reserve cannot replace normal divergence quota'
 $ready=$null;$left=$null;$right=$null
+
+# Dense interleaved literals in two reversed, disjoint alphabet blocks.
+# Every match belongs to one block or the other, never both. Optimal edit
+# cost is twice the shorter block size, independently of the selected engine.
+$blockOne=("a`nb`n"*12000);$blockTwo=("c`nd`n"*12000)
+$left=$blockOne+$blockTwo;$right=$blockTwo+$blockOne
+Assert-Diff $left $right 48000 32000000
+$left=$null;$right=$null;$blockOne=$null;$blockTwo=$null

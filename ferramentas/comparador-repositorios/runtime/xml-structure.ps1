@@ -68,15 +68,23 @@ function Read-BcCapturedXml {
     }
 }
 function Compare-BcCapturedXml {
-    param([byte[]]$A,[byte[]]$B,[string]$RelativePath,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    param([byte[]]$A,[byte[]]$B,[string]$RelativePath,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,
+        [switch]$BoundedSpool,[ValidateRange(0,1000000)][int]$MaxDifferences=1000000,[long]$RemainingRetainedBytes=134217728)
     try{
         if($null -eq $A -or $null -eq $B){throw 'Original XML capture unavailable.'}
         $largest=[Math]::Max($A.LongLength,$B.LongLength)
         if($largest -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $largest,$MaxBytes)}
         try{
-            $observed=[CentralBC.Comparator.StreamingXmlComparison]::Compare($A,$B,$MaxCharacters,$MaxNodes,128,$CancellationToken)
-            return [pscustomobject]@{status=$(if($observed.Differences.Length){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$observed.Differences;
+            $bounded=$BoundedSpool -and $largest -ge 1048576
+            if($bounded){
+                if($RemainingRetainedBytes -le 0){throw 'MaxCompactXmlEvidenceBytes: retained XML evidence budget exceeded. Observed at least=1; Limit=0.'}
+                $effectiveNodes=if($MaxNodes -eq 1000000){2000000}else{$MaxNodes}
+                $observed=[CentralBC.Comparator.StreamingXmlComparison]::CompareBounded($A,$B,$MaxCharacters,$effectiveNodes,128,$MaxDifferences,[long][Math]::Min(134217728,$RemainingRetainedBytes),$CancellationToken)
+            }else{$observed=[CentralBC.Comparator.StreamingXmlComparison]::Compare($A,$B,$MaxCharacters,$MaxNodes,128,$CancellationToken)}
+            $result=[pscustomobject]@{status=$(if($observed.Differences.Length){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$observed.Differences;
                 xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$observed.CommentsA;B=$observed.CommentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
+            if($bounded){$result|Add-Member -NotePropertyName bcRetainedEstimateBytes -NotePropertyValue $observed.RetainedEstimateBytes}
+            return $result
         }catch{
             $CancellationToken.ThrowIfCancellationRequested()
             $cause=$_.Exception
