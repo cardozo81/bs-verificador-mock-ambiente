@@ -40,7 +40,12 @@ try{
     $denseA=('old'+[char]10)*300;$denseB=('new'+[char]10)*300
     [IO.File]::WriteAllText((Join-Path $a 'dense.txt'),$denseA);[IO.File]::WriteAllText((Join-Path $b 'dense.txt'),$denseB)
     [IO.File]::WriteAllText((Join-Path $a 'small.xml'),$xmlA);[IO.File]::WriteAllText((Join-Path $b 'small.xml'),$xmlB)
-    $targetProfile=& (Join-Path $PSScriptRoot 'Measure-IncompletePair.ps1') -FileA (Join-Path $a 'fixture-0.zip') -FileB (Join-Path $b 'fixture-0.zip') -RunDiff
+    # The diagnostic initializes its own verified runtime. Exercise it exactly
+    # as an independent invocation, not in the test's already loaded host.
+    $hostPath=Join-Path $PSHOME $(if($PSVersionTable.PSEdition -eq 'Core'){'pwsh.exe'}else{'powershell.exe'})
+    $targetProfile=& $hostPath -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot 'Measure-IncompletePair.ps1') -FileA (Join-Path $a 'fixture-0.zip') -FileB (Join-Path $b 'fixture-0.zip') -RunDiff
+    if($LASTEXITCODE -ne 0){throw 'Explicit pair diagnostic child failed.'}
+    $targetProfile=$targetProfile -join [Environment]::NewLine
     $targetProfile=$targetProfile|ConvertFrom-Json
     Assert-True ($targetProfile.status -ceq 'ObservedDiagnosticOnly' -and $targetProfile.members.Count -eq 2 -and @($targetProfile.members|Where-Object {$_.A.xmlStatus -ceq 'Observed' -and $_.B.xmlStatus -ceq 'Observed'}).Count -eq 2) 'Explicit pair diagnostic observes both XML members without repository traversal'
     Assert-True ($null -eq $targetProfile.members[0].PSObject.Properties['member'] -and @($targetProfile.members|Where-Object {$_.diffStatus -ceq 'Complete'}).Count -eq 2) 'Explicit pair diagnostic omits member names and provides diff status'
