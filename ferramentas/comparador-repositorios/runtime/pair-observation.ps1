@@ -48,7 +48,7 @@ function Get-BcEvidenceIndexRow {
 # coordinator receives a compact envelope, never retains both object graph
 # and JSON in the queue, and writes in exact plan order.
 function ConvertTo-BcSerializedPair {
-    param($Pair,[Threading.CancellationToken]$CancellationToken,$PreparedIndex)
+    param($Pair,[Threading.CancellationToken]$CancellationToken,$PreparedIndex,$SpoolContext)
     $CancellationToken.ThrowIfCancellationRequested()
     $projectionClock=[Diagnostics.Stopwatch]::StartNew()
     $index=if($null -ne $PreparedIndex){$PreparedIndex}else{Get-BcEvidenceIndexRow $Pair}
@@ -62,15 +62,23 @@ function ConvertTo-BcSerializedPair {
     $projectionClock.Stop()
     $CancellationToken.ThrowIfCancellationRequested()
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    try{$wire=ConvertTo-BcPairWireJson $Pair $CancellationToken;$json=$wire.json}
-    catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
-    $clock.Stop()
-    $CancellationToken.ThrowIfCancellationRequested()
-    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;nativeFragments=$wire.nativeFragments;nativeChars=$wire.nativeChars;nativeOutcome=$wire.nativeOutcome;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
+    $spool=$null;$json=$null
+    try{
+        if($null -ne $SpoolContext){
+            $spool=New-BcPairWireSpool $Pair $CancellationToken $SpoolContext
+            $wire=[pscustomobject]@{nativeFragments=0;nativeChars=0;nativeOutcome='IncrementalSpool'}
+        }else{$wire=ConvertTo-BcPairWireJson $Pair $CancellationToken;$json=$wire.json}
+        $clock.Stop()
+        $CancellationToken.ThrowIfCancellationRequested()
+        [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;spool=$spool;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;nativeFragments=$wire.nativeFragments;nativeChars=$wire.nativeChars;nativeOutcome=$wire.nativeOutcome;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
+    }catch{
+        if($null -ne $spool){$spool.Dispose()}
+        throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)
+    }
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null)
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null)
     $ErrorActionPreference='Stop'
     if($CancellationToken.IsCancellationRequested){return}
     if($PackageLimits.Count -eq 0){$PackageLimits=Get-BcPackageLimitDefaults}
@@ -180,7 +188,7 @@ function Get-BcPlanItemObservation {
     $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict;workbook=$workbook}
     if($SerializePair){
         if($CancellationToken.IsCancellationRequested){return}
-        try{$event=ConvertTo-BcSerializedPair $event $CancellationToken}catch{if($CancellationToken.IsCancellationRequested){return};throw}
+        try{$event=ConvertTo-BcSerializedPair $event $CancellationToken $null $SpoolContext}catch{if($CancellationToken.IsCancellationRequested){return};throw}
     }
     [pscustomobject]@{pair=$event;observed=$observed.ToArray();inconclusive=$inconclusive;
         pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings;elapsedItemMs=($clock.Elapsed.TotalMilliseconds+$preparedElapsed)}

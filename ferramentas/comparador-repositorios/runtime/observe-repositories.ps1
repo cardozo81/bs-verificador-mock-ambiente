@@ -14,7 +14,7 @@ function Invoke-BcRepositoryObservation {
         [ValidateRange(1,32000000)][long]$MaxCells=8000000,
         [ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress,[switch]$SerializePairs
+        [switch]$ShowProgress,[switch]$SerializePairs,[string]$SpoolDirectory
     )
     $ErrorActionPreference='Stop'
     $PackageLimits=Resolve-BcPackageLimits $PackageLimits
@@ -50,6 +50,8 @@ function Invoke-BcRepositoryObservation {
         $runtimeIdentity.identityPolicy='PinnedAssemblyBytesObservedNotSignature'
     }
     [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalWeightedAdmissionWithCompletedWindow';outstandingLimit=$outstandingLimit;complexTaskMemoryBasisBytes=$memoryBasis;serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    $spoolContext=$null
+    if($SpoolDirectory){$spoolContext=[pscustomobject]@{A=$ia.Root;B=$ib.Root;Directory=$SpoolDirectory;IdentityA=$ia.RootIdentity;IdentityB=$ib.RootIdentity}}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $processed=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
@@ -118,7 +120,7 @@ function Invoke-BcRepositoryObservation {
                             if($lastDeferredOrdinal -ne $next){$distinctDeferredItems++;$lastDeferredOrdinal=$next}
                             break
                         }
-                        $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs) $prepared
+                        $task=Start-BcPlanItemTask $pool (Join-Path $PSScriptRoot 'pair-observation.ps1') $ia $ib $plan[$next] $MaxCaptureBytes $MaxLines $MaxCells $linked.Token $activity $PackageLimits ([bool]$SerializePairs) $prepared $spoolContext
                         $prepared=$null;$preparedReserve=0L
                         $task|Add-Member -NotePropertyName reservationBytes -NotePropertyValue $estimate
                         $pending.Enqueue($task);$next++;$pendingBytes+=$estimate;$running++
@@ -148,7 +150,7 @@ function Invoke-BcRepositoryObservation {
                 $peakInFlight=1
                 $peakReservedBytes=[Math]::Max($peakReservedBytes,[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$index],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis))
                 $activity.Enter()
-                try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs)}finally{$activity.Exit()}
+                try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs) $null $spoolContext}finally{$activity.Exit()}
                 if($CancellationToken.IsCancellationRequested){break}
             }
             if($null -eq $result -or $null -eq $result.pair){throw 'Missing observation for planned item.'}
@@ -156,7 +158,7 @@ function Invoke-BcRepositoryObservation {
             $pairedObserved+=$result.pairedObserved;$exclusiveObserved+=$result.exclusiveObserved
             $conflictObserved+=$result.conflictObserved;$inconclusive+=$result.inconclusive
             $etaModel.Record($index,[double]$result.elapsedItemMs)
-            $result.pair
+            try{$result.pair}finally{if($result.pair.spool){$result.pair.spool.Dispose()}}
             $processed++
             $result=$null
             if($pool){$pendingBytes-=$consumedReservation}
@@ -183,10 +185,12 @@ function Invoke-BcRepositoryObservation {
         while($pending.Count -gt 0){
             $task=$pending.Dequeue()
             if($null -ne $task.powerShell){
-                try{[void]$task.powerShell.EndInvoke($task.async)}catch{}finally{$task.powerShell.Dispose()}
+                try{$drained=$task.powerShell.EndInvoke($task.async);foreach($item in $drained){if($item.pair.spool){$item.pair.spool.Dispose()}}}catch{}finally{$task.powerShell.Dispose()}
             }
+            if($task.result.pair.spool){$task.result.pair.spool.Dispose()}
             $task.result=$null
         }
+        if($null -ne $result -and $result.pair.spool){$result.pair.spool.Dispose()}
         if($null -ne $pool){$pool.Dispose()}
         if($null -ne $linked){$linked.Dispose()}
     }

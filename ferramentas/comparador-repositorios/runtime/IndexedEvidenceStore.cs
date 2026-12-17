@@ -29,6 +29,38 @@ namespace CentralBC.Comparator {
         internal byte[] LogicalHash;
         internal bool Compressed;
     }
+    // Private transport owned by one producer, then consumed once in plan order.
+    // Backing stream is a leased delete-on-close workspace, never a source path.
+    public sealed class EvidenceJsonSpool : TextWriter {
+        private readonly Stream backing;
+        private readonly StreamWriter writer;
+        private readonly CancellationToken token;
+        private bool completed,disposed;
+        public long Characters {get;private set;}
+        public EvidenceJsonSpool(Stream backing,CancellationToken token) {
+            if(backing==null||!backing.CanSeek||!backing.CanRead||!backing.CanWrite||backing.Length!=0)
+                throw new ArgumentException("Fresh spool required.");
+            this.backing=backing;this.token=token;
+            writer=new StreamWriter(backing,new UTF8Encoding(false,true),65536,true);
+        }
+        public override Encoding Encoding {get{return writer.Encoding;}}
+        private void Reserve(int n) {
+            if(completed||disposed)throw new InvalidOperationException("Spool closed.");
+            token.ThrowIfCancellationRequested();
+            if(n>Int32.MaxValue-Characters)throw new IOException("Logical evidence character limit exceeded.");
+            Characters+=n;
+        }
+        public override void Write(char value){Reserve(1);writer.Write(value);CheckBytes();}
+        public override void Write(string value){if(value!=null){Reserve(value.Length);writer.Write(value);CheckBytes();}}
+        public override void Write(char[] buffer,int index,int count){Reserve(count);writer.Write(buffer,index,count);CheckBytes();}
+        private void CheckBytes(){if(backing.Length>Int32.MaxValue)throw new IOException("Logical evidence byte limit exceeded.");}
+        public void Complete(){token.ThrowIfCancellationRequested();writer.Flush();CheckBytes();if(Characters==0||backing.Length==0)throw new IOException("Empty evidence spool.");completed=true;}
+        internal Stream OpenRead(){if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");backing.Position=0;return backing;}
+        protected override void Dispose(bool disposing){
+            if(disposing&&!disposed){disposed=true;try{writer.Dispose();}finally{backing.Dispose();}}
+            base.Dispose(disposing);
+        }
+    }
     public sealed class IndexedEvidenceStore : IDisposable {
         private readonly Stream stream;
         private readonly object gate=new object();
@@ -186,6 +218,62 @@ namespace CentralBC.Comparator {
                         Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});
                     int count;counts.TryGetValue(category,out count);counts[category]=count+1;
                 } catch { faulted=true;throw; }
+            }
+        }
+        // Preserve the existing per-record wire and physical/logical hashes,
+        // without allocating a complete JSON string or UTF-8 byte array.
+        private static byte[] CopyHash(Stream source,Stream target,int length,CancellationToken token) {
+            byte[] buffer=new byte[65536];
+            using(var sha=SHA256.Create()){
+                int total=0;
+                while(total<length){
+                    token.ThrowIfCancellationRequested();
+                    int n=source.Read(buffer,0,Math.Min(buffer.Length,length-total));
+                    if(n<=0)throw new IOException("Incomplete evidence spool.");
+                    sha.TransformBlock(buffer,0,n,buffer,0);
+                    target.Write(buffer,0,n);total+=n;
+                }
+                if(source.ReadByte()!=-1)throw new IOException("Evidence spool length changed.");
+                sha.TransformFinalBlock(new byte[0],0,0);return sha.Hash;
+            }
+        }
+        public void AppendSpool(string path,string alternatePath,string category,string contentKind,bool incomplete,EvidenceJsonSpool spool,long? sizeA,long? sizeB,bool hasDirectory,string packageCondition,string definitionReview,CancellationToken token) {
+            lock(gate){
+                Check(false);
+                try{
+                    if(String.IsNullOrEmpty(path)||String.IsNullOrEmpty(category)||spool==null)throw new ArgumentException("Index identity and spool required.");
+                    if(rows.Count>=maxRecords)throw new IOException("Evidence record limit exceeded.");
+                    VerifyLength();token.ThrowIfCancellationRequested();
+                    Stream source=spool.OpenRead();
+                    int originalLength=checked((int)source.Length),length=originalLength;
+                    long offset=expectedLength,available=maxBytes-offset;
+                    byte[] hash=null,rawHash=null;bool compressed=false;
+                    long mark=Stopwatch.GetTimestamp();
+                    if(compressRecords&&originalLength>=4096){
+                        stream.Position=offset;
+                        using(var packed=new CompressionCandidate(stream,Math.Min(available,(long)originalLength-1),token)){
+                            try{
+                                using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
+                                    rawHash=CopyHash(source,deflate,originalLength,token);
+                                if(packed.Count<originalLength&&packed.Count<=available){
+                                    length=checked((int)packed.Count);hash=packed.Finish();compressed=true;
+                                }
+                            }finally{if(!compressed){stream.SetLength(offset);stream.Position=offset;}}
+                        }
+                    }
+                    compressionTicks+=Stopwatch.GetTimestamp()-mark;
+                    if(length>available)throw new IOException(String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",offset,length,maxBytes,available,originalLength));
+                    if(!compressed){
+                        source.Position=0;stream.Position=offset;mark=Stopwatch.GetTimestamp();
+                        hash=CopyHash(source,stream,originalLength,token);writeTicks+=Stopwatch.GetTimestamp()-mark;rawHash=null;
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if(stream.Length!=offset+length)throw new IOException("Evidence spool write length mismatch.");
+                    expectedLength=offset+length;logicalLength+=originalLength;
+                    rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});
+                    int count;counts.TryGetValue(category,out count);counts[category]=count+1;
+                }catch{faulted=true;throw;}
             }
         }
         public void Seal(int expectedCount) {

@@ -210,3 +210,63 @@ function ConvertTo-BcPairWireJson {
     $outcome=if($fallback){'ReferenceAfterFragmentError'}else{'NoQualifiedFragmentOrBudget'}
     [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0;nativeOutcome=$outcome}
 }
+
+# Incremental wire for disk-backed sessions. Container traversal retains the
+# existing host's scalar/leaf representation. Never concatenate the Pair JSON.
+# Compound native shapes are explicitly enumerated; other native objects use
+# the host reference serializer (inventory metadata, scalar rows, etc.).
+function Write-BcStreamJsonValue {
+    param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth=0)
+    $Token.ThrowIfCancellationRequested()
+    if($Depth -gt 100){throw 'Evidence JSON depth exceeds the supported contract.'}
+    if($null -eq $Value){$Writer.Write('null');return}
+    if($Value -is [Collections.IDictionary]){
+        $Writer.Write('{');$first=$true
+        foreach($entry in $Value.GetEnumerator()){
+            if($entry.Key -isnot [string]){throw 'Non-string evidence dictionary key.'}
+            if(-not $first){$Writer.Write(',')};$first=$false
+            $Writer.Write([string](ConvertTo-Json -InputObject $entry.Key -Compress -WarningAction Stop));$Writer.Write(':')
+            Write-BcStreamJsonValue -Value $entry.Value -Writer $Writer -Token $Token -Depth ($Depth+1)
+        }
+        $Writer.Write('}');return
+    }
+    if($Value -is [array] -or $Value -is [Collections.IList]){
+        $Writer.Write('[');$first=$true
+        foreach($entry in $Value){
+            if(-not $first){$Writer.Write(',')};$first=$false
+            Write-BcStreamJsonValue -Value $entry -Writer $Writer -Token $Token -Depth ($Depth+1)
+        }
+        $Writer.Write(']');return
+    }
+    $base=$Value.PSObject.BaseObject
+    if($base -is [System.Management.Automation.PSCustomObject] -or
+       $base -is [CentralBC.Comparator.PairEvidence] -or
+       $base -is [CentralBC.Comparator.DiffResult] -or
+       $base -is [CentralBC.Comparator.DefinitionInventory] -or
+       $base -is [CentralBC.Comparator.LiteralPairPreview] -or
+       $base -is [CentralBC.Comparator.TextEvidence]){
+        $Writer.Write('{');$first=$true
+        foreach($property in $Value.PSObject.Properties){
+            if(-not $first){$Writer.Write(',')};$first=$false
+            $Writer.Write([string](ConvertTo-Json -InputObject $property.Name -Compress -WarningAction Stop));$Writer.Write(':')
+            Write-BcStreamJsonValue -Value $property.Value -Writer $Writer -Token $Token -Depth ($Depth+1)
+        }
+        $Writer.Write('}');return
+    }
+    $Writer.Write([string](ConvertTo-Json -InputObject $Value -Depth ([Math]::Max(1,100-$Depth)) -Compress -WarningAction Stop))
+}
+function New-BcPairWireSpool {
+    param($Pair,[Threading.CancellationToken]$Token,$SpoolContext)
+    $Token.ThrowIfCancellationRequested()
+    $backing=$null;$spool=$null;$keep=$false
+    try{
+        $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($SpoolContext.A,$SpoolContext.B,$SpoolContext.Directory,$SpoolContext.IdentityA,$SpoolContext.IdentityB)
+        $spool=[CentralBC.Comparator.EvidenceJsonSpool]::new($backing,$Token);$backing=$null
+        Write-BcStreamJsonValue -Value $Pair -Writer $spool -Token $Token
+        $spool.Complete();$keep=$true
+        return ,$spool
+    }finally{
+        if(-not $keep -and $null -ne $spool){$spool.Dispose()}
+        if($null -ne $backing){$backing.Dispose()}
+    }
+}

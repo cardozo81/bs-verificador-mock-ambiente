@@ -144,3 +144,19 @@ for($i=0;$i -lt 30000;$i++){[void]$sb.Append([char]$rng.Next(33,127))}
 $randomJson=ConvertTo-Json -InputObject ($sb.ToString()) -Compress
 $memory=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1MB,2,$true)
 try{$store.Append('random.txt',$null,'Different',$false,$randomJson);$store.Seal(1);Assert-True ($store.Read(1) -ceq $randomJson) 'Speculative compression roundtrip preserves exact string'}finally{$store.Dispose()}
+
+# Stream transport must preserve exact UTF-8 and per-record compressed hashes.
+foreach($compress in @($false,$true)){
+    $backing=[IO.MemoryStream]::new();$streamStore=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,1048576,2,$compress)
+    $spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),[Threading.CancellationToken]::None)
+    try{
+        $payload='{"text":"'+('a'*10000)+[char]0x00e9+[char]::ConvertFromUtf32(0x1f600)+'"}'
+        $spool.Write($payload.Substring(0,10));$spool.Write($payload.Substring(10));$spool.Complete()
+        Assert-True ($spool.Characters -eq $payload.Length) 'Spool counts UTF-16 characters'
+        $streamStore.AppendSpool('stream.txt',$null,'Different','Text',$false,$spool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None)
+        $streamStore.Seal(1)
+        Assert-True ($streamStore.Read(1) -ceq $payload) 'Stream evidence exact roundtrip'
+        Assert-True ($streamStore.LogicalPayloadBytes -eq [Text.Encoding]::UTF8.GetByteCount($payload)) 'Stream logical bytes'
+        if($compress){Assert-True ($streamStore.PayloadBytes -lt $streamStore.LogicalPayloadBytes) 'Stream evidence compressed'}
+    }finally{$spool.Dispose();$streamStore.Dispose()}
+}

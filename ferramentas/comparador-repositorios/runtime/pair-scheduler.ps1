@@ -1,20 +1,21 @@
 # Only the observation coordinator owns the pool and the ordered bounded queue.
 # Workers receive trusted functions, immutable inventory/plan inputs and the token.
 function Start-BcPlanItemTask {
-    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token,$Activity,$PackageLimits,[bool]$SerializePair=$false,$PreparedCapture=$null)
+    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token,$Activity,$PackageLimits,[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null)
     $ps=[PowerShell]::Create()
     try{
         $ps.RunspacePool=$Pool
         $command=@'
-param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity,$packageLimits,$serializePair,$preparedCapture)
+param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity,$packageLimits,$serializePair,$preparedCapture,$spoolContext)
 $ErrorActionPreference='Stop'
 if(-not (Test-Path Function:\Get-BcPlanItemObservation)){. $engine}
 $activity.Enter()
-try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair $preparedCapture}finally{$activity.Exit()}
+try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair $preparedCapture $spoolContext}finally{$activity.Exit()}
 '@
         [void]$ps.AddScript($command,$false)
         foreach($arg in @($Engine,$A,$B,$Item,$MaxCaptureBytes,$MaxLines,$MaxCells,$Token,$Activity,$PackageLimits,$SerializePair)){[void]$ps.AddArgument($arg)}
         [void]$ps.AddArgument($PreparedCapture)
+        [void]$ps.AddArgument($SpoolContext)
         $async=$ps.BeginInvoke()
         [pscustomobject]@{powerShell=$ps;async=$async;received=$false;result=$null}
     }catch{$ps.Dispose();throw}
@@ -24,7 +25,7 @@ function Receive-BcPlanItemTask {
     try{
         $result=$Task.powerShell.EndInvoke($Task.async)
         if($Task.powerShell.Streams.Error.Count -gt 0){throw $Task.powerShell.Streams.Error[0]}
-        if($Token.IsCancellationRequested){return}
+        if($Token.IsCancellationRequested){foreach($item in $result){if($item.pair.spool){$item.pair.spool.Dispose()}};return}
         if($result.Count -ne 1 -or $null -eq $result[0].pair){throw 'Invalid plan item worker result.'}
         return $result[0]
     }finally{

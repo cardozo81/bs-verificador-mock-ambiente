@@ -85,6 +85,15 @@ try{
         Assert-True ($serial.store.Read($id) -ceq $raw[$id-1]) "Serialized transport changed raw evidence at record $id"
         Assert-True ($serial.store.Read($id) -ceq $parallel.store.Read($id)) "Exact ordinal evidence differs at record $id"
     }
+    $diskCoordinator=New-BcComparisonSession -A $a -B $b -MaxWorkers 1 -WorkspaceDirectory $workspace -SerializationMode Coordinator
+    try{
+        Assert-True ($diskCoordinator.status -ceq 'ObservedStable') "Disk coordinator incremental session: $($diskCoordinator.diagnostic)"
+        for($id=1;$id -le $serial.observedCount;$id++){
+            Assert-True ($diskCoordinator.store.Read($id) -ceq $raw[$id-1]) "Disk coordinator changed raw evidence at record $id"
+        }
+        Assert-True ($diskCoordinator.final.timings.nativeSerializationOutcomes.IncrementalSpool -eq $diskCoordinator.observedCount) 'All disk coordinator pairs use incremental spool'
+        Assert-True ($parallel.final.timings.nativeSerializationOutcomes.IncrementalSpool -eq $parallel.observedCount) 'All disk worker pairs use incremental spool'
+    }finally{if($diskCoordinator.store){$diskCoordinator.store.Dispose()}}
     # Full production graph parity above includes dense histories in both hosts.
     # The reference-only path and candidate must restore the original graph.
     $rawPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.package}|Select-Object -First 1)[0]

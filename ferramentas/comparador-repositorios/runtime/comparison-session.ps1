@@ -39,7 +39,7 @@ function New-BcComparisonSession {
         }
         $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000,($storageMode -ceq 'TemporaryFile'))
         $backing=$null
-        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs:($SerializationMode -ceq 'Workers') | ForEach-Object {
+        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs:($SerializationMode -ceq 'Workers') -SpoolDirectory $workspacePath | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
             $observationEvent=$_
             switch -CaseSensitive ($observationEvent.event){
@@ -58,11 +58,12 @@ function New-BcComparisonSession {
                         $preparedIndex=Get-BcEvidenceIndexRow $observationEvent
                         $state.projectionMs+=$clock.Elapsed.TotalMilliseconds-$projectionStart
                         $state.currentPath=$preparedIndex.path;$state.currentPhase='Serialization'
-                        $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken $preparedIndex
+                        $spoolContext=if($storageMode -ceq 'TemporaryFile'){[pscustomobject]@{A=$state.initial.rootA;B=$state.initial.rootB;Directory=$workspacePath;IdentityA=$state.initial.rootIdentityA;IdentityB=$state.initial.rootIdentityB}}else{$null}
+                        $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken $preparedIndex $spoolContext
                         $preparedIndex=$null
                     }
                     $index=$observationEvent.index
-                    if($null -eq $index -or [string]::IsNullOrEmpty($observationEvent.json)){throw 'Missing serialized pair transport.'}
+                    if($null -eq $index -or ($null -eq $observationEvent.spool -and [string]::IsNullOrEmpty($observationEvent.json))){throw 'Missing serialized pair transport.'}
                     $state.currentPath=$index.path
                     $json=$observationEvent.json
                     $state.serializationMs+=$observationEvent.serializationMs
@@ -72,11 +73,16 @@ function New-BcComparisonSession {
                     $outcome=[string]$observationEvent.nativeOutcome
                     if(-not $outcome){$outcome='NotReported'}
                     $state.nativeOutcomes[$outcome]=1+[int]$state.nativeOutcomes[$outcome]
-                    $state.serializedChars+=[long]$json.Length
-                    $state.largestSerializedChars=[Math]::Max($state.largestSerializedChars,$json.Length)
+                    $spool=$observationEvent.spool
+                    $chars=if($null -ne $spool){[long]$spool.Characters}else{[long]$json.Length}
+                    $state.serializedChars+=$chars
+                    $state.largestSerializedChars=[Math]::Max([long]$state.largestSerializedChars,$chars)
                     $mark=$clock.Elapsed.TotalMilliseconds
                     $state.currentPhase='StoreAppend'
-                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview,$CancellationToken)
+                    if($null -ne $spool){
+                        try{$store.AppendSpool($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$spool,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview,$CancellationToken)}
+                        finally{$spool.Dispose()}
+                    }else{$store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview,$CancellationToken)}
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     foreach($notice in @($observationEvent.supplementary)){if($null -ne $notice){$state.supplementary.Add($notice)}}
                     $state.count++;$state.currentPhase='Observation';$state.currentPath=$null
