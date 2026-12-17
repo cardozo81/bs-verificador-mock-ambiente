@@ -27,6 +27,10 @@ function New-BcLegacyBundleDiffHtmlForTest($Page,$SplitPage){
     }
     '<details open><summary>Lado a lado (split)</summary>'+$split.ToString()+'</tbody></table></details><details><summary>Unificado (unified)</summary>'+$unified.ToString()+'</tbody></table></details>'
 }
+$causeRows=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='Definition A: MaxXmlNodes: XML structure limit exceeded. Limit=100000.; member: MaxHistoryRecords: History record limit exceeded. Observed=25001; Limit=20000.; again MaxXmlNodes: XML structure limit exceeded.'}) 'a.zip' 'Zip')
+Assert-True ($causeRows.Count -eq 2 -and @($causeRows|Where-Object {$_.Cause -ceq 'MaxHistoryRecords'})[0].Observed -eq 25001) 'Distinct explicit causes and observed history count'
+$unknown=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='XML reader (MaxXmlCharacters=42; MaxXmlBytes=99): malformed XML'}) 'b.zip' 'Zip')
+Assert-True ($unknown.Count -eq 1 -and $unknown[0].Cause -ceq 'Unclassified') 'Context limits do not establish cause'
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-present-'+[guid]::NewGuid().ToString('N'))
 $session=$null;$memory=$null;$archive=$null
 try{

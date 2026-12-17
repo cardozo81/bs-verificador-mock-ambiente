@@ -136,3 +136,53 @@ function Get-BcPlanItemObservation {
     [pscustomobject]@{pair=$event;observed=$observed.ToArray();inconclusive=$inconclusive;
         pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings}
 }
+
+
+# Compact, per-pair diagnostic projection. Only explicit engine signatures identify a limit.
+# This is not a new comparison rule; the original diagnostic remains in the evidence.
+function Get-BcIncompleteCauseRows {
+    param($Issue,[string]$Path,[string]$ContentKind)
+    $message=[string]$Issue.diagnostic
+    $patterns=[ordered]@{
+        MaxCaptureBytes='MaxCaptureBytes:\s*(?:nested ZIP capture budget exceeded|original ZIP capture unavailable[^;]*LimitExceeded)'
+        MaxZipEntries='MaxZipEntries:\s*(?:ZIP count over limit|cumulative nested ZIP entry budget exceeded)'
+        MaxZipEntryBytes='MaxZipEntryBytes:\s*ZIP expansion limit exceeded'
+        MaxZipTotalBytes='MaxZipTotalBytes:\s*(?:ZIP expansion limit exceeded|cumulative nested ZIP expansion budget exceeded)'
+        MaxNestedZipDepth='MaxNestedZipDepth:\s*nested ZIP depth limit exceeded'
+        MaxXmlBytes='MaxXmlBytes:\s*XML byte limit exceeded'
+        MaxXmlCharacters='MaxXmlCharacters:\s*[^;]*(?:limit|budget) exceeded|MaxCharactersInDocument'
+        MaxXmlNodes='MaxXmlNodes:\s*XML structure limit exceeded'
+        MaxHistoryRecords='MaxHistoryRecords:\s*History record limit exceeded'
+        MaxPackageRows='MaxPackageRows:\s*[^;]*(?:budget|limit) exceeded'
+        MaxLines='Line limit exceeded\.'
+        MaxCells='Diff work/trace limit exceeded'
+    }
+    $found=$false
+    foreach($key in $patterns.Keys){
+        $hits=[regex]::Matches($message,$patterns[$key],[Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if($hits.Count -eq 0){continue}
+        $found=$true
+        $observed=$null;$lower=$false
+        foreach($hit in $hits){
+            $tail=$message.Substring($hit.Index+$hit.Length,[Math]::Min(180,$message.Length-$hit.Index-$hit.Length))
+            $number=[regex]::Match($tail,'^[^;:]*\bObserved( at least)?=(\d+)\s*;')
+            if($number.Success){
+                $value=[long]0
+                if([long]::TryParse($number.Groups[2].Value,[ref]$value)){
+                    if($null -eq $observed -or $value -gt $observed){$observed=$value;$lower=$number.Groups[1].Success}
+                    elseif($value -eq $observed -and $number.Groups[1].Success){$lower=$true}
+                }
+            }
+        }
+        if($key -ceq 'MaxCaptureBytes'){
+            foreach($hit in [regex]::Matches($message,'[AB]=(\d+) bytes \(LimitExceeded\)')){
+                $value=[long]0
+                if([long]::TryParse($hit.Groups[1].Value,[ref]$value) -and ($null -eq $observed -or $value -gt $observed)){$observed=$value;$lower=$false}
+            }
+        }
+        [pscustomobject]@{Cause=$key;Path=$Path;ContentKind=$ContentKind;Observed=$observed;LowerBound=$lower}
+    }
+    if(-not $found){
+        [pscustomobject]@{Cause='Unclassified';Path=$Path;ContentKind=$ContentKind;Observed=$null;LowerBound=$false}
+    }
+}

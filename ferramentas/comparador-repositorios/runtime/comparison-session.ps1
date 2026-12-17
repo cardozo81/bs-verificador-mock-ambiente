@@ -9,9 +9,9 @@ function New-BcComparisonSession {
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
         [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes=67108864,
         [string]$WorkspaceDirectory,
-        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
-        [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[hashtable]$PackageLimits=@{},
+        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=67108864,
+        [ValidateRange(1,1000000)][int]$MaxLines=250000,
+        [ValidateRange(1,16000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
         [switch]$RetainDiagnosticPartial
@@ -21,7 +21,7 @@ function New-BcComparisonSession {
     $store=$null;$backing=$null
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]')}
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -74,6 +74,9 @@ function New-BcComparisonSession {
                     }
                     if($index.incomplete){
                         $state.incomplete++
+                        if($RetainDiagnosticPartial){
+                            foreach($cause in @(Get-BcIncompleteCauseRows $observationEvent.issue $index.path $index.contentKind)){$state.causeRows.Add($cause)}
+                        }
                         if($state.issues.Count -lt 100){
                             $state.issues.Add($observationEvent.issue)
                         }
@@ -124,7 +127,7 @@ function New-BcComparisonSession {
             return [pscustomobject]@{contractVersion=1;id=$id;status='Partial';diagnosticOnly=$true;publishable=$false;
                 initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;
                 storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;
-                incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);
+                incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);incompleteCauseRows=$state.causeRows.ToArray();
                 diagnostic='Diagnostic observation only. Incomplete evidence; not a valid comparison or export.'}
         }
         if($state.final.status -cne 'ObservedStable'){

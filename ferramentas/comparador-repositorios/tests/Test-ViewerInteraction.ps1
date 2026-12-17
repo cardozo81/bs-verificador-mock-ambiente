@@ -190,6 +190,14 @@ try{
         Show-BcComparisonViewer $diagnostic -EngineeringInteractionTest {
             param($window,$controls)
             Assert-True (-not $controls.Export.IsEnabled -and -not $controls.CopyLine.IsEnabled -and $controls.SessionNotice.Text.Contains('PARCIAL')) 'Diagnostic warning and action restrictions'
+            Assert-True ($controls.IncompleteDiagnostics.IsEnabled) 'Incomplete summary enabled for retained partial session'
+            $null=Show-BcIncompleteDiagnostics $diagnostic $null -EngineeringInteractionTest {
+                param($dialog,$dc,$summary)
+                Assert-True ($summary.UniqueFiles -eq 1 -and $summary.Occurrences -eq 1 -and $dc.Causes.Items.Count -eq 1 -and $dc.Paths.Items.Count -eq 1) 'Diagnostic modal counts and cause filter'
+                Assert-True ($dc.Paths.Items[0].Path -ceq 'invalid.skye' -and $dc.Causes.Items[0].Cause -ceq 'Unclassified') 'Unproven cause remains unclassified'
+                $dc.Paths.SelectedIndex=0
+                Assert-True ($dc.Locate.IsEnabled) 'Locate affected file available'
+            }
             $controls.IncompleteOnly.IsChecked=$true
             $controls.IncompleteOnly.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Incomplete) 'Diagnostic filter event'

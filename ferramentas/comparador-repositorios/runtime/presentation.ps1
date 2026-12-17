@@ -843,3 +843,41 @@ function Get-BcWorkbookPage {
     }
     [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
 }
+
+
+# Consolidate compact diagnostic rows from the retained session, not source files or JSON payloads.
+function Get-BcIncompleteSummary {
+    param([Parameter(Mandatory)]$Session)
+    Assert-BcReadablePresentationSession $Session
+    $labels=[ordered]@{MaxCaptureBytes='Captura do arquivo';MaxZipEntries='Quantidade de membros ZIP';MaxZipEntryBytes='Tamanho de membro ZIP';MaxZipTotalBytes='Expansão acumulada ZIP';MaxNestedZipDepth='Profundidade de ZIP interno';MaxXmlBytes='Tamanho XML';MaxXmlCharacters='Caracteres XML';MaxXmlNodes='Nós XML';MaxHistoryRecords='Registros de histórico';MaxPackageRows='Linhas de evidência';MaxLines='Linhas de texto';MaxCells='Complexidade do diff textual';Unclassified='Causa sem limite comprovado'}
+    $bounds=@{MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxZipEntries=10000;MaxZipEntryBytes=134217728;MaxZipTotalBytes=536870912;MaxNestedZipDepth=6;MaxXmlBytes=134217728;MaxXmlCharacters=67108864;MaxXmlNodes=500000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
+    $parameters=$Session.initial.parameters
+    $all=@($Session.incompleteCauseRows | Where-Object {$_})
+    $groups=@(foreach($group in @($all|Group-Object Cause)){
+        $key=[string]$group.Name
+        $effective=$null;$ceiling=$null;$suggested='Não determinado';$configurable='Não comprovado'
+        $values=@($group.Group|Where-Object {$null -ne $_.Observed})
+        $maxObserved=$null;$lower=$false
+        if($values.Count){
+            $maxObserved=($values|Measure-Object Observed -Maximum).Maximum
+            $lower=@($values|Where-Object {$_.Observed -eq $maxObserved -and $_.LowerBound}).Count -gt 0
+        }
+        if($bounds.ContainsKey($key)){
+            $ceiling=[long]$bounds[$key]
+            if($key -in @('MaxCaptureBytes','MaxLines','MaxCells')){$effective=$parameters.$key}
+            else{$effective=$parameters.packageLimits.$key}
+            if($null -ne $effective){
+                if($effective -ge $ceiling -or ($null -ne $maxObserved -and $maxObserved -gt $ceiling)){
+                    $suggested='Teto atingido ou insuficiente';$configurable='Sem margem suficiente'
+                }else{
+                    $candidate=[long][Math]::Min([double]$ceiling,[Math]::Max([double]$effective*1.5,[double]$maxObserved))
+                    $suggested=[string]$candidate
+                    if($key -ceq 'MaxZipEntryBytes' -and $candidate -gt $parameters.packageLimits.MaxZipTotalBytes){$suggested+='; elevar MaxZipTotalBytes também'}
+                    $configurable='Possível; validar'
+                }
+            }
+        }
+        [pscustomobject]@{Cause=$key;Label=$labels[$key];Files=$group.Count;Parameter=$(if($bounds.ContainsKey($key)){$key}else{'—'});Effective=$(if($null -ne $effective){[string]$effective}else{'—'});Observed=$(if($null -ne $maxObserved){$(if($lower){'≥ '})+[string]$maxObserved}else{'—'});Suggested=$suggested;Configurable=$configurable;Rows=@($group.Group)}
+    })
+    [pscustomobject]@{UniqueFiles=[int]$Session.incompleteCount;Occurrences=$all.Count;Groups=@($groups|Sort-Object @{Expression='Files';Descending=$true},Cause)}
+}

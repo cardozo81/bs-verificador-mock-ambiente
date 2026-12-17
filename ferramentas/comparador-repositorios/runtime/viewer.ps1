@@ -32,7 +32,7 @@ function Show-BcComparisonViewer {
    <StackPanel Name="HeaderDetails"><Expander Header="Ambientes e sessão" IsExpanded="False"><TextBlock Name="Roots" TextWrapping="Wrap" Margin="0,4"/></Expander><TextBlock Name="Summary" TextWrapping="Wrap"/></StackPanel>
    <TextBlock Name="SessionNotice" Text="Experimental - sessão atual, sem nova leitura das fontes." Foreground="#57606a" Margin="0,4"/>
    <StackPanel Name="FilterBar"><TextBlock Name="FilterInfo" Margin="0,2" Foreground="#57606a" TextWrapping="Wrap" AutomationProperties.Name="Situação dos filtros aplicados"/>
-   <WrapPanel Name="GlobalFilters" Margin="0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Condição dos arquivos" Width="300" ToolTip="Todas as divergências e pendências: inclui arquivos diferentes, exclusivos A/B, conflito de tipo e inconclusivos; exclui iguais e diretórios comuns. Arquivos diferentes: somente pares A/B com diferença binária comprovada." Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Tipo de conteúdo" Width="200" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="ZIP" VerticalAlignment="Center"/><ComboBox Name="PackageFilter" DisplayMemberPath="Label" SelectedValuePath="Key" Width="165" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Revisão" VerticalAlignment="Center"/><ComboBox Name="ReviewFilter" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Prioridade de revisão" Width="220" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Pesquisar" VerticalAlignment="Center"/><ComboBox Name="SearchField" Width="125" Margin="4,0"/><ComboBox Name="SearchMode" Width="115" Margin="4,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBox Name="Query" AutomationProperties.Name="Pesquisar arquivo" Width="200" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/></StackPanel><StackPanel Orientation="Horizontal"><CheckBox Name="CaseSensitive" Content="Distinguir caixa" VerticalAlignment="Center" Margin="4,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="ClearFilters" Content="Limpar filtros"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="Export" Content="Exportar ZIP"/><Button Name="ExportList" Content="Exportar lista TXT"/><Button Name="OpenExport" Content="Abrir pasta exportada" IsEnabled="False"/></StackPanel></WrapPanel></StackPanel>
+   <WrapPanel Name="GlobalFilters" Margin="0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Condição dos arquivos" Width="300" ToolTip="Todas as divergências e pendências: inclui arquivos diferentes, exclusivos A/B, conflito de tipo e inconclusivos; exclui iguais e diretórios comuns. Arquivos diferentes: somente pares A/B com diferença binária comprovada." Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Tipo de conteúdo" Width="200" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="ZIP" VerticalAlignment="Center"/><ComboBox Name="PackageFilter" DisplayMemberPath="Label" SelectedValuePath="Key" Width="165" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Revisão" VerticalAlignment="Center"/><ComboBox Name="ReviewFilter" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Prioridade de revisão" Width="220" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Pesquisar" VerticalAlignment="Center"/><ComboBox Name="SearchField" Width="125" Margin="4,0"/><ComboBox Name="SearchMode" Width="115" Margin="4,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBox Name="Query" AutomationProperties.Name="Pesquisar arquivo" Width="200" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/></StackPanel><StackPanel Orientation="Horizontal"><CheckBox Name="CaseSensitive" Content="Distinguir caixa" VerticalAlignment="Center" Margin="4,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="ClearFilters" Content="Limpar filtros"/><Button Name="IncompleteDiagnostics" Content="Diagnóstico de incompletudes" IsEnabled="False" ToolTip="Consolidar causas dos arquivos incompletos da sessão atual"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="Export" Content="Exportar ZIP"/><Button Name="ExportList" Content="Exportar lista TXT"/><Button Name="OpenExport" Content="Abrir pasta exportada" IsEnabled="False"/></StackPanel></WrapPanel></StackPanel>
   </StackPanel>
   <TextBlock Name="Status" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="0,6" Foreground="#57606a"/>
   <Grid>
@@ -78,7 +78,7 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','IncompleteDiagnostics','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
@@ -92,6 +92,7 @@ function Show-BcComparisonViewer {
         $controls.Export.IsEnabled=$false;$controls.CopyLine.IsEnabled=$false
         $controls.Summary.Text='Pares incompletos: '+$Session.incompleteCount+' | Contagens diagnósticas: '+$controls.Summary.Text
     }
+    $controls.IncompleteDiagnostics.IsEnabled=($diagnosticOnly -and $Session.incompleteCount -gt 0)
     # Layout-only state. Never rebuild the evidence or replace ItemsSource here.
     function Update-BcEvidenceLayout {
         $hide=$state.sidebarHidden -or $state.focusMode
@@ -561,6 +562,21 @@ function Show-BcComparisonViewer {
     })
     $controls.Query.Add_TextChanged({Update-BcFilterInfo})
     $controls.Query.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{$state.offset=0;Update-BcViewerList;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
+    $controls.IncompleteDiagnostics.Add_Click({
+        try{
+            $path=Show-BcIncompleteDiagnostics $Session $window
+            if($path){
+                $state.resettingFilters=$true
+                try{
+                    $controls.Category.SelectedIndex=0;$controls.ContentKind.SelectedIndex=0;$controls.PackageFilter.SelectedIndex=0;$controls.ReviewFilter.SelectedIndex=0
+                    $controls.SearchField.SelectedIndex=0;$controls.SearchMode.SelectedIndex=1;$controls.Query.Text=$path
+                    $controls.CaseSensitive.IsChecked=$true;$controls.IncompleteOnly.IsChecked=$true;$controls.FolderMode.IsChecked=$false
+                }finally{$state.resettingFilters=$false}
+                $state.offset=0;Update-BcViewerList
+                if($controls.Files.Items.Count -eq 1){$controls.Files.SelectedIndex=0}
+            }
+        }catch{$controls.Status.Text=$_.Exception.Message}
+    })
     $controls.IncompleteOnly.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Apply.Add_Click({try{$state.offset=0;Update-BcViewerList}catch{$controls.Status.Text=$_.Exception.Message}})
     foreach($selector in @($controls.Category,$controls.ContentKind,$controls.PackageFilter,$controls.ReviewFilter,$controls.SearchField,$controls.SearchMode)){
@@ -652,4 +668,51 @@ function Show-BcComparisonViewer {
         try{& $EngineeringInteractionTest $window $controls $state}
         finally{$window.Close()}
     }else{[void]$window.ShowDialog()}
+}
+
+
+# Local read-only modal. Cause selection filters the modal's paths; main navigation remains explicit.
+function Show-BcIncompleteDiagnostics {
+    param($Session,$Owner,[scriptblock]$EngineeringInteractionTest)
+    $summary=Get-BcIncompleteSummary $Session
+    $diagnosticXaml=@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Central BC - Diagnóstico de incompletudes" Width="1100" Height="680" MinWidth="780" MinHeight="480" WindowStartupLocation="CenterOwner" Background="#ffffff" FontFamily="Segoe UI" FontSize="13">
+ <Window.Resources>
+  <Style TargetType="Button"><Setter Property="Padding" Value="12,5"/><Setter Property="Margin" Value="4"/></Style>
+  <Style TargetType="DataGrid"><Setter Property="AutoGenerateColumns" Value="False"/><Setter Property="IsReadOnly" Value="True"/><Setter Property="CanUserAddRows" Value="False"/><Setter Property="CanUserDeleteRows" Value="False"/><Setter Property="EnableRowVirtualization" Value="True"/><Setter Property="SelectionMode" Value="Single"/><Setter Property="GridLinesVisibility" Value="Horizontal"/></Style>
+ </Window.Resources>
+ <Grid Margin="16">
+  <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="3*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+  <StackPanel Margin="0,0,0,8"><TextBlock FontSize="20" FontWeight="SemiBold" Text="Diagnóstico de incompletudes"/><TextBlock Name="Totals" Margin="0,4" TextWrapping="Wrap"/><TextBlock Foreground="#57606a" TextWrapping="Wrap" Text="Causas reconhecidas no diagnóstico original; um arquivo pode ter mais de uma causa. Valores em unidades do parâmetro (bytes, linhas, nós etc.); — = indisponível. Sugestões não são aplicadas automaticamente."/></StackPanel>
+  <DataGrid Name="Causes" Grid.Row="1">
+   <DataGrid.Columns><DataGridTextColumn Header="Causa" Binding="{Binding Label}" Width="2*"/><DataGridTextColumn Header="Arquivos" Binding="{Binding Files}" Width="70"/><DataGridTextColumn Header="Parâmetro" Binding="{Binding Parameter}" Width="155"/><DataGridTextColumn Header="Efetivo" Binding="{Binding Effective}" Width="100"/><DataGridTextColumn Header="Observado (máx.)" Binding="{Binding Observed}" Width="125"/><DataGridTextColumn Header="Ajuste sugerido" Binding="{Binding Suggested}" Width="2*"/><DataGridTextColumn Header="Configurável" Binding="{Binding Configurable}" Width="145"/></DataGrid.Columns>
+  </DataGrid>
+  <DockPanel Grid.Row="2" Margin="0,10,0,4"><TextBlock Name="Affected" FontWeight="SemiBold" VerticalAlignment="Center"/></DockPanel>
+  <DataGrid Name="Paths" Grid.Row="3">
+   <DataGrid.Columns><DataGridTextColumn Header="Caminho relativo" Binding="{Binding Path}" Width="*"><DataGridTextColumn.CellStyle><Style TargetType="DataGridCell"><Setter Property="ToolTip" Value="{Binding Path}"/></Style></DataGridTextColumn.CellStyle></DataGridTextColumn><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="150"/><DataGridTextColumn Header="Observado" Binding="{Binding ObservedLabel}" Width="130"/></DataGrid.Columns>
+  </DataGrid>
+  <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="Locate" Content="Localizar arquivo no comparador" IsEnabled="False"/><Button Name="Close" Content="Fechar" IsCancel="True"/></StackPanel>
+ </Grid>
+</Window>
+'@
+    $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($diagnosticXaml))
+    try{$dialog=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
+    if($Owner){$dialog.Owner=$Owner}
+    $dc=@{};foreach($name in @('Totals','Causes','Affected','Paths','Locate','Close')){$dc[$name]=$dialog.FindName($name)}
+    $selection=[pscustomobject]@{Path=$null}
+    $dc.Totals.Text=('{0} arquivos únicos incompletos | {1} ocorrências consolidadas (arquivo × causa)' -f $summary.UniqueFiles,$summary.Occurrences)
+    $dc.Causes.Add_SelectionChanged({
+        $group=$dc.Causes.SelectedItem
+        $dc.Paths.ItemsSource=@(if($group){$group.Rows|Select-Object Path,ContentKind,@{Name='ObservedLabel';Expression={if($null -eq $_.Observed){'—'}else{$(if($_.LowerBound){'≥ '})+[string]$_.Observed}}}})
+        $dc.Affected.Text=if($group){'Arquivos afetados: '+$group.Files+' | '+$group.Label}else{'Selecione uma causa'}
+        $dc.Locate.IsEnabled=$false
+    })
+    $dc.Paths.Add_SelectionChanged({$dc.Locate.IsEnabled=($null -ne $dc.Paths.SelectedItem)})
+    $dc.Locate.Add_Click({if($dc.Paths.SelectedItem){$selection.Path=[string]$dc.Paths.SelectedItem.Path;$dialog.Close()}})
+    $dc.Close.Add_Click({$dialog.Close()})
+    $dc.Causes.ItemsSource=@($summary.Groups)
+    if($summary.Groups.Count){$dc.Causes.SelectedIndex=0}
+    if($EngineeringInteractionTest){try{& $EngineeringInteractionTest $dialog $dc $summary}finally{$dialog.Close()}}
+    else{[void]$dialog.ShowDialog()}
+    return $selection.Path
 }

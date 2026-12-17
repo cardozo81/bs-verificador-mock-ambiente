@@ -2,7 +2,7 @@
 # Only numeric budgets; no roots, auto-export, execution, or persistent session.
 # Shared validation for direct internal calls and the literal PSD1 resolver.
 function Get-BcPackageLimitDefaults {
-    @{MaxNestedZipDepth=3;MaxZipEntries=2000;MaxZipEntryBytes=33554432;MaxZipTotalBytes=134217728;MaxXmlBytes=33554432;MaxXmlCharacters=33554432;MaxXmlNodes=100000;MaxHistoryRecords=20000;MaxPackageRows=200000}
+    @{MaxNestedZipDepth=3;MaxZipEntries=2000;MaxZipEntryBytes=67108864;MaxZipTotalBytes=268435456;MaxXmlBytes=67108864;MaxXmlCharacters=67108864;MaxXmlNodes=250000;MaxHistoryRecords=50000;MaxPackageRows=400000}
 }
 function Get-BcPackageLimitBounds {
     @{MaxNestedZipDepth=6;MaxZipEntries=10000;MaxZipEntryBytes=134217728;MaxZipTotalBytes=536870912;MaxXmlBytes=134217728;MaxXmlCharacters=67108864;MaxXmlNodes=500000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
@@ -21,7 +21,7 @@ function Resolve-BcPackageLimits {
 }
 function Get-BcComparatorLimits {
     param([string]$Path=(Join-Path $PSScriptRoot 'config.psd1'),[System.Collections.IDictionary]$Overrides=@{})
-    $limits=@{MaxEntries=100000;MaxCaptureBytes=33554432;MaxLines=100000;MaxCells=4000000;MaxWorkers=4;SerializationMode='Coordinator'}
+    $limits=@{MaxEntries=100000;MaxCaptureBytes=67108864;MaxLines=250000;MaxCells=8000000;MaxWorkers=4;SerializationMode='Coordinator'}
     $bounds=@{MaxEntries=1000000;MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592;MaxExportBytes=[long]8589934592;MaxExportEntries=1000000}
     $packageBounds=Get-BcPackageLimitBounds
     foreach($key in $packageBounds.Keys){$bounds[$key]=$packageBounds[$key]}

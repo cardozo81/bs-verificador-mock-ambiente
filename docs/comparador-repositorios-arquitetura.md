@@ -38,12 +38,12 @@ Fonte de defaults: [config.example.psd1](../ferramentas/comparador-repositorios/
 | Parâmetro | Padrão |
 |---|---:|
 | MaxEntries | 100000 |
-| MaxCaptureBytes | 32 MiB |
-| MaxLines / MaxCells | 100000 / 4000000 |
+| MaxCaptureBytes | 64 MiB |
+| MaxLines / MaxCells | 250000 / 8000000 |
 | MaxNestedZipDepth | 3 (máximo 6) |
-| MaxZipEntries / MaxZipEntryBytes / MaxZipTotalBytes | 2000 / 32 MiB / 128 MiB por lado, cumulativo para árvore e releituras OPC conforme contrato |
-| MaxXmlBytes / MaxXmlCharacters / MaxXmlNodes | 32 MiB / 33554432 / 100000 |
-| MaxHistoryRecords / MaxPackageRows | 20000 / 200000 |
+| MaxZipEntries / MaxZipEntryBytes / MaxZipTotalBytes | 2000 / 64 MiB / 256 MiB por lado, cumulativo para árvore e releituras OPC conforme contrato |
+| MaxXmlBytes / MaxXmlCharacters / MaxXmlNodes | 64 MiB / 67108864 / 250000 |
+| MaxHistoryRecords / MaxPackageRows | 50000 / 400000 |
 | MaxExportBytes / MaxExportEntries | 1 GiB expandido / 100000 |
 
 MaxPackageRows compartilha orçamento de linhas de pacote e projeções; campos de workbook também têm limite por lado. Limites de expansão, captura, análise, evidência e exportação são independentes. Falta de cobertura não prova igualdade. Smoke e Reference sintéticos documentados na Issue #4; Reference hospedado observou 12300 arquivos e 11400725400 bytes por execução nas seis combinações, sem extrapolação para hardware-alvo. Não há medição específica de impacto do novo Excel no equipamento do operador.
@@ -69,3 +69,7 @@ Para pares ZIP de Definitions reconhecidas pelo leitor compartilhado, a coluna *
 ## Prioridade de revisão de arquivos textuais
 
 Para pares de arquivos textuais externos (incluindo SVG/XML) com diferença binária, **Revisão ideal** exige igualdade ordinal dos corpos das linhas, mesma codificação e mesmo BOM, com divergência exclusivamente de CRLF, LF, CR ou terminador final. Inclusão/remoção de linha vazia, espaço, caractere, BOM ou codificação, ou impossibilidade de comprovar exclusividade de EOL em formato textual declarado, recebe **Revisão altamente necessária**. Arquivos sem extensão são incluídos somente após decodificação estrita de ambos os lados. A condição permanece Different; a classificação de ZIPs/Definitions, outros formatos e exclusividade A/B não é alterada. O filtro global Prioridade de revisão combina por E com os demais filtros, com seleção individual de prioridade, paginação e exportações ZIP/TXT do recorte aplicado. O índice usa a evidência capturada; não relê fontes nem recalcula o diff.
+
+### Diagnóstico de incompletudes
+
+Sessão parcial retida: botão Diagnóstico de incompletudes agrega as causas reconhecidas de todos os registros incompletos (não apenas a amostra de 100 do envelope). A projeção compacta é gerada do diagnóstico já coletado; não relê fontes nem altera critérios de incompletude. Conta arquivos únicos e ocorrências arquivo × causa, sem duplicar a mesma causa no arquivo. A janela filtra caminhos por causa e permite localizar um arquivo no comparador. Valores efetivos vêm dos parâmetros da sessão; observado somente quando explicitamente disponível, podendo representar limite inferior. Sugestões respeitam tetos e não são aplicadas automaticamente; contexto de configuração não prova causa. O diagnóstico resumido do ZIP pode não enumerar todas as causas; o detalhe original permanece disponível. Causas não reconhecidas não implicam solução configurável. O aumento de orçamentos pode reduzir concorrência pela admissão adaptativa e aumentar tempo, memória e evidências; quotas de armazenamento e exportação permanecem independentes. Configuração local explícita prevalece.

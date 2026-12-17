@@ -4,9 +4,9 @@
 param([string]$RuntimeManifest,[string]$ExpectedManifestSha256,
     [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes,
     [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-    [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
-    [ValidateRange(1,1000000)][int]$MaxLines=100000,
-    [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator')
+    [ValidateRange(1,134217728)][int]$MaxCaptureBytes=67108864,
+    [ValidateRange(1,1000000)][int]$MaxLines=250000,
+    [ValidateRange(1,16000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'comparator-config.ps1')
 $limits=Get-BcComparatorLimits -Overrides $PSBoundParameters

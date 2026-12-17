@@ -68,6 +68,12 @@ try{
     Assert-True ($export.timings.buildMs -ge 0 -and $export.timings.verifyMs -ge 0 -and $export.timings.publishMs -ge 0) 'Export stage instrumentation'
     [IO.File]::Delete($export.path)
     $serial.store.Dispose();$serial=$null;$parallel.store.Dispose();$parallel=$null
+    $defaults=Get-BcComparatorLimits -Path (Join-Path $root 'absent.psd1')
+    $example=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.example.psd1')
+    foreach($key in @('MaxCaptureBytes','MaxLines','MaxCells','MaxWorkers')){Assert-True ($defaults[$key] -eq $example[$key]) "Example/default mismatch: $key"}
+    Assert-True ($defaults.MaxCaptureBytes -eq 67108864 -and $defaults.MaxLines -eq 250000 -and $defaults.MaxCells -eq 8000000 -and $defaults.MaxWorkers -eq 4) 'Expanded effective defaults'
+    foreach($key in $defaults.PackageLimits.Keys){Assert-True ($defaults.PackageLimits[$key] -eq $example.PackageLimits[$key]) "Package example/default mismatch: $key"}
+    Assert-True ($defaults.PackageLimits.MaxZipEntryBytes -eq 67108864 -and $defaults.PackageLimits.MaxZipTotalBytes -eq 268435456 -and $defaults.PackageLimits.MaxXmlBytes -eq 67108864 -and $defaults.PackageLimits.MaxXmlCharacters -eq 67108864 -and $defaults.PackageLimits.MaxXmlNodes -eq 250000 -and $defaults.PackageLimits.MaxHistoryRecords -eq 50000 -and $defaults.PackageLimits.MaxPackageRows -eq 400000) 'Expanded package defaults'
     $configPath=Join-Path $root 'limits.psd1'
     [IO.File]::WriteAllText($configPath,'@{ MaxZipEntries = 9; MaxXmlNodes = 150000; MaxWorkers = 2; MaxExportBytes = 2147483648; MaxExportEntries = 200000; SerializationMode = ''Workers'' }')
     $resolved=Get-BcComparatorLimits -Path $configPath -Overrides @{MaxWorkers=1}

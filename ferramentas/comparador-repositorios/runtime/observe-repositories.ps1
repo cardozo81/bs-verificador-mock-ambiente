@@ -9,9 +9,9 @@ function Invoke-BcRepositoryObservation {
         [Parameter(Mandatory)][string]$A,
         [Parameter(Mandatory)][string]$B,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
-        [ValidateRange(1,1000000)][int]$MaxLines=100000,
-        [ValidateRange(1,16000000)][long]$MaxCells=4000000,
+        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=67108864,
+        [ValidateRange(1,1000000)][int]$MaxLines=250000,
+        [ValidateRange(1,16000000)][long]$MaxCells=8000000,
         [ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,[switch]$SerializePairs
