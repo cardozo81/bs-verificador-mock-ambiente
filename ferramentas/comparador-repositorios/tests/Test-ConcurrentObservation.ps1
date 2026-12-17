@@ -40,6 +40,8 @@ try{
     $smallXml=@($plan|Where-Object {$_.A.Count -and $_.A[0].RelativePath -ceq 'small.xml'})[0]
     $xmlBytes=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($smallXml,268435456,500000,16000000,1073741824)
     Assert-True ($xmlBytes -ge 768MB -and $xmlBytes -lt $heavyBytes) 'Standalone XML reserve uses observed size rather than ZIP expansion budget'
+    $uncapturedReserve=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($heavy,1,500000,16000000,1073741824)
+    Assert-True ($uncapturedReserve -ge 768MB -and $uncapturedReserve -lt $heavyBytes) 'ZIP above capture limit does not reserve an impossible deep analysis'
     # Deterministic samples: 20 observed light tasks, then an untrained
     # category must suppress ETA until at least two samples of that category.
     $etaPlan=New-Object 'CentralBC.Comparator.PairItem[]' 24

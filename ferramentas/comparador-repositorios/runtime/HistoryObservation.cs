@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Xml;
+using System.IO;
 namespace CentralBC.Comparator {
     public static class HistoryObservation {
         private static string Attribute(XmlElement e,string name) {
@@ -43,6 +44,84 @@ namespace CentralBC.Comparator {
                 result[i]=fields;
             }
             return result;
+        }
+        // Retain only relevant open elements, not a DOM or subtree copies.
+        private sealed class Frame {
+            public int Depth,Index,NodeCount,ParentCount;
+            public string Role,Prop,User,Timestamp,NewStr,Name,Type;
+            public object[] Attributes;
+            public Frame Node,Parent;
+        }
+        private static Frame ReadFrame(XmlReader reader,string role,CancellationToken token) {
+            var f=new Frame{Depth=reader.Depth,Role=role,Prop=reader.GetAttribute("Prop"),
+                User=reader.GetAttribute("User"),Timestamp=reader.GetAttribute("Timestamp"),NewStr=reader.GetAttribute("NewStr"),
+                Name=reader.GetAttribute("Name"),Type=reader.GetAttribute("Type"),Attributes=EmptyAttributes};
+            if(reader.AttributeCount>0) {
+                f.Attributes=new object[reader.AttributeCount];
+                for(int i=0;i<f.Attributes.Length;i++){
+                    token.ThrowIfCancellationRequested();reader.MoveToAttribute(i);
+                    var fields=new OrderedDictionary(3,StringComparer.Ordinal);
+                    fields.Add("name",reader.Name);fields.Add("namespaceUri",reader.NamespaceURI);fields.Add("value",reader.Value);
+                    f.Attributes[i]=fields;
+                }
+                reader.MoveToElement();
+            }
+            return f;
+        }
+        private static void Finish(Frame f,List<object> records,ref bool partial) {
+            if(f.Role!="Entry")return;
+            Frame node=f.NodeCount==1?f.Node:null;
+            Frame parent=node!=null&&node.ParentCount==1?node.Parent:null;
+            bool recognized=f.Prop!=null&&node!=null;
+            if(!recognized)partial=true;
+            records[f.Index-1]=Map("index",f.Index,"status",recognized?"RecognizedFields":"UnrecognizedShape",
+                "property",f.Prop,"user",f.User,"timestampLiteral",f.Timestamp,"newValue",f.NewStr,
+                "nodeName",node==null?null:node.Name,"nodeType",node==null?null:node.Type,"parentName",parent==null?null:parent.Name,
+                "attributes",f.Attributes,"nodeAttributes",node==null?EmptyAttributes:node.Attributes,
+                "parentAttributes",parent==null?EmptyAttributes:parent.Attributes);
+        }
+        public static OrderedDictionary ObserveCaptured(byte[] bytes,int maxRecords,long maxCharacters,CancellationToken token) {
+            if(bytes==null||maxRecords<1||maxRecords>100000||maxCharacters<1)throw new ArgumentException("Invalid history observation parameters.");
+            token.ThrowIfCancellationRequested();
+            var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=maxCharacters};
+            var records=new List<object>(Math.Min(maxRecords,1024));
+            var open=new Stack<Frame>();
+            int count=0;bool partial=false;
+            using(var input=new MemoryStream(bytes,false))
+            using(var reader=XmlReader.Create(input,settings)){
+                while(reader.Read()){
+                    token.ThrowIfCancellationRequested();
+                    if(reader.NodeType==XmlNodeType.Element){
+                        Frame f=null;Frame owner=open.Count>0&&open.Peek().Depth==reader.Depth-1?open.Peek():null;
+                        if(owner!=null&&owner.Role=="Entry"&&reader.LocalName=="Node"){
+                            owner.NodeCount++;
+                            if(owner.NodeCount==1){f=ReadFrame(reader,"Node",token);owner.Node=f;}
+                            else owner.Node=null;
+                        }else if(owner!=null&&owner.Role=="Node"&&reader.LocalName=="Parent"){
+                            owner.ParentCount++;
+                            if(owner.ParentCount==1){f=ReadFrame(reader,"Parent",token);owner.Parent=f;}
+                            else owner.Parent=null;
+                        }
+                        if(reader.LocalName=="Entry"){
+                            count++;
+                            if(count<=maxRecords){f=ReadFrame(reader,"Entry",token);f.Index=count;records.Add(null);}
+                        }
+                        if(f!=null){
+                            if(reader.IsEmptyElement)Finish(f,records,ref partial);
+                            else open.Push(f);
+                        }
+                    }else if(reader.NodeType==XmlNodeType.EndElement&&open.Count>0&&open.Peek().Depth==reader.Depth){
+                        Finish(open.Pop(),records,ref partial);
+                    }
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            if(count>maxRecords)throw new InvalidOperationException(String.Format(CultureInfo.InvariantCulture,
+                "MaxHistoryRecords: History record limit exceeded. Observed={0}; Limit={1}.",count,maxRecords));
+            if(count==0)return Map("status","PartialKnownFields","records",EmptyAttributes,
+                "diagnostic","Valid XML without recognized Entry records; no proprietary semantics inferred.");
+            return Map("status",partial?"PartialKnownFields":"ObservedKnownFields","records",records.ToArray(),
+                "diagnostic","Literal attributes only; complete proprietary semantics and variants not certified.");
         }
         public static OrderedDictionary Observe(XmlDocument document,int maxRecords,CancellationToken token) {
             if(document==null||maxRecords<1||maxRecords>100000)throw new ArgumentException("Invalid history observation parameters.");

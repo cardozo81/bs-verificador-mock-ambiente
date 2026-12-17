@@ -401,7 +401,10 @@ function Compare-BcCapturedPackage {
             $inventory=$null;$nodes=$null
             if($d.status -ceq 'Recognized'){
                 try{
-                    $tree=if($side -ceq 'B' -and $null -ne $treeA -and $null -ne $mainRow -and $mainRow.condition -ceq 'Equal'){$treeA}else{Get-BcDefinitionInventory $d.document -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
+                    $tree=if($side -ceq 'B' -and $null -ne $treeA -and $null -ne $mainRow){
+                        if($mainRow.condition -ceq 'Equal'){$treeA}
+                        else{[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($d.document,$MaxXmlNodes,128,$CancellationToken)}
+                    }else{Get-BcDefinitionInventory $d.document -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
                     $inventory=$tree.Inventory
                     # Independently inspect unpaired XML paths without fabricating a cross-file diff.
                     if($null -eq $mainRow -or $side -ceq 'A'){$nodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($tree,$CancellationToken)}
@@ -419,8 +422,10 @@ function Compare-BcCapturedPackage {
         if($null -ne $mainRow -and $null -ne $treeA -and $null -ne $treeB){
             $mark=$stageClock.Elapsed.TotalMilliseconds
             try{
-                $result.xmlStructure=Compare-BcObservedXmlTrees $treeA $treeB -CancellationToken $CancellationToken
-                if($result.xmlStructure.differences.Count -gt $Budget.remainingRows){
+                $result.xmlStructure=if([object]::ReferenceEquals($treeA,$treeB)){Compare-BcObservedXmlTrees $treeA $treeB -CancellationToken $CancellationToken}else{Compare-BcXmlStructure -A $da.document -B $db.document -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
+                $CancellationToken.ThrowIfCancellationRequested()
+                if($result.xmlStructure.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
+                elseif($result.xmlStructure.differences.Count -gt $Budget.remainingRows){
                     # Full independent node inventories remain available; no truncated delta
                     # may be represented as a reconstructible B inventory.
                     $result.xmlStructure=[pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();xmlComments=$result.xmlStructure.xmlComments;diagnostic=('MaxPackageRows: main XML structural difference budget exceeded. Remaining={0}.' -f $Budget.remainingRows)}
@@ -434,7 +439,10 @@ function Compare-BcCapturedPackage {
         }
         if($null -eq $result.nodeInventoryPolicy){
             # If A failed independently, B still needs its own full inventory.
-            if($null -ne $treeB -and $null -eq $result.definitionB.independentNodes){$result.definitionB.independentNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($treeB,$CancellationToken)}
+            if($null -ne $treeB -and $null -eq $result.definitionB.independentNodes){
+                if($null -eq $treeB.Nodes){$treeB=Get-BcDefinitionInventory $db.document -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
+                $result.definitionB.independentNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($treeB,$CancellationToken)
+            }
             $result.nodeInventoryPolicy='IndependentObservedSides'
         }
         $result.status=if($analysisIncomplete){'Partial'}else{'ObservedInternalBytes'}

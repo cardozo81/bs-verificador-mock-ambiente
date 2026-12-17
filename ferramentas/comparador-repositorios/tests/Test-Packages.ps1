@@ -270,6 +270,10 @@ try{
     $roundtrip=ConvertFrom-Json (ConvertTo-Json -InputObject $mixed -Depth 100 -Compress)
     $nodesA=@(Get-BcDefinitionNodesFromEvidence $roundtrip A)
     $nodesB=@(Get-BcDefinitionNodesFromEvidence $roundtrip B)
+    $summaryDoc=Read-BcCapturedXml -Bytes ([Text.Encoding]::UTF8.GetBytes('<Product xmlns:q="urn:q"><UUID>id</UUID><q:RefUUID>id</q:RefUUID><!--c--></Product>'))
+    $full=[CentralBC.Comparator.XmlStructuralObservation]::Observe($summaryDoc,1000,128,$true,[Threading.CancellationToken]::None)
+    $compact=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($summaryDoc,1000,128,[Threading.CancellationToken]::None)
+    Assert-True ($null -eq $compact.Nodes -and (ConvertTo-Json -InputObject $compact.Inventory -Depth 30 -Compress) -ceq (ConvertTo-Json -InputObject $full.Inventory -Depth 30 -Compress) -and (ConvertTo-Json -InputObject $compact.Comments -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $full.Comments -Depth 10 -Compress)) 'Compact inventory summary equivalent to full observation'
     Assert-True ($mixed.nodeInventoryPolicy -ceq 'AWithOrdinalDeltaB' -and $nodesA.Count -eq $mixed.definitionA.inventory.nodeCount -and $nodesB.Count -eq $mixed.definitionB.inventory.nodeCount) 'Full inventories with compact B delta'
     $direct=Get-BcDefinitionInventory (Read-BcCapturedXml ([Text.Encoding]::UTF8.GetBytes($mixedB)))
     $expectedNodes=[CentralBC.Comparator.XmlStructuralObservation]::InventoryNodes($direct,[Threading.CancellationToken]::None)

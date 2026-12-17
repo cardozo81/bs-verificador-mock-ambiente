@@ -177,6 +177,30 @@ namespace CentralBC.Comparator {
                 return new VerifiedEntry{bytes=capture?data:null,size=length,sha256=digest,readAndDecompressMs=readTicks*ms,crcMs=crcTicks*ms,shaMs=shaTicks*ms};
             }
         }
+        // Write and hash identical UTF-8 bytes in bounded chunks, preserving scalar boundaries.
+        public static string WriteUtf8(Stream stream,string text,int expectedLength,CancellationToken token) {
+            if(stream==null||text==null||expectedLength<0)throw new ArgumentException("Invalid UTF-8 payload.");
+            var encoding=new UTF8Encoding(false,true);
+            var buffer=new byte[encoding.GetMaxByteCount(16384)];
+            long total=0;
+            using(var sha=SHA256.Create()){
+                for(int offset=0;offset<text.Length;){
+                    token.ThrowIfCancellationRequested();
+                    int count=Math.Min(16384,text.Length-offset);
+                    if(offset+count<text.Length&&Char.IsHighSurrogate(text[offset+count-1]))count--;
+                    int length=encoding.GetBytes(text,offset,count,buffer,0);
+                    total+=length;
+                    if(total>expectedLength)throw new InvalidDataException("UTF-8 payload length mismatch.");
+                    sha.TransformBlock(buffer,0,length,buffer,0);
+                    stream.Write(buffer,0,length);
+                    offset+=count;
+                }
+                token.ThrowIfCancellationRequested();
+                if(total!=expectedLength)throw new InvalidDataException("UTF-8 payload length mismatch.");
+                sha.TransformFinalBlock(new byte[0],0,0);
+                return BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant();
+            }
+        }
         public static string Sha256(byte[] bytes) {
             using(SHA256 sha=SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();

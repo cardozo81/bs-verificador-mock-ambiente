@@ -7,11 +7,22 @@ function Get-BcCapturedHistory {
     if($null -eq $Bytes){return [pscustomobject]@{status='Absent';records=@();diagnostic=$null}}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
-        $ignored=$false
-        $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters -RelativePath 'Editor/History.log' -DtdIgnored ([ref]$ignored)
-        $history=[CentralBC.Comparator.HistoryObservation]::Observe($doc,$MaxRecords,$CancellationToken)
-        if($ignored){$history.Add('doctypeIgnored',$true)}
-        return ,$history
+        if($Bytes.LongLength -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $Bytes.LongLength,$MaxBytes)}
+        try{
+            $history=[CentralBC.Comparator.HistoryObservation]::ObserveCaptured($Bytes,$MaxRecords,$MaxCharacters,$CancellationToken)
+            return ,$history
+        }catch{
+            $CancellationToken.ThrowIfCancellationRequested()
+            $cause=$_.Exception
+            while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+            if($cause -isnot [Xml.XmlException]){throw}
+            # Existing restricted external DOCTYPE fallback; never retry record limits.
+            $ignored=$false
+            $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters -RelativePath 'Editor/History.log' -DtdIgnored ([ref]$ignored)
+            $history=[CentralBC.Comparator.HistoryObservation]::Observe($doc,$MaxRecords,$CancellationToken)
+            if($ignored){$history.Add('doctypeIgnored',$true)}
+            return ,$history
+        }
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $cause=$_.Exception

@@ -20,18 +20,14 @@ function Add-BcBundleEntry {
     $length=$State.encoding.GetByteCount($Text)
     if($State.count -ge $State.maxEntries){throw ('MaxExportEntries: export entry limit exceeded. Count={0}; Limit={1}; Next={2}.' -f $State.count,$State.maxEntries,$Name)}
     if($length -gt ($State.maxBytes-$State.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry={3}.' -f $State.bytes,$length,$State.maxBytes,$Name)}
-    $bytes=$State.encoding.GetBytes($Text)
     $entry=$Archive.CreateEntry($Name,[IO.Compression.CompressionLevel]::Optimal)
     $stream=$entry.Open()
     try{
-        for($position=0;$position -lt $bytes.Length;$position+=65536){
-            $State.token.ThrowIfCancellationRequested()
-            $stream.Write($bytes,$position,[Math]::Min(65536,$bytes.Length-$position))
-        }
+        $digest=[CentralBC.Comparator.ZipIntegrity]::WriteUtf8($stream,$Text,$length,$State.token)
     }finally{$stream.Dispose()}
-    $State.bytes+=$bytes.LongLength;$State.count++
+    $State.bytes+=[long]$length;$State.count++
     if(-not $Manifest){
-        $State.files.Add([pscustomobject]@{path=$Name;size=$bytes.LongLength;sha256=[CentralBC.Comparator.ZipIntegrity]::Sha256($bytes)})
+        $State.files.Add([pscustomobject]@{path=$Name;size=[long]$length;sha256=$digest})
     }
 }
 function Format-BcBundleWorkbookSide($Row,[string]$Side){

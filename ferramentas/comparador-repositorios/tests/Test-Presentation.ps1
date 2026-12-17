@@ -27,6 +27,15 @@ function New-BcLegacyBundleDiffHtmlForTest($Page,$SplitPage){
     }
     '<details open><summary>Lado a lado (split)</summary>'+$split.ToString()+'</tbody></table></details><details><summary>Unificado (unified)</summary>'+$unified.ToString()+'</tbody></table></details>'
 }
+# UTF-8 writer must preserve scalars across its chunk boundary, including NUL and empty payloads.
+$encoding=[Text.UTF8Encoding]::new($false,$true)
+foreach($sample in @('',('a'*16383)+[char]::ConvertFromUtf32(0x1f600)+[char]0+('z'*33000))){
+    $expected=$encoding.GetBytes($sample);$stream=[IO.MemoryStream]::new()
+    try{
+        $digest=[CentralBC.Comparator.ZipIntegrity]::WriteUtf8($stream,$sample,$expected.Length,[Threading.CancellationToken]::None)
+        Assert-True ($digest -ceq [CentralBC.Comparator.ZipIntegrity]::Sha256($expected) -and $stream.Length -eq $expected.Length -and [Convert]::ToBase64String($stream.ToArray()) -ceq [Convert]::ToBase64String($expected)) 'Bounded UTF-8 writer preserves exact bytes and SHA'
+    }finally{$stream.Dispose()}
+}
 $causeRows=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='Definition A: MaxXmlNodes: XML structure limit exceeded. Limit=100000.; member: MaxHistoryRecords: History record limit exceeded. Observed=25001; Limit=20000.; again MaxXmlNodes: XML structure limit exceeded.'}) 'a.zip' 'Zip')
 Assert-True ($causeRows.Count -eq 2 -and @($causeRows|Where-Object {$_.Cause -ceq 'MaxHistoryRecords'})[0].Observed -eq 25001) 'Distinct explicit causes and observed history count'
 $unknown=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='XML reader (MaxXmlCharacters=42; MaxXmlBytes=99): malformed XML'}) 'b.zip' 'Zip')

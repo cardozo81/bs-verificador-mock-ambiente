@@ -83,17 +83,17 @@ namespace CentralBC.Comparator {
             List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token) {
             token.ThrowIfCancellationRequested();
             if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
-            if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
-            nodes.Add(path,Record(node));
+            if(summary.nodeCount>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
+            summary.nodeCount++;if(nodes!=null)nodes.Add(path,Record(node));
             if(node.NodeType==XmlNodeType.Comment)comments.Add(new XmlObservedComment{position=path,value=node.Value});
             if(node.NodeType==XmlNodeType.Element) {
                 summary.elementCount++;
                 if(inventory&&NamedUuid(node.LocalName)&&ScalarElement(node))
                     AddUuid(occurrences,node,path,owner,node.InnerText);
                 foreach(XmlAttribute attr in node.Attributes) {
-                    if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
+                    if(summary.nodeCount>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
                     string key=path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
-                    nodes.Add(key,Record(attr));summary.attributeCount++;
+                    summary.nodeCount++;if(nodes!=null)nodes.Add(key,Record(attr));summary.attributeCount++;
                     if(inventory&&attr.NamespaceURI!="http://www.w3.org/2000/xmlns/")AddUuid(occurrences,attr,key,path,attr.Value);
                 }
             }
@@ -103,15 +103,21 @@ namespace CentralBC.Comparator {
                 Visit(child,path+Number(++i)+"/",path,depth+1,maxNodes,maxDepth,inventory,nodes,comments,occurrences,summary,token);
         }
         public static XmlObservedTree Observe(XmlDocument document,int maxNodes,int maxDepth,bool inventory,CancellationToken token) {
+            return ObserveCore(document,maxNodes,maxDepth,inventory,true,token);
+        }
+        public static XmlObservedTree ObserveSummary(XmlDocument document,int maxNodes,int maxDepth,CancellationToken token) {
+            return ObserveCore(document,maxNodes,maxDepth,true,false,token);
+        }
+        private static XmlObservedTree ObserveCore(XmlDocument document,int maxNodes,int maxDepth,bool inventory,bool retainNodes,CancellationToken token) {
             if(document==null||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
-            var nodes=new Dictionary<string,XmlObservedNode>(StringComparer.Ordinal);
+            var nodes=retainNodes?new Dictionary<string,XmlObservedNode>(StringComparer.Ordinal):null;
             var comments=new List<XmlObservedComment>();
             var occurrences=new List<UuidOccurrence>();
             var summary=new DefinitionInventory{status="ObservedLiteralInventory",rootName=document.DocumentElement==null?null:document.DocumentElement.Name,
                 limitation="UUID-named scalar fields only; declaration/reference candidates by field name and ordinal literal value, not semantic validation or file pairing."};
             Visit(document,"/",null,0,maxNodes,maxDepth,inventory,nodes,comments,occurrences,summary,token);
             comments.Sort(delegate(XmlObservedComment x,XmlObservedComment y){return StringComparer.Ordinal.Compare(x.position,y.position);});
-            summary.nodeCount=nodes.Count;summary.commentCount=comments.Count;
+            summary.commentCount=comments.Count;
             if(inventory) {
                 var declarations=new List<UuidOccurrence>();var references=new List<UuidOccurrence>();
                 var counts=new Dictionary<string,int>(StringComparer.Ordinal);
@@ -208,9 +214,9 @@ namespace CentralBC.Comparator {
         public static XmlInventoryRecord[] InventoryNodes(XmlObservedTree tree,CancellationToken token) {
             if(tree==null)throw new ArgumentNullException("tree");
             var keys=new List<string>(tree.Nodes.Keys);keys.Sort(StringComparer.Ordinal);
-            var records=new List<XmlInventoryRecord>(keys.Count);
-            foreach(string key in keys){token.ThrowIfCancellationRequested();records.Add(new XmlInventoryRecord{position=key,node=tree.Nodes[key]});}
-            return records.ToArray();
+            var records=new XmlInventoryRecord[keys.Count];
+            for(int i=0;i<keys.Count;i++){token.ThrowIfCancellationRequested();string key=keys[i];records[i]=new XmlInventoryRecord{position=key,node=tree.Nodes[key]};}
+            return records;
         }
         public static XmlObservedDifference[] Compare(XmlObservedTree a,XmlObservedTree b,CancellationToken token) {
             if(a==null||b==null)throw new ArgumentNullException("tree");

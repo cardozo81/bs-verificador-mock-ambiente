@@ -94,7 +94,16 @@ namespace CentralBC.Comparator {
                     return 1536*MiB;
                 if(item.Condition=="PairedFile" && (ContentPolicy.IsZipCandidate(path)||
                    path.EndsWith(".xls",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)))
-                    return Math.Max(768*MiB,8L*complexBasis+512*MiB);
+                    {
+                        // If an inventoried side exceeds capture, deep paired analysis cannot
+                        // establish complete captures. Reserve both possible buffers anyway;
+                        // a changed source fails consistency, not a second unbounded capture.
+                        bool overLimit=false;
+                        foreach(var side in sides)foreach(var candidate in side)
+                            if(candidate.Kind=="File"&&candidate.Size.HasValue&&candidate.Size.Value>maxCaptureBytes)overLimit=true;
+                        if(overLimit)return Math.Max(768*MiB,512*MiB+2L*maxCaptureBytes);
+                        return Math.Max(768*MiB,8L*complexBasis+512*MiB);
+                    }
                 if(item.Condition=="PairedFile"&&ContentPolicy.IsXmlCandidate(path))xml=true;
                 if(ContentPolicy.IsTextCandidate(path)||ContentPolicy.IsExtensionlessCandidate(path)) {
                     text=true;

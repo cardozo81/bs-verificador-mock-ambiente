@@ -92,6 +92,17 @@ foreach($xml in $fixtures){
         Assert-True ($second.status -ceq 'UnrecognizedShape' -and $null -eq $second.nodeName -and $null -eq $second.nodeType -and $null -eq $second.parentName -and $second.nodeAttributes.Count -eq 0 -and $second.parentAttributes.Count -eq 0) 'Ambiguous child has absent scalars and empty attribute lists'
     }
 }
+# Long synthetic history, nested records, empty elements and exact limit accounting.
+$large='<History>'+('<Entry Prop="p" User=""><Node Name="n"><Parent Name="p"/></Node></Entry>'*2000)+'</History>'
+$largeBytes=[Text.Encoding]::UTF8.GetBytes($large)
+$streamed=Get-BcCapturedHistory $largeBytes -MaxRecords 2000
+$dom=Read-BcCapturedXml -Bytes $largeBytes
+$oracle=[CentralBC.Comparator.HistoryObservation]::Observe($dom,2000,[Threading.CancellationToken]::None)
+Assert-True ((ConvertTo-Json -InputObject $streamed -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $oracle -Depth 20 -Compress)) 'Streaming history retains all ordered records'
+$limit=Get-BcCapturedHistory $largeBytes -MaxRecords 1999
+Assert-True ($limit.status -ceq 'Inconclusive' -and $limit.diagnostic -like '*Observed=2000; Limit=1999*' -and $limit.records.Count -eq 0) 'Streaming record limit counts entire valid document'
+$external=Get-BcCapturedHistory ([Text.Encoding]::UTF8.GetBytes('<!DOCTYPE History SYSTEM "file:///C:/not-read"><History><Entry Prop="p"><Node/></Entry></History>'))
+Assert-True ($external.status -ceq 'ObservedKnownFields' -and $external.doctypeIgnored) 'External DTD fallback still isolated'
 $unknown=Get-BcCapturedHistory ([Text.Encoding]::UTF8.GetBytes('<History><Event id="1"/></History>'))
 Assert-True ($unknown.status -ceq 'PartialKnownFields' -and $unknown.records.Count -eq 0) 'Valid XML without Entry is a projection limitation, not malformed XML'
 $bytes=[Text.Encoding]::UTF8.GetBytes('<History><Entry Prop="p"><Node/></Entry><Entry Prop="q"><Node/></Entry></History>')
