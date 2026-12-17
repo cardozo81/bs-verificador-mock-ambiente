@@ -69,7 +69,7 @@ function Show-BcComparisonViewer {
        <WrapPanel DockPanel.Dock="Top" Margin="0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="Valor, campo ou posição" VerticalAlignment="Center"/><TextBox Name="UuidQuery" Width="175" Margin="4" AutomationProperties.Name="Pesquisar UUID"/></StackPanel><StackPanel Orientation="Horizontal"><ComboBox Name="UuidSide" Width="85" DisplayMemberPath="Label" SelectedValuePath="Key" Margin="4" AutomationProperties.Name="Lado UUID"/><ComboBox Name="UuidResolution" Width="160" DisplayMemberPath="Label" SelectedValuePath="Key" Margin="4" AutomationProperties.Name="Resolução candidata"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="UuidApply" Content="Filtrar"/><Button Name="UuidPrev" Content="Anterior"/><Button Name="UuidNext" Content="Próxima"/><TextBlock Name="UuidInfo" VerticalAlignment="Center"/></StackPanel></WrapPanel>
        <TextBlock DockPanel.Dock="Top" Text="Ocorrências literais candidatas; não são erros nem pareamento de arquivos." TextWrapping="Wrap" Margin="4"/>
        <DataGrid Name="UuidRows" AutomationProperties.Name="Inventário de UUIDs" IsReadOnly="True" AutoGenerateColumns="False" EnableRowVirtualization="True"><DataGrid.Columns><DataGridTextColumn Header="Lado" Binding="{Binding side}" Width="48"/><DataGridTextColumn Header="Campo" Binding="{Binding name}" Width="110"/><DataGridTextColumn Header="Valor" Binding="{Binding value}" Width="*"/><DataGridTextColumn Header="Posição" Binding="{Binding position}" Width="125"/><DataGridTextColumn Header="Contexto" Binding="{Binding ownerPosition}" Width="125"/><DataGridTextColumn Header="Resolução" Binding="{Binding resolutionLabel}" Width="95"/><DataGridTextColumn Header="Declarações" Binding="{Binding declarationCount}" Width="85"/><DataGridTextColumn Header="Declaração única" Binding="{Binding uniqueDeclarationPosition}" Width="125"/></DataGrid.Columns></DataGrid>
-     </DockPanel></TabItem><TabItem Header="Evidência JSON"><TextBox Name="Raw" AutomationProperties.Name="Evidência JSON integral" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
+     </DockPanel></TabItem><TabItem Name="RawTab" Header="Evidência JSON"><TextBox Name="Raw" AutomationProperties.Name="Evidência JSON integral" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
     </TabControl>
    </DockPanel>
   </Grid>
@@ -79,11 +79,11 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','IncompleteDiagnostics','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed','ImageTab','ImageSource','ImageNotice','ImageLabelA','ImageLabelB','ImageA','ImageB')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','RawTab','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','IncompleteDiagnostics','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed','ImageTab','ImageSource','ImageNotice','ImageLabelA','ImageLabelB','ImageA','ImageB')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
-    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';workbookSearchMode='Auto';workbookRefreshing=$false;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
+    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';workbookSearchMode='Auto';workbookRefreshing=$false;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;loadingRecord=$false;selectedView=$null;rawLoaded=$false;structureLoaded=$false;uuidLoaded=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -650,8 +650,22 @@ function Show-BcComparisonViewer {
             }finally{$stream.Dispose()}
         }catch{$controls.ImageNotice.Text='Prévia gráfica indisponível neste host. Evidência binária preservada.'}
     })
+    function Update-BcDeferredEvidence {
+        if($state.loadingRecord -or $null -eq $state.selectedView){return}
+        $tab=$controls.EvidenceTabs.SelectedItem
+        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){$controls.Raw.Text=$state.selectedView.json;$state.rawLoaded=$true}
+        elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail;$state.structureLoaded=$true}
+        elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true}
+    }
+    $controls.EvidenceTabs.Add_SelectionChanged({param($sender,$e)
+        if($e.OriginalSource -ne $controls.EvidenceTabs){return}
+        try{Update-BcDeferredEvidence}catch{$controls.Status.Text=$_.Exception.Message}
+    })
     $controls.Files.Add_SelectionChanged({
+        $state.loadingRecord=$true
         try{
+            $state.selectedView=$null;$state.rawLoaded=$false;$state.structureLoaded=$false;$state.uuidLoaded=$false
+            $state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null
             $row=$controls.Files.SelectedItem
             $state.reviewRecordId=if($null -ne $row){[int]$row.Id}else{0}
             $state.reviewableCount=0;$state.memberPendingCount=0;$state.memberWithoutText=0
@@ -660,7 +674,7 @@ function Show-BcComparisonViewer {
             $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$state.memberEntries=@();$controls.MemberQuery.Clear();$controls.MemberCondition.SelectedIndex=0;Apply-BcMemberFilter;$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
                 $view=Get-BcPresentationDetail $Session $row.Id
-                $controls.Selected.Text=$row.Path;$controls.Raw.Text=$view.json
+                $state.selectedView=$view;$controls.Selected.Text=$row.Path
                 $controls.Overview.Text=$view.overview.summary
                 $controls.ImageSource.ItemsSource=@($view.imageSections)
                 if($view.imageSections.Count){
@@ -670,20 +684,25 @@ function Show-BcComparisonViewer {
                 $books=@(Get-BcWorkbookSections $view.detail)
                 if($books.Count){$controls.WorkbookTab.Visibility='Visible';$controls.WorkbookSource.ItemsSource=$books;$controls.WorkbookSource.SelectedIndex=0}
                 $state.package=$view.detail.package
-                if($state.package.definitionA.inventory -or $state.package.definitionB.inventory){$controls.UuidTab.Visibility='Visible';Update-BcUuidPage}
-                if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure -or $null -ne $view.detail.package.definitionA.inventory -or $null -ne $view.detail.package.definitionB.inventory){$controls.Structure.Text=Format-BcXmlEvidence $view.detail;$controls.StructureTab.Visibility='Visible'}
+                if($state.package.definitionA.inventory -or $state.package.definitionB.inventory){$controls.UuidTab.Visibility='Visible'}
+                if($null -ne $view.detail.xmlStructure -or $null -ne $view.detail.package.xmlStructure -or $null -ne $view.detail.package.definitionA.inventory -or $null -ne $view.detail.package.definitionB.inventory){$controls.StructureTab.Visibility='Visible'}
                 $state.memberEntries=@($view.overview.entries);Apply-BcMemberFilter
                 if($null -ne $view.detail.package){$controls.MembersTab.Visibility='Visible'}
                 Initialize-BcReviewSections $view
                 $firstWithRows=-1
-                for($i=0;$i -lt $view.diffSections.Count;$i++){if(@($view.diffSections[$i].rows|Where-Object {$null -ne $_}).Count -gt 0){$firstWithRows=$i;break}}
+                for($i=0;$i -lt $view.diffSections.Count;$i++){
+                    foreach($line in $view.diffSections[$i].rows){if($null -ne $line){$firstWithRows=$i;break}}
+                    if($firstWithRows -ge 0){break}
+                }
                 if($firstWithRows -ge 0){$controls.Sections.SelectedIndex=$firstWithRows;$controls.EvidenceTabs.SelectedIndex=0}
                 elseif($books.Count){$controls.EvidenceTabs.SelectedItem=$controls.WorkbookTab}
                 elseif($controls.ImageTab.Visibility -eq 'Visible'){$controls.EvidenceTabs.SelectedItem=$controls.ImageTab}
                 else{$controls.EvidenceTabs.SelectedItem=$controls.OverviewTab}
             }
-            Update-BcViewerDiff;Update-BcReviewNotice
+            $state.loadingRecord=$false
+            Update-BcViewerDiff;Update-BcReviewNotice;Update-BcDeferredEvidence
         }catch{$controls.Status.Text=$_.Exception.Message}
+        finally{$state.loadingRecord=$false}
     })
     $controls.Members.Add_SelectionChanged({
         try{
@@ -691,7 +710,7 @@ function Show-BcComparisonViewer {
             if($null -ne $entry){$controls.MemberEvidence.Text=Format-BcEntryEvidence $entry}
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
-    $controls.Sections.Add_SelectionChanged({if($state.reviewRefresh){return};try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null;Update-BcViewerDiff;Update-BcReviewNotice}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Sections.Add_SelectionChanged({if($state.reviewRefresh -or $state.loadingRecord){return};try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null;Update-BcViewerDiff;Update-BcReviewNotice}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffPrev.Add_Click({try{$state.diffOffset=[Math]::Max(0,$state.diffOffset-$state.limit);Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffNext.Add_Click({try{if(($state.diffOffset+$state.limit) -lt $state.diffTotal){$state.diffOffset+=$state.limit;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Mode.Add_SelectionChanged({

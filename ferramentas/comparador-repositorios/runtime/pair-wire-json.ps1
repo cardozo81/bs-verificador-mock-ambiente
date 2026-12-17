@@ -68,17 +68,19 @@ function ConvertTo-BcPairWireJson {
     param($Pair,[Threading.CancellationToken]$Token,[switch]$ReferenceOnly)
     $Token.ThrowIfCancellationRequested()
     $slots=@()
-    if(-not $ReferenceOnly){
+    # Avoid traversing large payloads on a host known to require reference JSON.
+    $nativeEnabled=(-not $ReferenceOnly -and (Test-BcNativeJsonHost))
+    if($nativeEnabled){
         $slots=@(Get-BcNativeXmlDeltaSlot $Pair.xmlStructure)
         if($Pair.file -is [CentralBC.Comparator.PairEvidence] -and $Pair.file.Diff.Rows.Length -ge 256){
             $slots+=@([pscustomobject]@{owner=$Pair;name='file';kind='FileDiff'})
         }
         if($null -ne $Pair.package){$slots+=@(Get-BcNativeJsonSlots $Pair.package)}
     }
-    if(-not $ReferenceOnly -and $null -ne $Pair.exclusiveFile.packagePreview){
+    if($nativeEnabled -and $null -ne $Pair.exclusiveFile.packagePreview){
         $slots+=@(Get-BcNativeJsonSlots $Pair.exclusiveFile.packagePreview)
     }
-    if($slots.Count -eq 0 -or -not (Test-BcNativeJsonHost)){
+    if($slots.Count -eq 0){
         return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
     }
     $serializerType='Newtonsoft.Json.JsonSerializer' -as [type]

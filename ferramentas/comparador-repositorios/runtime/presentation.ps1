@@ -593,24 +593,27 @@ function Get-BcCapturedLineForCopy {
 function Get-BcSplitIndex {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [AllowEmptyCollection()][object[]]$ContextIndex)
-    if($PSBoundParameters.ContainsKey('ContextIndex')){$items=@($ContextIndex)}else{$items=@(for($i=0;$i -lt $Rows.Count;$i++){[pscustomobject]@{kind='Row';start=$i;count=1}})}
-    for($i=0;$i -lt $items.Count;$i++){
-        $entry=$items[$i]
-        if($entry.kind -ceq 'Row' -and $i+1 -lt $items.Count){
-            $next=$items[$i+1]
-            if($next.kind -ceq 'Row' -and $next.start -eq $entry.start+1){
-                $x=$Rows[$entry.start];$y=$Rows[$next.start]
+    $folded=$PSBoundParameters.ContainsKey('ContextIndex')
+    $length=if($folded){$ContextIndex.Count}else{$Rows.Count}
+    # Unfolded mode no longer materializes a second full array of one-row objects.
+    for($i=0;$i -lt $length;$i++){
+        $entry=if($folded){$ContextIndex[$i]}else{$null}
+        $start=if($folded){$entry.start}else{$i}
+        if((-not $folded -or $entry.kind -ceq 'Row') -and $i+1 -lt $length){
+            $nextIsAdjacent= -not $folded -or ($ContextIndex[$i+1].kind -ceq 'Row' -and $ContextIndex[$i+1].start -eq $start+1)
+            if($nextIsAdjacent){
+                $x=$Rows[$start];$y=$Rows[$start+1]
                 $a=if($x.Kind -ceq 'Remove'){$x}elseif($y.Kind -ceq 'Remove'){$y}
                 $b=if($x.Kind -ceq 'Add'){$x}elseif($y.Kind -ceq 'Add'){$y}
                 if($null -ne $a -and $null -ne $b -and $a.InlineStatus -ceq 'Complete' -and $b.InlineStatus -ceq 'Complete' -and
                    $null -ne $a.AlignedLine -and $null -ne $b.AlignedLine -and
                    $a.AlignedLine -eq $b.LineB -and $b.AlignedLine -eq $a.LineA){
-                    [pscustomobject]@{kind='Aligned';start=$entry.start;count=2}
+                    [pscustomobject]@{kind='Aligned';start=$start;count=2}
                     $i++;continue
                 }
             }
         }
-        $entry
+        if($folded){$entry}else{[pscustomobject]@{kind='Row';start=$start;count=1}}
     }
 }
 function Get-BcSplitPresentationPage {

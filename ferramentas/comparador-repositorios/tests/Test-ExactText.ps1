@@ -63,6 +63,10 @@ function Get-EditCost([string]$a,[string]$b){
     }
     return $prev[$y.Length]
 }
+# Dense matrix above the ordinal-ID threshold: case and line terminators remain distinct.
+$matrixA='left-start'+[char]10+(-join @(for($i=0;$i -lt 280;$i++){('line-'+($i%23))+[char]13+[char]10}))+'left-end'+[char]10
+$matrixB='right-start'+[char]10+(-join @(for($i=0;$i -lt 280;$i++){if($i%7 -eq 0){('LINE-'+($i%23))+[char]10}else{('line-'+($i%23))+[char]13+[char]10}}))+'right-end'+[char]10
+Assert-Diff $matrixA $matrixB (Get-EditCost $matrixA $matrixB) 1000000
 # Widely separated changes force Myers instead of the small LCS matrix.
 $a=-join @(for($i=0;$i -lt 6000;$i++){"line $i"+[char]10})
 $b=$a.Replace("line 10"+[char]10,"new 10"+[char]10).Replace("line 5900"+[char]10,"new 5900"+[char]10)

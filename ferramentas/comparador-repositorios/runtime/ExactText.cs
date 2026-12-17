@@ -431,13 +431,29 @@ namespace CentralBC.Comparator {
                     long cells=(long)n*m;
                     var decisions=new byte[(int)((cells+3)/4)];
                     var next=new int[m+1];var current=new int[m+1];
+                    // Exact ordinal IDs avoid repeated string comparisons in the bounded DP.
+                    // Cap additional metadata independently; keep the original path for small/skewed matrices.
+                    int[] idsA=null,idsB=null;
+                    if(cells>=65536 && n>=16 && m>=16 && (long)n+m<=131072){
+                        var ids=new Dictionary<string,int>(StringComparer.Ordinal);
+                        idsA=new int[n];idsB=new int[m];
+                        for(int side=0;side<2;side++){
+                            string[] lines=side==0?a:b;int[] target=side==0?idsA:idsB;
+                            for(int k=0;k<target.Length;k++){
+                                if((k&1023)==0)token.ThrowIfCancellationRequested();
+                                string line=lines[prefix+k];int id;
+                                if(!ids.TryGetValue(line,out id)){id=ids.Count+1;ids.Add(line,id);}
+                                target[k]=id;
+                            }
+                        }
+                    }
                     for(int i=n-1;i>=0;i--) {
                         token.ThrowIfCancellationRequested();
                         current[m]=0;
                         for(int j=m-1;j>=0;j--) {
                             if((j&4095)==0)token.ThrowIfCancellationRequested();
                             int choice;
-                            if(Eq(a[prefix+i],b[prefix+j])){current[j]=1+next[j+1];choice=0;}
+                            if(idsA!=null?idsA[i]==idsB[j]:Eq(a[prefix+i],b[prefix+j])){current[j]=1+next[j+1];choice=0;}
                             else if(next[j]>=current[j+1]){current[j]=next[j];choice=1;}
                             else{current[j]=current[j+1];choice=2;}
                             long cell=(long)i*m+j;

@@ -243,7 +243,9 @@ try{
             $controls.Files.SelectedItem=$row
             Assert-True ($controls.Overview.Text.Contains('Revisão da Definition: Sem prioridade de revisão')) 'Review detail visible'
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
-            Assert-True ($controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
+            Assert-True (-not $viewerState.uuidLoaded -and -not $viewerState.rawLoaded -and -not $viewerState.structureLoaded) 'Hidden technical tabs are not eagerly materialized'
+            $controls.EvidenceTabs.SelectedItem=$controls.UuidTab
+            Assert-True ($viewerState.uuidLoaded -and $controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
             Assert-True ($controls.Members.Items.Count -eq 100 -and $viewerState.memberTotal -eq 102 -and $controls.MemberNext.IsEnabled) 'ZIP members bounded first page'
             $controls.MemberQuery.Text='pending-no-match'
             $controls.MemberNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
@@ -357,7 +359,7 @@ try{
         $excelSession=New-BcComparisonSession -A $excelFixture.A -B $excelFixture.B -WorkspaceDirectory $excelFixture.workspace
         Assert-True ($excelSession.status -ceq 'ObservedStable') 'Excel preview fixture stable'
         Show-BcComparisonViewer $excelSession -EngineeringInteractionTest {
-            param($window,$controls)
+            param($window,$controls,$viewerState)
             $controls.Query.Text='valid.xlsx'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
@@ -385,6 +387,9 @@ try{
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $formula=@($controls.WorkbookRows.Items|Where-Object {$_.property -ceq 'Formula'})[0]
             Assert-True ($formula.A -ceq '1+1' -and $formula.B -ceq '2*1' -and $formula.displayA.Contains('=1+1') -and $formula.displayB.Contains('=2*1') -and $formula.displayA.Contains('Valor em cache (sem recálculo): 2') -and $formula.displayB.Contains('Valor em cache (sem recálculo): 2')) 'WPF formula and unchanged cache on both sides'
+            Assert-True (-not $viewerState.rawLoaded -and $controls.Raw.Text -ceq '') 'Workbook selection does not populate hidden JSON'
+            $controls.EvidenceTabs.SelectedItem=$controls.RawTab
+            Assert-True ($viewerState.rawLoaded -and $controls.Raw.Text -ceq $excelSession.store.Read($controls.Files.SelectedItem.Id)) 'Deferred raw tab preserves exact sealed JSON'
             $raw=ConvertFrom-Json $controls.Raw.Text
             $rawFormula=@($raw.workbook.rows|Where-Object {$_.cell -ceq 'B1' -and $_.property -ceq 'Formula'})[0]
             Assert-True ((Format-BcWorkbookSide $rawFormula A) -ceq $formula.displayA -and (Format-BcWorkbookSide $rawFormula B) -ceq $formula.displayB) 'WPF formula matches captured JSON'
