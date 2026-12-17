@@ -429,6 +429,14 @@ try{
     }
     $candidate=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.homologacao.example.psd1')
     Assert-True ($candidate.MaxCaptureBytes -eq 128MB -and $candidate.MaxLines -eq 1000000 -and $candidate.MaxCells -eq 32000000 -and $candidate.MaxWorkers -eq 4 -and $candidate.SerializationMode -ceq 'Workers' -and $candidate.IsolationMode -ceq 'InProcess' -and $candidate.MaxEvidenceBytes -eq 8GB -and $candidate.PackageLimits.MaxXmlNodes -eq 1000000 -and $candidate.PackageLimits.MaxPackageRows -eq 1000000 -and $candidate.ExportLimits.MaxUncompressedBytes -eq 8GB) 'Capacity candidate validated by production config resolver'
+    # Exercise the complete profile, not just individual parameter validation.
+    # The combined raw admission estimate exceeds Int32.MaxValue before capping.
+    $candidateArgs=$candidate.Clone();$candidateArgs.Remove('ExportLimits')
+    $candidateSession=$null
+    try{
+        $candidateSession=New-BcComparisonSession -A $a -B $b -WorkspaceDirectory $workspace @candidateArgs
+        Assert-True ($candidateSession.status -ceq 'ObservedStable' -and $candidateSession.initial.parameters.workerMemoryBasisBytes -eq 1GB -and $candidateSession.final.revalidatedFiles -eq ($invA.Entries.Count+$invB.Entries.Count-@($invA.Entries|Where-Object {$_.Kind -ceq 'Directory'}).Count-@($invB.Entries|Where-Object {$_.Kind -ceq 'Directory'}).Count)) ('Full capacity profile admission and stable evidence: '+$candidateSession.diagnostic)
+    }finally{if($candidateSession.store){$candidateSession.store.Dispose()}}
     $defaults=Get-BcComparatorLimits -Path (Join-Path $root 'absent.psd1')
     $example=Get-BcComparatorLimits -Path (Join-Path $runtime 'config.example.psd1')
     foreach($key in @('MaxCaptureBytes','MaxLines','MaxCells','MaxWorkers')){Assert-True ($defaults[$key] -eq $example[$key]) "Example/default mismatch: $key"}

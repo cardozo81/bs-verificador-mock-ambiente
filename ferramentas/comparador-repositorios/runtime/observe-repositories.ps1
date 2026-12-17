@@ -28,7 +28,11 @@ function Invoke-BcRepositoryObservation {
     $memoryBasis=[Math]::Max($MaxCaptureBytes,[Math]::Max($PackageLimits.MaxZipEntryBytes,$PackageLimits.MaxXmlBytes))
     # Retained nested captures are bounded by the cumulative expanded quota.
     $nestedCaptureBasis=[Math]::Min([long]$PackageLimits.MaxZipTotalBytes,[long]$PackageLimits.MaxZipEntryBytes*[long]$PackageLimits.MaxNestedZipDepth)
-    $memoryBasis=[int][Math]::Min(1073741824,[long]$memoryBasis+$nestedCaptureBasis+[long][Math]::Max(0,$PackageLimits.MaxXmlNodes-100000)*256+[long][Math]::Max(0,$PackageLimits.MaxHistoryRecords-20000)*512+[long][Math]::Max(0,$PackageLimits.MaxHistoryXmlCharacters-$PackageLimits.MaxXmlCharacters)*2+[long][Math]::Max(0,$PackageLimits.MaxPackageRows-200000)*128+[long][Math]::Max(0,$MaxCells-4000000)*4+[long][Math]::Max(0,$MaxLines-100000)*64)
+    # Compute the entire estimate in Int64 before applying the 1 GiB cap.
+    # With the capacity profile the raw estimate can exceed Int32.MaxValue;
+    # an Int32 first operand selects the wrong Math.Min overload in PowerShell.
+    [long]$rawMemoryBasis=[long]$memoryBasis+$nestedCaptureBasis+[long][Math]::Max(0,$PackageLimits.MaxXmlNodes-100000)*256+[long][Math]::Max(0,$PackageLimits.MaxHistoryRecords-20000)*512+[long][Math]::Max(0,$PackageLimits.MaxHistoryXmlCharacters-$PackageLimits.MaxXmlCharacters)*2+[long][Math]::Max(0,$PackageLimits.MaxPackageRows-200000)*128+[long][Math]::Max(0L,$MaxCells-4000000L)*4+[long][Math]::Max(0,$MaxLines-100000)*64
+    $memoryBasis=[int][Math]::Min(1073741824L,$rawMemoryBasis)
     $start=[DateTime]::UtcNow
     $clock=[Diagnostics.Stopwatch]::StartNew()
     if($CancellationToken.IsCancellationRequested){
