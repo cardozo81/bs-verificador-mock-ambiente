@@ -384,3 +384,20 @@ foreach($case in 0..19){
     Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Remove'}|ForEach-Object {$_.Text})) -ceq (-join $b)) 'Checkpoint reconstructs B'
     Assert-True (@($rows|Where-Object {$_.Kind -cne 'Equal'}).Count -eq (Get-EditCost (-join $a) (-join $b))) 'Checkpoint optimal cost against oracle'
 }
+
+# Interior common rows must be reconstructed without spending the material
+# reserve; compare full pages with a reference literal edit script.
+$left="old`r`n"+("repeat`n"*17000)+"end-a"
+$right="new`n"+("repeat`n"*17000)+"end-b"
+$plan=[CentralBC.Comparator.ExactText]::PlanCompactPackageEvidence($left,$right,32000000,4,17000,$compactToken)
+Assert-True ($plan.EvidenceReady -and $plan.Count -eq 17004 -and $plan.ChangedRows -eq 4 -and $plan.ContextOverflowRows -eq 17000) 'Interior equal context first'
+$aa=[Text.StringBuilder]::new();$bb=[Text.StringBuilder]::new()
+for($i=0;$i -lt $plan.Count;$i+=256){
+    foreach($row in $plan.ReadPage($i,256,$compactToken)){
+        if($row.Kind -cne 'Add'){[void]$aa.Append($row.Text)}
+        if($row.Kind -cne 'Remove'){[void]$bb.Append($row.Text)}
+    }
+}
+Assert-True ($aa.ToString() -ceq $left -and $bb.ToString() -ceq $right) 'Chunk reconstruction of both literals'
+$denied=[CentralBC.Comparator.ExactText]::PlanCompactPackageEvidence($left,$right,32000000,3,17000,$compactToken)
+Assert-True (-not $denied.EvidenceReady -and $denied.Diagnostic -like '*MaxPackageRows*') 'No material rows may use equal context reserve'

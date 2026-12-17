@@ -75,7 +75,7 @@ try{
     try{
         $overflow=Compare-Fixture 'overflow.zip' 8000000 8000000 @{CompactSpool=$true;MaxLines=1000000;MaxResultRows=1000000}
         $plan=$overflow.entries[0].diff.rows
-        Assert-True ($overflow.status -ceq 'ObservedInternalBytes' -and $plan.EvidenceReady -and $plan.Count -eq 1000003 -and $overflow.nestedBudget.retainedCompactContextRows -eq 3 -and $overflow.nestedBudget.retainedDiffRows -eq 1000003) 'Production package context reserve covers legacy overflow'
+        Assert-True ($overflow.status -ceq 'ObservedInternalBytes' -and $plan.EvidenceReady -and $plan.Count -eq 1000003 -and $overflow.nestedBudget.retainedCompactContextRows -eq 1000000 -and $overflow.nestedBudget.retainedRegularRows -eq 3 -and $overflow.nestedBudget.retainedDiffRows -eq 1000003) 'Production package context reserve covers legacy overflow'
         $restricted=Compare-Fixture 'overflow.zip' 8000000 8000000 @{CompactSpool=$true;MaxLines=999999;MaxResultRows=1000000}
         Assert-True ($restricted.status -ceq 'Partial' -and $restricted.entries[0].diff.diagnostic -like '*Line limit exceeded*') 'Smaller explicit line limit remains enforced'
     }finally{[IO.File]::Delete((Join-Path $a 'overflow.zip'));[IO.File]::Delete((Join-Path $b 'overflow.zip'))}

@@ -375,7 +375,9 @@ function Compare-BcCapturedPackage {
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
                 $mark=$stageClock.Elapsed.TotalMilliseconds
                 try{
-                    if($CompactSpool -and ($Budget.remainingRows+$Budget.remainingCompactContextRows) -ge 16384){
+                    if($CompactSpool -and $Budget.maxCompactContextRows -gt 0){
+                        $comparison=[CentralBC.Comparator.TextComparison]::CompareForPackageSpool($x.bytes,$y.bytes,$MaxEntryBytes,$MaxCells,[int]$Budget.remainingRows,[int]$Budget.remainingCompactContextRows,$CancellationToken)
+                    }elseif($CompactSpool -and ($Budget.remainingRows+$Budget.remainingCompactContextRows) -ge 16384){
                         $comparison=[CentralBC.Comparator.TextComparison]::CompareForSpool($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,[int]$Budget.remainingRows,[int]$Budget.remainingCompactContextRows,$CancellationToken)
                     }else{$comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)}
                 }
@@ -713,6 +715,8 @@ function Compare-BcCapturedPackage {
             reservedEntriesA=$MaxEntries-$Budget.entriesA;reservedEntriesB=$MaxEntries-$Budget.entriesB
             reservedBytesA=$MaxTotalBytes-$Budget.bytesA;reservedBytesB=$MaxTotalBytes-$Budget.bytesB
             retainedDiffRows=$MaxResultRows-$Budget.remainingRows+$Budget.maxCompactContextRows-$Budget.remainingCompactContextRows+$Budget.maxMainXmlRows-$Budget.remainingMainXmlRows
+            retainedRegularRows=$MaxResultRows-$Budget.remainingRows
+            remainingRegularRows=$Budget.remainingRows
         }
         if($Budget.maxMainXmlRows -gt 0){
             $result.nestedBudget|Add-Member -NotePropertyName maxMainXmlRows -NotePropertyValue $Budget.maxMainXmlRows

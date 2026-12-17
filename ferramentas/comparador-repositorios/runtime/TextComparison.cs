@@ -44,7 +44,10 @@ namespace CentralBC.Comparator {
         public static TextComparisonResult CompareForSpool(byte[] a,byte[] b,int maxBytes,int maxLines,long maxCells,int maxLogicalRows,int maxContextOverflowRows,CancellationToken token){
             return CompareCore(a,b,maxBytes,maxLines,maxCells,maxLogicalRows,maxContextOverflowRows,token);
         }
-        private static TextComparisonResult CompareCore(byte[] a,byte[] b,int maxBytes,int maxLines,long maxCells,int maxLogicalRows,int maxContextOverflowRows,CancellationToken token){
+        public static TextComparisonResult CompareForPackageSpool(byte[] a,byte[] b,int maxBytes,long maxCells,int regularRows,int contextRows,CancellationToken token){
+            return CompareCore(a,b,maxBytes,1000000,maxCells,regularRows,contextRows,token,true);
+        }
+        private static TextComparisonResult CompareCore(byte[] a,byte[] b,int maxBytes,int maxLines,long maxCells,int maxLogicalRows,int maxContextOverflowRows,CancellationToken token,bool contextFirst=false){
             token.ThrowIfCancellationRequested();
             var result=new TextComparisonResult{Status="Inconclusive"};
             if(a==null || b==null) {
@@ -55,13 +58,15 @@ namespace CentralBC.Comparator {
                 result.B=ExactText.Decode(b,maxBytes,token);
                 // Literal equality is independently known even if the diff exceeds a limit;
                 // keep the textual result inconclusive when the requested diff is incomplete.
-                if((long)maxLogicalRows+maxContextOverflowRows>=16384 && maxLines>=16384 && Math.Min(result.A.Text.Length,result.B.Text.Length)>=16384){
-                    var compact=ExactText.PlanCompactEvidence(result.A.Text,result.B.Text,maxLines,maxCells,maxLogicalRows,maxContextOverflowRows,token);
+                if(contextFirst || ((long)maxLogicalRows+maxContextOverflowRows>=16384 && maxLines>=16384 && Math.Min(result.A.Text.Length,result.B.Text.Length)>=16384)){
+                    var compact=contextFirst?ExactText.PlanCompactPackageEvidence(result.A.Text,result.B.Text,maxCells,maxLogicalRows,maxContextOverflowRows,token):
+                        ExactText.PlanCompactEvidence(result.A.Text,result.B.Text,maxLines,maxCells,maxLogicalRows,maxContextOverflowRows,token);
                     if(compact.EvidenceReady){
                         result.Compact=compact;
                         result.Status=String.Equals(result.A.Text,result.B.Text,StringComparison.Ordinal)?"Equal":"Different";
                         return result;
                     }
+                    if(compact.TerminalFailure){result.Diagnostic=compact.Diagnostic;return result;}
                 }
                 result.Diff=ExactText.Compare(result.A.Text,result.B.Text,maxLines,maxCells,token);
                 if(result.Diff.Status!="Complete") {

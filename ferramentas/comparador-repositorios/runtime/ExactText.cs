@@ -166,6 +166,7 @@ namespace CentralBC.Comparator {
         public string InlineDiagnostic {get;internal set;}
         public int Count {get{return checked((int)RowCount);}}
         internal DiffRow[] EvidenceMiddle;
+        internal bool TerminalFailure;
         internal long EvidenceMiddleOffset;
         public long IndexBytes {get;internal set;}
         internal CompactTextAlignment(){}
@@ -194,10 +195,11 @@ namespace CentralBC.Comparator {
                 CompactDiffRun r=runs[index];int k=(int)(pos-r.Offset);
                 int? la=r.Kind=="Add"?(int?)null:r.StartA+k+1;
                 int? lb=r.Kind=="Remove"?(int?)null:r.StartB+k+1;
-                string text=la.HasValue?Line(a,endsA,la.Value-1):Line(b,endsB,lb.Value-1);
+                DiffRow source=null;
                 if(EvidenceReady && EvidenceMiddle!=null && pos>=EvidenceMiddleOffset &&
-                   pos-EvidenceMiddleOffset<EvidenceMiddle.Length){
-                    DiffRow source=EvidenceMiddle[(int)(pos-EvidenceMiddleOffset)];
+                   pos-EvidenceMiddleOffset<EvidenceMiddle.Length)
+                    source=EvidenceMiddle[(int)(pos-EvidenceMiddleOffset)];
+                if(source!=null){
                     TextSpan[] spans=null;
                     if(source.ChangedSpans!=null){
                         spans=new TextSpan[source.ChangedSpans.Length];
@@ -208,6 +210,7 @@ namespace CentralBC.Comparator {
                         ChangedSpans=spans,InlineStatus=source.InlineStatus};
                     continue;
                 }
+                string text=la.HasValue?Line(a,endsA,la.Value-1):Line(b,endsB,lb.Value-1);
                 result[i]=new DiffRow{Kind=r.Kind,LineA=la,LineB=lb,Text=text,
                     ChangedSpans=EvidenceReady?null:new TextSpan[0],
                     InlineStatus=EvidenceReady?(r.Kind=="Equal"?null:"WholeLine"):"NotEstablished"};
@@ -1132,7 +1135,15 @@ namespace CentralBC.Comparator {
                 throw new ArgumentOutOfRangeException();
             return PlanCompactCore(a,b,Math.Min(maxLines,65536),maxCells,32L*1024*1024,maxLines,maxLogicalRows,maxContextOverflowRows,true,token);
         }
-        private static CompactTextAlignment PlanCompactCore(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,int maxLines,int maxLogicalRows,int maxContextOverflowRows,bool evidence,CancellationToken token){
+        public static CompactTextAlignment PlanCompactPackageEvidence(string a,string b,long maxCells,int regularRows,int contextRows,CancellationToken token){
+            if(regularRows<0||regularRows>1000000||contextRows<0||contextRows>1000000)throw new ArgumentOutOfRangeException();
+            return PlanCompactCore(a,b,maxCells==32000000L?500000:65536,maxCells,32L*1024*1024,1000000,regularRows,contextRows,true,token,true);
+        }
+        private static string PackageRowLimit(long rows,int regular,int context){
+            return "MaxPackageRows: aggregate package result row budget exceeded. Observed at least="+rows+
+                "; Limit="+((long)regular+context)+"; RequiredRows="+rows+"; RemainingRows="+regular+"; RemainingContextRows="+context+"; BudgetScope=PackageTree.";
+        }
+        private static CompactTextAlignment PlanCompactCore(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,int maxLines,int maxLogicalRows,int maxContextOverflowRows,bool evidence,CancellationToken token,bool contextFirst=false){
             if(a==null||b==null||maxMiddleLines<1||maxMiddleLines>1000000||maxCells<1||maxCells>32000000||maxIndexBytes<1||maxIndexBytes>67108864)
                 throw new ArgumentException("Invalid compact alignment limits.");
             token.ThrowIfCancellationRequested();
@@ -1142,7 +1153,10 @@ namespace CentralBC.Comparator {
             if(indexBytes>maxIndexBytes){failure.Diagnostic="Compact line index byte budget exceeded.";return failure;}
             if(evidence&&(na>(long)maxLines+maxContextOverflowRows||nb>(long)maxLines+maxContextOverflowRows||
                Math.Max(na,nb)>(long)maxLogicalRows+maxContextOverflowRows)){
-                failure.Diagnostic="Compact production logical row/line budget exceeded.";return failure;
+                if(contextFirst&&Math.Max(na,nb)<=(long)maxLines+maxContextOverflowRows){
+                    failure.Diagnostic=PackageRowLimit(Math.Max(na,nb),maxLogicalRows,maxContextOverflowRows);failure.TerminalFailure=true;
+                }else failure.Diagnostic="Compact production logical row/line budget exceeded.";
+                return failure;
             }
             int[] ea=LineEnds(a,na,token),eb=LineEnds(b,nb,token);
             int prefix=0,suffix=0;
@@ -1153,7 +1167,7 @@ namespace CentralBC.Comparator {
                 if((suffix&1023)==0)token.ThrowIfCancellationRequested();suffix++;
             }
             int n=na-prefix-suffix,m=nb-prefix-suffix;
-            if(evidence&&(prefix+suffix<16384||prefix+suffix<Math.Max(n,m))){
+            if(evidence&&!contextFirst&&(prefix+suffix<16384||prefix+suffix<Math.Max(n,m))){
                 failure.Diagnostic="Compact production common-region admission not met.";return failure;
             }
             DiffResult annotated=null;
@@ -1170,10 +1184,15 @@ namespace CentralBC.Comparator {
                     return failure;
                 }
                 var x=new string[n];var y=new string[m];
-                for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();x[i]=CompactTextAlignment.Line(a,ea,prefix+i);}
-                for(int i=0;i<m;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();y[i]=CompactTextAlignment.Line(b,eb,prefix+i);}
+                var pool=contextFirst?new Dictionary<string,string>(StringComparer.Ordinal):null;
+                for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();x[i]=PoolLine(CompactTextAlignment.Line(a,ea,prefix+i),pool);}
+                for(int i=0;i<m;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();y[i]=PoolLine(CompactTextAlignment.Line(b,eb,prefix+i),pool);}
+                pool=null;
                 DiffResult middle=CompareUnits(x,y,maxCells,token);
-                if(middle.Status!="Complete"){failure.Diagnostic=middle.Diagnostic;return failure;}
+                if(middle.Status!="Complete"){failure.Diagnostic=middle.Diagnostic;failure.TerminalFailure=contextFirst;return failure;}
+                // Annotate before projecting runs, since EOL pairing may reorder
+                // removals and additions without changing either source order.
+                if(evidence){AlignEolBlocks(middle,token);AddInline(middle,maxCells,token);}
                 int ia=prefix,ib=prefix;
                 foreach(DiffRow r in middle.Rows){
                     token.ThrowIfCancellationRequested();
@@ -1183,9 +1202,10 @@ namespace CentralBC.Comparator {
                 }
                 if(ia!=na-suffix||ib!=nb-suffix)throw new InvalidOperationException("Compact middle reconstruction invariant failed.");
                 if(evidence){
-                    AlignEolBlocks(middle,token);AddInline(middle,maxCells,token);
-                    foreach(DiffRow row in middle.Rows){
+                    for(int k=0;k<middle.Rows.Length;k++){
                         token.ThrowIfCancellationRequested();
+                        DiffRow row=middle.Rows[k];
+                        if(contextFirst&&row.Kind=="Equal"){middle.Rows[k]=null;continue;}
                         if(row.LineA.HasValue)row.LineA+=prefix;
                         if(row.LineB.HasValue)row.LineB+=prefix;
                         if(row.AlignedLine.HasValue)row.AlignedLine+=prefix;
@@ -1195,8 +1215,12 @@ namespace CentralBC.Comparator {
             }
             AddRun(runs,"Equal",na-suffix,nb-suffix,suffix,ref rows,ref changes);
             token.ThrowIfCancellationRequested();
-            long overflow=evidence?Math.Max(0L,rows-maxLogicalRows):0L;
-            if(evidence&&(overflow>maxContextOverflowRows||overflow>(long)prefix+suffix)){
+            long overflow=evidence?(contextFirst?Math.Min(rows-changes,(long)maxContextOverflowRows):Math.Max(0L,rows-maxLogicalRows)):0L;
+            if(contextFirst&&rows-overflow>maxLogicalRows){
+                failure.Diagnostic=PackageRowLimit(rows,maxLogicalRows,maxContextOverflowRows)+" ChangedRows="+changes+"; EqualRows="+(rows-changes)+".";
+                failure.TerminalFailure=true;return failure;
+            }
+            if(evidence&&!contextFirst&&(overflow>maxContextOverflowRows||overflow>(long)prefix+suffix)){
                 failure.Diagnostic="Compact production logical row budget exceeded.";return failure;
             }
             return new CompactTextAlignment(a,b,ea,eb,runs.ToArray()){Status="Aligned",LinesA=na,LinesB=nb,IndexBytes=indexBytes,RowCount=rows,ChangedRows=changes,ContextOverflowRows=(int)overflow,
