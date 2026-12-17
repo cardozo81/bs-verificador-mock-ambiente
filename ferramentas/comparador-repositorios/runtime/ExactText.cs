@@ -598,6 +598,89 @@ namespace CentralBC.Comparator {
             while(y<m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+y++));}
             return true;
         }
+        // Exact weighted increasing subsequence for a special dense case:
+        // each shared literal occurs in exactly one contiguous run per side.
+        // Any LCS selects shared runs in monotone order, and a selected run
+        // contributes at most min(countA,countB). Every such optimum is attainable.
+        // Repeated noncontiguous shared values decline this path, never guess.
+        private sealed class LiteralRun {
+            public int Start,Count,Ordinal;
+            public bool Repeated;
+        }
+        private static bool WeightedRunLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token){
+            long used=0;
+            var left=new Dictionary<string,LiteralRun>(StringComparer.Ordinal);
+            var right=new Dictionary<string,LiteralRun>(StringComparer.Ordinal);
+            var ordered=new List<LiteralRun>();
+            var rightMatches=new List<LiteralRun>();
+            int ordinal=0;
+            for(int side=0;side<2;side++){
+                string[] input=side==0?a:b;int length=side==0?n:m;
+                var map=side==0?left:right;
+                for(int i=0;i<length;){
+                    token.ThrowIfCancellationRequested();
+                    int begin=i;string key=input[start+i++];
+                    if(++used>budget)return false;
+                    while(i<length){
+                        if(++used>budget)return false;
+                        if((i&1023)==0)token.ThrowIfCancellationRequested();
+                        if(!Eq(input[start+i],key))break;
+                        i++;
+                    }
+                    if(side==1&&!left.ContainsKey(key))continue;
+                    LiteralRun previous;
+                    if(map.TryGetValue(key,out previous)){previous.Repeated=true;continue;}
+                    if(map.Count>=131072)return false;
+                    var run=new LiteralRun{Start=start+begin,Count=i-begin,Ordinal=side==0?0:++ordinal};
+                    map.Add(key,run);
+                    if(side==0)ordered.Add(run);
+                }
+            }
+            var shared=new List<LiteralRun>();
+            foreach(var l in ordered){
+                token.ThrowIfCancellationRequested();
+                if(++used>budget)return false;
+                LiteralRun rr;
+                if(!right.TryGetValue(a[l.Start],out rr))continue;
+                if(l.Repeated||rr.Repeated)return false;
+                shared.Add(l);rightMatches.Add(rr);
+            }
+            if(shared.Count==0)return false;
+            int k=shared.Count;
+            var weights=new int[k];var predecessors=new int[k];
+            // Fenwick prefix maximum stores the best ending run (one-based).
+            var best=new int[ordinal+1];
+            int winner=0;
+            for(int i=0;i<k;i++){
+                token.ThrowIfCancellationRequested();
+                int pos=rightMatches[i].Ordinal,prior=0;
+                for(int j=pos-1;j>0;j-=j&-j){
+                    if(++used>budget)return false;
+                    int v=best[j];if(v!=0&&(prior==0||weights[v-1]>weights[prior-1]))prior=v;
+                }
+                predecessors[i]=prior;
+                weights[i]=Math.Min(shared[i].Count,rightMatches[i].Count)+(prior==0?0:weights[prior-1]);
+                for(int j=pos;j<=ordinal;j+=j&-j){
+                    if(++used>budget)return false;
+                    if(best[j]==0||weights[i]>weights[best[j]-1])best[j]=i+1;
+                }
+                if(winner==0||weights[i]>weights[winner-1])winner=i+1;
+            }
+            if((long)n+m>budget-used)return false;
+            var selected=new List<int>();
+            for(int i=winner;i!=0;i=predecessors[i-1]){token.ThrowIfCancellationRequested();selected.Add(i-1);}
+            selected.Reverse();
+            int x=start,y=start;
+            foreach(int i in selected){
+                var l=shared[i];var rr=rightMatches[i];int count=Math.Min(l.Count,rr.Count);
+                while(x<l.Start){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,x++));}
+                while(y<rr.Start){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,y++));}
+                for(int j=0;j<count;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Same(a,x++,y++));}
+            }
+            while(x<start+n){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,x++));}
+            while(y<start+m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,y++));}
+            return true;
+        }
         // Exact bit-parallel LCS: sparse chains store only nonzero mask
         // words. The state recurrence and its carry/borrow still visit every
         // word; a missing mask word is exactly zero.
@@ -1039,7 +1122,8 @@ namespace CentralBC.Comparator {
                     string bitReason;
                     if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token,true) && !BitParallelLcs(a,b,prefix,n,m,maxCells,rows,token,out bitReason)){
                         string partitionReason;
-                        if(!PartitionedLcs(a,b,prefix,n,m,maxCells,rows,token,out partitionReason))
+                        if(!PartitionedLcs(a,b,prefix,n,m,maxCells,rows,token,out partitionReason) &&
+                           !WeightedRunLcs(a,b,prefix,n,m,maxCells,rows,token))
                             return Partial(ExplainDiffLimit(a,b,prefix,n,m,suffix,maxCells,bitReason,partitionReason,token));
                     }
                     }

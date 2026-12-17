@@ -334,3 +334,16 @@ foreach($case in @(
 }
 $denied=[CentralBC.Comparator.ExactText]::PlanCompactEvidence($left,$right,30000,32000000,16384,$compactToken)
 Assert-True (-not $denied.EvidenceReady) 'Compact evidence cannot bypass logical row budget'
+
+# Dense reordered runs: weighted optimum is known independently from the
+# maximum noncrossing selection of run weights (B then C beats A alone).
+$runA=("a`n"*5000)+("b`n"*4000)+("c`n"*3000)
+$runB=("b`n"*4000)+("c`n"*3000)+("a`n"*5000)
+Assert-Diff $runA $runB 10000 150000
+$runA=("a`n"*5000)+("b`n"*4000)+("c`n"*3000)
+$runB=("c`n"*3000)+("b`n"*4000)+("a`n"*5000)
+Assert-Diff $runA $runB 14000 150000
+# Unequal lengths and absent values: preserve literal reconstruction.
+$runA=("a`n"*5000)+("b`n"*4000)+("c`n"*3000)
+$runB=("b`n"*3500)+("x`n"*1000)+("c`n"*2500)+("a`n"*6000)
+Assert-Diff $runA $runB 13000 150000

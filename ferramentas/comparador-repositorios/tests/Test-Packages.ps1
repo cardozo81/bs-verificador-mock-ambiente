@@ -60,8 +60,10 @@ try{
         Assert-True ($segment -and $store.GetArraySegment(1,$key).RowCount -eq $rows.Count) 'Compact canonical diff segment indexed'
         $expected=ConvertTo-Json -InputObject $referencePackage.entries[0].diff.rows -Depth 100 -Compress
         Assert-True ($store.ReadSegment(1,$key,$token) -ceq $expected) 'Entire compact spool row wire matches reference'
-        $last=@(ConvertFrom-Json -InputObject ($store.ReadArrayChunk(1,$key,64,$token)))
-        Assert-True ($last.Count -eq 5 -and $last[0].EolOnly -and $last[0].AlignedLine -eq 16385) 'Authenticated page retains reciprocal EOL alignment'
+        # PS 5.1 returns a JSON array as one pipeline object; PS 7 may enumerate it.
+        # Direct assignment normalizes both without adding a nested array.
+        $last=ConvertFrom-Json -InputObject ($store.ReadArrayChunk(1,$key,64,$token))
+        Assert-True ($last.Count -eq 5 -and $last[0].Kind -ceq 'Remove' -and $last[1].Kind -ceq 'Add' -and $last[0].EolOnly -and $last[1].EolOnly -and $last[0].AlignedLine -eq 16385 -and $last[1].AlignedLine -eq 16385) 'Authenticated page retains reciprocal EOL alignment'
     }finally{$spool.Dispose();$store.Dispose();[IO.File]::Delete((Join-Path $a 'compact.zip'));[IO.File]::Delete((Join-Path $b 'compact.zip'))}
     $compactPackage=$null;$referencePackage=$null;$rows=$null
     $common=@((Entry 'nested/' ''),(Entry 'nested/value.skye' 'same'),(Entry 'resource.txt' 'raw'))

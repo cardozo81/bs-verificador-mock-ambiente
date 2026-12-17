@@ -394,6 +394,10 @@ function Get-BcSupplementaryPackageDiagnostics($Package,[string]$Path,[string]$P
     foreach($side in @('A','B')){if($Package.('definition'+$side).doctypeIgnored){[pscustomobject]@{path=$Path;member=($Prefix+$Package.('definition'+$side).entry);kind='ExternalDoctypeIgnored';side=$side}}}
     foreach($entry in $Package.entries){
         $member=$Prefix+$entry.path
+        if($entry.diff.rows -is [CentralBC.Comparator.CompactTextAlignment]){
+            $plan=$entry.diff.rows
+            [pscustomobject]@{path=$Path;member=$member;kind='CompactTextEvidence';linesA=$plan.LinesA;linesB=$plan.LinesB;logicalRows=$plan.RowCount;changedRows=$plan.ChangedRows;runs=$plan.RunCount;indexBytes=$plan.IndexBytes}
+        }
         if($entry.diff.inlineStatus -ceq 'Inconclusive'){[pscustomobject]@{path=$Path;member=$member;kind='InlineLimit';architecturalWorkCeiling=4000000;detail='Full line diff retained.'}}
         if($entry.imagePreview -and $entry.imagePreview.status -cne 'Captured'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusiveImagePreviewUnavailable';side=$entry.imagePreview.side;bytes=$(if($entry.condition -ceq 'OnlyA'){$entry.sizeA}else{$entry.sizeB});maxBytes=$entry.imagePreview.maxBytes;reason=$entry.imagePreview.diagnostic}}
         if($entry.literalPreview){[pscustomobject]@{path=$Path;member=$member;kind='LiteralPreviewWithoutAlignment';bytes=$entry.literalPreview.CapturedBytes;linesA=$entry.literalPreview.LineCountA;linesB=$entry.literalPreview.LineCountB;maxLines=$entry.literalPreview.MaxLines}}
