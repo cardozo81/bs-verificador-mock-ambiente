@@ -52,17 +52,19 @@ namespace CentralBC.Comparator {
     public sealed class EvidenceJsonSpool : TextWriter {
         private readonly Stream backing;
         private readonly StreamWriter writer;
+        private readonly SpoolWriteStream bounded;
         private readonly CancellationToken token;
         private bool completed,disposed;
         private readonly Dictionary<string,EvidenceRange> segments=new Dictionary<string,EvidenceRange>(StringComparer.Ordinal);
         public long Characters {get;private set;}
-        public long LogicalBytes {get{if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");return backing.Length;}}
+        public long LogicalBytes {get{if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");return bounded.Written;}}
         public int SegmentCount {get{return segments.Count;}}
         public EvidenceJsonSpool(Stream backing,CancellationToken token) {
             if(backing==null||!backing.CanSeek||!backing.CanRead||!backing.CanWrite||backing.Length!=0)
                 throw new ArgumentException("Fresh spool required.");
             this.backing=backing;this.token=token;
-            writer=new StreamWriter(backing,new UTF8Encoding(false,true),65536,true);
+            bounded=new SpoolWriteStream(backing,token);
+            writer=new StreamWriter(bounded,new UTF8Encoding(false,true),65536,true);
         }
         public override Encoding Encoding {get{return writer.Encoding;}}
         private void Reserve(int n) {
@@ -71,13 +73,38 @@ namespace CentralBC.Comparator {
             if(n>Int32.MaxValue-Characters)throw new IOException("Logical evidence character limit exceeded.");
             Characters+=n;
         }
-        public override void Write(char value){Reserve(1);writer.Write(value);CheckBytes();}
-        public override void Write(string value){if(value!=null){Reserve(value.Length);writer.Write(value);CheckBytes();}}
-        public override void Write(char[] buffer,int index,int count){Reserve(count);writer.Write(buffer,index,count);CheckBytes();}
-        private void CheckBytes(){if(backing.Length>Int32.MaxValue)throw new IOException("Logical evidence byte limit exceeded.");}
+        public override void Write(char value){Reserve(1);writer.Write(value);}
+        public override void Write(string value){if(value!=null){Reserve(value.Length);writer.Write(value);}}
+        public override void Write(char[] buffer,int index,int count){
+            if(buffer==null||index<0||count<0||index>buffer.Length-count)throw new ArgumentException("Invalid write range.");
+            Reserve(count);writer.Write(buffer,index,count);
+        }
+        // The buffered UTF-8 writer checks the exact encoded byte budget on
+        // block writes, without querying file length for every JSON token.
+        private sealed class SpoolWriteStream : Stream {
+            private readonly Stream target;
+            private readonly CancellationToken token;
+            internal long Written {get;private set;}
+            internal SpoolWriteStream(Stream target,CancellationToken token){this.target=target;this.token=token;}
+            public override void Write(byte[] buffer,int offset,int count){
+                token.ThrowIfCancellationRequested();
+                if(buffer==null||offset<0||count<0||offset>buffer.Length-count)throw new ArgumentException("Invalid write range.");
+                if(count>Int32.MaxValue-Written)throw new IOException("Logical evidence byte limit exceeded.");
+                target.Write(buffer,offset,count);Written+=count;
+            }
+            public override void Flush(){/* private buffered backing; Complete flushes it */}
+            public override bool CanRead {get{return false;}}
+            public override bool CanSeek {get{return false;}}
+            public override bool CanWrite {get{return true;}}
+            public override long Length {get{throw new NotSupportedException();}}
+            public override long Position {get{throw new NotSupportedException();}set{throw new NotSupportedException();}}
+            public override int Read(byte[] b,int o,int n){throw new NotSupportedException();}
+            public override long Seek(long n,SeekOrigin origin){throw new NotSupportedException();}
+            public override void SetLength(long n){throw new NotSupportedException();}
+        }
         public long BeginSegment(){
             if(completed||disposed)throw new InvalidOperationException("Spool closed.");
-            token.ThrowIfCancellationRequested();writer.Flush();CheckBytes();return backing.Position;
+            token.ThrowIfCancellationRequested();writer.Flush();return bounded.Written;
         }
         public void EndSegment(string key,long start){
             long end=BeginSegment();
@@ -95,8 +122,18 @@ namespace CentralBC.Comparator {
             if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");
             return new Dictionary<string,EvidenceRange>(segments,StringComparer.Ordinal);
         }
-        public void Complete(){token.ThrowIfCancellationRequested();writer.Flush();CheckBytes();if(Characters==0||backing.Length==0)throw new IOException("Empty evidence spool.");completed=true;}
-        internal Stream OpenRead(){if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");backing.Position=0;return backing;}
+        public void Complete(){
+            if(completed||disposed)throw new InvalidOperationException("Spool closed.");
+            token.ThrowIfCancellationRequested();writer.Flush();backing.Flush();
+            if(Characters==0||bounded.Written==0)throw new IOException("Empty evidence spool.");
+            if(backing.Length!=bounded.Written)throw new IOException("Evidence spool length mismatch.");
+            completed=true;
+        }
+        internal Stream OpenRead(){
+            if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");
+            if(backing.Length!=bounded.Written)throw new IOException("Evidence spool length changed.");
+            backing.Position=0;return backing;
+        }
         protected override void Dispose(bool disposing){
             if(disposing&&!disposed){disposed=true;try{writer.Dispose();}catch{if(completed)throw;}finally{backing.Dispose();}}
             base.Dispose(disposing);
@@ -371,31 +408,42 @@ namespace CentralBC.Comparator {
                 return key!=null&&rows[id-1].Segments!=null&&rows[id-1].Segments.ContainsKey(key);
             }
         }
-        private byte[] ReadFrame(EvidenceFrame frame,CancellationToken token){
+        // One bounded pair of buffers per query, reused across all frames.
+        // Never hash padding outside the recorded physical/logical length.
+        private sealed class FrameBuffers {
+            internal readonly byte[] Physical,Logical;
+            internal FrameBuffers(int capacity){Physical=new byte[capacity];Logical=new byte[capacity];}
+        }
+        private byte[] ReadFrame(EvidenceFrame frame,FrameBuffers buffers,CancellationToken token){
             token.ThrowIfCancellationRequested();
-            byte[] physical=new byte[frame.PhysicalLength];stream.Position=frame.PhysicalOffset;
+            byte[] physical=buffers.Physical;stream.Position=frame.PhysicalOffset;
+            if(frame.PhysicalLength<1||frame.PhysicalLength>physical.Length||frame.LogicalLength<1||frame.LogicalLength>buffers.Logical.Length)
+                throw new IOException("Invalid evidence frame length.");
             int filled=0;
-            while(filled<physical.Length){
+            while(filled<frame.PhysicalLength){
                 token.ThrowIfCancellationRequested();
-                int n=stream.Read(physical,filled,physical.Length-filled);
+                int n=stream.Read(physical,filled,frame.PhysicalLength-filled);
                 if(n<=0)throw new IOException("Incomplete evidence frame.");
                 filled+=n;
             }
-            using(var sha=SHA256.Create())VerifyHash(sha.ComputeHash(physical),frame.PhysicalHash,"Evidence frame payload hash mismatch.");
-            if(!frame.Compressed)return physical;
-            byte[] raw=new byte[frame.LogicalLength];
-            using(var packed=new MemoryStream(physical,false))
+            using(var sha=SHA256.Create())VerifyHash(sha.ComputeHash(physical,0,frame.PhysicalLength),frame.PhysicalHash,"Evidence frame payload hash mismatch.");
+            if(!frame.Compressed){
+                if(frame.PhysicalLength!=frame.LogicalLength)throw new IOException("Invalid uncompressed frame length.");
+                return physical;
+            }
+            byte[] raw=buffers.Logical;
+            using(var packed=new MemoryStream(physical,0,frame.PhysicalLength,false))
             using(var deflate=new DeflateStream(packed,CompressionMode.Decompress)){
                 filled=0;
-                while(filled<raw.Length){
+                while(filled<frame.LogicalLength){
                     token.ThrowIfCancellationRequested();
-                    int n=deflate.Read(raw,filled,raw.Length-filled);
+                    int n=deflate.Read(raw,filled,frame.LogicalLength-filled);
                     if(n<=0)throw new IOException("Incomplete compressed frame.");
                     filled+=n;
                 }
                 if(deflate.ReadByte()!=-1)throw new IOException("Evidence frame exceeds logical length.");
             }
-            using(var sha=SHA256.Create())VerifyHash(sha.ComputeHash(raw),frame.LogicalHash,"Evidence frame logical hash mismatch.");
+            using(var sha=SHA256.Create())VerifyHash(sha.ComputeHash(raw,0,frame.LogicalLength),frame.LogicalHash,"Evidence frame logical hash mismatch.");
             return raw;
         }
         private string ReadFramedRange(EvidenceIndexRow row,int offset,int length,bool whole,CancellationToken token){
@@ -404,10 +452,11 @@ namespace CentralBC.Comparator {
             var decoder=Utf8.GetDecoder();
             var result=new StringBuilder(Math.Min(length,65536));
             char[] chars=new char[Utf8.GetMaxCharCount(Math.Min(FrameBytes,length))];
+            var buffers=new FrameBuffers(Math.Min(FrameBytes,row.LogicalLength));
             using(var sha=whole?SHA256.Create():null){
                 for(int i=offset/FrameBytes;i<row.Frames.Length&&pos<end;i++){
-                    var frame=row.Frames[i];byte[] raw=ReadFrame(frame,token);
-                    int start=pos-frame.LogicalOffset,n=Math.Min(raw.Length-start,end-pos);
+                    var frame=row.Frames[i];byte[] raw=ReadFrame(frame,buffers,token);
+                    int start=pos-frame.LogicalOffset,n=Math.Min(frame.LogicalLength-start,end-pos);
                     if(start<0||n<=0)throw new IOException("Evidence frame range mismatch.");
                     if(sha!=null)sha.TransformBlock(raw,start,n,raw,start);
                     pos+=n;int count=decoder.GetChars(raw,start,n,chars,0,pos==end);
@@ -433,6 +482,8 @@ namespace CentralBC.Comparator {
         private sealed class ProjectionCursor {
             internal int Index=-1;
             internal byte[] Raw;
+            internal readonly FrameBuffers Buffers;
+            internal ProjectionCursor(int capacity){Buffers=new FrameBuffers(capacity);}
         }
         private void AppendVisible(EvidenceIndexRow row,int start,int end,StringBuilder result,ProjectionCursor cursor,char[] chars,CancellationToken token){
             if(start==end)return;
@@ -442,9 +493,9 @@ namespace CentralBC.Comparator {
                 token.ThrowIfCancellationRequested();
                 int i=pos/FrameBytes;
                 if(i>=row.Frames.Length)throw new IOException("Projection outside evidence.");
-                if(cursor.Index!=i){cursor.Raw=ReadFrame(row.Frames[i],token);cursor.Index=i;}
+                if(cursor.Index!=i){cursor.Raw=ReadFrame(row.Frames[i],cursor.Buffers,token);cursor.Index=i;}
                 int offset=pos-row.Frames[i].LogicalOffset;
-                int n=Math.Min(cursor.Raw.Length-offset,end-pos);
+                int n=Math.Min(row.Frames[i].LogicalLength-offset,end-pos);
                 if(offset<0||n<=0)throw new IOException("Projection frame mismatch.");
                 pos+=n;
                 int count=decoder.GetChars(cursor.Raw,offset,n,chars,0,pos==end);
@@ -461,8 +512,9 @@ namespace CentralBC.Comparator {
                 omissions.Sort(delegate(EvidenceRange a,EvidenceRange b){return a.Offset.CompareTo(b.Offset);});
                 try{
                     VerifyLength();token.ThrowIfCancellationRequested();
-                    var text=new StringBuilder();var cursor=new ProjectionCursor();
-                    char[] chars=new char[Utf8.GetMaxCharCount(FrameBytes)];
+                    int capacity=Math.Min(FrameBytes,row.LogicalLength);
+                    var text=new StringBuilder();var cursor=new ProjectionCursor(capacity);
+                    char[] chars=new char[Utf8.GetMaxCharCount(capacity)];
                     int pos=0;
                     foreach(var range in omissions){
                         if(range.Offset<pos||range.Length<1||range.Offset>row.LogicalLength-range.Length)

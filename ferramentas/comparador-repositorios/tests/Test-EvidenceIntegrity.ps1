@@ -209,3 +209,20 @@ try{
     Assert-True ($store.ReadSegment(1,'/package/entries/0/diff/rows',[Threading.CancellationToken]::None) -ceq $rows) 'Deferred rows exact'
     Assert-True ($store.Read(1) -ceq ($prefix+$rows+$suffix)) 'Projection never changes canonical evidence'
 }finally{$spool.Dispose();$store.Dispose()}
+
+# Block-level spool accounting: boundaries are exact UTF-8, including split
+# supplementary scalars, and the final short frame never exposes buffer padding.
+$memory=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,8MB,1,$true)
+$spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),[Threading.CancellationToken]::None)
+try{
+    $prefix='{"payload":"'+('x'*1048567)
+    $spool.Write($prefix)
+    $scalar=[char]::ConvertFromUtf32(0x1f600)
+    $spool.Write([char]$scalar[0]);$spool.Write([char]$scalar[1])
+    $spool.Write(('y'*1000000)+'"}');$spool.Complete()
+    $expected=$prefix+$scalar+('y'*1000000)+'"}'
+    Assert-True ($spool.LogicalBytes -eq [Text.Encoding]::UTF8.GetByteCount($expected)) 'Block-level spool exact bytes'
+    $store.AppendSpool('buffered.txt',$null,'Different','Text',$false,$spool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None)
+    $store.Seal(1)
+    Assert-True ($store.Read(1) -ceq $expected) 'Reusable frame buffers preserve exact final short frame'
+}finally{$spool.Dispose();$store.Dispose()}
