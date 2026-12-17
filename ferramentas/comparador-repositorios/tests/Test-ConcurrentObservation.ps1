@@ -53,7 +53,7 @@ try{
     # Production replay runs in its own supervised process. No raw source or
     # persistent spool survives; parent validates bounded JSON and exit status.
     $isolated=& (Join-Path $PSScriptRoot 'Invoke-IsolatedPairDiagnostic.ps1') -FileA (Join-Path $a 'fixture-0.zip') -FileB (Join-Path $b 'fixture-0.zip') -WorkspaceDirectory $workspace -TimeoutSeconds 180
-    Assert-True ($isolated.status -ceq 'ObservedDiagnosticOnly' -and $isolated.childExitCode -eq 0 -and $isolated.profile.production.status -ceq 'ObservedInternalBytes' -and $isolated.profile.production.serialized -and $isolated.profile.production.segments -gt 0) ('Isolated production replay: '+$isolated.status)
+    Assert-True ($isolated.status -ceq 'ObservedDiagnosticOnly' -and $isolated.childExitCode -eq 0 -and $isolated.profile.production.status -ceq 'ObservedInternalBytes' -and $isolated.profile.production.serialized -and $isolated.profile.production.segments -gt 0) ('Isolated production replay: '+$isolated.status+'; exit='+$isolated.childExitCode+'; type='+$isolated.failure.type+'; line='+$isolated.failure.line)
     Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Isolated replay disposes temporary evidence'
     $missing=& (Join-Path $PSScriptRoot 'Invoke-IsolatedPairDiagnostic.ps1') -FileA (Join-Path $a 'missing.zip') -FileB (Join-Path $b 'fixture-0.zip') -WorkspaceDirectory $workspace -TimeoutSeconds 180
     Assert-True ($missing.status -ceq 'ChildFailed' -and $missing.childExitCode -eq 92 -and $null -eq $missing.profile) 'Isolated failure returns no raw child diagnostic'

@@ -40,8 +40,13 @@ try{
     & $scriptPath @parameters
     exit 0
 }catch{
-    $cause=$_.Exception
-    while($cause){if($cause -is [OutOfMemoryException]){exit 91};$cause=$cause.InnerException}
+    # Fixed numeric exit classes; a bounded metadata envelope contains only
+    # exception type and script line, never the exception message or path.
+    $cause=$_.Exception;$oom=$false
+    while($cause.InnerException){if($cause -is [OutOfMemoryException]){$oom=$true};$cause=$cause.InnerException}
+    if($cause -is [OutOfMemoryException]){$oom=$true}
+    if($oom){exit 91}
+    [pscustomobject]@{status='ChildFailed';type=$cause.GetType().Name;line=$_.InvocationInfo.ScriptLineNumber}|ConvertTo-Json -Compress
     exit 92
 }
 '@
@@ -55,7 +60,7 @@ $info.RedirectStandardOutput=$true;$info.RedirectStandardError=$true
 $info.StandardOutputEncoding=$utf8;$info.StandardErrorEncoding=$utf8
 $child=[Diagnostics.Process]::new();$child.StartInfo=$info
 $clock=[Diagnostics.Stopwatch]::StartNew()
-$started=$false;$status='ChildFailed';$exitCode=$null;$profile=$null;$peakPrivate=0L
+$started=$false;$status='ChildFailed';$exitCode=$null;$profile=$null;$failure=$null;$peakPrivate=0L
 # Concurrent bounded drains avoid pipe deadlock. Never return stderr or
 # partial stdout. Bound even a malfunctioning trusted diagnostic.
 $outBuffer=New-Object char[] 8192;$errBuffer=New-Object char[] 4096
@@ -84,6 +89,14 @@ try{
         if($child.HasExited -and -not $outTask -and -not $errTask){
             $exitCode=$child.ExitCode
             if($exitCode -eq 91){$status='ProcessMemoryExhausted'}
+            elseif($exitCode -eq 92){
+                try{
+                    $parsed=ConvertFrom-Json -InputObject $output.ToString() -ErrorAction Stop
+                    if($parsed.status -ceq 'ChildFailed' -and [string]$parsed.type -cmatch '^[A-Za-z][A-Za-z0-9_]{0,79}$' -and $parsed.line -ge 0 -and $parsed.line -le 1000000){
+                        $failure=[pscustomobject]@{type=[string]$parsed.type;line=[int]$parsed.line}
+                    }
+                }catch{}
+            }
             elseif($exitCode -eq 0){
                 try{
                     $parsed=ConvertFrom-Json -InputObject $output.ToString() -ErrorAction Stop
@@ -109,4 +122,4 @@ try{
     }
     $child.Dispose()
 }
-[pscustomobject]@{status=$status;childExitCode=$exitCode;elapsedMs=$clock.Elapsed.TotalMilliseconds;sampledPeakPrivateBytes=$peakPrivate;profile=$profile;publishable=$false;policy='Fresh supervised child; bounded diagnostic output; no certified repository comparison'}
+[pscustomobject]@{status=$status;childExitCode=$exitCode;elapsedMs=$clock.Elapsed.TotalMilliseconds;sampledPeakPrivateBytes=$peakPrivate;profile=$profile;failure=$failure;publishable=$false;policy='Fresh supervised child; bounded diagnostic output; no certified repository comparison'}

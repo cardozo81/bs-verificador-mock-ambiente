@@ -114,13 +114,15 @@ try{
         $aRoot=[IO.Path]::GetDirectoryName([CentralBC.Comparator.ReadOnlyFiles]::LocalPath($FileA))
         $bRoot=[IO.Path]::GetDirectoryName([CentralBC.Comparator.ReadOnlyFiles]::LocalPath($FileB))
         $workspace=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath($WorkspaceDirectory)
+        $identityA=[CentralBC.Comparator.TemporaryWorkspace]::ObserveDirectoryIdentity($aRoot)
+        $identityB=[CentralBC.Comparator.TemporaryWorkspace]::ObserveDirectoryIdentity($bRoot)
         $spool=$null;$backing=$null;$store=$null;$package=$null
         $before=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()
         $productionClock=[Diagnostics.Stopwatch]::StartNew()
         try{
             # Establish a leased workspace outside both source directories
             # before any production processing or temporary evidence write.
-            $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($aRoot,$bRoot,$workspace)
+            $backing=[CentralBC.Comparator.TemporaryWorkspace]::Open($aRoot,$bRoot,$workspace,$identityA,$identityB)
             $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1,$true);$backing=$null
             if($a.Size -eq $b.Size -and $a.Sha256 -ceq $b.Sha256){
                 $production=[pscustomobject]@{status='IdenticalOriginalBytes';memberCoverage='NotRequired';serialized=$false;elapsedMs=$productionClock.Elapsed.TotalMilliseconds}
@@ -142,7 +144,7 @@ try{
                     if($notice.kind -ceq 'CompactXmlInventory'){[pscustomobject]@{kind=$notice.kind;side=$notice.side;nodes=$notice.nodes;estimatedBytes=$notice.estimatedBytes}}
                     elseif($notice.kind -ceq 'CompactTextEvidence'){[pscustomobject]@{kind=$notice.kind;linesA=$notice.linesA;linesB=$notice.linesB;logicalRows=$notice.logicalRows;changedRows=$notice.changedRows;indexBytes=$notice.indexBytes}}
                 })
-                $spool=New-BcPairWireSpool ([pscustomobject]@{package=$package}) $token ([pscustomobject]@{A=$aRoot;B=$bRoot;Directory=$workspace})
+                $spool=New-BcPairWireSpool ([pscustomobject]@{package=$package}) $token ([pscustomobject]@{A=$aRoot;B=$bRoot;Directory=$workspace;IdentityA=$identityA;IdentityB=$identityB})
                 $logical=$spool.LogicalBytes
                 $store.AppendSpool('diagnostic.zip',$null,'Different','Zip',($package.status -cne 'ObservedInternalBytes'),$spool,$a.Size,$b.Size,$false,$package.packageCondition,$null,$token)
                 $store.Seal(1)

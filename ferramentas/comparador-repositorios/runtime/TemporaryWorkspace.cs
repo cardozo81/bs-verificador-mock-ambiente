@@ -203,6 +203,13 @@ namespace CentralBC.Comparator {
                 }
             }
         }
+        // Explicit-pair diagnostic: observe directory identity without enumerating
+        // children. Subsequent workspace leases must match these identities.
+        public static string ObserveDirectoryIdentity(string directory){
+            string path=ReadOnlyFiles.LocalPath(directory);
+            using(var lease=WindowsPathLease.Open(path,true,false))
+                return lease.Metadata("",true).PhysicalIdentity;
+        }
         public static Stream Open(string rootA,string rootB,string directory) {
             return Open(rootA,rootB,directory,null,null);
         }
