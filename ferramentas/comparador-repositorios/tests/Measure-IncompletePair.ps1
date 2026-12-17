@@ -6,6 +6,7 @@ param(
     [Parameter(Mandatory)][string]$FileB,
     [string[]]$Members=@(),
     [switch]$RunDiff,
+    [switch]$RunCompactAlignment,
     [switch]$IncludeMemberNames,
     [ValidateRange(1,268435456)][int]$MaxCaptureBytes=134217728,
     [ValidateRange(1,268435456)][int]$MaxEntryBytes=268435456,
@@ -85,6 +86,11 @@ try{
                         $entry.diffProfile=Get-BcLimitDiagnosticProfile $diff.Diagnostic
                         if($diff.Status -ceq 'Complete'){$entry.diffProfile=[pscustomobject]@{rows=$diff.Rows.Length;inlineStatus=$diff.InlineStatus}}
                     }else{$entry.diffStatus='DecodeUnavailable'}
+                }
+                if($RunCompactAlignment -and $px.decoded -and $py.decoded){
+                    $compact=[CentralBC.Comparator.ExactText]::PlanCompactAlignment($px.decoded.Text,$py.decoded.Text,$MaxLines,$MaxCells,32MB,$token)
+                    $entry['compactAlignment']=[pscustomobject]@{status=$compact.Status;linesA=$compact.LinesA;linesB=$compact.LinesB;indexBytes=$compact.IndexBytes;rows=$compact.RowCount;changedRows=$compact.ChangedRows;runs=$compact.RunCount;policy='ExactLiteralAlignmentOnly; no inline or certified evidence';profile=(Get-BcLimitDiagnosticProfile $compact.Diagnostic)}
+                    $compact=$null
                 }
             }elseif($RunDiff){$entry.diffStatus='Unpaired'}
         }finally{$x=$null;$y=$null;$px=$null;$py=$null;$diff=$null}

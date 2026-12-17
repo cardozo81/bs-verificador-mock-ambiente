@@ -290,3 +290,21 @@ Assert-True ($layout.Get($layout.Find(0)).kind -ceq 'Context' -and $layout.Get($
 $pooledA=('same'+[char]13+[char]10)*50000
 $pooledB=('same'+[char]13+[char]10)*49999+'other'+[char]10
 Assert-Diff $pooledA $pooledB 2 4000000
+
+# The candidate proves alignment beyond the current production cardinality
+# without constructing the million-row object graph. It is not inline evidence.
+$compactA=("same`n"*1000001)+"old`r`n"+("tail`n"*10)
+$compactB=("same`n"*1000001)+"new`r`n"+("tail`n"*10)
+$plan=[CentralBC.Comparator.ExactText]::PlanCompactAlignment($compactA,$compactB,1000000,32000000,32MB,[Threading.CancellationToken]::None)
+Assert-True ($plan.Status -ceq 'Aligned' -and $plan.LinesA -eq 1000012 -and $plan.LinesB -eq 1000012 -and $plan.RowCount -eq 1000013 -and $plan.ChangedRows -eq 2 -and $plan.RunCount -eq 4) 'Compact million-line alignment proof'
+$page=$plan.ReadPage(1000000,4,[Threading.CancellationToken]::None)
+Assert-True ($page[0].Kind -ceq 'Equal' -and $page[1].Kind -ceq 'Remove' -and $page[1].Text -ceq "old`r`n" -and $page[2].Kind -ceq 'Add' -and $page[2].Text -ceq "new`r`n" -and $page[3].LineA -eq 1000003 -and $page[3].LineB -eq 1000003) 'Compact page preserves exact original coordinates and EOL'
+$plan=$null;$compactA=$null;$compactB=$null
+$limited=[CentralBC.Comparator.ExactText]::PlanCompactAlignment("a`nb","c`nd",1,100,4,[Threading.CancellationToken]::None)
+Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Diagnostic -like '*index byte budget*') 'Compact index budget fail-closed'
+foreach($case in @(@{a='';b="one`n"},@{a="x`ra`r`nb`n";b="x`rb`na`r`n"},@{a="same`nold`ntail";b="same`nnew`ntail"})){
+    $candidate=[CentralBC.Comparator.ExactText]::PlanCompactAlignment($case.a,$case.b,100,10000,1MB,[Threading.CancellationToken]::None)
+    Assert-True ($candidate.Status -ceq 'Aligned' -and $candidate.ChangedRows -eq (Get-EditCost $case.a $case.b)) 'Compact alignment optimal literal edit cost'
+    $rows=$candidate.ReadPage(0,100,[Threading.CancellationToken]::None)
+    Assert-True ((-join @($rows|Where-Object Kind -cne 'Add'|ForEach-Object Text)) -ceq $case.a -and (-join @($rows|Where-Object Kind -cne 'Remove'|ForEach-Object Text)) -ceq $case.b) 'Compact alignment full reconstruction'
+}

@@ -139,6 +139,60 @@ namespace CentralBC.Comparator {
             return new DiffLayoutIndex(starts.ToArray(),flags.ToArray(),total);
         }
     }
+    // Compact alignment candidate: original strings plus line-end offsets
+    // and coordinate runs. No per-line string/row graph for equal regions.
+    // This is an alignment proof, not yet a certified inline diff or wire.
+    public sealed class CompactDiffRun {
+        public string Kind {get;internal set;}
+        public int StartA {get;internal set;}
+        public int StartB {get;internal set;}
+        public int Count {get;internal set;}
+        internal long Offset;
+    }
+    public sealed class CompactTextAlignment {
+        private readonly string a,b;
+        private readonly int[] endsA,endsB;
+        private readonly CompactDiffRun[] runs;
+        public string Status {get;internal set;}
+        public string Diagnostic {get;internal set;}
+        public int LinesA {get;internal set;}
+        public int LinesB {get;internal set;}
+        public long RowCount {get;internal set;}
+        public long ChangedRows {get;internal set;}
+        public int RunCount {get{return runs==null?0:runs.Length;}}
+        public long IndexBytes {get;internal set;}
+        internal CompactTextAlignment(){}
+        internal CompactTextAlignment(string a,string b,int[] ea,int[] eb,CompactDiffRun[] r){
+            this.a=a;this.b=b;endsA=ea;endsB=eb;runs=r;
+        }
+        internal static int Start(int[] ends,int i){return i==0?0:ends[i-1];}
+        internal static string Line(string text,int[] ends,int i){
+            int start=Start(ends,i);return text.Substring(start,ends[i]-start);
+        }
+        public DiffRow[] ReadPage(long offset,int limit,CancellationToken token){
+            if(Status!="Aligned")throw new InvalidOperationException("Compact alignment not established.");
+            if(offset<0||offset>RowCount||limit<1||limit>500)throw new ArgumentOutOfRangeException();
+            int length=(int)Math.Min(limit,RowCount-offset);
+            var result=new DiffRow[length];
+            int lo=0,hi=runs.Length;
+            while(lo<hi){
+                int mid=lo+(hi-lo)/2;
+                if(runs[mid].Offset+runs[mid].Count<=offset)lo=mid+1;else hi=mid;
+            }
+            int index=lo;
+            for(int i=0;i<length;i++){
+                token.ThrowIfCancellationRequested();
+                long pos=offset+i;
+                while(pos>=runs[index].Offset+runs[index].Count)index++;
+                CompactDiffRun r=runs[index];int k=(int)(pos-r.Offset);
+                int? la=r.Kind=="Add"?(int?)null:r.StartA+k+1;
+                int? lb=r.Kind=="Remove"?(int?)null:r.StartB+k+1;
+                string text=la.HasValue?Line(a,endsA,la.Value-1):Line(b,endsB,lb.Value-1);
+                result[i]=new DiffRow{Kind=r.Kind,LineA=la,LineB=lb,Text=text,ChangedSpans=new TextSpan[0],InlineStatus="NotEstablished"};
+            }
+            return result;
+        }
+    }
     public static class ExactText {
         // BOM-free input uses the explicit strict UTF-8 policy, not encoding inference.
         public static TextEvidence Decode(byte[] bytes, int maxBytes) {
@@ -840,6 +894,80 @@ namespace CentralBC.Comparator {
                 token.ThrowIfCancellationRequested();
                 return result;
             } catch(InvalidOperationException ex) { return Partial(ex.Message); }
+        }
+        private static int[] LineEnds(string text,int count,CancellationToken token){
+            var ends=new int[count];int at=0,start=0;
+            for(int i=0;i<text.Length;i++){
+                if((i&4095)==0)token.ThrowIfCancellationRequested();
+                if(text[i]!='\r'&&text[i]!='\n')continue;
+                if(text[i]=='\r'&&i+1<text.Length&&text[i+1]=='\n')i++;
+                ends[at++]=i+1;start=i+1;
+            }
+            if(start<text.Length)ends[at++]=text.Length;
+            if(at!=count)throw new InvalidOperationException("Compact line cardinality invariant failed.");
+            return ends;
+        }
+        private static bool EqualAt(string a,int[] ea,int i,string b,int[] eb,int j){
+            int sa=CompactTextAlignment.Start(ea,i),sb=CompactTextAlignment.Start(eb,j),n=ea[i]-sa;
+            return n==eb[j]-sb&&String.CompareOrdinal(a,sa,b,sb,n)==0;
+        }
+        private static void AddRun(List<CompactDiffRun> runs,string kind,int a,int b,int count,ref long rows,ref long changes){
+            if(count<=0)return;
+            if(runs.Count!=0){
+                var r=runs[runs.Count-1];
+                if(r.Kind==kind&&r.StartA+(kind=="Add"?0:r.Count)==a&&r.StartB+(kind=="Remove"?0:r.Count)==b){
+                    r.Count=checked(r.Count+count);rows+=count;if(kind!="Equal")changes+=count;return;
+                }
+            }
+            runs.Add(new CompactDiffRun{Kind=kind,StartA=a,StartB=b,Count=count,Offset=rows});
+            rows+=count;if(kind!="Equal")changes+=count;
+        }
+        public static CompactTextAlignment PlanCompactAlignment(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,CancellationToken token){
+            if(a==null||b==null||maxMiddleLines<1||maxMiddleLines>1000000||maxCells<1||maxCells>32000000||maxIndexBytes<1||maxIndexBytes>67108864)
+                throw new ArgumentException("Invalid compact alignment limits.");
+            token.ThrowIfCancellationRequested();
+            int na=CountLines(a,Int32.MaxValue,token),nb=CountLines(b,Int32.MaxValue,token);
+            long indexBytes=4L*((long)na+nb);
+            var failure=new CompactTextAlignment{Status="Inconclusive",LinesA=na,LinesB=nb,IndexBytes=indexBytes};
+            if(indexBytes>maxIndexBytes){failure.Diagnostic="Compact line index byte budget exceeded.";return failure;}
+            int[] ea=LineEnds(a,na,token),eb=LineEnds(b,nb,token);
+            int prefix=0,suffix=0;
+            while(prefix<na&&prefix<nb&&EqualAt(a,ea,prefix,b,eb,prefix)){
+                if((prefix&1023)==0)token.ThrowIfCancellationRequested();prefix++;
+            }
+            while(suffix<na-prefix&&suffix<nb-prefix&&EqualAt(a,ea,na-1-suffix,b,eb,nb-1-suffix)){
+                if((suffix&1023)==0)token.ThrowIfCancellationRequested();suffix++;
+            }
+            int n=na-prefix-suffix,m=nb-prefix-suffix;
+            var runs=new List<CompactDiffRun>();long rows=0,changes=0;
+            AddRun(runs,"Equal",0,0,prefix,ref rows,ref changes);
+            if(n==0||m==0){
+                AddRun(runs,"Remove",prefix,prefix,n,ref rows,ref changes);
+                AddRun(runs,"Add",prefix+n,prefix,m,ref rows,ref changes);
+            }else{
+                // Bound the only region that still requires a legacy row graph.
+                // Common ends are proved ordinally, never inferred from hashes.
+                if(n>maxMiddleLines||m>maxMiddleLines){
+                    failure.Diagnostic="Compact divergent middle exceeds materialization budget. MiddleA="+n+"; MiddleB="+m+"; Limit="+maxMiddleLines+".";
+                    return failure;
+                }
+                var x=new string[n];var y=new string[m];
+                for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();x[i]=CompactTextAlignment.Line(a,ea,prefix+i);}
+                for(int i=0;i<m;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();y[i]=CompactTextAlignment.Line(b,eb,prefix+i);}
+                DiffResult middle=CompareUnits(x,y,maxCells,token);
+                if(middle.Status!="Complete"){failure.Diagnostic=middle.Diagnostic;return failure;}
+                int ia=prefix,ib=prefix;
+                foreach(DiffRow r in middle.Rows){
+                    token.ThrowIfCancellationRequested();
+                    AddRun(runs,r.Kind,ia,ib,1,ref rows,ref changes);
+                    if(r.Kind!="Add")ia++;
+                    if(r.Kind!="Remove")ib++;
+                }
+                if(ia!=na-suffix||ib!=nb-suffix)throw new InvalidOperationException("Compact middle reconstruction invariant failed.");
+            }
+            AddRun(runs,"Equal",na-suffix,nb-suffix,suffix,ref rows,ref changes);
+            token.ThrowIfCancellationRequested();
+            return new CompactTextAlignment(a,b,ea,eb,runs.ToArray()){Status="Aligned",LinesA=na,LinesB=nb,IndexBytes=indexBytes,RowCount=rows,ChangedRows=changes};
         }
         private static DiffResult CompareUnits(string[] a,string[] b,long maxCells,CancellationToken token) {
             {
