@@ -918,21 +918,42 @@ namespace CentralBC.Comparator {
         }
         // Emit the same deterministic literal reconstruction for direct and
         // projected match coordinates. Validate order and equality once here.
-        private static void EmitMatches(string[] a,string[] b,int start,int n,int m,List<int> matches,SharedProjection projection,List<DiffRow> rows,CancellationToken token){
-            int ia=start,ib=start;
+        // One coordinate walker for materialized rows and compact runs.
+        // Every emitted match is checked against the original literal units.
+        private static void VisitMatchRuns(string[] a,string[] b,int start,int n,int m,List<int> matches,SharedProjection projection,Action<string,int,int,int> emit,CancellationToken token){
+            int ia=start,ib=start,k=0;
             if((matches.Count&1)!=0)throw new InvalidOperationException("Exact match cardinality invariant failed.");
-            for(int k=0;k<matches.Count;k+=2){
+            while(k<matches.Count){
                 token.ThrowIfCancellationRequested();
                 int ma=projection==null?matches[k]:projection.MapA[matches[k]];
                 int mb=projection==null?matches[k+1]:projection.MapB[matches[k+1]];
-                if(ma<ia||mb<ib||ma>=start+n||mb>=start+m||!Eq(a[ma],b[mb]))
-                    throw new InvalidOperationException("Exact match reconstruction invariant failed.");
-                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
-                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
-                rows.Add(Same(a,ia++,ib++));
+                if(ma<ia||mb<ib||ma>=start+n||mb>=start+m)
+                    throw new InvalidOperationException("Exact match coordinate invariant failed.");
+                if(ma>ia){emit("Remove",ia,ib,ma-ia);ia=ma;}
+                if(mb>ib){emit("Add",ia,ib,mb-ib);ib=mb;}
+                int run=0;
+                while(k<matches.Count){
+                    if((run&1023)==0)token.ThrowIfCancellationRequested();
+                    ma=projection==null?matches[k]:projection.MapA[matches[k]];
+                    mb=projection==null?matches[k+1]:projection.MapB[matches[k+1]];
+                    if(ma!=ia+run||mb!=ib+run)break;
+                    if(ma>=start+n||mb>=start+m||!Eq(a[ma],b[mb]))
+                        throw new InvalidOperationException("Exact match literal invariant failed.");
+                    k+=2;run++;
+                }
+                if(run<1)throw new InvalidOperationException("Empty exact match run.");
+                emit("Equal",ia,ib,run);ia+=run;ib+=run;
             }
-            while(ia<start+n){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
-            while(ib<start+m){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+            if(ia<start+n){emit("Remove",ia,ib,start+n-ia);ia=start+n;}
+            if(ib<start+m){emit("Add",ia,ib,start+m-ib);ib=start+m;}
+        }
+        private static void EmitMatches(string[] a,string[] b,int start,int n,int m,List<int> matches,SharedProjection projection,List<DiffRow> rows,CancellationToken token){
+            VisitMatchRuns(a,b,start,n,m,matches,projection,(kind,ia,ib,count)=>{
+                for(int i=0;i<count;i++){
+                    if((i&1023)==0)token.ThrowIfCancellationRequested();
+                    rows.Add(kind=="Equal"?Same(a,ia+i,ib+i):kind=="Remove"?Del(a,ia+i):Add(b,ib+i));
+                }
+            },token);
         }
         private static bool PartitionedLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token,out string reason){
             var work=new BitWork(budget);reason="PreparationBudget";
@@ -1200,22 +1221,13 @@ namespace CentralBC.Comparator {
             long changes=(long)x.Length+y.Length-matches.Count;
             if(changes>100000L)return null; // independent material graph guard
             var items=new List<DiffRow>();var counts=new List<int>();
-            int ia=0,ib=0,k=0;
-            while(k<matches.Count){
-                token.ThrowIfCancellationRequested();
-                int ma=matches[k],mb=matches[k+1];
-                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();items.Add(Del(x,ia++));counts.Add(1);}
-                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();items.Add(Add(y,ib++));counts.Add(1);}
-                if(ia!=ma||ib!=mb)throw new InvalidOperationException("Large ordered match reconstruction invariant failed.");
-                int run=0;items.Add(Same(x,ia,ib));
-                while(k<matches.Count&&matches[k]==ia&&matches[k+1]==ib){
-                    if((run&1023)==0)token.ThrowIfCancellationRequested();
-                    ia++;ib++;k+=2;run++;
+            VisitMatchRuns(x,y,0,x.Length,y.Length,matches,null,(kind,ia,ib,count)=>{
+                if(kind=="Equal"){items.Add(Same(x,ia,ib));counts.Add(count);return;}
+                for(int i=0;i<count;i++){
+                    if((i&1023)==0)token.ThrowIfCancellationRequested();
+                    items.Add(kind=="Remove"?Del(x,ia+i):Add(y,ib+i));counts.Add(1);
                 }
-                counts.Add(run);
-            }
-            while(ia<x.Length){if((ia&1023)==0)token.ThrowIfCancellationRequested();items.Add(Del(x,ia++));counts.Add(1);}
-            while(ib<y.Length){if((ib&1023)==0)token.ThrowIfCancellationRequested();items.Add(Add(y,ib++));counts.Add(1);}
+            },token);
             retained=new DiffRow[checked(x.Length+y.Length-matches.Count/2)];
             lengths=counts.ToArray();
             return new DiffResult{Status="Complete",Rows=items.ToArray()};

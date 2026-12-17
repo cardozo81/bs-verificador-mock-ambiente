@@ -439,3 +439,18 @@ Assert-True ([bool]$checkpoint.Invoke($null,$call) -and $rows.Count -eq 128 -and
 $rows.Clear()
 [object[]]$call=@($a,$b,0,128,128,256L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
 Assert-True (-not [bool]$checkpoint.Invoke($null,$call) -and $rows.Count -eq 0 -and $call[8] -like '*CheckpointWorkConsumed=256*') 'Replay refuses insufficient budget without partial emission'
+
+# A long equal interior must remain exact with material changes at both
+# ends, including EOL annotation and absolute coordinates after compression.
+$largeContext=510000
+$left="old`n"+("shared`n"*$largeContext)+"tail`r`n"
+$right="new`n"+("shared`n"*$largeContext)+"tail`n"
+$large=[CentralBC.Comparator.ExactText]::PlanCompactPackageEvidence($left,$right,32000000,4,$largeContext,[Threading.CancellationToken]::None)
+Assert-True ($large.EvidenceReady -and $large.Count -eq ($largeContext+4) -and $large.ChangedRows -eq 4 -and $large.ContextOverflowRows -eq $largeContext) 'Large ordered interior with bounded material rows'
+$first=$large.ReadPage(0,3,[Threading.CancellationToken]::None)
+$last=$large.ReadPage($large.Count-3,3,[Threading.CancellationToken]::None)
+Assert-True ($first[0].Text -ceq "old`n" -and $first[1].Text -ceq "new`n" -and $first[2].Kind -ceq 'Equal' -and $last[0].Kind -ceq 'Equal') 'Large run literal endpoints'
+Assert-True ($last[1].EolOnly -and $last[2].EolOnly -and $last[1].LineA -eq ($largeContext+2) -and $last[2].LineB -eq ($largeContext+2) -and $last[1].AlignedLine -eq $last[2].LineB) 'Large run preserves EOL and absolute alignment'
+$denied=[CentralBC.Comparator.ExactText]::PlanCompactPackageEvidence($left,$right,32000000,3,$largeContext,[Threading.CancellationToken]::None)
+Assert-True (-not $denied.EvidenceReady -and $denied.Diagnostic -like '*MaxPackageRows*') 'Large run does not spend equality reserve on material edits'
+$large=$null;$denied=$null;$left=$null;$right=$null

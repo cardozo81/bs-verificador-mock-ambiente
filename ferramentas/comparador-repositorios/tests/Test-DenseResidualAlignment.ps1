@@ -17,10 +17,19 @@ $result=[CentralBC.Comparator.ExactText]::Compare($left,$right,1000000,32000000,
 $clock.Stop()
 if($result.Status -cne 'Complete'){throw ('Dense profile incomplete: '+$result.Diagnostic)}
 $cost=0;$countA=0;$countB=0
+$reconstructedA=[Text.StringBuilder]::new();$reconstructedB=[Text.StringBuilder]::new()
 foreach($row in $result.Rows){
     if($row.Kind -cne 'Equal'){$cost++}
-    if($row.Kind -cne 'Add'){$countA++}
-    if($row.Kind -cne 'Remove'){$countB++}
+    if($row.Kind -cne 'Add'){
+        $countA++
+        if($row.LineA -ne $countA){throw 'Dense A coordinate mismatch'}
+        [void]$reconstructedA.Append($row.Text)
+    }
+    if($row.Kind -cne 'Remove'){
+        $countB++
+        if($row.LineB -ne $countB){throw 'Dense B coordinate mismatch'}
+        [void]$reconstructedB.Append($row.Text)
+    }
 }
-if($cost -ne $Lines -or $countA -ne ($Lines+2) -or $countB -ne ($Lines+2)){throw 'Dense exact optimum or reconstruction cardinality mismatch'}
+if($cost -ne $Lines -or $countA -ne ($Lines+2) -or $countB -ne ($Lines+2) -or -not [string]::Equals($left,$reconstructedA.ToString(),[StringComparison]::Ordinal) -or -not [string]::Equals($right,$reconstructedB.ToString(),[StringComparison]::Ordinal)){throw 'Dense exact optimum or literal reconstruction mismatch'}
 [pscustomobject]@{status='Passed';lines=$Lines;editCost=$cost;elapsedMs=$clock.Elapsed.TotalMilliseconds}

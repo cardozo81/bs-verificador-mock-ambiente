@@ -92,3 +92,14 @@ Para pares reais ainda incompletos, execute o diagnóstico isolado em um host no
     powershell.exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Invoke-IsolatedPairDiagnostic.ps1 -FileA 'C:\A\arquivo.zip' -FileB 'C:\B\arquivo.zip' -WorkspaceDirectory 'C:\Saida'
 
 O modo padrão não mantém cache ou arquivos de sessão entre processos. A retomada persistente não deve ser inferida a partir do retry por par: exigiria um novo contrato de retenção, revalidação e segurança. Para homologação, uma tentativa interrompida deve iniciar nova sessão. Não autorizar integração apenas com o ensaio sintético verde: confirmar os casos reais de incompletude e a estabilidade no equipamento-alvo.
+
+### Aceite da correção residual no equipamento-alvo
+
+1. Conferir o SHA da branch candidata e a aprovação do gate precision/portal, limit_recovery e residual_capacity para o mesmo SHA. Não substituir a configuração local sem backup.
+2. Usar o perfil integral `runtime/config.homologacao.example.psd1`, armazenamento temporário externo a A/B, espaço livre compatível com o spool transitório e o armazenamento final. Executar a mesma comparação real anterior, com os mesmos diretórios e critérios.
+3. Registrar duração, workers solicitados/efetivos, pico privado e gerenciado, bytes físicos e lógicos, maior spool, recuperação de memória e a contagem de revalidações. A referência de tempo e memória deve ser a execução anterior na mesma máquina, não o runner hospedado.
+4. Exigir zero pares incompletos, zero alterações durante a revalidação e status ObservedStable. Verificar os quatro ZIPs antes incompletos, incluindo todas as divergências textuais, XML estrutural, histórico e paginação de evidências nos extremos e no interior. Não aceitar ausência de evidência como igualdade.
+5. Verificar exportação voluntária do recorte e a validação do pacote quando aplicável; a quota de exportação é independente. Em caso de qualquer incompletude, exportar o diagnóstico técnico local e registrar somente métricas e causas sem conteúdo privado.
+6. Somente após confirmação explícita da homologação real, avaliar integração. Não executar merge automaticamente.
+
+Não há garantia de que toda combinação arbitrária de tamanho e cardinalidade seja processável. Os limites de segurança permanecem ativos e a evidência de incompletude não é substituída por alinhamento aproximado.
