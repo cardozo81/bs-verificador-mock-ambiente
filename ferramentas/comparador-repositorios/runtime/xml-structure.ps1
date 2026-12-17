@@ -30,16 +30,38 @@ function Compare-BcXmlStructure {
 # External XML has no archive entry; use the same native reader policy as
 # Read-BcDefinitionXmlEntry, without changing its legacy contract.
 function Read-BcCapturedXml {
-    param([byte[]]$Bytes,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432)
+    param([byte[]]$Bytes,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[string]$RelativePath)
     if($null -eq $Bytes){throw 'Original XML capture unavailable.'}
     if($Bytes.LongLength -gt $MaxBytes){throw ('MaxXmlBytes: XML byte limit exceeded. Observed={0}; Limit={1}.' -f $Bytes.LongLength,$MaxBytes)}
+    # Only the literal standard SVG public declaration is ignored, never resolved.
+    # All other DTDs, internal subsets and entity references remain prohibited.
+    if([IO.Path]::GetExtension($RelativePath) -ieq '.svg'){
+        $decoded=[CentralBC.Comparator.ExactText]::Decode($Bytes,$MaxBytes)
+        $pattern='\A(?:<\?xml\s[^?]*\?>)?\s*(?<dtd><!DOCTYPE\s+svg\s+PUBLIC\s+"-//W3C//DTD SVG 1\.0//EN"\s+"http://www\.w3\.org/TR/2001/REC-SVG-20010904/DTD/svg10\.dtd"\s*>)'
+        $match=[regex]::Match($decoded.Text,$pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant)
+        if($match.Success){
+            if($decoded.Text.Length -gt $MaxCharacters){throw ('MaxXmlCharacters: XML character limit exceeded. Observed={0}; Limit={1}.' -f $decoded.Text.Length,$MaxCharacters)}
+            $declaration=$match.Groups['dtd']
+            $text=$decoded.Text.Remove($declaration.Index,$declaration.Length)
+            $settings=[Xml.XmlReaderSettings]::new()
+            $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit;$settings.XmlResolver=$null;$settings.MaxCharactersInDocument=$MaxCharacters
+            $inputReader=[IO.StringReader]::new($text)
+            $reader=$null
+            try{
+                $reader=[Xml.XmlReader]::Create($inputReader,$settings)
+                $doc=[Xml.XmlDocument]::new();$doc.XmlResolver=$null;$doc.PreserveWhitespace=$true;$doc.Load($reader)
+                if($doc.DocumentElement.LocalName -cne 'svg' -or $doc.DocumentElement.NamespaceURI -cne 'http://www.w3.org/2000/svg'){throw 'Standard SVG declaration without SVG root.'}
+                return ,$doc
+            }finally{if($reader){$reader.Dispose()};$inputReader.Dispose()}
+        }
+    }
     return ,(Read-BcDefinitionXmlBytes -Bytes $Bytes -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes)
 }
 function Compare-BcCapturedXml {
-    param([byte[]]$A,[byte[]]$B,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    param([byte[]]$A,[byte[]]$B,[string]$RelativePath,[long]$MaxCharacters=33554432,[int]$MaxBytes=33554432,[int]$MaxNodes=100000,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     try{
-        $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
-        $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes
+        $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath
+        $right=Read-BcCapturedXml -Bytes $B -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath
         Compare-BcXmlStructure -A $left -B $right -MaxNodes $MaxNodes -CancellationToken $CancellationToken
     }catch{
         [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}

@@ -90,7 +90,7 @@ namespace CentralBC.Comparator {
             return Read(path,maxCaptureBytes,capture,null,null,CancellationToken.None);
         }
         public static FileEvidence Read(string path,int maxCaptureBytes,bool capture,string root,string rootIdentity,CancellationToken token) {
-            if(maxCaptureBytes<0 || maxCaptureBytes>134217728) throw new ArgumentOutOfRangeException("maxCaptureBytes");
+            if(maxCaptureBytes<0 || maxCaptureBytes>268435456) throw new ArgumentOutOfRangeException("maxCaptureBytes");
             try {
                 token.ThrowIfCancellationRequested();
                 string full=LocalPath(path);

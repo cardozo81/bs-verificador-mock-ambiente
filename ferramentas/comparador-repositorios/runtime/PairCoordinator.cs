@@ -91,6 +91,8 @@ namespace CentralBC.Comparator {
             result.TextPolicy=ContentPolicy.IsExtensionlessCandidate(relative)?"ExtensionlessStrictDecodeCandidate":"DeclaredTextExtension";
             var compared=TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,token);
             result.TextStatus=compared.Status; result.Diagnostic=compared.Diagnostic; result.Diff=compared.Diff;
+            if(left.CaptureStatus=="LimitExceeded" || right.CaptureStatus=="LimitExceeded")
+                result.Diagnostic="MaxCaptureBytes: file capture limit exceeded. Observed="+Math.Max(left.Size.GetValueOrDefault(),right.Size.GetValueOrDefault())+"; Limit="+maxBytes+".";
             // Binary difference remains authoritative. Only proven EOL-only changes get lower priority.
             if(ContentPolicy.IsTextCandidate(relative) || (compared.A!=null && compared.B!=null)) {
                 result.FileReview="ReviewHigh";

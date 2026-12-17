@@ -5,7 +5,7 @@ function Get-BcPackageLimitDefaults {
     @{MaxNestedZipDepth=3;MaxZipEntries=2000;MaxZipEntryBytes=67108864;MaxZipTotalBytes=268435456;MaxXmlBytes=67108864;MaxXmlCharacters=67108864;MaxXmlNodes=250000;MaxHistoryRecords=50000;MaxPackageRows=400000}
 }
 function Get-BcPackageLimitBounds {
-    @{MaxNestedZipDepth=6;MaxZipEntries=10000;MaxZipEntryBytes=134217728;MaxZipTotalBytes=536870912;MaxXmlBytes=134217728;MaxXmlCharacters=67108864;MaxXmlNodes=500000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
+    @{MaxNestedZipDepth=6;MaxZipEntries=10000;MaxZipEntryBytes=268435456;MaxZipTotalBytes=1073741824;MaxXmlBytes=268435456;MaxXmlCharacters=134217728;MaxXmlNodes=1000000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
 }
 function Resolve-BcPackageLimits {
     param([System.Collections.IDictionary]$Overrides=@{})
@@ -22,7 +22,7 @@ function Resolve-BcPackageLimits {
 function Get-BcComparatorLimits {
     param([string]$Path=(Join-Path $PSScriptRoot 'config.psd1'),[System.Collections.IDictionary]$Overrides=@{})
     $limits=@{MaxEntries=100000;MaxCaptureBytes=67108864;MaxLines=250000;MaxCells=8000000;MaxWorkers=4;SerializationMode='Coordinator'}
-    $bounds=@{MaxEntries=1000000;MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592;MaxExportBytes=[long]8589934592;MaxExportEntries=1000000}
+    $bounds=@{MaxEntries=1000000;MaxCaptureBytes=268435456;MaxLines=1000000;MaxCells=32000000;MaxWorkers=8;MaxEvidenceBytes=[long]8589934592;MaxExportBytes=[long]8589934592;MaxExportEntries=1000000}
     $packageBounds=Get-BcPackageLimitBounds
     foreach($key in $packageBounds.Keys){$bounds[$key]=$packageBounds[$key]}
     $config=@{}

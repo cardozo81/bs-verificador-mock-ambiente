@@ -14,9 +14,9 @@ function Invoke-BcCurrentComparison {
         [string]$WorkspaceDirectory,
         [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=67108864,
+        [ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
         [ValidateRange(1,1000000)][int]$MaxLines=250000,
-        [ValidateRange(1,16000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[hashtable]$PackageLimits=@{},
+        [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
         [switch]$RetainDiagnosticPartial

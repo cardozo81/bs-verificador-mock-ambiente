@@ -1,17 +1,17 @@
 @{
     MaxEntries = 100000
-    MaxCaptureBytes = 67108864
-    MaxLines = 250000
-    MaxCells = 8000000
+    MaxCaptureBytes = 67108864      # maximum 256 MiB
+    MaxLines = 250000              # maximum 1000000
+    MaxCells = 8000000             # maximum 32000000
     # Independent analysis budgets; bytes are binary units (1 MiB = 1048576).
     # Defaults below are effective without a local config. Increase only a diagnosed limit.
     MaxNestedZipDepth = 3            # nested ZIP levels below the root, maximum 6
     MaxZipEntries = 2000            # maximum 10000 cumulative members per side
-    MaxZipEntryBytes = 67108864      # maximum 128 MiB per member
-    MaxZipTotalBytes = 268435456     # maximum 512 MiB cumulative expanded bytes per side (includes OPC XML rereads)
-    MaxXmlBytes = 67108864           # maximum 128 MiB per XML/history
-    MaxXmlCharacters = 67108864      # maximum 67108864 characters
-    MaxXmlNodes = 250000             # maximum 500000 structural nodes
+    MaxZipEntryBytes = 67108864      # maximum 256 MiB per member
+    MaxZipTotalBytes = 268435456     # maximum 1 GiB cumulative expanded bytes per side (includes OPC XML rereads)
+    MaxXmlBytes = 67108864           # maximum 256 MiB per XML/history
+    MaxXmlCharacters = 67108864      # maximum 134217728 characters
+    MaxXmlNodes = 250000             # maximum 1000000 structural nodes
     MaxHistoryRecords = 50000        # maximum 100000 per side
     MaxPackageRows = 400000          # maximum 1000000 internal diff rows; also workbook fields per side (including row/column, applied XF and explicit style references) and differences
     # Upper bound, adapted to CPU/free physical RAM. 1 forces sequential.

@@ -121,15 +121,15 @@ function Compare-BcCapturedPackage {
     param(
         [Parameter(Mandatory)]$Captured,
         [ValidateRange(1,10000)][int]$MaxEntries=2000,
-        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=67108864,
-        [ValidateRange(1,134217728)][int]$MaxXmlBytes=67108864,
-        [ValidateRange(1,67108864)][int]$MaxXmlCharacters=67108864,
-        [ValidateRange(1,500000)][int]$MaxXmlNodes=250000,
+        [ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
+        [ValidateRange(1,268435456)][int]$MaxXmlBytes=67108864,
+        [ValidateRange(1,134217728)][int]$MaxXmlCharacters=67108864,
+        [ValidateRange(1,1000000)][int]$MaxXmlNodes=250000,
         [ValidateRange(1,100000)][int]$MaxHistoryRecords=50000,
-        [ValidateRange(1,134217728)][int]$MaxEntryBytes=67108864,
-        [ValidateRange(1,536870912)][long]$MaxTotalBytes=268435456,
+        [ValidateRange(1,268435456)][int]$MaxEntryBytes=67108864,
+        [ValidateRange(1,1073741824)][long]$MaxTotalBytes=268435456,
         [ValidateRange(1,1000000)][int]$MaxLines=250000,
-        [ValidateRange(1,16000000)][long]$MaxCells=8000000,
+        [ValidateRange(1,32000000)][long]$MaxCells=8000000,
         [ValidateRange(1,1000000)][int]$MaxResultRows=400000,
         [ValidateRange(1,6)][int]$MaxNestedZipDepth=3,
         [ValidateRange(0,6)][int]$Depth=0,
@@ -225,7 +225,7 @@ function Compare-BcCapturedPackage {
             # Main Definition structure remains the shared reader's responsibility.
             if($condition -ceq 'Different' -and $role -cne 'MainXmlCandidate' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($key)){
                 $mark=$stageClock.Elapsed.TotalMilliseconds
-                try{$entryXml=Compare-BcCapturedXml -A $x.bytes -B $y.bytes -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
+                try{$entryXml=Compare-BcCapturedXml -A $x.bytes -B $y.bytes -RelativePath $key -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -MaxNodes $MaxXmlNodes -CancellationToken $CancellationToken}
                 finally{$StageTimings['zipOtherXmlParseAndDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 if($entryXml.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
                 elseif($entryXml.differences.Count -gt $Budget.remainingRows){

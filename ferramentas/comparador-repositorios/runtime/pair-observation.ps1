@@ -50,6 +50,9 @@ function ConvertTo-BcSerializedPair {
     $index=Get-BcEvidenceIndexRow $Pair
     $issue=$null
     if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.file.Diff.InlineDiagnostic,$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
+    if($issue){
+        $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
+    }
     $clock=[Diagnostics.Stopwatch]::StartNew()
     try{$json=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop}
     catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
@@ -90,7 +93,7 @@ function Get-BcPlanItemObservation {
         }
         if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath)){
             $mark=$clock.Elapsed.TotalMilliseconds
-            try{$xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes -MaxCharacters $PackageLimits.MaxXmlCharacters -MaxBytes $PackageLimits.MaxXmlBytes -MaxNodes $PackageLimits.MaxXmlNodes -CancellationToken $CancellationToken}
+            try{$xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes -RelativePath $evidence.RelativePath -MaxCharacters $PackageLimits.MaxXmlCharacters -MaxBytes $PackageLimits.MaxXmlBytes -MaxNodes $PackageLimits.MaxXmlNodes -CancellationToken $CancellationToken}
             finally{$stageTimings['standaloneXmlParseAndDiffMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
         }
         if($CancellationToken.IsCancellationRequested){return}
@@ -142,7 +145,7 @@ function Get-BcPlanItemObservation {
 # This is not a new comparison rule; the original diagnostic remains in the evidence.
 function Get-BcIncompleteCauseRows {
     param($Issue,[string]$Path,[string]$ContentKind)
-    $message=[string]$Issue.diagnostic
+    $message=(@($Issue.diagnostic)+@($Issue.details) | Where-Object {$_}) -join '; '
     $patterns=[ordered]@{
         MaxCaptureBytes='MaxCaptureBytes:\s*(?:nested ZIP capture budget exceeded|original ZIP capture unavailable[^;]*LimitExceeded)'
         MaxZipEntries='MaxZipEntries:\s*(?:ZIP count over limit|cumulative nested ZIP entry budget exceeded)'
@@ -160,6 +163,7 @@ function Get-BcIncompleteCauseRows {
         ZipUnsupported='Multi-disk ZIP unsupported|ZIP64 unsupported|Unsupported ZIP flags or compression|ZIP link/reparse entry rejected|Non-ASCII legacy ZIP filename unsupported'
         TextEncoding='Unsupported control character; textual interpretation inconclusive|Encoding round-trip mismatch'
         XmlDepth='XML structure depth limit exceeded \(fixed safety limit'
+        XmlDtd='DTD is prohibited|DTD processing is prohibited|DTD processing is disabled|DTD.*prohibited in this XML document|DTD.*proibid'
     }
     $found=$false
     foreach($key in $patterns.Keys){
@@ -189,4 +193,30 @@ function Get-BcIncompleteCauseRows {
     if(-not $found){
         [pscustomobject]@{Cause='Unclassified';Path=$Path;ContentKind=$ContentKind;Observed=$null;LowerBound=$false}
     }
+}
+
+# Read existing diagnostics only, including members omitted from the short package summary.
+function Get-BcIncompletePackageMessages {
+    param($Package,[string]$Prefix='')
+    if($null -eq $Package -or $Package.status -ceq 'ObservedInternalBytes'){return}
+    foreach($entry in @($Package.entries|Where-Object {$_})){
+        $path=$Prefix+$entry.path
+        if($entry.textStatus -ceq 'Inconclusive' -or $entry.diff.inlineStatus -ceq 'Inconclusive'){
+            foreach($reason in @($entry.diff.diagnostic,$entry.diff.inlineDiagnostic | Where-Object {$_})){ $path+': '+$reason }
+        }
+        foreach($name in @('xmlStructure','workbook','historyA','historyB')){
+            $e=$entry.$name
+            if($e.status -ceq 'Inconclusive'){$path+' ['+$name+']: '+$e.diagnostic}
+        }
+        if($entry.nestedPackage -and $entry.nestedPackage.status -cne 'ObservedInternalBytes'){
+            $path+': '+$entry.nestedPackage.diagnostic
+            Get-BcIncompletePackageMessages $entry.nestedPackage ($path+'!/')
+        }
+    }
+    foreach($side in @('definitionA','definitionB')){
+        $d=$Package.$side
+        if($d.status -ceq 'Inconclusive'){$Prefix+$side+': '+$d.diagnostic}
+        if($d.inventory.status -ceq 'Inconclusive'){$Prefix+$side+' inventory: '+$d.inventory.diagnostic}
+    }
+    if($Package.xmlStructure.status -ceq 'Inconclusive'){$Prefix+'XML: '+$Package.xmlStructure.diagnostic}
 }

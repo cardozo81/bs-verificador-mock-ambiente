@@ -9,9 +9,9 @@ function Invoke-BcRepositoryObservation {
         [Parameter(Mandatory)][string]$A,
         [Parameter(Mandatory)][string]$B,
         [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-        [ValidateRange(1,134217728)][int]$MaxCaptureBytes=67108864,
+        [ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
         [ValidateRange(1,1000000)][int]$MaxLines=250000,
-        [ValidateRange(1,16000000)][long]$MaxCells=8000000,
+        [ValidateRange(1,32000000)][long]$MaxCells=8000000,
         [ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,[switch]$SerializePairs
@@ -21,8 +21,8 @@ function Invoke-BcRepositoryObservation {
     # Admission includes the largest configured capture/member and scaled structural budgets.
     $memoryBasis=[Math]::Max($MaxCaptureBytes,[Math]::Max($PackageLimits.MaxZipEntryBytes,$PackageLimits.MaxXmlBytes))
     # Retained nested captures are bounded by the cumulative expanded quota.
-    $nestedCaptureBasis=[Math]::Min([long]$PackageLimits.MaxZipTotalBytes,[long]$PackageLimits.MaxZipEntryBytes*$PackageLimits.MaxNestedZipDepth)
-    $memoryBasis=[int][Math]::Min(536870912,[long]$memoryBasis+$nestedCaptureBasis+[long][Math]::Max(0,$PackageLimits.MaxXmlNodes-100000)*256+[long][Math]::Max(0,$PackageLimits.MaxHistoryRecords-20000)*512+[long][Math]::Max(0,$PackageLimits.MaxPackageRows-200000)*128+[long][Math]::Max(0,$MaxCells-4000000)*4+[long][Math]::Max(0,$MaxLines-100000)*64)
+    $nestedCaptureBasis=[Math]::Min([long]$PackageLimits.MaxZipTotalBytes,[long]$PackageLimits.MaxZipEntryBytes*[long]$PackageLimits.MaxNestedZipDepth)
+    $memoryBasis=[int][Math]::Min(1073741824,[long]$memoryBasis+$nestedCaptureBasis+[long][Math]::Max(0,$PackageLimits.MaxXmlNodes-100000)*256+[long][Math]::Max(0,$PackageLimits.MaxHistoryRecords-20000)*512+[long][Math]::Max(0,$PackageLimits.MaxPackageRows-200000)*128+[long][Math]::Max(0,$MaxCells-4000000)*4+[long][Math]::Max(0,$MaxLines-100000)*64)
     $start=[DateTime]::UtcNow
     $clock=[Diagnostics.Stopwatch]::StartNew()
     if($CancellationToken.IsCancellationRequested){

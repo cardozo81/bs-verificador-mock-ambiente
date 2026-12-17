@@ -87,12 +87,12 @@ namespace CentralBC.Comparator {
                 if((i&4095)==0)token.ThrowIfCancellationRequested();
                 if (text[i] != '\r' && text[i] != '\n') continue;
                 if (text[i] == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
-                if (lines.Count == maxLines) throw new InvalidOperationException("Line limit exceeded.");
+                if (lines.Count == maxLines) throw new InvalidOperationException("Line limit exceeded. Observed at least="+((long)maxLines+1)+"; Limit="+maxLines+".");
                 lines.Add(text.Substring(start, i + 1 - start));
                 start = i + 1;
             }
             if (start < text.Length) {
-                if (lines.Count == maxLines) throw new InvalidOperationException("Line limit exceeded.");
+                if (lines.Count == maxLines) throw new InvalidOperationException("Line limit exceeded. Observed at least="+((long)maxLines+1)+"; Limit="+maxLines+".");
                 lines.Add(text.Substring(start));
             }
             return lines.ToArray();
@@ -221,7 +221,7 @@ namespace CentralBC.Comparator {
         }
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells,CancellationToken token) {
             token.ThrowIfCancellationRequested();
-            if (maxCells < 1 || maxCells > 16000000) throw new ArgumentOutOfRangeException("maxCells");
+            if (maxCells < 1 || maxCells > 32000000) throw new ArgumentOutOfRangeException("maxCells");
             try {
                 string[] a=Lines(textA,maxLines,token), b=Lines(textB,maxLines,token);
                 DiffResult result=CompareUnits(a,b,maxCells,token);
@@ -246,7 +246,7 @@ namespace CentralBC.Comparator {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS).");
+                    } else if(!Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
                 } else {
                     int[,] lcs=new int[n+1,m+1];
                     for(int i=n-1;i>=0;i--) {
