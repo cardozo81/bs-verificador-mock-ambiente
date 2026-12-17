@@ -108,6 +108,31 @@ namespace CentralBC.Comparator {
                     return true;
                 }finally{Reader.MoveToElement();other.Reader.MoveToElement();}
             }
+            public XmlObservedNode InventoryNode(string path,int depth,bool retain){
+                Count(depth);
+                if(Reader.NodeType==XmlNodeType.Comment)Comments.Add(new XmlObservedComment{position=path,value=Reader.Value});
+                if(retain)return Record();
+                switch(Reader.NodeType){
+                    case XmlNodeType.Element:case XmlNodeType.Text:case XmlNodeType.CDATA:case XmlNodeType.Whitespace:
+                    case XmlNodeType.SignificantWhitespace:case XmlNodeType.Comment:case XmlNodeType.ProcessingInstruction:
+                    case XmlNodeType.XmlDeclaration:return null;
+                    default:throw new NotSupportedException("XML node requires the existing DOM observation.");
+                }
+            }
+            public void InventoryAttributes(string path,int depth,List<XmlInventoryRecord> records,List<UuidOccurrence> occurrences,DefinitionInventory summary){
+                if(Reader.NodeType!=XmlNodeType.Element)return;
+                int count=Reader.AttributeCount;
+                for(int i=0;i<count;i++){
+                    token.ThrowIfCancellationRequested();Reader.MoveToAttribute(i);Count(depth);
+                    summary.nodeCount++;summary.attributeCount++;
+                    bool uuid=Reader.NamespaceURI!="http://www.w3.org/2000/xmlns/"&&IsUuid(Reader.LocalName);
+                    if(records==null&&!uuid)continue;
+                    string ns=Reader.NamespaceURI,key=path+"@"+ns.Length.ToString(CultureInfo.InvariantCulture)+":"+ns+":"+Reader.LocalName;
+                    if(records!=null)records.Add(new XmlInventoryRecord{position=key,node=Record()});
+                    if(uuid)AddOccurrence(occurrences,Reader.LocalName,Reader.Name,ns,key,path,Reader.Value);
+                }
+                Reader.MoveToElement();
+            }
             public bool AtChild(int depth){return Has&&Reader.Depth==depth&&Reader.NodeType!=XmlNodeType.EndElement;}
         }
         private static void Difference(string path,XmlObservedNode a,XmlObservedNode b,List<XmlObservedDifference> result){
@@ -201,7 +226,7 @@ namespace CentralBC.Comparator {
             var reader=cursor.Reader;
             XmlNodeType type=reader.NodeType;
             string local=reader.LocalName,name=reader.Name,ns=reader.NamespaceURI;
-            XmlObservedNode node=cursor.Node(path,depth);
+            XmlObservedNode node=cursor.InventoryNode(path,depth,records!=null);
             summary.nodeCount++;
             if(records!=null)records.Add(new XmlInventoryRecord{position=path,node=node});
             bool candidate=type==XmlNodeType.Element&&IsUuid(local),scalar=true;
@@ -209,21 +234,7 @@ namespace CentralBC.Comparator {
             StringBuilder value=candidate?new StringBuilder():null;
             if(type==XmlNodeType.Element){
                 summary.elementCount++;
-                // Attributes are counted by Cursor; retain their exact expanded
-                // positions. Summary-only keeps only UUID candidates.
-                var attrs=cursor.Attributes(path,depth);
-                if(attrs!=null){
-                    summary.nodeCount+=attrs.Count;summary.attributeCount+=attrs.Count;
-                    foreach(var attr in attrs){
-                        token.ThrowIfCancellationRequested();
-                        if(records!=null)records.Add(new XmlInventoryRecord{position=attr.Key,node=attr.Value});
-                        string qualified=attr.Value.name;
-                        int colon=qualified.IndexOf(':');
-                        string attrLocal=colon<0?qualified:qualified.Substring(colon+1);
-                        if(attr.Value.namespaceUri!="http://www.w3.org/2000/xmlns/")
-                            AddOccurrence(occurrences,attrLocal,qualified,attr.Value.namespaceUri,attr.Key,path,attr.Value.value);
-                    }
-                }
+                cursor.InventoryAttributes(path,depth,records,occurrences,summary);
             }
             cursor.Advance();int i=0;
             while(children&&cursor.AtChild(depth)){

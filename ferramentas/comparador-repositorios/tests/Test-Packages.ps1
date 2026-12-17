@@ -384,6 +384,19 @@ try{
             else{Assert-True ($null -eq $actual.Records) 'Streaming summary avoids retained nodes'}
         }
     }
+    # Large, strictly parsed main Definitions use the streaming production
+    # path. Compare records and metadata to independent small-memory oracle.
+    $largeXmlA='<Product name="LargeA" modelType="api"><UUID>id</UUID><Payload>'+('z'*1050000)+'</Payload></Product>'
+    $largeXmlB=$largeXmlA.Replace('LargeA','LargeB')
+    New-FixtureZip (Join-Path $a 'stream-main.zip') @((Entry 'Definition_Large.xml' $largeXmlA))
+    New-FixtureZip (Join-Path $b 'stream-main.zip') @((Entry 'Definition_Large.xml' $largeXmlB))
+    $largeResult=Compare-Fixture 'stream-main.zip' 4000000 4000000 @{MaxXmlNodes=100}
+    Assert-True ($largeResult.status -ceq 'ObservedInternalBytes' -and $largeResult.definitionA.metadata.name -ceq 'LargeA' -and $largeResult.definitionB.metadata.name -ceq 'LargeB' -and $largeResult.nodeInventoryPolicy -ceq 'AWithOrdinalDeltaB') 'Dense main XML retains complete streaming evidence'
+    $largeDoc=[Xml.XmlDocument]::new();$largeDoc.PreserveWhitespace=$true;$largeDoc.LoadXml($largeXmlA)
+    $largeOracle=[CentralBC.Comparator.XmlStructuralObservation]::ObserveRecords($largeDoc,100,128,$recordToken)
+    Assert-True ((ConvertTo-Json -InputObject $largeResult.definitionA.independentNodes -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $largeOracle.Records -Depth 20 -Compress)) 'Dense main XML canonical records'
+    $limitedMain=Compare-Fixture 'stream-main.zip' 4000000 4000000 @{MaxXmlNodes=2}
+    Assert-True ($limitedMain.status -ceq 'Partial' -and $limitedMain.definitionA.status -ceq 'Recognized' -and $limitedMain.definitionA.inventory.diagnostic -like '*Observed=*; Limit=2; Nodes=*') 'Dense main XML preflight reports actual cardinality without full inventory'
     $recordSummary=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($recordDoc,100,128,$recordToken)
     Assert-True ((ConvertTo-Json -InputObject $recordSummary.Inventory -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $mapTree.Inventory -Depth 20 -Compress)) 'Summary avoids noncandidate attribute paths without losing counts or UUIDs'
 
