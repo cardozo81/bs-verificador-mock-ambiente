@@ -1,7 +1,13 @@
 # Accelerate only explicit native wire fragments. PowerShell remains the
 # serializer of the envelope and every unsupported shape. No new dependency.
+function Get-BcNativeXmlDeltaSlot($Structure){
+    if($null -ne $Structure -and $Structure.differences -is [CentralBC.Comparator.XmlObservedDifference[]] -and $Structure.differences.Length -ge 256){
+        [pscustomobject]@{owner=$Structure;name='differences';kind='XmlDelta'}
+    }
+}
 function Get-BcNativeJsonSlots($Package){
     if($null -eq $Package){return}
+    Get-BcNativeXmlDeltaSlot $Package.xmlStructure
     foreach($side in @('A','B')){
         $d=$Package.('definition'+$side)
         if($null -ne $d -and $d.independentNodes -is [CentralBC.Comparator.XmlInventoryRecord[]] -and $d.independentNodes.Length -ge 256){
@@ -16,6 +22,7 @@ function Get-BcNativeJsonSlots($Package){
                 [pscustomobject]@{owner=$e;name=$name;kind='History'}
             }
         }
+        Get-BcNativeXmlDeltaSlot $e.xmlStructure
         Get-BcNativeJsonSlots $e.nestedPackage
     }
 }
@@ -41,8 +48,9 @@ function ConvertTo-BcPairWireJson {
     param($Pair,[Threading.CancellationToken]$Token,[switch]$ReferenceOnly)
     $Token.ThrowIfCancellationRequested()
     $slots=@()
-    if(-not $ReferenceOnly -and $null -ne $Pair.package){
-        $slots=@(Get-BcNativeJsonSlots $Pair.package)
+    if(-not $ReferenceOnly){
+        $slots=@(Get-BcNativeXmlDeltaSlot $Pair.xmlStructure)
+        if($null -ne $Pair.package){$slots+=@(Get-BcNativeJsonSlots $Pair.package)}
     }
     if(-not $ReferenceOnly -and $null -ne $Pair.exclusiveFile.packagePreview){
         $slots+=@(Get-BcNativeJsonSlots $Pair.exclusiveFile.packagePreview)
@@ -54,13 +62,20 @@ function ConvertTo-BcPairWireJson {
     $prefix='BCWIRE'+[guid]::NewGuid().ToString('N')+'_'
     $parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     $restore=New-Object 'System.Collections.Generic.List[object]'
+    # Reuse a fragment only within this Pair and only for the same reference.
+    $cache=New-Object 'System.Collections.Generic.List[object]'
     [long]$chars=0;$candidate=$null;$fallback=$false
     try{
         foreach($slot in $slots){
             $Token.ThrowIfCancellationRequested()
             if($script:BcNativeJsonKinds.ContainsKey($slot.kind) -and -not $script:BcNativeJsonKinds[$slot.kind]){continue}
             $value=$slot.owner.($slot.name)
-            $raw=$t::SerializeObject($value.PSObject.BaseObject)
+            $raw=$null
+            foreach($cached in $cache){
+                if($cached.kind -ceq $slot.kind -and [object]::ReferenceEquals($cached.value,$value)){$raw=$cached.json;break}
+            }
+            $fresh=$null -eq $raw
+            if($fresh){$raw=$t::SerializeObject($value.PSObject.BaseObject)}
             # First actual fragment of each known native type must also match
             # its reference wire exactly before enabling that type in this runspace.
             if(-not $script:BcNativeJsonKinds.ContainsKey($slot.kind)){
@@ -71,6 +86,7 @@ function ConvertTo-BcPairWireJson {
             if(-not $script:BcNativeJsonKinds[$slot.kind]){continue}
             # Bound retained fragment strings independently; never increase quotas.
             if($chars+$raw.Length -gt 16777216){break}
+            if($fresh){$cache.Add([pscustomobject]@{kind=$slot.kind;value=$value;json=$raw})}
             $marker=$prefix+$restore.Count
             $restore.Add([pscustomobject]@{owner=$slot.owner;name=$slot.name;value=$value})
             $parts.Add($marker,$raw);$chars+=$raw.Length
@@ -105,6 +121,6 @@ function ConvertTo-BcPairWireJson {
     if(-not $fallback -and $null -ne $candidate){
         return [pscustomobject]@{json=$candidate;nativeFragments=$parts.Count;nativeChars=$chars}
     }
-    $parts.Clear();$candidate=$null;$builder=$null;$envelope=$null;$raw=$null
+    $parts.Clear();$cache.Clear();$candidate=$null;$builder=$null;$envelope=$null;$raw=$null
     [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0}
 }

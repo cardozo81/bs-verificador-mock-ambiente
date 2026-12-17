@@ -28,8 +28,8 @@ $serial=$null;$parallel=$null
 try{
     $a=Join-Path $root 'A';$b=Join-Path $root 'B';$workspace=Join-Path $root 'workspace'
     foreach($dir in @($a,$b,$workspace)){[void][IO.Directory]::CreateDirectory($dir)}
-    $xmlA='<Product name="SyntheticA" modelType="api"><UUID>u</UUID><TargetUUID>u</TargetUUID></Product>'
-    $xmlB='<Product name="SyntheticB" modelType="process"><UUID>v</UUID><TargetUUID>v</TargetUUID></Product>'
+    $xmlA='<Product name="SyntheticA" modelType="api"><UUID>u</UUID><TargetUUID>u</TargetUUID>'+('<Item a="old">A</Item>'*300)+'</Product>'
+    $xmlB='<Product name="SyntheticB" modelType="process"><UUID>v</UUID><TargetUUID>v</TargetUUID>'+('<Item a="new">B</Item>'*300)+'</Product>'
     for($i=0;$i -lt 6;$i++){
         Write-FixtureZip (Join-Path $a ('fixture-{0}.zip' -f $i)) $xmlA
         Write-FixtureZip (Join-Path $b ('fixture-{0}.zip' -f $i)) $xmlB
@@ -93,6 +93,10 @@ try{
         Write-Host "NATIVE FRAGMENTS: $($candidate.nativeFragments)"
         Assert-True ($candidate.nativeFragments -gt 0) 'Qualified native history type uses dense fragments'
     }else{Write-Host 'LIMITATION: native history serializer not qualified on this host; reference retained.'}
+    $xmlPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.xmlStructure})[0]
+    $xmlReference=ConvertTo-BcPairWireJson $xmlPair ([Threading.CancellationToken]::None) -ReferenceOnly
+    $xmlCandidate=ConvertTo-BcPairWireJson $xmlPair ([Threading.CancellationToken]::None)
+    Assert-True ($xmlCandidate.json -ceq $xmlReference.json -and (ConvertTo-Json -InputObject $xmlPair -Depth 100 -Compress) -ceq $xmlReference.json) 'Dense standalone XML native fragment preserves complete wire'
     [long]$expectedChars=0;$maxChars=0
     foreach($recordJson in $raw){$expectedChars+=$recordJson.Length;$maxChars=[Math]::Max($maxChars,$recordJson.Length)}
     foreach($s in @($serial,$parallel)){
