@@ -86,7 +86,7 @@ try{
         . (Join-Path $runtime 'presentation.ps1')
         $log=Export-BcIncompleteDiagnosticLog $highlight $dest
         $logText=[IO.File]::ReadAllText($log.Path)
-        Assert-True ($logText.Contains('ObservedStable') -and $logText.Contains('totalMs') -and -not $logText.Contains(('a'*5000))) 'Stable technical log without source content'
+        Assert-True ($logText.Contains('ObservedStable') -and $logText.Contains('totalMs') -and $logText.Contains('InlineLimit') -and -not $logText.Contains(('a'*5000))) 'Stable technical log without source content'
         Assert-True ((Get-FileHash -LiteralPath $log.Path).Hash -ieq $log.Sha256) 'Stable technical log hash verified'
         [IO.File]::Delete($log.Path)
     }finally{if($highlight.store){$highlight.store.Dispose()};[IO.File]::Delete($longA);[IO.File]::Delete($longB)}

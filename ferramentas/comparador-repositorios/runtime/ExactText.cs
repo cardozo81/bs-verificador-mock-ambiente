@@ -185,6 +185,31 @@ namespace CentralBC.Comparator {
             for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();if(values.Contains(b[start+j]))return false;}
             return true;
         }
+        // Exact linear fast path: when all possible matches can be achieved in
+        // ordinal order, the multiset intersection is a proven LCS upper bound.
+        // Never publish a heuristic or incomplete alignment.
+        private static bool OrderedIntersection(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token) {
+            if(4L*(n+m)>budget)return false;
+            var counts=new Dictionary<string,int>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();int k;counts.TryGetValue(a[start+i],out k);counts[a[start+i]]=k+1;}
+            var common=new HashSet<string>(StringComparer.Ordinal);int upper=0;
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                int k;if(counts.TryGetValue(b[start+j],out k)&&k>0){upper++;common.Add(b[start+j]);counts[b[start+j]]=k-1;}
+            }
+            int x=0,y=0,matched=0;var trial=new List<DiffRow>();
+            while(x<n&&y<m){
+                if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
+                if(Eq(a[start+x],b[start+y])){trial.Add(Same(a,start+x++,start+y++));matched++;}
+                else if(!common.Contains(a[start+x]))trial.Add(Del(a,start+x++));
+                else if(!common.Contains(b[start+y]))trial.Add(Add(b,start+y++));
+                else return false;
+            }
+            if(matched!=upper)return false;
+            while(x<n){if((x&1023)==0)token.ThrowIfCancellationRequested();trial.Add(Del(a,start+x++));}
+            while(y<m){if((y&1023)==0)token.ThrowIfCancellationRequested();trial.Add(Add(b,start+y++));}
+            rows.AddRange(trial);return true;
+        }
         // Exact sparse-match LCS: descending positions for each A item reduce
         // all ordinal matches to an increasing subsequence in B. Abort before
         // publishing any rows if the work/trace budget is exhausted.
@@ -257,7 +282,7 @@ namespace CentralBC.Comparator {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
+                    } else if(!OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
                 } else {
                     int[,] lcs=new int[n+1,m+1];
                     for(int i=n-1;i>=0;i--) {

@@ -96,7 +96,7 @@ function Show-BcComparisonViewer {
     if(-not $diagnosticOnly){$controls.IncompleteDiagnostics.Content='Execução e log técnico';$controls.IncompleteDiagnostics.ToolTip='Consultar métricas e exportar log técnico da sessão'}
     if($Session.final.timings){
         $duration=[TimeSpan]::FromMilliseconds([double]$Session.final.timings.totalMs)
-        $controls.Summary.Text+=' | Tempo: '+$duration.ToString('c').Split('.')[0]
+        $controls.Summary.Text+=' | Tempo: '+([TimeSpan]::FromSeconds([Math]::Floor($duration.TotalSeconds))).ToString('c')
         $controls.Roots.Text+=[Environment]::NewLine+('Início UTC: {0} | Fim UTC: {1}' -f $Session.initial.startedUtc,$Session.final.finishedUtc)+[Environment]::NewLine+('Itens: {0} | Pares revalidados: {1} | Workers solicitados/iniciais/pico: {2}/{3}/{4} | Serialização: {5} | Armazenamento: {6}' -f $Session.observedCount,$Session.final.revalidatedPairs,$Session.initial.parameters.maxWorkers,$Session.initial.initialWorkerLimit,$Session.final.timings.peakActiveWorkers,$(if($Session.initial.serializationInWorker){'Workers'}else{'Coordinator'}),$Session.storageMode)
     }
     # Layout-only state. Never rebuild the evidence or replace ItemsSource here.

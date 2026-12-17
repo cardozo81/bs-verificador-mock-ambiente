@@ -7,8 +7,11 @@ function Get-BcCapturedHistory {
     if($null -eq $Bytes){return [pscustomobject]@{status='Absent';records=@();diagnostic=$null}}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
-        $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters
-        return ,([CentralBC.Comparator.HistoryObservation]::Observe($doc,$MaxRecords,$CancellationToken))
+        $ignored=$false
+        $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters -RelativePath 'Editor/History.log' -DtdIgnored ([ref]$ignored)
+        $history=[CentralBC.Comparator.HistoryObservation]::Observe($doc,$MaxRecords,$CancellationToken)
+        if($ignored){$history.Add('doctypeIgnored',$true)}
+        return ,$history
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         $cause=$_.Exception

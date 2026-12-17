@@ -21,7 +21,7 @@ function New-BcComparisonSession {
     $store=$null;$backing=$null
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]')}
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -66,6 +66,7 @@ function New-BcComparisonSession {
                     $state.currentPhase='StoreAppend'
                     $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview)
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
+                    foreach($notice in @($observationEvent.supplementary)){if($null -ne $notice){$state.supplementary.Add($notice)}}
                     $state.count++;$state.currentPhase='Observation';$state.currentPath=$null
                     if($observationEvent.condition -ceq 'PairedFile'){
                         $state.pairsProcessed++
@@ -128,7 +129,7 @@ function New-BcComparisonSession {
             return [pscustomobject]@{contractVersion=1;id=$id;status='Partial';diagnosticOnly=$true;publishable=$false;
                 initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;
                 storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;
-                incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);incompleteCauseRows=$state.causeRows.ToArray();allIncompleteDiagnostics=$state.allIssues.ToArray();
+                incompleteCount=$state.incomplete;incompleteDiagnostics=$state.issues.ToArray();diagnosticsTruncated=($state.incomplete -gt $state.issues.Count);incompleteCauseRows=$state.causeRows.ToArray();allIncompleteDiagnostics=$state.allIssues.ToArray();supplementaryDiagnostics=$state.supplementary.ToArray();
                 diagnostic='Diagnostic observation only. Incomplete evidence; not a valid comparison or export.'}
         }
         if($state.final.status -cne 'ObservedStable'){
@@ -137,7 +138,7 @@ function New-BcComparisonSession {
         if($null -eq $state.initial -or $state.incomplete -ne 0 -or $CancellationToken.IsCancellationRequested){throw 'Session cannot be sealed.'}
         $store.Seal($state.initial.pairCount)
         $keep=$true
-        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;diagnostic='Experimental in-process session only; dispose when finished.'}
+        [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;supplementaryDiagnostics=$state.supplementary.ToArray();diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
         $failureMessage=$_.Exception.Message
         $cause=$_.Exception;$outOfMemory=$false

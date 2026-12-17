@@ -97,6 +97,23 @@ function Get-BcComparisonDefinition {
         $verified.VerifiedMainBytes=$VerifiedMainBytes;$verified.VerifiedMainPath=$VerifiedMainPath
     }
     $read=Read-BcDefinitionPackage -Path $PhysicalName -Archive $Package.archive -MaxBytes ([Math]::Min($MaxEntryBytes,$MaxXmlBytes)) -MaxCharacters $MaxXmlCharacters -AllowQualifiedProduct @verified
+    if($read.diagnostics.status -ne 'Read' -and $matches.Count -eq 1){
+        # Comparator-only fallback: never change the reader used by mock tools.
+        # A successful strict parse without an ignored DTD is not a fallback.
+        try{
+            $ignored=$false
+            $doc=Read-BcCapturedXml -Bytes $VerifiedMainBytes -MaxBytes ([Math]::Min($MaxEntryBytes,$MaxXmlBytes)) -MaxCharacters $MaxXmlCharacters -RelativePath $VerifiedMainPath -DtdIgnored ([ref]$ignored)
+            if($ignored -and $doc.DocumentElement.LocalName -ieq 'Product'){
+                $root=$doc.DocumentElement
+                $metadata=[ordered]@{name=$null;modelType=$null;subModelType=$null;skyeEditorVersion=$null;lastChanged=$null;metadata=@()}
+                foreach($key in @('name','modelType','subModelType','skyeEditorVersion','lastChanged')){if($root.HasAttribute($key)){$metadata[$key]=$root.GetAttribute($key)}}
+                $metadata.metadata=@(foreach($attr in $root.Attributes){[pscustomobject]@{name=$attr.Name;namespaceUri=$attr.NamespaceURI;value=$attr.Value}})
+                $warnings=@('External DOCTYPE not resolved; original text retained; no DTD validation.')
+                foreach($key in @('name','modelType')){if([string]::IsNullOrWhiteSpace($metadata[$key])){$warnings+="Missing or empty Product/@$key"}}
+                return [pscustomobject]@{status='Recognized';metadata=$metadata;document=$doc;entry=$VerifiedMainPath;diagnostic=($warnings -join '; ');doctypeIgnored=$true}
+            }
+        }catch{} # Preserve the original strict diagnostic on unsupported input.
+    }
     if($read.diagnostics.status -ne 'Read'){
         return [pscustomobject]@{status='Inconclusive';metadata=$null;document=$null;entry=$read.package.definitionEntry;diagnostic=(('XML reader (MaxXmlCharacters={0}; MaxXmlBytes={1}): ' -f $MaxXmlCharacters,$MaxXmlBytes)+($read.diagnostics.errors -join '; '))}
     }
@@ -356,7 +373,7 @@ function Compare-BcCapturedPackage {
                     $analysisIncomplete=$true
                 }
             }
-            $result['definition'+$side]=[pscustomobject]@{status=$d.status;entry=$d.entry;metadata=$d.metadata;inventory=$inventory;independentNodes=$nodes;diagnostic=$d.diagnostic}
+            $result['definition'+$side]=[pscustomobject]@{status=$d.status;entry=$d.entry;metadata=$d.metadata;inventory=$inventory;independentNodes=$nodes;diagnostic=$d.diagnostic;doctypeIgnored=[bool]$d.doctypeIgnored}
             if($d.status -eq 'Inconclusive'){$analysisIncomplete=$true}
         }
         $StageTimings['definitionInventoryAndUuidMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark

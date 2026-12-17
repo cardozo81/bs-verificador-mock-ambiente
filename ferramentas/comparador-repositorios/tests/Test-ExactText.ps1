@@ -76,6 +76,11 @@ Assert-Diff $disjointA $disjointB 8000 10000
 $sa=-join @(for($i=0;$i -lt 3000;$i++){if($i%100 -eq 50){"anchor-$i"+[char]10}else{"left-$i"+[char]10}})
 $sb=-join @(for($i=0;$i -lt 3000;$i++){if($i%100 -eq 50){"anchor-$i"+[char]10}else{"right-$i"+[char]10}})
 Assert-Diff $sa $sb 5940 20000
+# Dense repeated common lines separated by many unique edits. The multiset
+# upper bound proves the exact optimum without a quadratic match trace.
+$orderedA=-join @(for($i=0;$i -lt 3000;$i++){"left-$i`nsame`n"})
+$orderedB=-join @(for($i=0;$i -lt 3000;$i++){"right-$i`nsame`n"})
+Assert-Diff $orderedA $orderedB 6000 60000
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
 Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit matrix limit'
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb","a`nb",1,100)

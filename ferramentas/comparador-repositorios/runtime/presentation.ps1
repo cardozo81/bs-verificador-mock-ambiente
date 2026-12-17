@@ -286,6 +286,7 @@ function Get-BcPresentationDetail {
     # UI/export projection only: the canonical record retains optional ZIP
     # evidence under exclusiveFile, not a fabricated paired package.
     if($null -eq $detail.package -and $detail.exclusiveFile.packagePreview){$detail.package=$detail.exclusiveFile.packagePreview}
+    if($null -eq $detail.workbook -and $detail.exclusiveFile.workbookPreview){$detail.workbook=$detail.exclusiveFile.workbookPreview}
     $sections=New-Object 'System.Collections.Generic.List[object]'
     if($null -ne $detail.file -and $null -ne $detail.file.Diff){
         $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
@@ -948,6 +949,9 @@ function Export-BcIncompleteDiagnosticLog {
         foreach($issue in @($Session.allIncompleteDiagnostics|Where-Object {$_})){
             $writer.WriteLine((ConvertTo-Json -InputObject $issue -Compress -Depth 12))
         }
+        $notices=@($Session.supplementaryDiagnostics|Where-Object {$_})
+        $writer.WriteLine('=== Limitações complementares e avisos (não são incompletudes): '+$notices.Count+' ===')
+        foreach($notice in $notices){$writer.WriteLine((ConvertTo-Json -InputObject $notice -Compress -Depth 4))}
         $writer.Flush();$writer.Dispose();$writer=$null
         [CentralBC.Comparator.TemporaryWorkspace]::PublishDiagnosticLog($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,$Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,[Threading.CancellationToken]::None)
     }finally{if($writer){$writer.Dispose()};$staging.Dispose()}

@@ -53,12 +53,13 @@ function ConvertTo-BcSerializedPair {
     if($issue){
         $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
     }
+    $supplementary=@(Get-BcSupplementaryDiagnostics $Pair $index.path)
     $clock=[Diagnostics.Stopwatch]::StartNew()
     try{$json=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop}
     catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
     $clock.Stop()
     $CancellationToken.ThrowIfCancellationRequested()
-    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue}
+    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
@@ -120,9 +121,10 @@ function Get-BcPlanItemObservation {
             # supplementary evidence independently of large pairwise budgets.
             $previewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($entry.RelativePath) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($entry.RelativePath))
             $zipPreviewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($entry.RelativePath)
+            $workbookPreviewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and [IO.Path]::GetExtension($entry.RelativePath) -iin @('.xls','.xlsx')
             $previewBytes=[Math]::Min($MaxCaptureBytes,8388608)
             $previewLines=[Math]::Min($MaxLines,50000)
-            $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),$previewBytes,($previewCandidate -or $zipPreviewCandidate),$inventory.Root,$inventory.RootIdentity,$CancellationToken)
+            $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),$previewBytes,($previewCandidate -or $zipPreviewCandidate -or $workbookPreviewCandidate),$inventory.Root,$inventory.RootIdentity,$CancellationToken)
             $stageTimings['exclusiveReadAndShaMs']+=$clock.Elapsed.TotalMilliseconds-$mark
             $stageTimings['sourceStreamReadMs']+=$read.StreamReadMs;$stageTimings['sourceShaMs']+=$read.ShaMs
             if($CancellationToken.IsCancellationRequested){return}
@@ -140,6 +142,11 @@ function Get-BcPlanItemObservation {
                 }else{
                     $exclusive|Add-Member -NotePropertyName preview -NotePropertyValue ([pscustomobject]@{status='Unavailable';side=$side;diagnostic=('ZIP preview capture limit exceeded. Observed={0}; Limit={1}.' -f $read.Size,$previewBytes)})
                 }
+            }
+            if($ok -and $workbookPreviewCandidate){
+                $limits=@{MaxZipEntries=[Math]::Min($PackageLimits.MaxZipEntries,2000);MaxZipEntryBytes=[Math]::Min($PackageLimits.MaxZipEntryBytes,33554432);MaxZipTotalBytes=[Math]::Min($PackageLimits.MaxZipTotalBytes,67108864);MaxXmlBytes=[Math]::Min($PackageLimits.MaxXmlBytes,8388608);MaxXmlCharacters=[Math]::Min($PackageLimits.MaxXmlCharacters,8388608);MaxPackageRows=[Math]::Min($PackageLimits.MaxPackageRows,50000);ZipBudget=$null}
+                $preview=Compare-BcCapturedWorkbook -Path $entry.RelativePath -A $(if($side -ceq 'A'){,$read.Bytes}) -B $(if($side -ceq 'B'){,$read.Bytes}) -Limits $limits -CancellationToken $CancellationToken -ExclusiveSide $side
+                $exclusive|Add-Member -NotePropertyName workbookPreview -NotePropertyValue $preview
             }
             if($ok){
                 $observed.Add([pscustomobject]@{path=$entry.RelativePath;side=$side;sha256=$read.Sha256;metadata=$entry})
@@ -237,4 +244,27 @@ function Get-BcIncompletePackageMessages {
         if($d.inventory.status -ceq 'Inconclusive'){$Prefix+$side+' inventory: '+$d.inventory.diagnostic}
     }
     if($Package.xmlStructure.status -ceq 'Inconclusive'){$Prefix+'XML: '+$Package.xmlStructure.diagnostic}
+}
+
+# Metadata-only technical events; never include text, formula or XML values.
+function Get-BcSupplementaryDiagnostics($Pair,[string]$Path){
+    if($Pair.file.Diff.InlineStatus -ceq 'Inconclusive'){[pscustomobject]@{path=$Path;member=$null;kind='InlineLimit';architecturalWorkCeiling=4000000;detail='Full line diff retained.'}}
+    if($Pair.xmlStructure.doctypeIgnored){[pscustomobject]@{path=$Path;member=$null;kind='ExternalDoctypeIgnored'}}
+    $f=$Pair.exclusiveFile
+    if($f.preview.status -ceq 'Unavailable'){[pscustomobject]@{path=$Path;member=$null;kind='ExclusivePreviewUnavailable';side=$f.side;bytes=$f.size;maxBytes=$f.preview.maxBytes;maxLines=$f.preview.maxLines}}
+    if($f.packagePreview -and $f.packagePreview.status -cne 'ObservedInternalBytes'){[pscustomobject]@{path=$Path;member=$null;kind='ExclusiveZipPreviewLimited';side=$f.side;status=$f.packagePreview.status}}
+    if($f.workbookPreview -and ($f.workbookPreview.status -cne 'ObservedWorkbookFields' -or $f.workbookPreview.contentStatus -cne 'Observed')){[pscustomobject]@{path=$Path;member=$null;kind='ExclusiveWorkbookPreviewLimited';side=$f.side;status=$f.workbookPreview.status}}
+    Get-BcSupplementaryPackageDiagnostics $Pair.package $Path
+    Get-BcSupplementaryPackageDiagnostics $f.packagePreview $Path
+}
+function Get-BcSupplementaryPackageDiagnostics($Package,[string]$Path,[string]$Prefix=''){
+    if($null -eq $Package){return}
+    foreach($side in @('A','B')){if($Package.('definition'+$side).doctypeIgnored){[pscustomobject]@{path=$Path;member=($Prefix+$Package.('definition'+$side).entry);kind='ExternalDoctypeIgnored';side=$side}}}
+    foreach($entry in $Package.entries){
+        $member=$Prefix+$entry.path
+        if($entry.diff.inlineStatus -ceq 'Inconclusive'){[pscustomobject]@{path=$Path;member=$member;kind='InlineLimit';architecturalWorkCeiling=4000000;detail='Full line diff retained.'}}
+        if($entry.xmlStructure.doctypeIgnored -or $entry.historyA.doctypeIgnored -or $entry.historyB.doctypeIgnored){[pscustomobject]@{path=$Path;member=$member;kind='ExternalDoctypeIgnored'}}
+        if($entry.preview.status -ceq 'Unavailable'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusivePreviewUnavailable';side=$entry.preview.side;maxBytes=$entry.preview.maxBytes;maxLines=$entry.preview.maxLines}}
+        if($entry.nestedPackage){Get-BcSupplementaryPackageDiagnostics $entry.nestedPackage $Path ($member+'!/')}
+    }
 }

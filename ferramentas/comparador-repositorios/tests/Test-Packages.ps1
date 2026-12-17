@@ -314,6 +314,10 @@ try{
     New-FixtureZip (Join-Path $b 'dtd.zip') @((Entry 'Definition_X.xml' '<!DOCTYPE Product [<!ENTITY x "x">]><Product name="A" modelType="api">&x;</Product>'))
     $r=Compare-Fixture 'dtd.zip'
     Assert-True ($r.status -ceq 'Partial' -and $r.definitionB.status -ceq 'Inconclusive' -and $r.packageCondition -ceq 'InternalContentDifferent') 'DTD blocked, verified binary evidence retained'
+    New-FixtureZip (Join-Path $a 'external-dtd.zip') @((Entry 'Definition_X.xml' '<Product name="A" modelType="api"/>'))
+    New-FixtureZip (Join-Path $b 'external-dtd.zip') @((Entry 'Definition_X.xml' '<!DOCTYPE Product SYSTEM "file:///C:/not-read"><Product name="B" modelType="api"/>'))
+    $external=Compare-Fixture 'external-dtd.zip'
+    Assert-True ($external.status -ceq 'ObservedInternalBytes' -and $external.definitionB.status -ceq 'Recognized' -and $external.definitionB.doctypeIgnored -and $external.definitionB.metadata.name -ceq 'B' -and $external.xmlStructure.status -ceq 'Different') 'Comparator-only external DOCTYPE fallback preserves Definition metadata'
     $smallBudget=Compare-Fixture 'definition.zip' 1000000 1000000 @{MaxResultRows=1}
     Assert-True ($smallBudget.status -ceq 'Partial' -and $smallBudget.memberCoverage -ceq 'VerifiedAllMembers' -and $smallBudget.xmlStructure.status -ceq 'Inconclusive' -and $smallBudget.nodeInventoryPolicy -ceq 'IndependentObservedSides') 'Main structural budget fail-closed'
     Assert-True ($smallBudget.definitionB.independentNodes.Count -eq $smallBudget.definitionB.inventory.nodeCount) 'Full B inventory retained without incomplete delta'

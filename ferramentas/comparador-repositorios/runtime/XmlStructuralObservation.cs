@@ -78,7 +78,7 @@ namespace CentralBC.Comparator {
             List<UuidOccurrence> occurrences,DefinitionInventory summary,CancellationToken token) {
             token.ThrowIfCancellationRequested();
             if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
-            if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Limit="+maxNodes+".");
+            if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
             nodes.Add(path,Record(node));
             if(node.NodeType==XmlNodeType.Comment)comments.Add(new XmlObservedComment{position=path,value=node.Value});
             if(node.NodeType==XmlNodeType.Element) {
@@ -86,7 +86,7 @@ namespace CentralBC.Comparator {
                 if(inventory&&NamedUuid(node.LocalName)&&ScalarElement(node))
                     AddUuid(occurrences,node,path,owner,node.InnerText);
                 foreach(XmlAttribute attr in node.Attributes) {
-                    if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Limit="+maxNodes+".");
+                    if(nodes.Count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
                     string key=path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
                     nodes.Add(key,Record(attr));summary.attributeCount++;
                     if(inventory&&attr.NamespaceURI!="http://www.w3.org/2000/xmlns/")AddUuid(occurrences,attr,key,path,attr.Value);
@@ -146,15 +146,20 @@ namespace CentralBC.Comparator {
         public static XmlObservedDifference[] Compare(XmlObservedTree a,XmlObservedTree b,CancellationToken token) {
             if(a==null||b==null)throw new ArgumentNullException("tree");
             if(Object.ReferenceEquals(a,b))return new XmlObservedDifference[0];
-            var all=new HashSet<string>(a.Nodes.Keys,StringComparer.Ordinal);all.UnionWith(b.Nodes.Keys);
-            var keys=new List<string>(all);keys.Sort(StringComparer.Ordinal);
+            // Only sort actual changes, not the union of every observed position.
             var result=new List<XmlObservedDifference>();
-            foreach(string key in keys) {
+            foreach(var pair in a.Nodes) {
                 token.ThrowIfCancellationRequested();
-                XmlObservedNode x,y;a.Nodes.TryGetValue(key,out x);b.Nodes.TryGetValue(key,out y);
-                if(x!=null&&y!=null&&Equal(x,y))continue;
-                result.Add(new XmlObservedDifference{position=key,condition=x==null?"OnlyB":y==null?"OnlyA":"Different",A=x,B=y});
+                XmlObservedNode y;
+                if(!b.Nodes.TryGetValue(pair.Key,out y))result.Add(new XmlObservedDifference{position=pair.Key,condition="OnlyA",A=pair.Value});
+                else if(!Equal(pair.Value,y))result.Add(new XmlObservedDifference{position=pair.Key,condition="Different",A=pair.Value,B=y});
             }
+            foreach(var pair in b.Nodes) {
+                token.ThrowIfCancellationRequested();
+                if(!a.Nodes.ContainsKey(pair.Key))result.Add(new XmlObservedDifference{position=pair.Key,condition="OnlyB",B=pair.Value});
+            }
+            result.Sort(delegate(XmlObservedDifference x,XmlObservedDifference y){return StringComparer.Ordinal.Compare(x.position,y.position);});
+            token.ThrowIfCancellationRequested();
             return result.ToArray();
         }
     }
