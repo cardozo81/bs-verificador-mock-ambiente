@@ -50,16 +50,28 @@ try{
     Write-Zip (Join-Path $a '03-work.zip') ([ordered]@{'Definition_Exact.xml'=($open+$one+$two+'</Product>')})
     Write-Zip (Join-Path $b '03-work.zip') ([ordered]@{'Definition_Exact.xml'=($open+$two+$one+'</Product>')})
     $one=$null;$two=$null
+    # Case 4: competing material/context and structural evidence in ONE ZIP.
+    # 100,001 rows each containing ten nodes, plus a 1.224M-line history.
+    $nodes=(("<x/>"*10)+"`n")*100001
+    $xmlA="<Product name=`"CombinedA`" modelType=`"api`">`n"+$nodes+'</Product>'
+    $xmlB=$xmlA.Replace('CombinedA','CombinedB')
+    $historyA="<History>`n"+("`n"*1224120)+'<Entry Prop="Value" User="fixture" NewStr="old"><Node Name="Item" Type="Attribute"/></Entry>'+"`n</History>"
+    $historyB=$historyA.Replace('NewStr="old"','NewStr="new"')
+    Write-Zip (Join-Path $a '04-combined.zip') ([ordered]@{'Definition_Combined.xml'=$xmlA;'Editor/History.log'=$historyA})
+    Write-Zip (Join-Path $b '04-combined.zip') ([ordered]@{'Definition_Combined.xml'=$xmlB;'Editor/History.log'=$historyB})
+    $nodes=$null;$xmlA=$null;$xmlB=$null;$historyA=$null;$historyB=$null
     $arguments=@{A=$a;B=$b;WorkspaceDirectory=$workspace}
     foreach($key in $limits.Keys){$arguments[$key]=$limits[$key]}
     $clock=[Diagnostics.Stopwatch]::StartNew()
     $session=New-BcComparisonSession @arguments
     $clock.Stop()
-    Assert-True ($session.status -ceq 'ObservedStable' -and $session.incompleteCount -in @($null,0) -and $session.counts.Different -eq 3 -and $session.final.revalidatedFiles -eq 6) ('Capacity session incomplete: '+$session.status+' '+$session.diagnostic+' '+($session.incompleteDiagnostics|ConvertTo-Json -Compress -Depth 6))
+    Assert-True ($session.status -ceq 'ObservedStable' -and $session.incompleteCount -in @($null,0) -and $session.counts.Different -eq 4 -and $session.final.revalidatedFiles -eq 8) ('Capacity session incomplete: '+$session.status+' '+$session.diagnostic+' '+($session.incompleteDiagnostics|ConvertTo-Json -Compress -Depth 6))
     $cases=@(
         [pscustomobject]@{id=1;name='XML';key='/package/definitionA/independentNodes';minimum=1000005;expected=1000005}
         [pscustomobject]@{id=2;name='History';key='/package/entries/1/diff/rows';minimum=1000001;expected=$null}
         [pscustomobject]@{id=3;name='Exact work';key='/package/entries/0/diff/rows';minimum=72002;expected=72002}
+        [pscustomobject]@{id=4;name='Combined inventory';key='/package/definitionA/independentNodes';minimum=1000000;expected=$null}
+        [pscustomobject]@{id=4;name='Combined history';key='/package/entries/1/diff/rows';minimum=1224120;expected=$null}
     )
     $evidence=@(foreach($case in $cases){
         $segment=$session.store.GetArraySegment($case.id,$case.key)
@@ -74,6 +86,9 @@ try{
         Assert-True ($digest -cmatch '^[a-f0-9]{64}$') ('Record digest missing: '+$case.name)
         [pscustomobject]@{case=$case.name;rows=$segment.RowCount;chunks=$segment.ChunkCount;logicalBytes=$session.store.RecordLogicalBytes($case.id);sha256=$digest}
     })
+    $combined=ConvertFrom-Json -InputObject ($session.store.ReadDetailProjection(4,$true,$token))
+    $budget=$combined.package.nestedBudget
+    Assert-True ($combined.package.xmlStructure.status -ceq 'Different' -and $budget.retainedMainXmlRows -gt 0 -and $budget.remainingRegularRows -gt 0 -and $budget.retainedCompactContextRows -eq 1000000) 'Independent aggregate structural and context budgets'
     $result=[pscustomobject]@{status='SyntheticCapacityObserved';host=$PSVersionTable.PSVersion.ToString();workers=$MaxWorkers;serializationMode=$SerializationMode;elapsedMs=$clock.Elapsed.TotalMilliseconds;physicalBytes=$session.payloadBytes;logicalBytes=$session.logicalPayloadBytes;evidence=$evidence;timings=$session.final.timings;memory=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}
     $session.store.Dispose();$session=$null
     Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Capacity workspace not discarded'

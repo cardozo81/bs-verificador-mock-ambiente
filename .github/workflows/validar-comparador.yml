@@ -16,6 +16,10 @@ on:
         description: 'Run full synthetic limit recovery with authenticated million-row evidence'
         type: boolean
         default: false
+      residual_capacity:
+        description: 'Run dense residual cardinalities and 64-bit evidence capacity certification'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -239,3 +243,31 @@ jobs:
       - name: Extracted comparison bundle navigation and inert content (Edge)
         shell: pwsh
         run: .\ferramentas\comparador-repositorios\tests\Test-OfflineBundleBrowser.ps1
+
+  residual_capacity:
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/diagnostico-incompletudes') && ((github.event_name == 'workflow_dispatch' && inputs.residual_capacity) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[residual-capacity]')))
+    needs: [precision, portal]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dense residual literal alignment
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($lines in @(100000,175000,410000)) {
+            # Each test compiles the runtime in a fresh child host.
+            $exe=(Get-Process -Id $PID).Path
+            & $exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Test-DenseResidualAlignment.ps1 -Lines $lines
+            if ($LASTEXITCODE -ne 0) { throw "Dense capacity failure: $lines" }
+          }
+      - name: Large record and isolated transport
+        run: .\ferramentas\comparador-repositorios\tests\Test-LargeEvidenceRecord.ps1 -IncludeTransport

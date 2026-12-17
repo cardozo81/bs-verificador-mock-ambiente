@@ -80,6 +80,27 @@ try{
         Assert-True ($restricted.status -ceq 'Partial' -and $restricted.entries[0].diff.diagnostic -like '*Line limit exceeded*') 'Smaller explicit line limit remains enforced'
     }finally{[IO.File]::Delete((Join-Path $a 'overflow.zip'));[IO.File]::Delete((Join-Path $b 'overflow.zip'))}
     $overflow=$null;$restricted=$null;$plan=$null;$compactLeft=$null;$compactRight=$null
+    # MaxCells is per member. Two identical work profiles can both complete
+    # with the same limit even though their combined matrix cost exceeds it.
+    # The row limit, by contrast, is shared by members in the same ZIP.
+    foreach($side in @($a,$b)){
+        $value=if($side -ceq $a){"old`ncommon`n"}else{"new`ncommon`n"}
+        New-FixtureZip (Join-Path $side 'scope-one.zip') @((Entry 'a.txt' $value))
+        New-FixtureZip (Join-Path $side 'scope-two.zip') @((Entry 'b.txt' $value))
+        New-FixtureZip (Join-Path $side 'scope-combined.zip') @((Entry 'a.txt' $value),(Entry 'b.txt' $value))
+    }
+    try{
+        foreach($name in @('scope-one.zip','scope-two.zip')){
+            $single=Compare-Fixture $name 1000000 1000000 @{MaxCells=4;MaxResultRows=3}
+            Assert-True ($single.status -ceq 'ObservedInternalBytes' -and $single.nestedBudget.retainedDiffRows -eq 3) 'Independent ZIP pair row and work quotas'
+        }
+        $both=Compare-Fixture 'scope-combined.zip' 1000000 1000000 @{MaxCells=4;MaxResultRows=6}
+        Assert-True ($both.status -ceq 'ObservedInternalBytes' -and $both.nestedBudget.retainedDiffRows -eq 6) 'MaxCells renewed for each member'
+        $limited=Compare-Fixture 'scope-combined.zip' 1000000 1000000 @{MaxCells=4;MaxResultRows=3}
+        Assert-True ($limited.status -ceq 'Partial' -and $limited.entries[0].textStatus -ceq 'Different' -and $limited.entries[1].diff.diagnostic -like '*MaxPackageRows*') 'Aggregate rows exhaust within ZIP only'
+    }finally{
+        foreach($side in @($a,$b)){foreach($name in @('scope-one.zip','scope-two.zip','scope-combined.zip')){[IO.File]::Delete((Join-Path $side $name))}}
+    }
     $common=@((Entry 'nested/' ''),(Entry 'nested/value.skye' 'same'),(Entry 'resource.txt' 'raw'))
     New-FixtureZip (Join-Path $a 'generic.zip') $common 1
     New-FixtureZip (Join-Path $b 'generic.zip') $common 2
