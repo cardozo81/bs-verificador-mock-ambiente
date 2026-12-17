@@ -415,3 +415,15 @@ foreach($case in 0..9){
     Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Remove'}|ForEach-Object {$_.Text})) -ceq (-join $b)) 'Reduced checkpoint preserves B'
     Assert-True (@($rows|Where-Object {$_.Kind -cne 'Equal'}).Count -eq (Get-EditCost (-join $a) (-join $b))) 'Reduced checkpoint exact optimum'
 }
+
+# A failed bounded checkpoint must leave the caller's existing rows untouched.
+# Include a non-zero original offset and empty intersection to validate
+# the shared coordinate emitter, rather than creating separate test logic.
+[string[]]$a=@("prefix`n","a-only`n","a-only-2`n","suffix`n")
+[string[]]$b=@("prefix`n","b-only`n","b-only-2`n","suffix`n")
+$rows=[System.Collections.Generic.List[CentralBC.Comparator.DiffRow]]::new()
+[object[]]$call=@($a,$b,1,2,2,1L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
+Assert-True (-not [bool]$checkpoint.Invoke($null,$call) -and $rows.Count -eq 0) 'Denied checkpoint emits no rows'
+[object[]]$call=@($a,$b,1,2,2,1L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
+Assert-True ([bool]$reduced.Invoke($null,$call) -and $rows.Count -eq 4) 'Disjoint reduction restores both sides'
+Assert-True ($rows[0].LineA -eq 2 -and $rows[1].LineA -eq 3 -and $rows[2].LineB -eq 2 -and $rows[3].LineB -eq 3) 'Original offset preserved by shared emitter'

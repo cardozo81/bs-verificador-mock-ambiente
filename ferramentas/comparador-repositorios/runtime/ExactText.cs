@@ -973,6 +973,14 @@ namespace CentralBC.Comparator {
         // replay block replace the quadratic decision graph and repeated
         // Hirschberg scoring. No approximate anchor is accepted.
         private static bool CheckpointLcs(string[] a,string[] b,int start,int n,int m,long wordLimit,List<DiffRow> rows,CancellationToken token,out string reason){
+            var matches=new List<int>();
+            if(!CheckpointMatches(a,b,start,n,m,wordLimit,matches,token,out reason))return false;
+            EmitMatches(a,b,start,n,m,matches,null,rows,token);
+            return true;
+        }
+        // Retain match coordinates only. The exact common emitter restores
+        // the gaps once, including unmatched literals on the original sides.
+        private static bool CheckpointMatches(string[] a,string[] b,int start,int n,int m,long wordLimit,List<int> matches,CancellationToken token,out string reason){
             reason="CheckpointAdmission";
             if(n<1||m<1||(long)n+m>1000000)return false;
             int words=(m+63)/64, block=Math.Max(1,(int)Math.Sqrt(n));
@@ -1002,7 +1010,6 @@ namespace CentralBC.Comparator {
             foreach(ulong word in state){ulong v=word;while(v!=0){v&=v-1;optimum++;}}
             var replay=new ulong[block][];
             for(int k=0;k<block;k++)replay[k]=new ulong[words];
-            var reverse=new List<DiffRow>();
             int x=n,y=m,matched=0;
             while(x>0&&y>0){
                 token.ThrowIfCancellationRequested();
@@ -1019,16 +1026,16 @@ namespace CentralBC.Comparator {
                 while(x>first&&y>0){
                     if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
                     if(Eq(a[start+x-1],b[start+y-1])){
-                        reverse.Add(Same(a,start+--x,start+--y));matched++;
+                        // Append B then A; reversing the flattened list
+                        // restores ascending (A,B) coordinate pairs.
+                        matches.Add(start+--y);matches.Add(start+--x);matched++;
                     }else if((replay[x-first-1][(y-1)>>6]&(1UL<<((y-1)&63)))==0){
-                        reverse.Add(Add(b,start+--y));
-                    }else reverse.Add(Del(a,start+--x));
+                        y--;
+                    }else x--;
                 }
             }
-            while(x>0){if((x&1023)==0)token.ThrowIfCancellationRequested();reverse.Add(Del(a,start+--x));}
-            while(y>0){if((y&1023)==0)token.ThrowIfCancellationRequested();reverse.Add(Add(b,start+--y));}
             if(matched!=optimum)throw new InvalidOperationException("Checkpoint LCS optimality invariant failed.");
-            reverse.Reverse();rows.AddRange(reverse);reason=null;return true;
+            matches.Reverse();reason=null;return true;
         }
         private static void AdvanceBitScore(ulong[] state,int next,MaskWord[] entries,int words,CancellationToken token){
             token.ThrowIfCancellationRequested();
@@ -1056,15 +1063,9 @@ namespace CentralBC.Comparator {
             int na=projection.A.Length,nb=projection.B.Length;
             if(na==n&&nb==m)
                 return CheckpointLcs(a,b,start,n,m,budget,rows,token,out reason);
-            var reduced=new List<DiffRow>();
-            if(na>0&&nb>0&&!CheckpointLcs(projection.A,projection.B,0,na,nb,budget,reduced,token,out reason)){
-                reason+="; CheckpointCompactA="+na+"; CheckpointCompactB="+nb;return false;
-            }
             var matches=new List<int>();
-            foreach(DiffRow row in reduced){
-                token.ThrowIfCancellationRequested();
-                if(row.Kind!="Equal")continue;
-                matches.Add(row.LineA.Value-1);matches.Add(row.LineB.Value-1);
+            if(na>0&&nb>0&&!CheckpointMatches(projection.A,projection.B,0,na,nb,budget,matches,token,out reason)){
+                reason+="; CheckpointCompactA="+na+"; CheckpointCompactB="+nb;return false;
             }
             EmitMatches(a,b,start,n,m,matches,projection,rows,token);
             reason=null;return true;
