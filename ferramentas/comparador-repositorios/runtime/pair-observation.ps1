@@ -254,7 +254,7 @@ function Get-BcIncompletePackageMessages {
         }
         foreach($name in @('xmlStructure','workbook','historyA','historyB')){
             $e=$entry.$name
-            if($e.status -ceq 'Inconclusive'){$path+' ['+$name+']: '+$e.diagnostic}
+            if($e.status -ceq 'Inconclusive' -and -not ($name -ceq 'workbook' -and $entry.condition -cin @('OnlyA','OnlyB'))){$path+' ['+$name+']: '+$e.diagnostic}
         }
         if($entry.nestedPackage -and $entry.nestedPackage.status -cne 'ObservedInternalBytes' -and ($Package.exclusiveSide -or $entry.condition -ceq 'Different')){
             $path+': '+$entry.nestedPackage.diagnostic
@@ -292,6 +292,9 @@ function Get-BcSupplementaryPackageDiagnostics($Package,[string]$Path,[string]$P
         if($entry.literalPreview){[pscustomobject]@{path=$Path;member=$member;kind='LiteralPreviewWithoutAlignment';bytes=$entry.literalPreview.CapturedBytes;linesA=$entry.literalPreview.LineCountA;linesB=$entry.literalPreview.LineCountB;maxLines=$entry.literalPreview.MaxLines}}
         if($entry.xmlStructure.doctypeIgnored -or $entry.historyA.doctypeIgnored -or $entry.historyB.doctypeIgnored){[pscustomobject]@{path=$Path;member=$member;kind='ExternalDoctypeIgnored';sideA=[bool]($entry.xmlStructure.doctypeIgnored.A -or $entry.historyA.doctypeIgnored);sideB=[bool]($entry.xmlStructure.doctypeIgnored.B -or $entry.historyB.doctypeIgnored)}}
         if($entry.preview.status -ceq 'Unavailable'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusivePreviewUnavailable';side=$entry.preview.side;maxBytes=$entry.preview.maxBytes;maxLines=$entry.preview.maxLines}}
+        if($entry.condition -cin @('OnlyA','OnlyB') -and $entry.workbook -and ($entry.workbook.status -cne 'ObservedWorkbookFields' -or $entry.workbook.contentStatus -cne 'Observed')){
+            [pscustomobject]@{path=$Path;member=$member;kind='ExclusiveWorkbookPreviewLimited';side=$(if($entry.condition -ceq 'OnlyA'){'A'}else{'B'});status=$entry.workbook.status}
+        }
         if($entry.nestedPackage){
             if($entry.condition -cin @('OnlyA','OnlyB') -and $entry.nestedPackage.status -cne 'ObservedInternalBytes'){[pscustomobject]@{path=$Path;member=$member;kind='ExclusiveNestedZipPreviewLimited';side=$(if($entry.condition -ceq 'OnlyA'){'A'}else{'B'});status=$entry.nestedPackage.status}}
             Get-BcSupplementaryPackageDiagnostics $entry.nestedPackage $Path ($member+'!/')

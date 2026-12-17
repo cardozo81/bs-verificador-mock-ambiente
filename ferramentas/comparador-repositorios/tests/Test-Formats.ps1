@@ -402,6 +402,19 @@ try{
     $captured=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$pair,1000000)
     $nested=Compare-BcCapturedPackage -Captured $captured -MaxCaptureBytes 1000000
     Assert-True ($nested.status -ceq 'ObservedInternalBytes' -and $nested.memberCoverage -ceq 'VerifiedAllMembers' -and @($nested.entries|Where-Object {$_.workbook.status -ceq 'ObservedWorkbookFields'}).Count -eq 2) ("Nested Excel: "+$nested.diagnostic)
+    # Presence-only workbook inside paired ZIP, both formats and sides.
+    [IO.File]::WriteAllBytes((Join-Path $a 'exclusive-excel.zip'),(New-TestZipBytes ([ordered]@{'only-a.xlsx'=$xa;'invalid.xls'=[byte[]]@(1,2,3)})))
+    [IO.File]::WriteAllBytes((Join-Path $b 'exclusive-excel.zip'),(New-TestZipBytes ([ordered]@{'only-b.xls'=$right})))
+    $ia=[CentralBC.Comparator.Discovery]::Inventory($a,100);$ib=[CentralBC.Comparator.Discovery]::Inventory($b,100)
+    $pair=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)|Where-Object {$_.Condition -ceq 'PairedFile' -and $_.A[0].RelativePath -ceq 'exclusive-excel.zip'}
+    $capture=[CentralBC.Comparator.PairCoordinator]::CaptureFile($ia,$ib,$pair,1000000)
+    $presence=Compare-BcCapturedPackage -Captured $capture -MaxCaptureBytes 1000000
+    $wa=@($presence.entries|Where-Object {$_.path -ceq 'only-a.xlsx'})[0]
+    $wb=@($presence.entries|Where-Object {$_.path -ceq 'only-b.xls'})[0]
+    Assert-True ($presence.status -ceq 'ObservedInternalBytes' -and $presence.memberCoverage -ceq 'VerifiedAllMembers' -and $presence.diffCoverage -ceq 'PresenceOnly') 'Optional workbook preview never invalidates presence'
+    Assert-True ($wa.workbook.status -ceq 'ObservedWorkbookFields' -and $wa.workbook.exclusiveSide -ceq 'A' -and @($wa.workbook.rows|Where-Object {$_.condition -cne 'OnlyA'}).Count -eq 0) 'Exclusive XLSX A inside ZIP'
+    Assert-True ($wb.workbook.status -ceq 'ObservedWorkbookFields' -and $wb.workbook.exclusiveSide -ceq 'B' -and @($wb.workbook.rows|Where-Object {$_.condition -cne 'OnlyB'}).Count -eq 0) 'Exclusive XLS B inside ZIP'
+    Assert-True (@(Get-BcWorkbookSections ([pscustomobject]@{package=$presence})).Count -eq 3) 'Unilateral workbook sections include explicit unavailable member'
     $limits.MaxPackageRows=1
     $limited=Compare-BcCapturedWorkbook -Path 'test.xls' -A $left -B $right -Limits $limits -CancellationToken $token
     Assert-True ($limited.status -ceq 'Inconclusive' -and $limited.rows.Count -eq 0) 'BIFF field quota fail closed'

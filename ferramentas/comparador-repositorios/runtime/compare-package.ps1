@@ -234,6 +234,7 @@ function Compare-BcCapturedPackage {
             # budgets; bound optional nested capture before reading the member.
             $previewTreeBudget=if($ExclusiveSide){$Budget}else{$Budget.exclusiveChildBudget}
             $needsExclusiveZipCapture=-not $both -and $Depth -lt $MaxNestedZipDepth -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key)
+            $exclusiveWorkbookCandidate=-not $both -and [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx')
             $imageCandidate=-not $both -and [CentralBC.Comparator.RasterPreview]::IsCandidate($key)
             $imageLimit=[int][Math]::Min(4194304,[Math]::Min($MaxCaptureBytes,$Budget.previewBytes))
             $needsPairCapture=$both -and ($textCandidate -or [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key) -or [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx'))
@@ -248,10 +249,12 @@ function Compare-BcCapturedPackage {
             try{
                 if($left.index.ContainsKey($key)){
                     $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $left.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $left.index[$key].record.Length -le $imageLimit)
+                    if($exclusiveWorkbookCandidate -and $left.index[$key].record.Length -le [Math]::Min([Math]::Min(8388608,$MaxCaptureBytes),$previewTreeBudget.previewBytes) -and $previewTreeBudget.remainingRows -gt 0){$capture=$true}
                     $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken ($capture -and -not $deferCapture)
                 }
                 if($right.index.ContainsKey($key)){
                     $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $right.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $right.index[$key].record.Length -le $imageLimit)
+                    if($exclusiveWorkbookCandidate -and $right.index[$key].record.Length -le [Math]::Min([Math]::Min(8388608,$MaxCaptureBytes),$previewTreeBudget.previewBytes) -and $previewTreeBudget.remainingRows -gt 0){$capture=$true}
                     $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken ($capture -and -not $deferCapture)
                 }
             }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
@@ -412,6 +415,18 @@ function Compare-BcCapturedPackage {
                 if($workbook.status -ceq 'Inconclusive' -or ($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$analysisIncomplete=$true;if(($workbook.rows.Count+$workbook.contentRows.Count) -gt $Budget.remainingRows){$workbook.status='Inconclusive';$workbook.rows=@();$workbook.contentRows=@();$workbook.contentStatus='NotEstablished';$workbook.diagnostic='MaxPackageRows: aggregate workbook row budget exceeded.'}}
                 else{$Budget.remainingRows-=($workbook.rows.Count+$workbook.contentRows.Count)}
             }
+            if($exclusiveWorkbookCandidate -and $condition -cin @('OnlyA','OnlyB')){
+                $single=if($x){$x}else{$y};$side=if($x){'A'}else{'B'}
+                if($null -ne $single.bytes -and $previewTreeBudget.remainingRows -gt 0){
+                    $previewTreeBudget.previewBytes-=$single.size
+                    $workbookLimits=@{MaxZipEntries=[Math]::Min($MaxEntries,2000);MaxZipEntryBytes=[Math]::Min($MaxEntryBytes,33554432);MaxZipTotalBytes=[Math]::Min($MaxTotalBytes,67108864);MaxXmlBytes=[Math]::Min($MaxXmlBytes,8388608);MaxXmlCharacters=[Math]::Min($MaxXmlCharacters,8388608);MaxPackageRows=[Math]::Min(50000,$previewTreeBudget.remainingRows);ZipBudget=$previewTreeBudget}
+                    $workbook=Compare-BcCapturedWorkbook -Path $key -A $(if($x){,$x.bytes}) -B $(if($y){,$y.bytes}) -Limits $workbookLimits -CancellationToken $CancellationToken -ExclusiveSide $side
+                    $previewTreeBudget.remainingRows-=($workbook.rows.Count+$workbook.contentRows.Count)
+                }else{
+                    $workbook=[pscustomobject]@{status='NotEstablished';format=[IO.Path]::GetExtension($key);rows=@();contentRows=@();contentStatus='NotEstablished';exclusiveSide=$side;diagnostic='Exclusive workbook preview budget unavailable.'}
+                }
+                # Optional member preview cannot invalidate verified presence.
+            }
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview;imagePreview=$imagePreview})
         }
         $CancellationToken.ThrowIfCancellationRequested()
@@ -518,7 +533,7 @@ function Compare-BcCapturedPackage {
                     $reasons.Add($entry.path+': '+$(if($reason){$reason}else{'Text analysis incomplete.'}))
                 }
                 if($entry.nestedPackage -and $entry.nestedPackage.status -cne 'ObservedInternalBytes' -and ($ExclusiveSide -or $entry.condition -ceq 'Different')){$reasons.Add($entry.path+': '+$entry.nestedPackage.diagnostic)}
-                if($entry.workbook.status -ceq 'Inconclusive'){$reasons.Add($entry.path+': '+$entry.workbook.diagnostic)}
+                if($entry.workbook.status -ceq 'Inconclusive' -and $entry.condition -ceq 'Different'){$reasons.Add($entry.path+': '+$entry.workbook.diagnostic)}
                 if($entry.xmlStructure.status -ceq 'Inconclusive'){$reasons.Add($entry.path+': '+$entry.xmlStructure.diagnostic)}
                 foreach($side in @('A','B')){
                     $history=$entry.('history'+$side)

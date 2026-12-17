@@ -40,9 +40,10 @@ namespace CentralBC.Comparator {
                         Need(w>0&&h>0&&w<=2048&&h<=2048&&((long)w*h)<=4194304,"PNG dimensions exceed preview safety limit.");
                         width=(int)w;height=(int)h;
                         int color=bytes[pos+17];
-                        Need(bytes[pos+16]==8&&(color==2||color==6)&&bytes[pos+18]==0&&bytes[pos+19]==0&&bytes[pos+20]==0,
-                            "PNG preview supports only static non-interlaced 8-bit RGB/RGBA.");
-                        stride=1+width*(color==2?3:4);
+                        int channels=color==0?1:color==2?3:color==4?2:color==6?4:0;
+                        Need(bytes[pos+16]==8&&channels>0&&bytes[pos+18]==0&&bytes[pos+19]==0&&bytes[pos+20]==0,
+                            "PNG preview supports only static non-interlaced 8-bit grayscale/RGB with optional alpha.");
+                        stride=1+width*channels;
                     }else if(type=="IDAT"){
                         data=true;compressed.Write(bytes,pos+8,length);
                     }else if(type=="IEND"){
