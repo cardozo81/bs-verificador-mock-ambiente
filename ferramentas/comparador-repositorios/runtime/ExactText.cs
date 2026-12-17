@@ -546,6 +546,89 @@ namespace CentralBC.Comparator {
             while(y<start+m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,y++));}
             return true;
         }
+        // Exact fallback: remove only units that cannot match anywhere in
+        // the opposite middle. A partition is permitted only if every possible
+        // match on its left precedes every possible match on its right in B.
+        // Thus no optimal script can gain a match by crossing a boundary.
+        private sealed class MatchRange {public int First,Last,Count;}
+        private static bool PartitionedLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token,out string reason){
+            long work=budget;reason="PreparationBudget";
+            if(!Spend(ref work,6L*(n+m)))return false;
+            var inA=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();inA.Add(a[start+i]);}
+            var ranges=new Dictionary<string,MatchRange>(StringComparer.Ordinal);
+            var bb=new List<string>();var mapB=new List<int>();
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                string value=b[start+j];if(!inA.Contains(value))continue;
+                MatchRange r;
+                if(!ranges.TryGetValue(value,out r)){r=new MatchRange{First=bb.Count};ranges.Add(value,r);}
+                r.Last=bb.Count;r.Count++;bb.Add(value);mapB.Add(start+j);
+            }
+            inA=null;
+            var aa=new List<string>();var mapA=new List<int>();
+            for(int i=0;i<n;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                string value=a[start+i];if(!ranges.ContainsKey(value))continue;
+                aa.Add(value);mapA.Add(start+i);
+            }
+            int na=aa.Count,nb=bb.Count;
+            if(na==n&&nb==m&&ranges.Count==1){reason="NoReduction";return false;}
+            string[] x=aa.ToArray(),y=bb.ToArray();aa=null;bb=null;
+            int[] suffixMin=new int[na+1];suffixMin[na]=nb;
+            for(int i=na-1;i>=0;i--){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                suffixMin[i]=Math.Min(suffixMin[i+1],ranges[x[i]].First);
+            }
+            int leftA=0,leftB=0,maxB=-1,blocks=0;
+            var matches=new List<int>();
+            for(int i=0;i<na;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                maxB=Math.Max(maxB,ranges[x[i]].Last);
+                if(maxB>=suffixMin[i+1])continue;
+                int endB=maxB+1;
+                blocks++;
+                if(!BitMatches(x,leftA,i+1-leftA,y,leftB,endB-leftB,ref work,matches,token)){
+                    reason="CompactLcsBudgetOrMaskLimit; CompactA="+na+"; CompactB="+nb+"; BlocksAttempted="+blocks+"; WorkRemaining="+work;return false;
+                }
+                leftA=i+1;leftB=endB;
+            }
+            if(leftA!=na||leftB!=nb)throw new InvalidOperationException("Exact partition coverage invariant failed.");
+            int ia=start,ib=start;
+            for(int k=0;k<matches.Count;k+=2){
+                token.ThrowIfCancellationRequested();
+                int ma=mapA[matches[k]],mb=mapB[matches[k+1]];
+                if(ma<ia||mb<ib||!Eq(a[ma],b[mb]))throw new InvalidOperationException("Exact partition match invariant failed.");
+                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
+                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+                rows.Add(Same(a,ia++,ib++));
+            }
+            while(ia<start+n){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
+            while(ib<start+m){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+            reason=null;return true;
+        }
+        // Numeric-only profile of a failed exact alignment. No content,
+        // hashes of literals or proprietary identifiers enter diagnostics.
+        private static string ExplainDiffLimit(string[] a,string[] b,int start,int n,int m,int suffix,long budget,string partitionReason,CancellationToken token){
+            var counts=new Dictionary<string,int>(StringComparer.Ordinal);
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                int count;counts.TryGetValue(b[start+j],out count);counts[b[start+j]]=count+1;
+            }
+            long pairs=0,matchedA=0;
+            var shared=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                int count;if(counts.TryGetValue(a[start+i],out count)){pairs+=count;matchedA++;shared.Add(a[start+i]);}
+            }
+            long matchedB=0;foreach(string key in shared){token.ThrowIfCancellationRequested();matchedB+=counts[key];}
+            return "Diff work/trace limit exceeded (exact engines exhausted). Limit="+budget+
+                "; LinesA="+a.Length+"; LinesB="+b.Length+"; Prefix="+start+"; Suffix="+suffix+
+                "; MiddleA="+n+"; MiddleB="+m+"; MatrixCells="+((long)n+1)*((long)m+1)+
+                "; MatchingPairs="+pairs+"; SharedValues="+shared.Count+"; MatchableA="+matchedA+"; MatchableB="+matchedB+
+                "; DenseMaskWordsUpper="+((long)shared.Count*((m+63L)/64))+
+                "; LastFallback="+partitionReason+".";
+        }
         // Exact LCS with common prefix/suffix reduction. Bounded matrix; baseline candidate,
         // with bounded Myers for large divergent regions. No partial scripts are returned.
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells) {
@@ -555,6 +638,17 @@ namespace CentralBC.Comparator {
             token.ThrowIfCancellationRequested();
             if (maxCells < 1 || maxCells > 32000000) throw new ArgumentOutOfRangeException("maxCells");
             try {
+                // Count first when a line overflow is possible. Do not
+                // allocate up to a million substrings only to discard them.
+                if(maxLines<1)throw new ArgumentOutOfRangeException("maxLines");
+                if(textA==null||textB==null)throw new ArgumentNullException("text");
+                if(textA.Length>maxLines||textB.Length>maxLines){
+                    int countA=CountLines(textA,Int32.MaxValue,token),countB=CountLines(textB,Int32.MaxValue,token);
+                    if(countA>maxLines||countB>maxLines)
+                        return Partial("Line limit exceeded. Observed="+Math.Max(countA,countB)+"; Limit="+maxLines+
+                            "; LinesA="+countA+"; LinesB="+countB+"; BlockingSide="+
+                            (countA>maxLines?(countB>maxLines?"A/B":"A"):"B")+".");
+                }
                 string[] a=Lines(textA,maxLines,token), b=Lines(textB,maxLines,token);
                 DiffResult result=CompareUnits(a,b,maxCells,token);
                 if(result.Status=="Complete") { AlignEolBlocks(result,token); AddInline(result,maxCells,token); }
@@ -578,7 +672,11 @@ namespace CentralBC.Comparator {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token,true) && !BitParallelLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
+                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token,true) && !BitParallelLcs(a,b,prefix,n,m,maxCells,rows,token)){
+                        string partitionReason;
+                        if(!PartitionedLcs(a,b,prefix,n,m,maxCells,rows,token,out partitionReason))
+                            return Partial(ExplainDiffLimit(a,b,prefix,n,m,suffix,maxCells,partitionReason,token));
+                    }
                 } else {
                     // Two score rows plus two-bit decisions, same tie rule.
                     long cells=(long)n*m;

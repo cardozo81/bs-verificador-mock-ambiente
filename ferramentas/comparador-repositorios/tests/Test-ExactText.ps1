@@ -232,3 +232,25 @@ for($case=0;$case -lt 8;$case++){
     $y=('B'+[char]10)*160+('C'+[char]10)*100+('A'+[char]10)*160+(-join @(for($i=0;$i -lt 100+$case;$i++){'onlyB'+$i+[char]10}))
     Assert-Diff $x $y (Get-EditCost $x $y) 70000
 }
+
+# Exact failure profile and line counts distinguish work from input cardinality.
+$limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
+Assert-True ($limited.Diagnostic -like '*LinesA=3; LinesB=3;*' -and $limited.Diagnostic -like '*MatrixCells=16;*' -and $limited.Diagnostic -like '*MatchingPairs=0;*' -and $limited.Diagnostic -like '*LastFallback=PreparationBudget*') 'Numeric work exhaustion profile'
+$limited=[CentralBC.Comparator.ExactText]::Compare("a`nb","a`nb`nc",1,100)
+Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Diagnostic -like '*Observed=3; Limit=1; LinesA=2; LinesB=3; BlockingSide=A/B*') 'Exact per-side line overflow'
+$limited=[CentralBC.Comparator.ExactText]::Compare("a","a`nb",1,100)
+Assert-True ($limited.Diagnostic -like '*BlockingSide=B*') 'Line overflow identifies B only'
+# Many independent dense reversed runs, each using a different alphabet.
+# Global dense masks and match traces cannot fit; disjoint match blocks can.
+$pa=New-Object Text.StringBuilder;$pb=New-Object Text.StringBuilder
+for($i=0;$i -lt 40;$i++){
+    $x="x-$i"+[char]10;$y="y-$i"+[char]10
+    [void]$pa.Append(($x*100)+($y*100));[void]$pb.Append(($y*100)+($x*100))
+}
+Assert-Diff $pa.ToString() $pb.ToString() 8000 1500000
+# Compare with independent dynamic programming in small crossing cases.
+for($case=0;$case -lt 12;$case++){
+    $x=-join @(for($i=0;$i -lt 210;$i++){($alphabet[$rng.Next($alphabet.Count)]+'-'+[int][Math]::Floor($i/70))+[char]10})
+    $y=-join @(for($i=0;$i -lt 213;$i++){($alphabet[$rng.Next($alphabet.Count)]+'-'+[int][Math]::Floor($i/71))+[char]10})
+    Assert-Diff $x $y (Get-EditCost $x $y) 30000
+}
