@@ -189,7 +189,7 @@ function Show-BcComparisonViewer {
         $ids=[Collections.Generic.HashSet[int]]::new()
         foreach($section in @($View.diffSections)){
             $reviewable=$false
-            if($section.status -cne 'LiteralPreview'){foreach($line in @($section.rows)){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}}
+            if($section.status -cne 'LiteralPreview'){foreach($line in $section.rows){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}}
             $section|Add-Member -NotePropertyName reviewable -NotePropertyValue $reviewable -Force
             if($reviewable){$state.reviewableCount++;[void]$ids.Add([int]$section.id)}
             $prefix=if($section.status -ceq 'LiteralPreview'){'[Prévia sem diff] '}elseif(-not $reviewable){'[Sem diff] '}elseif($state.reviewed.Contains((Get-BcReviewKey $section))){'[Revisada] '}else{'[Pendente] '}
@@ -360,13 +360,13 @@ function Show-BcComparisonViewer {
     $controls.WorkbookNext.Add_Click({try{if($state.workbookOffset+100 -lt $state.workbookTotal){$state.workbookOffset+=100;Update-BcWorkbookPage}}catch{$controls.Status.Text=$_.Exception.Message}})
     function Get-BcActiveDiffIndex($section){
         if($controls.FoldContext.IsChecked){
-            if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows @($section.rows))}
+            if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows $section.rows)}
             if($controls.Mode.SelectedIndex -eq 1){return ,$state.contextIndex}
-            if($null -eq $state.splitFolded){$state.splitFolded=@(Get-BcSplitIndex -Rows @($section.rows) -ContextIndex $state.contextIndex)}
+            if($null -eq $state.splitFolded){$state.splitFolded=@(Get-BcSplitIndex -Rows $section.rows -ContextIndex $state.contextIndex)}
             return ,$state.splitFolded
         }
         if($controls.Mode.SelectedIndex -eq 1){return $null}
-        if($null -eq $state.splitFull){$state.splitFull=@(Get-BcSplitIndex -Rows @($section.rows))}
+        if($null -eq $state.splitFull){$state.splitFull=@(Get-BcSplitIndex -Rows $section.rows)}
         return ,$state.splitFull
     }
     function Update-BcViewerDiff {
@@ -380,21 +380,21 @@ function Show-BcComparisonViewer {
         $controls.NoDiff.Visibility='Collapsed'
         $index=Get-BcActiveDiffIndex $section
         if($controls.Mode.SelectedIndex -eq 1){
-            if($controls.FoldContext.IsChecked){$page=Get-BcDiffContextPage -Rows @($section.rows) -Index $index -Offset $state.diffOffset -Limit $state.limit}
-            else{$page=Get-BcDiffPresentationPage -Rows @($section.rows) -Offset $state.diffOffset -Limit $state.limit}
+            if($controls.FoldContext.IsChecked){$page=Get-BcDiffContextPage -Rows $section.rows -Index $index -Offset $state.diffOffset -Limit $state.limit}
+            else{$page=Get-BcDiffPresentationPage -Rows $section.rows -Offset $state.diffOffset -Limit $state.limit}
             $controls.Unified.ItemsSource=@($page.rows|Select-Object *,@{Name='kindLabel';Expression={if($_.eolOnly){'Somente EOL'}else{Get-BcPresentationLabel $_.kind}}});$controls.Split.ItemsSource=$null
         }else{
-            $page=Get-BcSplitPresentationPage -Rows @($section.rows) -Index $index -Offset $state.diffOffset -Limit $state.limit
+            $page=Get-BcSplitPresentationPage -Rows $section.rows -Index $index -Offset $state.diffOffset -Limit $state.limit
             $controls.Split.ItemsSource=@($page.rows);$controls.Unified.ItemsSource=$null
         }
         $state.diffTotal=$page.total
-        $controls.DiffInfo.Text=(Format-BcViewerRange $page.offset $page.rows.Count $page.total)+" itens | $(@($section.rows).Count) linhas de evidência | "+$(if($section.status -ceq 'LiteralPreview'){'Prévia literal; alinhamento indisponível'}else{Get-BcInlinePresentationLabel $section.inlineStatus})
+        $controls.DiffInfo.Text=(Format-BcViewerRange $page.offset $page.rows.Count $page.total)+" itens | $($section.rows.Count) linhas de evidência | "+$(if($section.status -ceq 'LiteralPreview'){'Prévia literal; alinhamento indisponível'}else{Get-BcInlinePresentationLabel $section.inlineStatus})
         $controls.DiffPrev.IsEnabled=$state.diffOffset -gt 0
         $controls.DiffNext.IsEnabled=($state.diffOffset+$state.limit) -lt $state.diffTotal
     }
     function Move-BcViewerToOriginal([int]$Index){
         $section=$controls.Sections.SelectedItem
-        if($null -eq $section -or $Index -lt 0 -or $Index -ge @($section.rows).Count){return}
+        if($null -eq $section -or $Index -lt 0 -or $Index -ge $section.rows.Count){return}
         $state.changeIndex=$Index;$displayIndex=$Index
         $projection=Get-BcActiveDiffIndex $section
         if($null -ne $projection){
@@ -536,7 +536,7 @@ function Show-BcComparisonViewer {
         try{
             $section=$controls.Sections.SelectedItem
             if($null -eq $section -or [string]::IsNullOrEmpty($controls.DiffQuery.Text)){return}
-            $index=Find-BcDiffLine -Rows @($section.rows) -Query $controls.DiffQuery.Text -After $state.changeIndex
+            $index=Find-BcDiffLine -Rows $section.rows -Query $controls.DiffQuery.Text -After $state.changeIndex
             if($index -lt 0){$controls.Status.Text='Nenhuma ocorrência posterior nesta seção.';return}
             Move-BcViewerToOriginal $index
         }catch{$controls.Status.Text=$_.Exception.Message}
@@ -562,13 +562,13 @@ function Show-BcComparisonViewer {
     })
     $controls.ChangePrev.Add_Click({
         try{$section=$controls.Sections.SelectedItem;if($section){
-            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows @($section.rows) -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex -Previous}else{Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex -Previous}
+            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows $section.rows -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex -Previous}else{Get-BcNextDifference -Rows $section.rows -Index $state.changeIndex -Previous}
             if($index -ge 0){Move-BcViewerToOriginal $index}
         }}catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.ChangeNext.Add_Click({
         try{$section=$controls.Sections.SelectedItem;if($section){
-            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows @($section.rows) -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex}else{Get-BcNextDifference -Rows @($section.rows) -Index $state.changeIndex}
+            $index=if($controls.Mode.SelectedIndex -eq 0){Get-BcProjectedDifference -Rows $section.rows -Index (Get-BcActiveDiffIndex $section) -OriginalIndex $state.changeIndex}else{Get-BcNextDifference -Rows $section.rows -Index $state.changeIndex}
             if($index -ge 0){Move-BcViewerToOriginal $index}
         }}catch{$controls.Status.Text=$_.Exception.Message}
     })
@@ -653,7 +653,7 @@ function Show-BcComparisonViewer {
     function Update-BcDeferredEvidence {
         if($state.loadingRecord -or $null -eq $state.selectedView){return}
         $tab=$controls.EvidenceTabs.SelectedItem
-        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){$controls.Raw.Text=$state.selectedView.json;$state.rawLoaded=$true}
+        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){$controls.Raw.Text=$Session.store.Read([int]$state.selectedView.id);$state.rawLoaded=$true}
         elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail;$state.structureLoaded=$true}
         elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true}
     }
@@ -673,7 +673,7 @@ function Show-BcComparisonViewer {
             $controls.ImageSource.ItemsSource=$null;$controls.ImageA.Source=$null;$controls.ImageB.Source=$null;$controls.ImageTab.Visibility='Collapsed';$controls.ImageNotice.Text='';$controls.ImageLabelA.Text='';$controls.ImageLabelB.Text=''
             $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$state.memberEntries=@();$controls.MemberQuery.Clear();$controls.MemberCondition.SelectedIndex=0;Apply-BcMemberFilter;$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
-                $view=Get-BcPresentationDetail $Session $row.Id
+                $view=Get-BcPresentationDetail $Session $row.Id -OmitRawJson
                 $state.selectedView=$view;$controls.Selected.Text=$row.Path
                 $controls.Overview.Text=$view.overview.summary
                 $controls.ImageSource.ItemsSource=@($view.imageSections)

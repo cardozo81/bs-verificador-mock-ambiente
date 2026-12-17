@@ -40,6 +40,21 @@ $causeRows=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='Definition
 Assert-True ($causeRows.Count -eq 2 -and @($causeRows|Where-Object {$_.Cause -ceq 'MaxHistoryRecords'})[0].Observed -eq 25001) 'Distinct explicit causes and observed history count'
 $unknown=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='XML reader (MaxXmlCharacters=42; MaxXmlBytes=99): malformed XML'}) 'b.zip' 'Zip')
 Assert-True ($unknown.Count -eq 1 -and $unknown[0].Cause -ceq 'Unclassified') 'Context limits do not establish cause'
+# The native large-context projection preserves every original index, including folds.
+$largeContextRows=@(for($i=0;$i -lt 5000;$i++){[pscustomobject]@{Kind=$(if($i -eq 0 -or $i -eq 2500 -or $i -eq 4999){'Remove'}else{'Equal'})}})
+foreach($radius in @(0,3,100)){
+    $largeIndex=@(Get-BcDiffContextIndex -Rows $largeContextRows -Context $radius)
+    $cursor=0;$visible=0
+    foreach($piece in $largeIndex){
+        Assert-True ($piece.start -eq $cursor -and $piece.count -ge 1) 'Native context retains every ordinal'
+        if($piece.kind -ceq 'Row'){$visible++}
+        else{
+            Assert-True ($piece.kind -ceq 'Context' -and @($largeContextRows[$piece.start..($piece.start+$piece.count-1)]|Where-Object {$_.Kind -cne 'Equal'}).Count -eq 0) 'Native context folds equal rows only'
+        }
+        $cursor+=$piece.count
+    }
+    Assert-True ($cursor -eq 5000 -and $visible -eq 3+4*$radius -and @( $largeIndex|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Native context radius and coverage'
+}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-present-'+[guid]::NewGuid().ToString('N'))
 $session=$null;$memory=$null;$archive=$null
 try{

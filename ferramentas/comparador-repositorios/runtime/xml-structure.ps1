@@ -39,6 +39,9 @@ function Read-BcCapturedXml {
     catch{
         if(-not $RelativePath){throw}
         $original=$_
+        $cause=$_.Exception
+        while($null -ne $cause.InnerException){$cause=$cause.InnerException}
+        if($cause -is [Xml.XmlException] -and $cause.Message.IndexOf('MaxCharactersInDocument',[StringComparison]::OrdinalIgnoreCase) -ge 0){throw}
         $decoded=[CentralBC.Comparator.ExactText]::Decode($Bytes,$MaxBytes)
         # Only a structurally external DOCTYPE in the prolog can be ignored.
         # A quoted system/public identifier is never resolved, regardless of its URI.
@@ -75,6 +78,7 @@ function Compare-BcCapturedXml {
             $cause=$_.Exception
             while($null -ne $cause.InnerException){$cause=$cause.InnerException}
             if($cause -isnot [Xml.XmlException] -and $cause -isnot [NotSupportedException]){throw}
+            if($cause -is [Xml.XmlException] -and $cause.Message.IndexOf('MaxCharactersInDocument',[StringComparison]::OrdinalIgnoreCase) -ge 0){throw}
         }
         $ignoredA=$false;$ignoredB=$false
         $left=Read-BcCapturedXml -Bytes $A -MaxCharacters $MaxCharacters -MaxBytes $MaxBytes -RelativePath $RelativePath -DtdIgnored ([ref]$ignoredA)

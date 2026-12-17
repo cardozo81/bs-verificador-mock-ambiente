@@ -304,11 +304,14 @@ function Get-BcImagePreviewSections($Detail,[object[]]$Entries){
 }
 function Get-BcPresentationDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id,
-        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson)
     Assert-BcReadablePresentationSession $Session
     $json=$Session.store.Read($Id,$CancellationToken)
     $CancellationToken.ThrowIfCancellationRequested()
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    # WPF can release the raw string as soon as it has parsed the verified record.
+    # Its raw tab reads the same sealed record only on explicit access.
+    if($OmitRawJson){$json=$null}
     $CancellationToken.ThrowIfCancellationRequested()
     # UI/export projection only: the canonical record retains optional ZIP
     # evidence under exclusiveFile, not a fabricated paired package.
@@ -546,6 +549,15 @@ function Find-BcDiffLine {
 function Get-BcDiffContextIndex {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [ValidateRange(0,100)][int]$Context=3)
+    if($Rows.Count -ge 4096){
+        # Member enumeration is bounded to the existing rows; native code projects
+        # indices only. Fall back if the shape cannot preserve one kind per row.
+        $kinds=@($Rows.Kind)
+        if($kinds.Count -eq $Rows.Count){
+            [CentralBC.Comparator.DiffContextProjection]::Build([string[]]$kinds,$Context)
+            return
+        }
+    }
     $result=New-Object 'System.Collections.Generic.List[object]'
     $i=0
     while($i -lt $Rows.Count){

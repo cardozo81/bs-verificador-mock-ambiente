@@ -31,6 +31,34 @@ namespace CentralBC.Comparator {
         public string InlineStatus { get; internal set; }
         public string InlineDiagnostic { get; internal set; }
     }
+    // Presentation-only index; no changes to rows, alignment or captured text.
+    public sealed class DiffContextEntry {
+        public string kind {get;internal set;}
+        public int start {get;internal set;}
+        public int count {get;internal set;}
+    }
+    public static class DiffContextProjection {
+        public static DiffContextEntry[] Build(string[] kinds,int context) {
+            if(kinds==null||context<0||context>100)throw new ArgumentException("Invalid context projection.");
+            var rows=new List<DiffContextEntry>();
+            int i=0;
+            while(i<kinds.Length){
+                if(kinds[i]!="Equal"){
+                    rows.Add(new DiffContextEntry{kind="Row",start=i,count=1});i++;continue;
+                }
+                int start=i;
+                while(i<kinds.Length&&kinds[i]=="Equal")i++;
+                int end=i;
+                int leading=start>0?Math.Min(context,end-start):0;
+                int trailing=end<kinds.Length?Math.Min(context,end-start-leading):0;
+                for(int j=start;j<start+leading;j++)rows.Add(new DiffContextEntry{kind="Row",start=j,count=1});
+                int hidden=end-start-leading-trailing;
+                if(hidden>0)rows.Add(new DiffContextEntry{kind="Context",start=start+leading,count=hidden});
+                for(int j=end-trailing;j<end;j++)rows.Add(new DiffContextEntry{kind="Row",start=j,count=1});
+            }
+            return rows.ToArray();
+        }
+    }
     public static class ExactText {
         // BOM-free input uses the explicit strict UTF-8 policy, not encoding inference.
         public static TextEvidence Decode(byte[] bytes, int maxBytes) {

@@ -387,7 +387,7 @@ try{
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $formula=@($controls.WorkbookRows.Items|Where-Object {$_.property -ceq 'Formula'})[0]
             Assert-True ($formula.A -ceq '1+1' -and $formula.B -ceq '2*1' -and $formula.displayA.Contains('=1+1') -and $formula.displayB.Contains('=2*1') -and $formula.displayA.Contains('Valor em cache (sem recálculo): 2') -and $formula.displayB.Contains('Valor em cache (sem recálculo): 2')) 'WPF formula and unchanged cache on both sides'
-            Assert-True (-not $viewerState.rawLoaded -and $controls.Raw.Text -ceq '') 'Workbook selection does not populate hidden JSON'
+            Assert-True (-not $viewerState.rawLoaded -and $controls.Raw.Text -ceq '' -and $null -eq $viewerState.selectedView.json) 'Workbook selection releases raw JSON and does not populate hidden control'
             $controls.EvidenceTabs.SelectedItem=$controls.RawTab
             Assert-True ($viewerState.rawLoaded -and $controls.Raw.Text -ceq $excelSession.store.Read($controls.Files.SelectedItem.Id)) 'Deferred raw tab preserves exact sealed JSON'
             $raw=ConvertFrom-Json $controls.Raw.Text

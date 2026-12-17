@@ -16,6 +16,8 @@ function Get-BcCapturedHistory {
             $cause=$_.Exception
             while($null -ne $cause.InnerException){$cause=$cause.InnerException}
             if($cause -isnot [Xml.XmlException]){throw}
+            # A proven character quota cannot be lifted by the same-budget DTD fallback.
+            if($cause.Message.IndexOf('MaxCharactersInDocument',[StringComparison]::OrdinalIgnoreCase) -ge 0){throw}
             # Existing restricted external DOCTYPE fallback; never retry record limits.
             $ignored=$false
             $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters -RelativePath 'Editor/History.log' -DtdIgnored ([ref]$ignored)
