@@ -5,7 +5,7 @@ function ConvertTo-BcHtmlText([AllowNull()][object]$Value){
 }
 function New-BcBundleHtml([string]$Title,[string]$Body){
     $safe=ConvertTo-BcHtmlText $Title
-    $head='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src ''none''; style-src ''unsafe-inline''; base-uri ''none''; form-action ''none''"><title>'
+    $head='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src ''none''; img-src data:; style-src ''unsafe-inline''; base-uri ''none''; form-action ''none''"><title>'
     $style='</title><style>body{font:14px system-ui,sans-serif;color:#1f2328;background:#fff;margin:24px}main{max-width:1200px;margin:auto}a{color:#0969da}table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #d0d7de;padding:6px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#f6f8fa}pre,code{font:13px Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.add{background:#dafbe1}.remove{background:#ffebe9}.note{padding:12px;background:#fff8c5;border:1px solid #d4a72c}.num{width:56px;color:#57606a}mark{background:#f2cc60;color:#1f2328}details{margin:12px 0}nav{margin:12px 0}</style></head><body><main><h1>'
     $head+$safe+$style+$safe+'</h1>'+$Body+'</main></body></html>'
 }
@@ -239,6 +239,12 @@ function Export-BcComparisonBundleToStream {
                     [void]$body.Append('</ul>')
                 }
                 [void]$body.Append('<h2>Resumo da evidência</h2><pre>'+(ConvertTo-BcHtmlText $view.overview.summary)+'</pre>')
+                $image=$record.exclusiveFile.imagePreview
+                if($image.status -ceq 'Captured'){
+                    $png=[CentralBC.Comparator.RasterPreview]::Open($image.base64,$record.exclusiveFile.sha256,[int]$image.maxBytes,$CancellationToken)
+                    $encoded=[Convert]::ToBase64String($png)
+                    [void]$body.Append('<h2>Prévia PNG — somente '+(ConvertTo-BcHtmlText $image.side)+'</h2><p>O outro lado não contém o arquivo. Não é comparação de pixels.</p><img alt="Imagem capturada" style="max-width:100%;height:auto" src="data:image/png;base64,'+$encoded+'">')
+                }
                 if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure -or $null -ne $record.package.definitionA.inventory -or $null -ne $record.package.definitionB.inventory){
                     [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')
                 }

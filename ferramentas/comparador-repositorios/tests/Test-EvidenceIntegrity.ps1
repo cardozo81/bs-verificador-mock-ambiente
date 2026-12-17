@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
-Add-Type -Path (Join-Path $runtime 'IndexedEvidenceStore.cs')
+Add-Type -Path @((Join-Path $runtime 'IndexedEvidenceStore.cs'),(Join-Path $runtime 'ZipIntegrity.cs'))
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $memory=[IO.MemoryStream]::new()
 $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1024,3)
@@ -95,4 +95,21 @@ try{
     try{$store.Append('x.txt',$null,'Equal',$false,'{}')}catch{$message=$_.Exception.Message}
     Assert-True ($message -like '*Used=0; Next=2; Limit=1; Remaining=1 bytes*' -and $store.PayloadBytes -eq 0) 'Precise physical quota failure'
 }finally{$store.Dispose()}
+$memory=[IO.MemoryStream]::new()
+$direct=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1MB,2,$false)
+try{
+    $literal='{"text":"'+('x'*16374)+[char]::ConvertFromUtf32(0x1F600)+('z'*70000)+'"}'
+    $expected=[Text.Encoding]::UTF8.GetBytes($literal)
+    $direct.Append('large.txt',$null,'Different',$false,$literal)
+    Assert-True ([Convert]::ToBase64String($memory.ToArray()) -ceq [Convert]::ToBase64String($expected)) 'Direct bounded UTF-8 write exact bytes at scalar boundary'
+    $direct.Seal(1)
+    Assert-True ($direct.Read(1) -ceq $literal) 'Direct large record round trip'
+}finally{$direct.Dispose()}
+$memory=[IO.MemoryStream]::new();$cancelledStore=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1MB,2,$true)
+$cts=[Threading.CancellationTokenSource]::new()
+try{
+    $cts.Cancel();$rejected=$false
+    try{$cancelledStore.Append('cancel.txt',$null,'Different','DeclaredText',$false,$literal,$null,$null,$false,$null,$null,$cts.Token)}catch{$rejected=$true}
+    Assert-True ($rejected -and $cancelledStore.Count -eq 0 -and -not $cancelledStore.IsSealed) 'Cancelled append never registers evidence'
+}finally{$cts.Dispose();$cancelledStore.Dispose()}
 Write-Host 'PASS lossless bounded compressed evidence and capacity diagnostics'

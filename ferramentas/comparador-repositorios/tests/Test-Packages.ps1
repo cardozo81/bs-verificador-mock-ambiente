@@ -270,6 +270,12 @@ try{
     $roundtrip=ConvertFrom-Json (ConvertTo-Json -InputObject $mixed -Depth 100 -Compress)
     $nodesA=@(Get-BcDefinitionNodesFromEvidence $roundtrip A)
     $nodesB=@(Get-BcDefinitionNodesFromEvidence $roundtrip B)
+    $attributes=-join @(for($i=0;$i -lt 100;$i++){' a'+$i+'="v'+$i+'"'})
+    $denseA=Read-BcCapturedXml -Bytes ([Text.Encoding]::UTF8.GetBytes('<r'+$attributes+'/>'))
+    $denseB=Read-BcCapturedXml -Bytes ([Text.Encoding]::UTF8.GetBytes(('<r'+$attributes+'/>').Replace('a50="v50"','a50="changed"')))
+    $denseDirect=Compare-BcXmlStructure -A $denseA -B $denseB -MaxNodes 1000
+    $denseOracle=Compare-BcObservedXmlTrees ([CentralBC.Comparator.XmlStructuralObservation]::Observe($denseA,1000,128,$false,[Threading.CancellationToken]::None)) ([CentralBC.Comparator.XmlStructuralObservation]::Observe($denseB,1000,128,$false,[Threading.CancellationToken]::None))
+    Assert-True ((ConvertTo-Json -InputObject $denseDirect -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $denseOracle -Depth 20 -Compress)) 'Dense attribute index equivalent to positional oracle'
     $summaryDoc=Read-BcCapturedXml -Bytes ([Text.Encoding]::UTF8.GetBytes('<Product xmlns:q="urn:q"><UUID>id</UUID><q:RefUUID>id</q:RefUUID><!--c--></Product>'))
     $full=[CentralBC.Comparator.XmlStructuralObservation]::Observe($summaryDoc,1000,128,$true,[Threading.CancellationToken]::None)
     $compact=[CentralBC.Comparator.XmlStructuralObservation]::ObserveSummary($summaryDoc,1000,128,[Threading.CancellationToken]::None)

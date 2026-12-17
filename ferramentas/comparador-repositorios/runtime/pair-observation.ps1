@@ -45,9 +45,9 @@ function Get-BcEvidenceIndexRow {
 # coordinator receives a compact envelope, never retains both object graph
 # and JSON in the queue, and writes in exact plan order.
 function ConvertTo-BcSerializedPair {
-    param($Pair,[Threading.CancellationToken]$CancellationToken)
+    param($Pair,[Threading.CancellationToken]$CancellationToken,$PreparedIndex)
     $CancellationToken.ThrowIfCancellationRequested()
-    $index=Get-BcEvidenceIndexRow $Pair
+    $index=if($null -ne $PreparedIndex){$PreparedIndex}else{Get-BcEvidenceIndexRow $Pair}
     $issue=$null
     if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
     if($issue){
@@ -122,9 +122,11 @@ function Get-BcPlanItemObservation {
             $previewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($entry.RelativePath) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($entry.RelativePath))
             $zipPreviewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($entry.RelativePath)
             $workbookPreviewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and [IO.Path]::GetExtension($entry.RelativePath) -iin @('.xls','.xlsx')
+            $imagePreviewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and [CentralBC.Comparator.RasterPreview]::IsCandidate($entry.RelativePath)
             $previewBytes=[Math]::Min($MaxCaptureBytes,8388608)
+            if($imagePreviewCandidate){$previewBytes=[Math]::Min($previewBytes,4194304)}
             $previewLines=[Math]::Min($MaxLines,50000)
-            $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),$previewBytes,($previewCandidate -or $zipPreviewCandidate -or $workbookPreviewCandidate),$inventory.Root,$inventory.RootIdentity,$CancellationToken)
+            $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),$previewBytes,($previewCandidate -or $zipPreviewCandidate -or $workbookPreviewCandidate -or $imagePreviewCandidate),$inventory.Root,$inventory.RootIdentity,$CancellationToken)
             $stageTimings['exclusiveReadAndShaMs']+=$clock.Elapsed.TotalMilliseconds-$mark
             $stageTimings['sourceStreamReadMs']+=$read.StreamReadMs;$stageTimings['sourceShaMs']+=$read.ShaMs
             if($CancellationToken.IsCancellationRequested){return}
@@ -133,6 +135,10 @@ function Get-BcPlanItemObservation {
             if($ok -and $previewCandidate){
                 $preview=New-BcExclusiveTextPreview $read.Bytes $read.Size $side $previewBytes $previewLines $CancellationToken
                 $exclusive|Add-Member -NotePropertyName preview -NotePropertyValue $preview
+            }
+            if($ok -and $imagePreviewCandidate){
+                $image=[CentralBC.Comparator.RasterPreview]::Capture($read.Bytes,$side,$previewBytes,$CancellationToken)
+                $exclusive|Add-Member -NotePropertyName imagePreview -NotePropertyValue $image
             }
             if($ok -and $zipPreviewCandidate){
                 if($read.CaptureStatus -ceq 'Captured'){
@@ -252,6 +258,7 @@ function Get-BcSupplementaryDiagnostics($Pair,[string]$Path){
     if($Pair.file.LiteralPreview){[pscustomobject]@{path=$Path;member=$null;kind='LiteralPreviewWithoutAlignment';bytes=$Pair.file.LiteralPreview.CapturedBytes;linesA=$Pair.file.LiteralPreview.LineCountA;linesB=$Pair.file.LiteralPreview.LineCountB;maxLines=$Pair.file.LiteralPreview.MaxLines}}
     if($Pair.xmlStructure.doctypeIgnored){[pscustomobject]@{path=$Path;member=$null;kind='ExternalDoctypeIgnored';sideA=[bool]$Pair.xmlStructure.doctypeIgnored.A;sideB=[bool]$Pair.xmlStructure.doctypeIgnored.B}}
     $f=$Pair.exclusiveFile
+    if($f.imagePreview -and $f.imagePreview.status -cne 'Captured'){[pscustomobject]@{path=$Path;member=$null;kind='ExclusiveImagePreviewUnavailable';side=$f.side;bytes=$f.size;maxBytes=$f.imagePreview.maxBytes;reason=$f.imagePreview.diagnostic}}
     if($f.preview.status -ceq 'Unavailable'){[pscustomobject]@{path=$Path;member=$null;kind='ExclusivePreviewUnavailable';side=$f.side;bytes=$f.size;maxBytes=$f.preview.maxBytes;maxLines=$f.preview.maxLines}}
     if($f.packagePreview -and $f.packagePreview.status -cne 'ObservedInternalBytes'){[pscustomobject]@{path=$Path;member=$null;kind='ExclusiveZipPreviewLimited';side=$f.side;status=$f.packagePreview.status}}
     if($f.workbookPreview -and ($f.workbookPreview.status -cne 'ObservedWorkbookFields' -or $f.workbookPreview.contentStatus -cne 'Observed')){[pscustomobject]@{path=$Path;member=$null;kind='ExclusiveWorkbookPreviewLimited';side=$f.side;status=$f.workbookPreview.status}}

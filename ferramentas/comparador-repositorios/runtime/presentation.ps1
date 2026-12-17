@@ -384,6 +384,11 @@ function Get-BcEvidenceOverview {
             if($f.preview.status -ceq 'Complete'){$lines.Add('Linhas: '+$f.preview.lineCount+' | Codificação: '+$f.preview.encoding+' | BOM: '+$f.preview.bom)}
             elseif($f.preview.diagnostic){$lines.Add('Limitação complementar: '+$f.preview.diagnostic)}
         }
+        if($f.imagePreview){
+            $p=$f.imagePreview
+            if($p.status -ceq 'Captured'){$lines.Add('Prévia PNG capturada: '+$p.width+' × '+$p.height+' px; somente '+$f.side+'; não é comparação de pixels.')}
+            else{$lines.Add('Prévia de imagem indisponível: '+$p.diagnostic)}
+        }
         $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256)
     }
     if($null -ne $Detail.conflictFile){

@@ -37,7 +37,7 @@ try{
     $svg=@($events|Where-Object {$_.file.RelativePath -ceq 'icon.svg'})[0]
     Assert-True ($svg.file.ContentKind -ceq 'SvgXml' -and $svg.file.TextStatus -ceq 'Different' -and $svg.xmlStructure.status -ceq 'Different') 'SVG literal and structure'
     $only=@($events|Where-Object {$_.exclusiveFile.path -ceq 'only.png'})[0]
-    Assert-True ($only.exclusiveFile.contentKind -ceq 'BinaryImage' -and $only.exclusiveFile.status -ceq 'Observed') 'Exclusive image evidence'
+    Assert-True ($only.exclusiveFile.contentKind -ceq 'BinaryImage' -and $only.exclusiveFile.status -ceq 'Observed' -and $only.exclusiveFile.imagePreview.status -ceq 'Unavailable') 'Exclusive image evidence; invalid optional preview does not change presence'
     $equal=@($events|Where-Object {$_.file.RelativePath -ceq 'equal.webp'})[0]
     Assert-True ($equal.file.ContentKind -ceq 'BinaryImage' -and $equal.file.BinaryStatus -ceq 'Equal') 'Identical bytes'
     Assert-True ($events[-1].status -ceq 'ObservedStable') 'Stable image comparison'
@@ -56,6 +56,21 @@ try{
     try{$cts.Cancel();$cancel=& $cli -A $a -B $b -CancellationToken $cts.Token -NoProgress
         Assert-True ($cancel.code -eq 3 -and $cancel.status -ceq 'Cancelled') 'Cancellation code'
     }finally{$cts.Dispose()}
+    # Valid minimal RGB PNG; only one side exists, bytes must remain captured after mutation.
+    $png=[Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC')
+    [IO.File]::WriteAllBytes((Join-Path $a 'valid.png'),$png)
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $valid=@($events|Where-Object {$_.exclusiveFile.path -ceq 'valid.png'})[0].exclusiveFile
+    Assert-True ($valid.imagePreview.status -ceq 'Captured' -and $valid.imagePreview.width -eq 1 -and $valid.imagePreview.height -eq 1 -and $valid.imagePreview.side -ceq 'A' -and $events[-1].status -ceq 'ObservedStable') 'Valid unilateral PNG'
+    [IO.File]::WriteAllBytes((Join-Path $a 'valid.png'),[byte[]]@(0))
+    $opened=[CentralBC.Comparator.RasterPreview]::Open($valid.imagePreview.base64,$valid.sha256,$valid.imagePreview.maxBytes,[Threading.CancellationToken]::None)
+    Assert-True ([Convert]::ToBase64String($opened) -ceq [Convert]::ToBase64String($png)) 'Image preview uses original captured bytes, never rereads source'
+    $bad=[byte[]]$png.Clone();$bad[45]=$bad[45] -bxor 1
+    $badPreview=[CentralBC.Comparator.RasterPreview]::Capture($bad,'B',4194304,[Threading.CancellationToken]::None)
+    Assert-True ($badPreview.status -ceq 'Unavailable' -and $null -eq $badPreview.base64) 'Bad PNG checksum rejects optional preview'
+    $limitedPreview=[CentralBC.Comparator.RasterPreview]::Capture($png,'B',1,[Threading.CancellationToken]::None)
+    Assert-True ($limitedPreview.status -ceq 'Unavailable') 'Image byte budget'
+    [IO.File]::Delete((Join-Path $a 'valid.png'))
     [IO.File]::WriteAllText((Join-Path $b 'icon.svg'),'<!DOCTYPE svg [<!ENTITY e SYSTEM "file:///C:/not-read">]><svg>&e;</svg>')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $svg=@($events|Where-Object {$_.file.RelativePath -ceq 'icon.svg'})[0]

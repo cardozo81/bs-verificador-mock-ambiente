@@ -7,6 +7,7 @@ using System.Text;
 using System.Security.Cryptography;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading;
 namespace CentralBC.Comparator {
     public sealed class EvidenceIndexRow {
         public int Id { get; internal set; }
@@ -78,6 +79,9 @@ namespace CentralBC.Comparator {
             Append(path,alternatePath,category,contentKind,incomplete,json,sizeA,sizeB,hasDirectory,packageCondition,null);
         }
         public void Append(string path,string alternatePath,string category,string contentKind,bool incomplete,string json,long? sizeA,long? sizeB,bool hasDirectory,string packageCondition,string definitionReview) {
+            Append(path,alternatePath,category,contentKind,incomplete,json,sizeA,sizeB,hasDirectory,packageCondition,definitionReview,CancellationToken.None);
+        }
+        public void Append(string path,string alternatePath,string category,string contentKind,bool incomplete,string json,long? sizeA,long? sizeB,bool hasDirectory,string packageCondition,string definitionReview,CancellationToken token) {
             lock(gate) {
                 Check(false);
                 try {
@@ -86,34 +90,46 @@ namespace CentralBC.Comparator {
                     if(rows.Count>=maxRecords) throw new IOException("Evidence record limit exceeded.");
                     VerifyLength();
                     long offset=expectedLength;
-                    byte[] raw=Utf8.GetBytes(json);
-                    int originalLength=raw.Length; // Avoid a separate full UTF-8 length pass.
-                    byte[] bytes=raw;
-                    int length=originalLength;
+                    token.ThrowIfCancellationRequested();
+                    // Large records use a bounded UTF-8 encoding buffer, not a second
+                    // full logical byte array. Small records retain the cheap path.
+                    byte[] bytes=null,hash=null,rawHash=null;
+                    int originalLength,length;
                     bool compressed=false;
-                    // Small records stay plain. Only keep compression when it actually shrinks the record.
+                    if(json.Length<2048){
+                        bytes=Utf8.GetBytes(json);originalLength=bytes.Length;
+                    }else originalLength=Utf8.GetByteCount(json);
+                    length=originalLength;
                     long mark=Stopwatch.GetTimestamp();
                     if(compressRecords&&originalLength>=4096) {
                         using(var packed=new MemoryStream()) {
                             using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
-                                deflate.Write(raw,0,raw.Length);
-                            if(packed.Length<raw.Length) { bytes=packed.GetBuffer();length=checked((int)packed.Length);compressed=true; }
+                                rawHash=ZipIntegrity.WriteUtf8Hash(deflate,json,originalLength,token);
+                            if(packed.Length<originalLength) { bytes=packed.GetBuffer();length=checked((int)packed.Length);compressed=true; }
                         }
                     }
                     compressionTicks+=Stopwatch.GetTimestamp()-mark;
                     if(length>maxBytes-offset) throw new IOException(String.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",
                         offset,length,maxBytes,maxBytes-offset,originalLength));
-                    byte[] hash,rawHash=null;
-                    mark=Stopwatch.GetTimestamp();
-                    using(var sha=SHA256.Create()) {
-                        hash=sha.ComputeHash(bytes,0,length);
-                        if(compressed)rawHash=sha.ComputeHash(raw);
+                    token.ThrowIfCancellationRequested();
+                    if(bytes!=null) {
+                        mark=Stopwatch.GetTimestamp();
+                        using(var sha=SHA256.Create())hash=sha.ComputeHash(bytes,0,length);
+                        hashTicks+=Stopwatch.GetTimestamp()-mark;
+                        mark=Stopwatch.GetTimestamp();
+                        stream.Position=offset;
+                        for(int pos=0;pos<length;){token.ThrowIfCancellationRequested();int n=Math.Min(65536,length-pos);stream.Write(bytes,pos,n);pos+=n;}
+                        writeTicks+=Stopwatch.GetTimestamp()-mark;
+                    }else{
+                        // Direct uncompressed write also hashes the exact bytes.
+                        mark=Stopwatch.GetTimestamp();
+                        stream.Position=offset;
+                        hash=ZipIntegrity.WriteUtf8Hash(stream,json,originalLength,token);
+                        writeTicks+=Stopwatch.GetTimestamp()-mark;
                     }
-                    hashTicks+=Stopwatch.GetTimestamp()-mark;
-                    mark=Stopwatch.GetTimestamp();
-                    stream.Position=offset;stream.Write(bytes,0,length);
-                    writeTicks+=Stopwatch.GetTimestamp()-mark;
+                    token.ThrowIfCancellationRequested();
+                    if(!compressed)rawHash=null;
                     expectedLength=offset+length;logicalLength+=originalLength;
                     rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,
                         Category=category,ContentKind=contentKind,PackageCondition=packageCondition,ReviewPriority=definitionReview,Incomplete=incomplete,SizeA=sizeA,SizeB=sizeB,HasDirectory=hasDirectory,Offset=offset,Length=length,PayloadHash=hash,LogicalLength=originalLength,LogicalHash=rawHash,Compressed=compressed});

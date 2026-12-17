@@ -54,8 +54,10 @@ function New-BcComparisonSession {
                 'Pair' {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
                     if($SerializationMode -ceq 'Coordinator'){
-                        $state.currentPath=(Get-BcEvidenceIndexRow $observationEvent).path;$state.currentPhase='Serialization'
-                        $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken
+                        $preparedIndex=Get-BcEvidenceIndexRow $observationEvent
+                        $state.currentPath=$preparedIndex.path;$state.currentPhase='Serialization'
+                        $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken $preparedIndex
+                        $preparedIndex=$null
                     }
                     $index=$observationEvent.index
                     if($null -eq $index -or [string]::IsNullOrEmpty($observationEvent.json)){throw 'Missing serialized pair transport.'}
@@ -64,7 +66,7 @@ function New-BcComparisonSession {
                     $state.serializationMs+=$observationEvent.serializationMs
                     $mark=$clock.Elapsed.TotalMilliseconds
                     $state.currentPhase='StoreAppend'
-                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview)
+                    $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview,$CancellationToken)
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     foreach($notice in @($observationEvent.supplementary)){if($null -ne $notice){$state.supplementary.Add($notice)}}
                     $state.count++;$state.currentPhase='Observation';$state.currentPath=$null
@@ -116,6 +118,7 @@ function New-BcComparisonSession {
             $state.final.timings|Add-Member -NotePropertyName storeCompressionMs -NotePropertyValue $store.CompressionMs
             $state.final.timings|Add-Member -NotePropertyName storePayloadHashMs -NotePropertyValue $store.PayloadHashMs
             $state.final.timings|Add-Member -NotePropertyName storeStreamWriteMs -NotePropertyValue $store.StreamWriteMs
+            $state.final.timings|Add-Member -NotePropertyName storeTimingPolicy -NotePropertyValue 'Compression includes bounded UTF-8 encoding and logical hash; direct write includes UTF-8 encoding and hash; physical hash measured separately when buffered.'
         }
         # Optional diagnostic view only after complete inventory revalidation.
         # Never retain unstable, cancelled or coverage-incomplete attempts.

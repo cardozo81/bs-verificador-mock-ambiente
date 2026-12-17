@@ -165,6 +165,19 @@ namespace CentralBC.Comparator {
         private static string AttributePosition(string path,XmlNode attr) {
             return path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
         }
+        private static Dictionary<string,XmlAttribute> AttributeIndex(XmlAttributeCollection attrs,int maxNodes,int count,CancellationToken token) {
+            if(attrs==null)return null;
+            if(attrs.Count>maxNodes-count)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
+            if(attrs.Count<32)return null;
+            var index=new Dictionary<string,XmlAttribute>(attrs.Count,StringComparer.Ordinal);
+            foreach(XmlAttribute attr in attrs){token.ThrowIfCancellationRequested();index.Add(AttributePosition("",attr),attr);}
+            return index;
+        }
+        private static XmlNode FindAttribute(XmlAttributeCollection attrs,Dictionary<string,XmlAttribute> index,XmlAttribute attr) {
+            if(attrs==null)return null;
+            if(index==null)return attrs.GetNamedItem(attr.LocalName,attr.NamespaceURI);
+            XmlAttribute found;return index.TryGetValue(AttributePosition("",attr),out found)?found:null;
+        }
         private static void VisitPair(XmlNode a,XmlNode b,string path,int depth,int maxNodes,int maxDepth,
             ref int countA,ref int countB,List<XmlObservedComment> commentsA,List<XmlObservedComment> commentsB,
             List<XmlObservedDifference> differences,CancellationToken token) {
@@ -173,16 +186,18 @@ namespace CentralBC.Comparator {
             CompareNode(a,b,path,differences);
             XmlAttributeCollection attrsA=a!=null&&a.NodeType==XmlNodeType.Element?a.Attributes:null;
             XmlAttributeCollection attrsB=b!=null&&b.NodeType==XmlNodeType.Element?b.Attributes:null;
+            var indexA=AttributeIndex(attrsA,maxNodes,countA,token);
+            var indexB=AttributeIndex(attrsB,maxNodes,countB,token);
             if(attrsA!=null)foreach(XmlAttribute attr in attrsA) {
                 string key=AttributePosition(path,attr);
-                XmlNode other=attrsB==null?null:attrsB.GetNamedItem(attr.LocalName,attr.NamespaceURI);
+                XmlNode other=FindAttribute(attrsB,indexB,attr);
                 CountNode(attr,key,depth,maxNodes,maxDepth,ref countA,commentsA,token);
                 CountNode(other,key,depth,maxNodes,maxDepth,ref countB,commentsB,token);
                 CompareNode(attr,other,key,differences);
             }
             if(attrsB!=null)foreach(XmlAttribute attr in attrsB) {
                 token.ThrowIfCancellationRequested();
-                if(attrsA!=null&&attrsA.GetNamedItem(attr.LocalName,attr.NamespaceURI)!=null)continue;
+                if(FindAttribute(attrsA,indexA,attr)!=null)continue;
                 string key=AttributePosition(path,attr);
                 CountNode(attr,key,depth,maxNodes,maxDepth,ref countB,commentsB,token);
                 CompareNode(null,attr,key,differences);

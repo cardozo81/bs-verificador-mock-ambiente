@@ -123,8 +123,12 @@ namespace CentralBC.Comparator {
             return t;
         }
         public static uint Crc(byte[] bytes) {
+            return Crc(bytes,0,bytes.Length);
+        }
+        public static uint Crc(byte[] bytes,int offset,int length) {
+            if(bytes==null||offset<0||length<0||offset>bytes.Length-length)throw new ArgumentOutOfRangeException();
             uint c=0xffffffffU;
-            foreach(byte b in bytes) c=Table[(int)((c^b)&255)]^(c>>8);
+            for(int i=offset;i<offset+length;i++)c=Table[(int)((c^bytes[i])&255)]^(c>>8);
             return c^0xffffffffU;
         }
         // Caller owns the entry stream. Declared length is verified, never used as equality evidence.
@@ -179,6 +183,9 @@ namespace CentralBC.Comparator {
         }
         // Write and hash identical UTF-8 bytes in bounded chunks, preserving scalar boundaries.
         public static string WriteUtf8(Stream stream,string text,int expectedLength,CancellationToken token) {
+            return BitConverter.ToString(WriteUtf8Hash(stream,text,expectedLength,token)).Replace("-","").ToLowerInvariant();
+        }
+        internal static byte[] WriteUtf8Hash(Stream stream,string text,int expectedLength,CancellationToken token) {
             if(stream==null||text==null||expectedLength<0)throw new ArgumentException("Invalid UTF-8 payload.");
             var encoding=new UTF8Encoding(false,true);
             var buffer=new byte[encoding.GetMaxByteCount(16384)];
@@ -198,7 +205,7 @@ namespace CentralBC.Comparator {
                 token.ThrowIfCancellationRequested();
                 if(total!=expectedLength)throw new InvalidDataException("UTF-8 payload length mismatch.");
                 sha.TransformFinalBlock(new byte[0],0,0);
-                return BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant();
+                return sha.Hash;
             }
         }
         public static string Sha256(byte[] bytes) {
