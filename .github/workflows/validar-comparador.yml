@@ -75,6 +75,8 @@ jobs:
             }
           )
           if ($errorsFound.Count -gt 0) { throw ($errorsFound -join [Environment]::NewLine) }
+      - name: Focused capacity admission overflow regression
+        run: .\ferramentas\comparador-repositorios\tests\Test-CapacityAdmission.ps1
       - name: Exact text evidence candidate
         run: .\ferramentas\comparador-repositorios\tests\Test-ExactText.ps1
       - name: Read-only inventory and evidence candidates
