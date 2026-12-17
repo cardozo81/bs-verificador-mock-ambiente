@@ -89,6 +89,7 @@ namespace CentralBC.Comparator {
                     byte[] raw=Utf8.GetBytes(json);
                     int originalLength=raw.Length; // Avoid a separate full UTF-8 length pass.
                     byte[] bytes=raw;
+                    int length=originalLength;
                     bool compressed=false;
                     // Small records stay plain. Only keep compression when it actually shrinks the record.
                     long mark=Stopwatch.GetTimestamp();
@@ -96,23 +97,22 @@ namespace CentralBC.Comparator {
                         using(var packed=new MemoryStream()) {
                             using(var deflate=new DeflateStream(packed,CompressionLevel.Fastest,true))
                                 deflate.Write(raw,0,raw.Length);
-                            if(packed.Length<raw.Length) { bytes=packed.ToArray();compressed=true; }
+                            if(packed.Length<raw.Length) { bytes=packed.GetBuffer();length=checked((int)packed.Length);compressed=true; }
                         }
                     }
                     compressionTicks+=Stopwatch.GetTimestamp()-mark;
-                    int length=bytes.Length;
                     if(length>maxBytes-offset) throw new IOException(String.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "Evidence byte limit exceeded. Used={0}; Next={1}; Limit={2}; Remaining={3} bytes. Logical next={4} bytes.",
                         offset,length,maxBytes,maxBytes-offset,originalLength));
                     byte[] hash,rawHash=null;
                     mark=Stopwatch.GetTimestamp();
                     using(var sha=SHA256.Create()) {
-                        hash=sha.ComputeHash(bytes);
+                        hash=sha.ComputeHash(bytes,0,length);
                         if(compressed)rawHash=sha.ComputeHash(raw);
                     }
                     hashTicks+=Stopwatch.GetTimestamp()-mark;
                     mark=Stopwatch.GetTimestamp();
-                    stream.Position=offset;stream.Write(bytes,0,bytes.Length);
+                    stream.Position=offset;stream.Write(bytes,0,length);
                     writeTicks+=Stopwatch.GetTimestamp()-mark;
                     expectedLength=offset+length;logicalLength+=originalLength;
                     rows.Add(new EvidenceIndexRow{Id=rows.Count+1,Path=path,AlternatePath=alternatePath,

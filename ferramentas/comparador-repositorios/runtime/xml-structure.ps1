@@ -19,9 +19,9 @@ function Compare-BcXmlStructure {
     param([Parameter(Mandatory)][Xml.XmlDocument]$A,[Parameter(Mandatory)][Xml.XmlDocument]$B,[int]$MaxNodes=100000,
           [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     try{
-        $left=[CentralBC.Comparator.XmlStructuralObservation]::Observe($A,$MaxNodes,128,$false,$CancellationToken)
-        if([object]::ReferenceEquals($A,$B)){$right=$left}else{$right=[CentralBC.Comparator.XmlStructuralObservation]::Observe($B,$MaxNodes,128,$false,$CancellationToken)}
-        Compare-BcObservedXmlTrees $left $right -CancellationToken $CancellationToken
+        $observed=[CentralBC.Comparator.XmlStructuralObservation]::CompareDocuments($A,$B,$MaxNodes,128,$CancellationToken)
+        [pscustomobject]@{status=$(if($observed.Differences.Length){'Different'}else{'Equal'});alignment='OrdinalChildPosition';differences=$observed.Differences;
+            xmlComments=[pscustomobject]@{status='ObservedXmlNodes';A=$observed.CommentsA;B=$observed.CommentsB;limitation='XML comment nodes only; no proprietary comment file semantics inferred.'};diagnostic=$null}
     }catch{
         [pscustomobject]@{status='Inconclusive';alignment='OrdinalChildPosition';differences=@();diagnostic=$_.Exception.Message}
     }

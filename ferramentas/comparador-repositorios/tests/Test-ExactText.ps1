@@ -97,6 +97,13 @@ foreach($encoding in @((New-Object Text.UTF8Encoding($true,$true)),(New-Object T
     $decoded=[CentralBC.Comparator.ExactText]::Decode($bytes,1000)
     Assert-True ($decoded.HasBom -and [string]::Equals($decoded.Text,$original,[StringComparison]::Ordinal)) 'BOM and exact decoded text'
 }
+# A supplementary scalar deliberately straddles the native encoding chunk.
+$boundary=('x'*16383)+[char]::ConvertFromUtf32(0x1F600)+('y'*17000)+[char]13+[char]10
+foreach($encoding in @((New-Object Text.UTF8Encoding($true,$true)),(New-Object Text.UnicodeEncoding($false,$true,$true)),(New-Object Text.UnicodeEncoding($true,$true,$true)),(New-Object Text.UTF32Encoding($false,$true,$true)),(New-Object Text.UTF32Encoding($true,$true,$true)))){
+    [byte[]]$bytes=$encoding.GetPreamble()+$encoding.GetBytes($boundary)
+    $decoded=[CentralBC.Comparator.ExactText]::Decode($bytes,$bytes.Length)
+    Assert-True ($decoded.HasBom -and [string]::Equals($decoded.Text,$boundary,[StringComparison]::Ordinal)) 'Bounded encoding proof across scalar boundary'
+}
 $decoded=[CentralBC.Comparator.ExactText]::Decode([Text.Encoding]::UTF8.GetBytes($original),1000)
 Assert-True (-not $decoded.HasBom -and $decoded.Text -ceq $original) 'UTF-8 without BOM'
 foreach($bytes in @(@(0xC0,0xAF),@(0xFF,0xFE,0x61),@(0,65))){

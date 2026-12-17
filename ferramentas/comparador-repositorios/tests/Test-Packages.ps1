@@ -277,6 +277,28 @@ try{
     Assert-True ($mixed.definitionA.independentNodes.Count -eq $mixed.definitionA.inventory.nodeCount -and $mixed.definitionB.independentNodes.Count -eq $mixed.definitionB.inventory.nodeCount) 'All observed nodes for independent Definition XML paths'
     Assert-True (@($mixed.definitionA.independentNodes|Where-Object {$_.node.nodeType -ceq 'Comment' -and $_.node.value -ceq 'A'}).Count -eq 1) 'Independent literal comments'
     Assert-True (@($mixed.definitionA.inventory.uuidReferences|Where-Object {$_.resolution -ceq 'Unique' -and $_.uniqueDeclarationPosition -ceq $mixed.definitionA.inventory.uuidDeclarations[0].position}).Count -eq 1) 'Unique literal declaration position'
+    # Compare the allocation-reduced traversal with the full-map oracle.
+    $token=[Threading.CancellationToken]::None
+    foreach($fixture in @(
+        @{a='<r xmlns:p="urn:p" a="1" p:a="2"><!--A--><![CDATA[x]]><p:q/> t </r>';b='<r xmlns:p="urn:p" p:a="3" b="4"><!--B--><![CDATA[y]]><p:q/> t </r>'},
+        @{a='<?xml version="1.0"?><r><x/><y a="1"><z/></y></r>';b='<r><x>value</x></r>'},
+        @{a='<r xmlns:p="urn:p"><p:q p:a="1"/></r>';b='<r xmlns:q="urn:p"><q:q q:a="1"/></r>'},
+        @{a='<r a="1" b="2"><!--same--></r>';b='<r b="2" a="1"><!--same--></r>'},
+        @{a=('<r>'+('<x a="v"/> '*3000)+'</r>');b=('<r>'+('<x a="v"/> '*2999)+'<x a="changed"/> </r>')}
+    )){
+        $docA=[Xml.XmlDocument]::new();$docB=[Xml.XmlDocument]::new()
+        $docA.XmlResolver=$null;$docB.XmlResolver=$null;$docA.PreserveWhitespace=$true;$docB.PreserveWhitespace=$true
+        $docA.LoadXml($fixture.a);$docB.LoadXml($fixture.b)
+        $left=[CentralBC.Comparator.XmlStructuralObservation]::Observe($docA,20000,128,$false,$token)
+        $right=[CentralBC.Comparator.XmlStructuralObservation]::Observe($docB,20000,128,$false,$token)
+        $expected=[CentralBC.Comparator.XmlStructuralObservation]::Compare($left,$right,$token)
+        $actual=[CentralBC.Comparator.XmlStructuralObservation]::CompareDocuments($docA,$docB,20000,128,$token)
+        Assert-True ((ConvertTo-Json -InputObject $expected -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $actual.Differences -Depth 20 -Compress)) 'Direct XML positional differences match full-map oracle'
+        Assert-True ((ConvertTo-Json -InputObject $left.Comments -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $actual.CommentsA -Depth 10 -Compress)) 'Direct XML comments A'
+        Assert-True ((ConvertTo-Json -InputObject $right.Comments -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $actual.CommentsB -Depth 10 -Compress)) 'Direct XML comments B'
+        $limited=Compare-BcXmlStructure -A $docA -B $docB -MaxNodes 1
+        Assert-True ($limited.status -ceq 'Inconclusive' -and $limited.differences.Count -eq 0 -and $limited.diagnostic -like '*MaxXmlNodes*') 'Direct XML limit never emits partial structural diff'
+    }
     $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'
     $svgA='<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 20010904//EN" "http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd">'+[char]10+$svgA
     $svgB=$svgA.Replace('width="1"','width="2"')

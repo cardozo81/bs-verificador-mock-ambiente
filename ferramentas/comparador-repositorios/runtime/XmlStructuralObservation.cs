@@ -53,6 +53,11 @@ namespace CentralBC.Comparator {
         public XmlObservedComment[] Comments {get;internal set;}
         public DefinitionInventory Inventory {get;internal set;}
     }
+    public sealed class XmlDocumentComparison {
+        public XmlObservedDifference[] Differences {get;internal set;}
+        public XmlObservedComment[] CommentsA {get;internal set;}
+        public XmlObservedComment[] CommentsB {get;internal set;}
+    }
     public static class XmlStructuralObservation {
         private static XmlObservedNode Record(XmlNode n) {
             return new XmlObservedNode{nodeType=n.NodeType.ToString(),name=n.Name,namespaceUri=n.NamespaceURI,value=n.Value};
@@ -131,6 +136,70 @@ namespace CentralBC.Comparator {
                 summary.uuidDeclarations=declarations.ToArray();summary.uuidReferences=references.ToArray();
             }
             return new XmlObservedTree{Nodes=nodes,Comments=comments.ToArray(),Inventory=inventory?summary:null};
+        }
+        // Positional traversal of already secured DOMs. Match children by the
+        // exact same ordinal positions and attributes by expanded name as Observe.
+        // Only actual differences and comments are retained, not two full maps.
+        private static void CountNode(XmlNode node,string path,int depth,int maxNodes,int maxDepth,
+            ref int count,List<XmlObservedComment> comments,CancellationToken token) {
+            if(node==null)return;
+            token.ThrowIfCancellationRequested();
+            if(depth>maxDepth)throw new InvalidOperationException("XML structure depth limit exceeded (fixed safety limit "+maxDepth+").");
+            if(count>=maxNodes)throw new InvalidOperationException("MaxXmlNodes: XML structure limit exceeded. Observed at least="+((long)maxNodes+1)+"; Limit="+maxNodes+".");
+            count++;
+            if(node.NodeType==XmlNodeType.Comment)comments.Add(new XmlObservedComment{position=path,value=node.Value});
+        }
+        private static void CompareNode(XmlNode a,XmlNode b,string path,List<XmlObservedDifference> differences) {
+            if(a==null && b==null)return;
+            if(a!=null && b!=null && a.NodeType==b.NodeType && a.Name==b.Name &&
+                a.NamespaceURI==b.NamespaceURI && String.Equals(a.Value,b.Value,StringComparison.Ordinal))return;
+            differences.Add(new XmlObservedDifference{position=path,condition=a==null?"OnlyB":b==null?"OnlyA":"Different",
+                A=a==null?null:Record(a),B=b==null?null:Record(b)});
+        }
+        private static string AttributePosition(string path,XmlNode attr) {
+            return path+"@"+Number(attr.NamespaceURI.Length)+":"+attr.NamespaceURI+":"+attr.LocalName;
+        }
+        private static void VisitPair(XmlNode a,XmlNode b,string path,int depth,int maxNodes,int maxDepth,
+            ref int countA,ref int countB,List<XmlObservedComment> commentsA,List<XmlObservedComment> commentsB,
+            List<XmlObservedDifference> differences,CancellationToken token) {
+            CountNode(a,path,depth,maxNodes,maxDepth,ref countA,commentsA,token);
+            CountNode(b,path,depth,maxNodes,maxDepth,ref countB,commentsB,token);
+            CompareNode(a,b,path,differences);
+            XmlAttributeCollection attrsA=a!=null&&a.NodeType==XmlNodeType.Element?a.Attributes:null;
+            XmlAttributeCollection attrsB=b!=null&&b.NodeType==XmlNodeType.Element?b.Attributes:null;
+            if(attrsA!=null)foreach(XmlAttribute attr in attrsA) {
+                string key=AttributePosition(path,attr);
+                XmlNode other=attrsB==null?null:attrsB.GetNamedItem(attr.LocalName,attr.NamespaceURI);
+                CountNode(attr,key,depth,maxNodes,maxDepth,ref countA,commentsA,token);
+                CountNode(other,key,depth,maxNodes,maxDepth,ref countB,commentsB,token);
+                CompareNode(attr,other,key,differences);
+            }
+            if(attrsB!=null)foreach(XmlAttribute attr in attrsB) {
+                token.ThrowIfCancellationRequested();
+                if(attrsA!=null&&attrsA.GetNamedItem(attr.LocalName,attr.NamespaceURI)!=null)continue;
+                string key=AttributePosition(path,attr);
+                CountNode(attr,key,depth,maxNodes,maxDepth,ref countB,commentsB,token);
+                CompareNode(null,attr,key,differences);
+            }
+            XmlNode x=a==null?null:a.FirstChild,y=b==null?null:b.FirstChild;
+            int i=0;
+            while(x!=null||y!=null) {
+                VisitPair(x,y,path+Number(++i)+"/",depth+1,maxNodes,maxDepth,ref countA,ref countB,commentsA,commentsB,differences,token);
+                if(x!=null)x=x.NextSibling;
+                if(y!=null)y=y.NextSibling;
+            }
+        }
+        public static XmlDocumentComparison CompareDocuments(XmlDocument a,XmlDocument b,int maxNodes,int maxDepth,CancellationToken token) {
+            if(a==null||b==null||maxNodes<1||maxDepth<0||maxDepth>128)throw new ArgumentException("Invalid XML observation parameters.");
+            int countA=0,countB=0;
+            var commentsA=new List<XmlObservedComment>();var commentsB=new List<XmlObservedComment>();
+            var differences=new List<XmlObservedDifference>();
+            VisitPair(a,b,"/",0,maxNodes,maxDepth,ref countA,ref countB,commentsA,commentsB,differences,token);
+            differences.Sort(delegate(XmlObservedDifference x,XmlObservedDifference y){return StringComparer.Ordinal.Compare(x.position,y.position);});
+            Comparison<XmlObservedComment> order=delegate(XmlObservedComment x,XmlObservedComment y){return StringComparer.Ordinal.Compare(x.position,y.position);};
+            commentsA.Sort(order);commentsB.Sort(order);
+            token.ThrowIfCancellationRequested();
+            return new XmlDocumentComparison{Differences=differences.ToArray(),CommentsA=commentsA.ToArray(),CommentsB=commentsB.ToArray()};
         }
         private static bool Equal(XmlObservedNode a,XmlObservedNode b) {
             return a.nodeType==b.nodeType && a.name==b.name && a.namespaceUri==b.namespaceUri &&

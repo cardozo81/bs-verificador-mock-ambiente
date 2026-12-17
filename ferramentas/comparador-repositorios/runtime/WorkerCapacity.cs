@@ -36,7 +36,7 @@ namespace CentralBC.Comparator {
         public static long EstimatePairBytes(PairItem item,int maxCaptureBytes,int maxLines,long maxCells,int complexBasis) {
             // Compressed size cannot safely predict ZIP/Office expansion.
             const long MiB=1024L*1024;
-            long[] sizes=new long[2]; bool text=false;
+            long[] sizes=new long[2]; bool text=false,xml=false;
             var sides=new[]{item.A,item.B};
             for(int i=0;i<2;i++) foreach(var e in sides[i]) {
                 if(e.Kind!="File")continue;
@@ -44,9 +44,10 @@ namespace CentralBC.Comparator {
                 // A bounded exclusive ZIP preview can still allocate a DOM and inventories.
                 if((item.Condition=="OnlyA"||item.Condition=="OnlyB")&&(ContentPolicy.IsZipCandidate(path)||path.EndsWith(".xls",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase))&&e.Size.GetValueOrDefault()<=Math.Min(maxCaptureBytes,8388608))
                     return 1536*MiB;
-                if(item.Condition=="PairedFile" && (ContentPolicy.IsZipCandidate(path)||ContentPolicy.IsXmlCandidate(path)||
+                if(item.Condition=="PairedFile" && (ContentPolicy.IsZipCandidate(path)||
                    path.EndsWith(".xls",StringComparison.OrdinalIgnoreCase)||path.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)))
                     return Math.Max(768*MiB,8L*complexBasis+512*MiB);
+                if(item.Condition=="PairedFile"&&ContentPolicy.IsXmlCandidate(path))xml=true;
                 if(ContentPolicy.IsTextCandidate(path)||ContentPolicy.IsExtensionlessCandidate(path)) {
                     text=true;
                     long cap=item.Condition=="PairedFile"?maxCaptureBytes:Math.Min(maxCaptureBytes,8388608);
@@ -60,7 +61,16 @@ namespace CentralBC.Comparator {
             long work=item.Condition=="PairedFile"?Math.Min(maxCells,(a+1)*(b+1)):0;
             // Conservative allowances for decoded bytes, line/JSON objects and
             // work/trace; estimates are not a measured peak or hard RAM guarantee.
-            return Math.Max(768*MiB,512*MiB+16*(sizes[0]+sizes[1])+512*(a+b)+32*work);
+            long estimate=Math.Max(768*MiB,512*MiB+16*(sizes[0]+sizes[1])+512*(a+b)+32*work);
+            if(xml) {
+                // Standalone XML cannot expand arbitrary entities. Unlike ZIP
+                // the captured byte count informs an additional conservative
+                // DOM/attribute/difference allowance, with the former complex
+                // reservation retained as the upper bound of this adjustment.
+                long previous=Math.Max(768*MiB,8L*complexBasis+512*MiB);
+                estimate=Math.Min(previous,estimate+128*(sizes[0]+sizes[1]));
+            }
+            return estimate;
         }
         public static bool CanAdmit(long pendingBytes,long nextBytes,long availableBytes) {
             if(pendingBytes<0||nextBytes<=0)throw new ArgumentOutOfRangeException();

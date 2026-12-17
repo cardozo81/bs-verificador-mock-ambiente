@@ -56,17 +56,28 @@ namespace CentralBC.Comparator {
                 enc = new UnicodeEncoding(false, false, true); name = "UTF-16LE"; offset = 2;
             }
             string value = enc.GetString(bytes, offset, bytes.Length - offset);
-            foreach (char c in value)
-                if (char.IsControl(c) && c != '\r' && c != '\n' && c != '\t')
-                    throw new InvalidOperationException("Unsupported control character; textual interpretation inconclusive.");
-            byte[] roundtrip = enc.GetBytes(value);
-            if (roundtrip.Length != bytes.Length - offset)
-                throw new InvalidOperationException("Encoding round-trip mismatch.");
-            for (int i = 0; i < roundtrip.Length; i++) {
-                if((i&4095)==0)token.ThrowIfCancellationRequested();
-                if (roundtrip[i] != bytes[i + offset])
-                    throw new InvalidOperationException("Encoding round-trip mismatch.");
+            // Preserve the original strict round-trip proof without allocating
+            // another full-size encoded document. Bound temporary bytes and
+            // never split a UTF-16 surrogate pair at a chunk boundary.
+            const int chunk=16384;
+            byte[] roundtrip=new byte[enc.GetMaxByteCount(Math.Min(chunk,value.Length))];
+            int pos=offset;
+            for(int i=0;i<value.Length;) {
+                token.ThrowIfCancellationRequested();
+                int count=Math.Min(chunk,value.Length-i);
+                if(i+count<value.Length && Char.IsHighSurrogate(value[i+count-1]))count--;
+                for(int j=i;j<i+count;j++){
+                    char c=value[j];
+                    if(char.IsControl(c)&&c!='\r'&&c!='\n'&&c!='\t')
+                        throw new InvalidOperationException("Unsupported control character; textual interpretation inconclusive.");
+                }
+                int written=enc.GetBytes(value,i,count,roundtrip,0);
+                if(written>bytes.Length-pos)throw new InvalidOperationException("Encoding round-trip mismatch.");
+                for(int j=0;j<written;j++)
+                    if(roundtrip[j]!=bytes[pos+j])throw new InvalidOperationException("Encoding round-trip mismatch.");
+                pos+=written;i+=count;
             }
+            if(pos!=bytes.Length)throw new InvalidOperationException("Encoding round-trip mismatch.");
             return new TextEvidence { EncodingName = name, HasBom = offset != 0, Text = value };
         }
         private static bool Starts(byte[] bytes, params byte[] prefix) {
