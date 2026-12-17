@@ -744,6 +744,36 @@ namespace CentralBC.Comparator {
         }
         private struct MaskWord {public int Word,Next;public ulong Bits;}
         private struct MaskChain {public int Head,Tail;}
+        // One sparse literal mask builder for both exact score engines. A
+        // non-null work object retains the original Hirschberg accounting;
+        // the checkpoint caller has a separately bounded dimension/work gate.
+        private static MaskWord[] BuildMasks(string[] b,int bi,int m,bool reverse,Dictionary<string,int> relevant,BitWork work,CancellationToken token,out Dictionary<string,MaskChain> masks){
+            masks=new Dictionary<string,MaskChain>(StringComparer.Ordinal);
+            var entries=new List<MaskWord>(Math.Min(m,65536));
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                string key=b[reverse?bi+m-1-j:bi+j];
+                if(relevant!=null&&!relevant.ContainsKey(key))continue;
+                MaskChain chain;bool exists=masks.TryGetValue(key,out chain);
+                int word=j>>6;ulong bit=1UL<<(j&63);
+                if(exists&&entries[chain.Tail].Word==word){
+                    MaskWord last=entries[chain.Tail];last.Bits|=bit;entries[chain.Tail]=last;continue;
+                }
+                if(entries.Count>=1048576){
+                    if(work!=null){work.Stop="SparseMaskEntryLimit";work.MaskEntries=entries.Count;}
+                    return null;
+                }
+                if(work!=null&&!work.Spend(1,"MaskConstructionBudget")){work.MaskEntries=entries.Count;return null;}
+                int index=entries.Count;
+                entries.Add(new MaskWord{Word=word,Bits=bit,Next=-1});
+                if(exists){
+                    MaskWord last=entries[chain.Tail];last.Next=index;entries[chain.Tail]=last;chain.Tail=index;
+                }else chain=new MaskChain{Head=index,Tail=index};
+                masks[key]=chain;
+            }
+            if(work!=null)work.MaskEntries=entries.Count;
+            return entries.ToArray();
+        }
         private static int[] BitScores(string[] a,int ai,int n,string[] b,int bi,int m,bool reverse,BitWork work,CancellationToken token){
             int words=(m+63)/64;
             work.BlockA=n;work.BlockB=m;work.MaskEntries=0;
@@ -772,44 +802,17 @@ namespace CentralBC.Comparator {
                 if(sparseUpper<bitLower&&sparseUpper<=work.Remaining)
                     return SparseScores(a,ai,n,b,bi,m,reverse,relevant,work,token);
             }
-            var masks=new Dictionary<string,MaskChain>(StringComparer.Ordinal);
-            var entries=new List<MaskWord>(Math.Min(m,65536));
-            for(int j=0;j<m;j++){
-                if((j&1023)==0)token.ThrowIfCancellationRequested();
-                string key=b[reverse?bi+m-1-j:bi+j];
-                if(!relevant.ContainsKey(key))continue;
-                MaskChain chain;bool exists=masks.TryGetValue(key,out chain);
-                int word=j>>6;ulong bit=1UL<<(j&63);
-                if(exists&&entries[chain.Tail].Word==word){
-                    MaskWord last=entries[chain.Tail];last.Bits|=bit;entries[chain.Tail]=last;continue;
-                }
-                if(entries.Count>=1048576){work.Stop="SparseMaskEntryLimit";work.MaskEntries=entries.Count;return null;}
-                if(!work.Spend(1,"MaskConstructionBudget")){work.MaskEntries=entries.Count;return null;}
-                int index=entries.Count;
-                entries.Add(new MaskWord{Word=word,Bits=bit,Next=-1});
-                if(exists){
-                    MaskWord last=entries[chain.Tail];last.Next=index;entries[chain.Tail]=last;chain.Tail=index;
-                }else chain=new MaskChain{Head=index,Tail=index};
-                masks[key]=chain;
-            }
-            work.MaskEntries=entries.Count;relevant=null;
+            Dictionary<string,MaskChain> masks;
+            MaskWord[] entries=BuildMasks(b,bi,m,reverse,relevant,work,token,out masks);
+            if(entries==null)return null;
+            relevant=null;
             var state=new ulong[words];
             for(int i=0;i<n;i++){
                 token.ThrowIfCancellationRequested();
                 MaskChain chain;
                 if(!masks.TryGetValue(a[reverse?ai+n-1-i:ai+i],out chain))continue;
                 if(!work.Spend(words,"ScoreWordBudget"))return null;
-                int next=chain.Head;ulong carry=1,borrow=0;
-                for(int w=0;w<words;w++){
-                    if((w&4095)==0)token.ThrowIfCancellationRequested();
-                    ulong mask=0;
-                    if(next>=0&&entries[next].Word==w){MaskWord entry=entries[next];mask=entry.Bits;next=entry.Next;}
-                    ulong old=state[w],xx=old|mask,yy=(old<<1)|carry;
-                    carry=old>>63;
-                    ulong delta=unchecked(xx-yy-borrow);
-                    borrow=(xx<yy||(borrow!=0&&xx==yy))?1UL:0UL;
-                    state[w]=xx&~delta;
-                }
+                AdvanceBitScore(state,chain.Head,entries,words,token);
             }
             int[] scores=new int[m+1];
             for(int j=0;j<m;j++){
@@ -878,15 +881,7 @@ namespace CentralBC.Comparator {
             if(!work.Spend((long)n+m,"PreparationBudget")){reason=work.Describe();return false;}
             var matches=new List<int>();
             if(!BitMatches(a,start,n,b,start,m,work,matches,token)){reason=work.Describe();return false;}
-            int x=start,y=start;
-            for(int k=0;k<matches.Count;k+=2){
-                token.ThrowIfCancellationRequested();
-                while(x<matches[k]){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,x++));}
-                while(y<matches[k+1]){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,y++));}
-                rows.Add(Same(a,x++,y++));
-            }
-            while(x<start+n){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,x++));}
-            while(y<start+m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,y++));}
+            EmitMatches(a,b,start,n,m,matches,null,rows,token);
             return true;
         }
         // Exact fallback: remove only units that cannot match anywhere in
@@ -894,9 +889,14 @@ namespace CentralBC.Comparator {
         // match on its left precedes every possible match on its right in B.
         // Thus no optimal script can gain a match by crossing a boundary.
         private sealed class MatchRange {public int First,Last,Count;}
-        private static bool PartitionedLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token,out string reason){
-            var work=new BitWork(budget);reason="PreparationBudget";
-            if(!work.Spend(6L*(n+m),"PreparationBudget")){reason=work.Describe();return false;}
+        private sealed class SharedProjection {
+            public string[] A,B;
+            public List<int> MapA,MapB;
+            public Dictionary<string,MatchRange> Ranges;
+        }
+        // One ordinal projection for all exact reduced engines. Missing
+        // literals cannot match; maps keep original coordinates.
+        private static SharedProjection ProjectShared(string[] a,string[] b,int start,int n,int m,CancellationToken token){
             var inA=new HashSet<string>(StringComparer.Ordinal);
             for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();inA.Add(a[start+i]);}
             var ranges=new Dictionary<string,MatchRange>(StringComparer.Ordinal);
@@ -915,9 +915,34 @@ namespace CentralBC.Comparator {
                 string value=a[start+i];if(!ranges.ContainsKey(value))continue;
                 aa.Add(value);mapA.Add(start+i);
             }
-            int na=aa.Count,nb=bb.Count;
+            return new SharedProjection{A=aa.ToArray(),B=bb.ToArray(),MapA=mapA,MapB=mapB,Ranges=ranges};
+        }
+        // Emit the same deterministic literal reconstruction for direct and
+        // projected match coordinates. Validate order and equality once here.
+        private static void EmitMatches(string[] a,string[] b,int start,int n,int m,List<int> matches,SharedProjection projection,List<DiffRow> rows,CancellationToken token){
+            int ia=start,ib=start;
+            if((matches.Count&1)!=0)throw new InvalidOperationException("Exact match cardinality invariant failed.");
+            for(int k=0;k<matches.Count;k+=2){
+                token.ThrowIfCancellationRequested();
+                int ma=projection==null?matches[k]:projection.MapA[matches[k]];
+                int mb=projection==null?matches[k+1]:projection.MapB[matches[k+1]];
+                if(ma<ia||mb<ib||ma>=start+n||mb>=start+m||!Eq(a[ma],b[mb]))
+                    throw new InvalidOperationException("Exact match reconstruction invariant failed.");
+                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
+                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+                rows.Add(Same(a,ia++,ib++));
+            }
+            while(ia<start+n){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
+            while(ib<start+m){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+        }
+        private static bool PartitionedLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token,out string reason){
+            var work=new BitWork(budget);reason="PreparationBudget";
+            if(!work.Spend(6L*(n+m),"PreparationBudget")){reason=work.Describe();return false;}
+            SharedProjection projection=ProjectShared(a,b,start,n,m,token);
+            string[] x=projection.A,y=projection.B;
+            var ranges=projection.Ranges;
+            int na=x.Length,nb=y.Length;
             if(na==n&&nb==m&&ranges.Count==1){reason="NoReduction";return false;}
-            string[] x=aa.ToArray(),y=bb.ToArray();aa=null;bb=null;
             int[] suffixMin=new int[na+1];suffixMin[na]=nb;
             for(int i=na-1;i>=0;i--){
                 if((i&1023)==0)token.ThrowIfCancellationRequested();
@@ -937,17 +962,7 @@ namespace CentralBC.Comparator {
                 leftA=i+1;leftB=endB;
             }
             if(leftA!=na||leftB!=nb)throw new InvalidOperationException("Exact partition coverage invariant failed.");
-            int ia=start,ib=start;
-            for(int k=0;k<matches.Count;k+=2){
-                token.ThrowIfCancellationRequested();
-                int ma=mapA[matches[k]],mb=mapB[matches[k+1]];
-                if(ma<ia||mb<ib||!Eq(a[ma],b[mb]))throw new InvalidOperationException("Exact partition match invariant failed.");
-                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
-                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
-                rows.Add(Same(a,ia++,ib++));
-            }
-            while(ia<start+n){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
-            while(ib<start+m){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+            EmitMatches(a,b,start,n,m,matches,projection,rows,token);
             reason=null;return true;
         }
 
@@ -967,23 +982,9 @@ namespace CentralBC.Comparator {
             long upper=2L*n*words;
             if(upper>wordLimit){reason="CheckpointWordLimit; CheckpointRequiredWork="+upper;return false;}
             token.ThrowIfCancellationRequested();
-            var masks=new Dictionary<string,MaskChain>(StringComparer.Ordinal);
-            var entries=new List<MaskWord>(Math.Min(m,65536));
-            for(int j=0;j<m;j++){
-                if((j&1023)==0)token.ThrowIfCancellationRequested();
-                string key=b[start+j];MaskChain chain;
-                bool exists=masks.TryGetValue(key,out chain);
-                int word=j>>6;ulong bit=1UL<<(j&63);
-                if(exists&&entries[chain.Tail].Word==word){
-                    MaskWord last=entries[chain.Tail];last.Bits|=bit;entries[chain.Tail]=last;continue;
-                }
-                int index=entries.Count;entries.Add(new MaskWord{Word=word,Bits=bit,Next=-1});
-                if(exists){MaskWord last=entries[chain.Tail];last.Next=index;entries[chain.Tail]=last;chain.Tail=index;}
-                else chain=new MaskChain{Head=index,Tail=index};
-                masks[key]=chain;
-            }
-            // Convert linked sparse masks to a contiguous array for hot scoring.
-            MaskWord[] maskWords=entries.ToArray();entries=null;
+            Dictionary<string,MaskChain> masks;
+            MaskWord[] maskWords=BuildMasks(b,start,m,false,null,null,token,out masks);
+            if(maskWords==null){reason="CheckpointMaskLimit";return false;}
             int[] heads=new int[n];
             for(int i=0;i<n;i++){
                 if((i&1023)==0)token.ThrowIfCancellationRequested();
@@ -995,7 +996,7 @@ namespace CentralBC.Comparator {
             for(int i=0;i<n;i++){
                 token.ThrowIfCancellationRequested();
                 if(i%block==0)saved[i/block]=(ulong[])state.Clone();
-                CheckpointStep(state,heads[i],maskWords,words,token);
+                AdvanceBitScore(state,heads[i],maskWords,words,token);
             }
             int optimum=0;
             foreach(ulong word in state){ulong v=word;while(v!=0){v&=v-1;optimum++;}}
@@ -1012,7 +1013,7 @@ namespace CentralBC.Comparator {
                 int activeWords=(y+63)/64;
                 Array.Copy(saved[first/block],state,activeWords);
                 for(int k=first;k<x;k++){
-                    CheckpointStep(state,heads[k],maskWords,activeWords,token);
+                    AdvanceBitScore(state,heads[k],maskWords,activeWords,token);
                     Array.Copy(state,replay[k-first],activeWords);
                 }
                 while(x>first&&y>0){
@@ -1029,7 +1030,7 @@ namespace CentralBC.Comparator {
             if(matched!=optimum)throw new InvalidOperationException("Checkpoint LCS optimality invariant failed.");
             reverse.Reverse();rows.AddRange(reverse);reason=null;return true;
         }
-        private static void CheckpointStep(ulong[] state,int next,MaskWord[] entries,int words,CancellationToken token){
+        private static void AdvanceBitScore(ulong[] state,int next,MaskWord[] entries,int words,CancellationToken token){
             token.ThrowIfCancellationRequested();
             if(next<0)return;
             ulong carry=1,borrow=0;
@@ -1051,39 +1052,21 @@ namespace CentralBC.Comparator {
         private static bool ReducedCheckpointLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token,out string reason){
             reason="CheckpointAdmission";
             if(n<1||m<1||(long)n+m>1000000)return false;
-            var inA=new HashSet<string>(StringComparer.Ordinal);
-            var shared=new HashSet<string>(StringComparer.Ordinal);
-            for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();inA.Add(a[start+i]);}
-            var yy=new List<string>();var mapB=new List<int>();
-            for(int j=0;j<m;j++){
-                if((j&1023)==0)token.ThrowIfCancellationRequested();
-                string key=b[start+j];if(!inA.Contains(key))continue;
-                shared.Add(key);yy.Add(key);mapB.Add(start+j);
-            }
-            inA=null;
-            var xx=new List<string>();var mapA=new List<int>();
-            for(int i=0;i<n;i++){
-                if((i&1023)==0)token.ThrowIfCancellationRequested();
-                if(shared.Contains(a[start+i])){xx.Add(a[start+i]);mapA.Add(start+i);}
-            }
-            if(xx.Count==n&&yy.Count==m)
+            SharedProjection projection=ProjectShared(a,b,start,n,m,token);
+            int na=projection.A.Length,nb=projection.B.Length;
+            if(na==n&&nb==m)
                 return CheckpointLcs(a,b,start,n,m,budget,rows,token,out reason);
             var reduced=new List<DiffRow>();
-            if(xx.Count>0&&yy.Count>0&&!CheckpointLcs(xx.ToArray(),yy.ToArray(),0,xx.Count,yy.Count,budget,reduced,token,out reason)){
-                reason+="; CheckpointCompactA="+xx.Count+"; CheckpointCompactB="+yy.Count;return false;
+            if(na>0&&nb>0&&!CheckpointLcs(projection.A,projection.B,0,na,nb,budget,reduced,token,out reason)){
+                reason+="; CheckpointCompactA="+na+"; CheckpointCompactB="+nb;return false;
             }
-            int ia=start,ib=start;
+            var matches=new List<int>();
             foreach(DiffRow row in reduced){
                 token.ThrowIfCancellationRequested();
                 if(row.Kind!="Equal")continue;
-                int ma=mapA[row.LineA.Value-1],mb=mapB[row.LineB.Value-1];
-                if(ma<ia||mb<ib||!Eq(a[ma],b[mb]))throw new InvalidOperationException("Reduced checkpoint reconstruction invariant failed.");
-                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
-                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
-                rows.Add(Same(a,ia++,ib++));
+                matches.Add(row.LineA.Value-1);matches.Add(row.LineB.Value-1);
             }
-            while(ia<start+n){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
-            while(ib<start+m){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+            EmitMatches(a,b,start,n,m,matches,projection,rows,token);
             reason=null;return true;
         }
         // Numeric-only profile of a failed exact alignment. No content,

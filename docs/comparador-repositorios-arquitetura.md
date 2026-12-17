@@ -277,3 +277,7 @@ A reconstrução por checkpoints agora reprocessa somente o prefixo de colunas a
 A certificação sintética distingue pares independentes, múltiplos membros com orçamento de linhas compartilhado e sessões com quatro ZIPs, incluindo um único ZIP com mais de um milhão de nós e histórico de 1,224 milhão de linhas. O workflow optativo residual_capacity executa cardinalidades densas de 100 mil, 175 mil e 410 mil linhas e transporte de registros superiores a 2 GiB em ambos os hosts. O workflow limit_recovery valida a competição combinada por quotas de produção e a leitura autenticada.
 
 O ensaio de registro grande gera 8.193 linhas JSON em 33 páginas reais, indexa e autentica uma página posicionada após 2 GiB, valida a projeção seletiva e compara o SHA-256 integral com digest calculado independentemente durante a geração. Não exige materialização monolítica do registro.
+
+### Reutilização dos motores exatos
+
+A construção de máscaras esparsas, a recorrência de pontuação por palavras de 64 bits, a projeção de unidades compartilhadas e a emissão de coordenadas literais são implementadas uma única vez e reutilizadas pelos motores Hirschberg, de partições exatas e de checkpoints conforme aplicável. As políticas de admissão e de contabilização do trabalho permanecem distintas por motor; reutilizar primitivas não renova limites nem altera a prova de otimalidade.
