@@ -63,6 +63,11 @@ try{
         Assert-True ($serial.store.Read($id) -ceq $raw[$id-1]) "Serialized transport changed raw evidence at record $id"
         Assert-True ($serial.store.Read($id) -ceq $parallel.store.Read($id)) "Exact ordinal evidence differs at record $id"
     }
+    [long]$expectedChars=0;$maxChars=0
+    foreach($recordJson in $raw){$expectedChars+=$recordJson.Length;$maxChars=[Math]::Max($maxChars,$recordJson.Length)}
+    foreach($s in @($serial,$parallel)){
+        Assert-True ($s.final.timings.serializedUtf16Chars -eq $expectedChars -and $s.final.timings.largestSerializedPairUtf16Chars -eq $maxChars -and $s.final.timings.serializationProjectionMs -ge 0) 'Serialization metrics match exact wire strings without changing evidence'
+    }
     Assert-True (-not $serial.initial.serializationInWorker -and $serial.final.timings.serializationPolicy -like 'CoordinatorElapsed*' -and $parallel.initial.serializationInWorker -and $parallel.final.timings.serializationPolicy -like 'CumulativeWorkerElapsed*') 'Serialization in bounded producer, not persisted in Pair JSON'
     Assert-True ($parallel.final.timings.peakInFlight -ge 1 -and $parallel.final.timings.peakInFlight -le $parallel.initial.outstandingLimit) 'Bounded queue including completed results'
     Assert-True ($parallel.initial.outstandingLimit -le 2*$parallel.initial.initialWorkerLimit -and $parallel.final.timings.peakCompletedWaiting -le $parallel.initial.outstandingLimit -and $parallel.final.timings.ordinalHeadWaitMs -ge 0) 'Bounded ordered completion window and timing'

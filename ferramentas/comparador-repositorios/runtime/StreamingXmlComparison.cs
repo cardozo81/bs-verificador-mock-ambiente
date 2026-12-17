@@ -56,6 +56,46 @@ namespace CentralBC.Comparator {
                 }
                 Reader.MoveToElement();return result;
             }
+            // Equal supported nodes need no heap record. Declarations retain
+            // the canonical DOM projection; comments retain literal evidence.
+            public bool CountEqualNode(Cursor other,string path,int depth){
+                XmlNodeType type=Reader.NodeType;
+                if(type!=other.Reader.NodeType||Reader.Name!=other.Reader.Name||Reader.NamespaceURI!=other.Reader.NamespaceURI)return false;
+                switch(type){
+                    case XmlNodeType.Element: break;
+                    case XmlNodeType.Text: case XmlNodeType.CDATA: case XmlNodeType.Whitespace:
+                    case XmlNodeType.SignificantWhitespace: case XmlNodeType.Comment: case XmlNodeType.ProcessingInstruction:
+                        if(!String.Equals(Reader.Value,other.Reader.Value,StringComparison.Ordinal))return false;
+                        break;
+                    default:return false;
+                }
+                Count(depth);other.Count(depth);
+                if(type==XmlNodeType.Comment){
+                    string value=Reader.Value;
+                    Comments.Add(new XmlObservedComment{position=path,value=value});
+                    other.Comments.Add(new XmlObservedComment{position=path,value=value});
+                }
+                return true;
+            }
+            // Same ordered attributes can be proved without path strings,
+            // dictionaries or records. Reordered/different attributes use the
+            // original expanded-name comparison. Both readers are restored.
+            public bool CountEqualAttributes(Cursor other,int depth){
+                int a=Reader.NodeType==XmlNodeType.Element?Reader.AttributeCount:0;
+                int b=other.Reader.NodeType==XmlNodeType.Element?other.Reader.AttributeCount:0;
+                if(a!=b)return false;
+                if(a==0)return true;
+                try{
+                    for(int i=0;i<a;i++){
+                        token.ThrowIfCancellationRequested();
+                        Reader.MoveToAttribute(i);other.Reader.MoveToAttribute(i);
+                        if(Reader.Name!=other.Reader.Name||Reader.NamespaceURI!=other.Reader.NamespaceURI||
+                           !String.Equals(Reader.Value,other.Reader.Value,StringComparison.Ordinal))return false;
+                    }
+                    for(int i=0;i<a;i++){Count(depth);other.Count(depth);}
+                    return true;
+                }finally{Reader.MoveToElement();other.Reader.MoveToElement();}
+            }
             public bool AtChild(int depth){return Has&&Reader.Depth==depth&&Reader.NodeType!=XmlNodeType.EndElement;}
         }
         private static void Difference(string path,XmlObservedNode a,XmlObservedNode b,List<XmlObservedDifference> result){
@@ -64,8 +104,11 @@ namespace CentralBC.Comparator {
         }
         private static void Visit(Cursor a,Cursor b,bool hasA,bool hasB,string path,int depth,List<XmlObservedDifference> result,CancellationToken token){
             token.ThrowIfCancellationRequested();
-            Difference(path,hasA?a.Node(path,depth):null,hasB?b.Node(path,depth):null,result);
-            var attrsA=hasA?a.Attributes(path,depth):null;var attrsB=hasB?b.Attributes(path,depth):null;
+            if(!(hasA&&hasB&&a.CountEqualNode(b,path,depth)))
+                Difference(path,hasA?a.Node(path,depth):null,hasB?b.Node(path,depth):null,result);
+            bool equalAttributes=hasA&&hasB&&a.CountEqualAttributes(b,depth);
+            var attrsA=hasA&&!equalAttributes?a.Attributes(path,depth):null;
+            var attrsB=hasB&&!equalAttributes?b.Attributes(path,depth):null;
             if(attrsA!=null)foreach(var attr in attrsA){
                 token.ThrowIfCancellationRequested();XmlObservedNode other=null;
                 if(attrsB!=null)attrsB.TryGetValue(attr.Key,out other);

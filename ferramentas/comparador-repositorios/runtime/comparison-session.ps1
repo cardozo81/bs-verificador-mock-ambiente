@@ -21,7 +21,7 @@ function New-BcComparisonSession {
     $store=$null;$backing=$null
     $storageMode='RAM';$workspacePath=$null
     $clock=[Diagnostics.Stopwatch]::StartNew()
-    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
+    $state=[pscustomobject]@{initial=$null;final=$null;count=0;incomplete=0;pairsProcessed=0;equal=0;different=0;lastProgressMs=-1000;serializationMs=0.0;projectionMs=0.0;serializedChars=[long]0;largestSerializedChars=0;storeAppendMs=0.0;currentPath=$null;currentPhase='Preparation';issues=(New-Object 'System.Collections.Generic.List[object]');causeRows=(New-Object 'System.Collections.Generic.List[object]');allIssues=(New-Object 'System.Collections.Generic.List[object]');supplementary=(New-Object 'System.Collections.Generic.List[object]')}
     $keep=$false
     try{
         if($CancellationToken.IsCancellationRequested){
@@ -54,7 +54,9 @@ function New-BcComparisonSession {
                 'Pair' {
                     if($null -eq $state.initial -or $null -ne $state.final -or -not $observationEvent.provisional){throw 'Unexpected Pair event.'}
                     if($SerializationMode -ceq 'Coordinator'){
+                        $projectionStart=$clock.Elapsed.TotalMilliseconds
                         $preparedIndex=Get-BcEvidenceIndexRow $observationEvent
+                        $state.projectionMs+=$clock.Elapsed.TotalMilliseconds-$projectionStart
                         $state.currentPath=$preparedIndex.path;$state.currentPhase='Serialization'
                         $observationEvent=ConvertTo-BcSerializedPair $observationEvent $CancellationToken $preparedIndex
                         $preparedIndex=$null
@@ -64,6 +66,9 @@ function New-BcComparisonSession {
                     $state.currentPath=$index.path
                     $json=$observationEvent.json
                     $state.serializationMs+=$observationEvent.serializationMs
+                    $state.projectionMs+=$observationEvent.projectionMs
+                    $state.serializedChars+=[long]$json.Length
+                    $state.largestSerializedChars=[Math]::Max($state.largestSerializedChars,$json.Length)
                     $mark=$clock.Elapsed.TotalMilliseconds
                     $state.currentPhase='StoreAppend'
                     $store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview,$CancellationToken)
@@ -113,6 +118,9 @@ function New-BcComparisonSession {
         if($null -eq $state.final){throw 'Missing Final event.'}
         if($state.final.timings){
             $state.final.timings|Add-Member -NotePropertyName serializationMs -NotePropertyValue $state.serializationMs
+            $state.final.timings|Add-Member -NotePropertyName serializationProjectionMs -NotePropertyValue $state.projectionMs
+            $state.final.timings|Add-Member -NotePropertyName serializedUtf16Chars -NotePropertyValue $state.serializedChars
+            $state.final.timings|Add-Member -NotePropertyName largestSerializedPairUtf16Chars -NotePropertyValue $state.largestSerializedChars
             $state.final.timings|Add-Member -NotePropertyName serializationPolicy -NotePropertyValue $(if($SerializationMode -ceq 'Workers'){'CumulativeWorkerElapsed; overlaps with other workers; one ordered store consumer'}else{'CoordinatorElapsed; one ordered store consumer'})
             $state.final.timings|Add-Member -NotePropertyName storeAppendIncludingCompressionMs -NotePropertyValue $state.storeAppendMs
             $state.final.timings|Add-Member -NotePropertyName storeCompressionMs -NotePropertyValue $store.CompressionMs
@@ -144,9 +152,14 @@ function New-BcComparisonSession {
         [pscustomobject]@{contractVersion=1;id=$id;status='ObservedStable';publishable=$false;initial=$state.initial;final=$state.final;observedCount=$state.count;counts=$store.Counts();store=$store;storageMode=$storageMode;workspaceDirectory=$workspacePath;payloadBytes=$store.PayloadBytes;logicalPayloadBytes=$store.LogicalPayloadBytes;maxEvidenceBytes=$MaxEvidenceBytes;supplementaryDiagnostics=$state.supplementary.ToArray();diagnostic='Experimental in-process session only; dispose when finished.'}
     }catch{
         $failureMessage=$_.Exception.Message
-        $cause=$_.Exception;$outOfMemory=$false
-        while($null -ne $cause){if($cause -is [OutOfMemoryException]){$outOfMemory=$true;break};$cause=$cause.InnerException}
-        $failureKind=if($outOfMemory){'ProcessMemoryExhausted'}elseif($failureMessage -like '*Evidence byte limit exceeded*'){'EvidenceQuotaExceeded'}elseif($state.currentPhase -ceq 'StoreAppend'){'StorageOrRecordFailure'}else{'ObservationFailure'}
+        $cause=$_.Exception;$outOfMemory=$false;$serializationFailure=($state.currentPhase -ceq 'Serialization')
+        while($null -ne $cause){
+            if($cause -is [OutOfMemoryException]){$outOfMemory=$true}
+            if($cause.Message -like '*Serialization failed for *'){$serializationFailure=$true}
+            $cause=$cause.InnerException
+        }
+        $failureKind=if($outOfMemory){'ProcessMemoryExhausted'}elseif($failureMessage -like '*Evidence byte limit exceeded*'){'EvidenceQuotaExceeded'}elseif($state.currentPhase -ceq 'StoreAppend'){'StorageOrRecordFailure'}elseif($serializationFailure){'SerializationFailure'}else{'ObservationFailure'}
+        if($serializationFailure -and $state.currentPhase -cne 'StoreAppend'){$state.currentPhase='Serialization'}
         if($state.currentPath){$failureMessage=('Phase={0}; Path={1}; {2}' -f $state.currentPhase,$state.currentPath,$failureMessage)}
         $used=$null;$logical=$null
         if($null -ne $store){try{$used=$store.PayloadBytes;$logical=$store.LogicalPayloadBytes}catch{}}

@@ -33,6 +33,17 @@ namespace CentralBC.Comparator {
             return result;
         }
         private static readonly object[] EmptyAttributes=new object[0];
+        // The hot per-entry projection does not allocate a 26-element params
+        // array. Keep the existing wire key sequence and scalar types.
+        private static OrderedDictionary Record(int index,string status,string property,string user,string timestamp,string newValue,
+            string nodeName,string nodeType,string parentName,object[] attributes,object[] nodeAttributes,object[] parentAttributes){
+            var fields=new OrderedDictionary(12,StringComparer.Ordinal);
+            fields.Add("index",index);fields.Add("status",status);fields.Add("property",property);fields.Add("user",user);
+            fields.Add("timestampLiteral",timestamp);fields.Add("newValue",newValue);fields.Add("nodeName",nodeName);
+            fields.Add("nodeType",nodeType);fields.Add("parentName",parentName);fields.Add("attributes",attributes);
+            fields.Add("nodeAttributes",nodeAttributes);fields.Add("parentAttributes",parentAttributes);
+            return fields;
+        }
         private static object[] Attributes(XmlElement e,CancellationToken token) {
             if(e==null||e.Attributes.Count==0)return EmptyAttributes;
             var result=new object[e.Attributes.Count];
@@ -74,11 +85,9 @@ namespace CentralBC.Comparator {
             Frame parent=node!=null&&node.ParentCount==1?node.Parent:null;
             bool recognized=f.Prop!=null&&node!=null;
             if(!recognized)partial=true;
-            records[f.Index-1]=Map("index",f.Index,"status",recognized?"RecognizedFields":"UnrecognizedShape",
-                "property",f.Prop,"user",f.User,"timestampLiteral",f.Timestamp,"newValue",f.NewStr,
-                "nodeName",node==null?null:node.Name,"nodeType",node==null?null:node.Type,"parentName",parent==null?null:parent.Name,
-                "attributes",f.Attributes,"nodeAttributes",node==null?EmptyAttributes:node.Attributes,
-                "parentAttributes",parent==null?EmptyAttributes:parent.Attributes);
+            records[f.Index-1]=Record(f.Index,recognized?"RecognizedFields":"UnrecognizedShape",
+                f.Prop,f.User,f.Timestamp,f.NewStr,node==null?null:node.Name,node==null?null:node.Type,parent==null?null:parent.Name,
+                f.Attributes,node==null?EmptyAttributes:node.Attributes,parent==null?EmptyAttributes:parent.Attributes);
         }
         public static OrderedDictionary ObserveCaptured(byte[] bytes,int maxRecords,long maxCharacters,CancellationToken token) {
             if(bytes==null||maxRecords<1||maxRecords>100000||maxCharacters<1)throw new ArgumentException("Invalid history observation parameters.");
@@ -149,11 +158,10 @@ namespace CentralBC.Comparator {
                 var parent=UniqueChild(node,"Parent",token);
                 bool recognized=entry.HasAttribute("Prop")&&node!=null;
                 if(!recognized)partial=true;
-                records.Add(Map("index",i,"status",recognized?"RecognizedFields":"UnrecognizedShape",
-                    "property",Attribute(entry,"Prop"),"user",Attribute(entry,"User"),"timestampLiteral",Attribute(entry,"Timestamp"),
-                    "newValue",Attribute(entry,"NewStr"),"nodeName",Attribute(node,"Name"),"nodeType",Attribute(node,"Type"),
-                    "parentName",Attribute(parent,"Name"),"attributes",Attributes(entry,token),"nodeAttributes",Attributes(node,token),
-                    "parentAttributes",Attributes(parent,token)));
+                records.Add(Record(i,recognized?"RecognizedFields":"UnrecognizedShape",
+                    Attribute(entry,"Prop"),Attribute(entry,"User"),Attribute(entry,"Timestamp"),Attribute(entry,"NewStr"),
+                    Attribute(node,"Name"),Attribute(node,"Type"),Attribute(parent,"Name"),Attributes(entry,token),Attributes(node,token),
+                    Attributes(parent,token)));
             }
             if(i==0)return Map("status","PartialKnownFields","records",new object[0],
                 "diagnostic","Valid XML without recognized Entry records; no proprietary semantics inferred.");

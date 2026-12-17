@@ -320,8 +320,9 @@ function Get-BcPresentationDetail {
         $p=$detail.exclusiveFile.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
         $sections.Add([pscustomobject]@{id=0;label=('Arquivo somente '+$p.side+' — '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
     }
+    $entries=@(Get-BcPackageDisplayEntries $detail.package)
     $entryNumber=0
-    foreach($entry in @(Get-BcPackageDisplayEntries $detail.package)){
+    foreach($entry in $entries){
         $entryNumber++
         if($entry.literalPreview){foreach($section in @(Get-BcLiteralPreviewSections $entry.literalPreview $entryNumber $entry.path)){$sections.Add($section)}}
         elseif($null -ne $entry.diff){
@@ -331,7 +332,7 @@ function Get-BcPresentationDetail {
             $sections.Add([pscustomobject]@{id=$entryNumber;label=($entry.path+' — somente '+$p.side+'; '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
         }
     }
-    $overview=Get-BcEvidenceOverview $detail
+    $overview=Get-BcEvidenceOverview $detail -ProjectedEntries $entries
     [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;imageSections=@(Get-BcImagePreviewSections $detail $overview.entries);noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
 }
 
@@ -365,7 +366,7 @@ function Get-BcFolderPresentationPage {
         rows=@($Session.store.DirectoryFolderPage($Directory,$Offset,$Limit))}
 }
 function Get-BcEvidenceOverview {
-    param([Parameter(Mandatory)]$Detail)
+    param([Parameter(Mandatory)]$Detail,[AllowEmptyCollection()][object[]]$ProjectedEntries)
     $lines=New-Object 'System.Collections.Generic.List[string]'
     $lines.Add('Condição: '+(Get-BcFileConditionLabel $Detail.identity.Condition))
     if($null -ne $Detail.file){
@@ -444,15 +445,20 @@ function Get-BcEvidenceOverview {
             }
         }
         if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças estruturais XML: '+@($package.xmlStructure.differences).Count)}
-        $entries=@(Get-BcPackageDisplayEntries $package)
+        $entries=if($PSBoundParameters.ContainsKey('ProjectedEntries')){,@($ProjectedEntries)}else{,@(Get-BcPackageDisplayEntries $package)}
         $lines.Add('Entradas ZIP no nível externo: '+@($package.entries|Where-Object {$null -ne $_}).Count)
         $lines.Add('Entradas ZIP exibidas (todos os níveis observados): '+$entries.Count)
         if($package.nestedBudget){
             $budget=$package.nestedBudget
             $lines.Add(('Orçamento cumulativo ZIP: entradas A/B {0}/{1} de {2} por lado; bytes A/B {3}/{4} de {5} por lado; linhas reservadas {6}/{7}; profundidade máxima {8}' -f $budget.reservedEntriesA,$budget.reservedEntriesB,$budget.maxEntriesPerSide,$budget.reservedBytesA,$budget.reservedBytesB,$budget.maxExpandedBytesPerSide,$budget.retainedDiffRows,$budget.maxDiffRows,$budget.maxDepth))
         }
+        $entryCounts=@{Equal=0;Different=0;OnlyA=0;OnlyB=0}
+        foreach($entry in $entries){
+            $kind=[string]$entry.condition
+            if($kind -cin @('Equal','Different','OnlyA','OnlyB')){$entryCounts[$kind]++}
+        }
         foreach($kind in @('Equal','Different','OnlyA','OnlyB')){
-            $lines.Add('Entradas internas - '+(Get-BcPresentationLabel $kind)+': '+@($entries|Where-Object {$_.condition -ceq $kind}).Count)
+            $lines.Add('Entradas internas - '+(Get-BcPresentationLabel $kind)+': '+$entryCounts[$kind])
         }
         if($package.memberCoverage -cne 'VerifiedAllMembers' -and $package.status -cne 'ObservedInternalBytes'){$lines.Add('Contagens internas são observadas, não comprovam cobertura completa.')}
         elseif($package.status -ceq 'Partial'){$lines.Add('Membros verificados integralmente; análise complementar incompleta.')}

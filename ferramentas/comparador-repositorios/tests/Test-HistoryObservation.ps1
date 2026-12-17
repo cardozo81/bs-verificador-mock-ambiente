@@ -60,7 +60,8 @@ $fixtures=@(
     '<History><Entry Prop="DefaultValue" User="literal" Timestamp="" NewStr=""><Node Name="n" Type="t"><Parent Name="p"/></Node></Entry></History>',
     '<h:History xmlns:h="urn:h" xmlns:x="urn:x"><h:Entry Prop="X" x:other="literal" NewStr="A"><h:Node Name="N"><h:Parent Name="P" x:extra="v"/></h:Node></h:Entry><Entry Prop="Y"><Node Name="N1"/><Node Name="N2"/></Entry></h:History>',
     '<History><Entry/><Entry Prop="P"><Node Name="N"><Parent Name="A"/><Parent Name="B"/></Node></Entry><Entry Prop="Z"><Node><Entry Prop="nested"><Node Name="Inner"/></Entry></Node></Entry></History>',
-    '<History><Entry Prop="p" User="  U  " NewStr="&#xA; &amp; "><Node Name="" Type=""><Parent Name=""/></Node><!--raw--></Entry></History>'
+    '<History><Entry Prop="p" User="  U  " NewStr="&#xA; &amp; "><Node Name="" Type=""><Parent Name=""/></Node><!--raw--></Entry></History>',
+    '<History><Entry Prop="outer"><Node Name="N"><Parent Name="P"><Entry Prop="inner"><Node Name="I"/></Entry></Parent></Node></Entry><Entry Prop="x"><Node/><Node><Entry Prop="nested"><Node/></Entry></Node></Entry></History>'
 )
 foreach($xml in $fixtures){
     $bytes=[Text.Encoding]::UTF8.GetBytes($xml)

@@ -47,6 +47,7 @@ function Get-BcEvidenceIndexRow {
 function ConvertTo-BcSerializedPair {
     param($Pair,[Threading.CancellationToken]$CancellationToken,$PreparedIndex)
     $CancellationToken.ThrowIfCancellationRequested()
+    $projectionClock=[Diagnostics.Stopwatch]::StartNew()
     $index=if($null -ne $PreparedIndex){$PreparedIndex}else{Get-BcEvidenceIndexRow $Pair}
     $issue=$null
     if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
@@ -54,12 +55,14 @@ function ConvertTo-BcSerializedPair {
         $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
     }
     $supplementary=@(Get-BcSupplementaryDiagnostics $Pair $index.path)
+    $projectionClock.Stop()
+    $CancellationToken.ThrowIfCancellationRequested()
     $clock=[Diagnostics.Stopwatch]::StartNew()
     try{$json=ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop}
     catch{throw [InvalidOperationException]::new(('Serialization failed for {0}: {1}' -f $index.path,$_.Exception.Message),$_.Exception)}
     $clock.Stop()
     $CancellationToken.ThrowIfCancellationRequested()
-    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
+    [pscustomobject]@{event='Pair';provisional=$true;index=$index;json=$json;serializationMs=$clock.Elapsed.TotalMilliseconds;projectionMs=$projectionClock.Elapsed.TotalMilliseconds;condition=$Pair.identity.Condition;packageCondition=$Pair.package.packageCondition;issue=$issue;supplementary=$supplementary}
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,

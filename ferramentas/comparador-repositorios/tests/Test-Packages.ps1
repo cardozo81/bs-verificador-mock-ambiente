@@ -303,6 +303,9 @@ try{
         @{a='<?xml version="1.0"?><r><x/><y a="1"><z/></y></r>';b='<r><x>value</x></r>'},
         @{a='<r xmlns:p="urn:p"><p:q p:a="1"/></r>';b='<r xmlns:q="urn:p"><q:q q:a="1"/></r>'},
         @{a='<r a="1" b="2"><!--same--></r>';b='<r b="2" a="1"><!--same--></r>'},
+        @{a='<r xmlns:p="urn:p" p:a="1" a="2"><x a="v"/><!--same--><![CDATA[raw]]></r>';b='<r xmlns:p="urn:p" p:a="1" a="2"><x a="v"/><!--same--><![CDATA[raw]]></r>'},
+        @{a='<r><x a="1" b="2"/><x a="1" b="3"/><x/></r>';b='<r><x a="1" b="2"/><x a="1" c="3"/><x a=""/></r>'},
+        @{a='<r><x a="v"/></r>';b='<r>text<x a="v"/></r>'},
         @{a="<?xml version='1.0' encoding='UTF-8' standalone='yes'?>`n<?test raw?><r xml:space='preserve'> &amp; &#x41; <![CDATA[x]]> </r>";b="<?xml version='1.0' encoding='UTF-8' standalone='no'?>`n<?test other?><r xml:space='preserve'> &amp; &#x42; <![CDATA[y]]> </r>"},
         @{a='<r><x><a><b/></a></x><z/></r>';b='<r><x/><z><b/></z></r>'},
         @{a=('<r>'+('<x a="v"/> '*3000)+'</r>');b=('<r>'+('<x a="v"/> '*2999)+'<x a="changed"/> </r>')}
@@ -322,6 +325,18 @@ try{
         $limited=Compare-BcXmlStructure -A $docA -B $docB -MaxNodes 1
         Assert-True ($limited.status -ceq 'Inconclusive' -and $limited.differences.Count -eq 0 -and $limited.diagnostic -like '*MaxXmlNodes*') 'Direct XML limit never emits partial structural diff'
     }
+    # Exact node budget includes the document and equal attributes.
+    $equalBytes=[Text.Encoding]::UTF8.GetBytes('<r a="1" b="2"><x/></r>')
+    $equalAtLimit=[CentralBC.Comparator.StreamingXmlComparison]::Compare($equalBytes,$equalBytes,1024,5,128,$token)
+    Assert-True ($equalAtLimit.Differences.Length -eq 0) 'Equal nodes and attributes exactly at node limit'
+    $equalLimit=Compare-BcCapturedXml -A $equalBytes -B $equalBytes -RelativePath 'equal.xml' -MaxNodes 4
+    Assert-True ($equalLimit.status -ceq 'Inconclusive' -and $equalLimit.diagnostic -like '*MaxXmlNodes*') 'Equal fast path still counts every attribute and node'
+    $utf16=[Text.Encoding]::Unicode
+    [byte[]]$bomA=$utf16.GetPreamble()+$utf16.GetBytes('<?xml version="1.0" encoding="utf-16"?><r>&#x41;<!--same--></r>')
+    [byte[]]$bomB=$utf16.GetPreamble()+$utf16.GetBytes('<?xml version="1.0" encoding="utf-16"?><r>&#x42;<!--same--></r>')
+    $bomDom=Compare-BcXmlStructure -A (Read-BcCapturedXml -Bytes $bomA) -B (Read-BcCapturedXml -Bytes $bomB)
+    $bomStream=Compare-BcCapturedXml -A $bomA -B $bomB -RelativePath 'bom.xml'
+    Assert-True ((ConvertTo-Json -InputObject $bomDom -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $bomStream -Depth 20 -Compress)) 'UTF-16 BOM and character reference evidence equivalent'
     $streamLimit=Compare-BcCapturedXml -A ([Text.Encoding]::UTF8.GetBytes('<r><x/></r>')) -B ([Text.Encoding]::UTF8.GetBytes('<r/>')) -RelativePath 'a.xml' -MaxNodes 1
     Assert-True ($streamLimit.status -ceq 'Inconclusive' -and $streamLimit.differences.Count -eq 0 -and $streamLimit.diagnostic -like '*MaxXmlNodes*') 'Streaming XML node limit fails closed'
     $svgA='<svg xmlns="http://www.w3.org/2000/svg"><rect width="1"/></svg>'

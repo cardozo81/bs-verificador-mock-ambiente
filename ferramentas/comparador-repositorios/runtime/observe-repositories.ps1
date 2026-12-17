@@ -171,6 +171,9 @@ function Invoke-BcRepositoryObservation {
     $checked=0;$lastProgressMs=-1000
     $rehashWorkerLimit=1
     [long]$revalidatedBytes=0
+    # Use the complete observed physical volume, not the early file count
+    # alone; tiny files and large archives have very different hash costs.
+    $rehashBatches=0
     # Batches preserve ordinal diagnostics, limit outstanding native work and
     # check cancellation/available RAM before every new batch.
     for($offset=0;$offset -lt $observed.Count;$offset+=128){
@@ -187,12 +190,25 @@ function Invoke-BcRepositoryObservation {
         $changes=[CentralBC.Comparator.RehashBatch]::Check($batch,$limit,$CancellationToken)
         if($CancellationToken.IsCancellationRequested){break}
         foreach($change in $changes){if($null -ne $change){$contentChanges.Add($change)}}
-        $checked+=$size
+        $checked+=$size;$rehashBatches++
         foreach($request in $batch){$revalidatedBytes+=[long]$request.Metadata.Size}
         if($ShowProgress -and ($clock.ElapsedMilliseconds-$lastProgressMs -ge 250 -or $checked -eq $observed.Count)){
-            $rate=$checked*60000/[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$comparisonEnd)
-            $eta=[TimeSpan]::FromMinutes(($observed.Count-$checked)/[Math]::Max(0.001,$rate))
-            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa desta etapa {3} | limite {4} | {5:N1} MiB revalidados' -f $checked,$observed.Count,$rate,$eta.ToString('c'),$limit,($revalidatedBytes/1MB)) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
+            $elapsed=[Math]::Max(1,$clock.Elapsed.TotalMilliseconds-$comparisonEnd)
+            $rate=$checked*60000/$elapsed
+            $etaText='calculando (baixa confiança)'
+            if($checked -eq $observed.Count){$etaText='00:00:00'}
+            elseif($rehashBatches -ge 2 -and $elapsed -ge 10000){
+                $remainingMs=($observed.Count-$checked)*$elapsed/[Math]::Max(1,$checked)
+                if($revalidatedBytes -gt 0 -and $observedBytes -gt $revalidatedBytes){
+                    # The slower of observed item and byte throughput avoids
+                    # treating a large remaining byte volume as tiny files.
+                    $remainingMs=[Math]::Max($remainingMs,($observedBytes-$revalidatedBytes)*$elapsed/$revalidatedBytes)
+                }
+                if($observedBytes -eq $revalidatedBytes -or $revalidatedBytes -gt 0){
+                    $etaText=[TimeSpan]::FromMilliseconds([Math]::Min([TimeSpan]::MaxValue.TotalMilliseconds/2,$remainingMs)).ToString('c')+' (aprox.)'
+                }
+            }
+            Write-Progress -Id 4 -Activity 'Revalidando conteúdo' -Status ('{0}/{1} arquivos | {2:N1}/min | estimativa desta etapa {3} | limite {4} | {5:N1} MiB revalidados' -f $checked,$observed.Count,$rate,$etaText,$limit,($revalidatedBytes/1MB)) -PercentComplete ([int](100*$checked/[Math]::Max(1,$observed.Count)))
             $lastProgressMs=$clock.ElapsedMilliseconds
         }
     }
