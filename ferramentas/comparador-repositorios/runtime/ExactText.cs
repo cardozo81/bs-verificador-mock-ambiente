@@ -963,9 +963,9 @@ namespace CentralBC.Comparator {
             int words=(m+63)/64, block=Math.Max(1,(int)Math.Sqrt(n));
             int checkpoints=(n-1)/block+1;
             long stateBytes=8L*words*(checkpoints+block+2L);
-            if(stateBytes>134217728L){reason="CheckpointMemoryLimit; RequiredBytes="+stateBytes;return false;}
+            if(stateBytes>134217728L){reason="CheckpointMemoryLimit; CheckpointRequiredBytes="+stateBytes;return false;}
             long upper=2L*n*words;
-            if(upper>wordLimit){reason="CheckpointWordLimit; RequiredWork="+upper;return false;}
+            if(upper>wordLimit){reason="CheckpointWordLimit; CheckpointRequiredWork="+upper;return false;}
             token.ThrowIfCancellationRequested();
             var masks=new Dictionary<string,MaskChain>(StringComparer.Ordinal);
             var entries=new List<MaskWord>(Math.Min(m,65536));
@@ -995,7 +995,7 @@ namespace CentralBC.Comparator {
             for(int i=0;i<n;i++){
                 token.ThrowIfCancellationRequested();
                 if(i%block==0)saved[i/block]=(ulong[])state.Clone();
-                CheckpointStep(state,heads[i],maskWords,token);
+                CheckpointStep(state,heads[i],maskWords,words,token);
             }
             int optimum=0;
             foreach(ulong word in state){ulong v=word;while(v!=0){v&=v-1;optimum++;}}
@@ -1006,10 +1006,14 @@ namespace CentralBC.Comparator {
             while(x>0&&y>0){
                 token.ThrowIfCancellationRequested();
                 int first=((x-1)/block)*block;
-                Array.Copy(saved[first/block],state,words);
+                // Prefix LCS scores are independent of columns to their right.
+                // Backtracking never increases y: replay only the still reachable
+                // prefix of B, preserving all predecessor choices at block edges.
+                int activeWords=(y+63)/64;
+                Array.Copy(saved[first/block],state,activeWords);
                 for(int k=first;k<x;k++){
-                    CheckpointStep(state,heads[k],maskWords,token);
-                    Array.Copy(state,replay[k-first],words);
+                    CheckpointStep(state,heads[k],maskWords,activeWords,token);
+                    Array.Copy(state,replay[k-first],activeWords);
                 }
                 while(x>first&&y>0){
                     if(((x+y)&1023)==0)token.ThrowIfCancellationRequested();
@@ -1025,11 +1029,11 @@ namespace CentralBC.Comparator {
             if(matched!=optimum)throw new InvalidOperationException("Checkpoint LCS optimality invariant failed.");
             reverse.Reverse();rows.AddRange(reverse);reason=null;return true;
         }
-        private static void CheckpointStep(ulong[] state,int next,MaskWord[] entries,CancellationToken token){
+        private static void CheckpointStep(ulong[] state,int next,MaskWord[] entries,int words,CancellationToken token){
             token.ThrowIfCancellationRequested();
             if(next<0)return;
             ulong carry=1,borrow=0;
-            for(int w=0;w<state.Length;w++){
+            for(int w=0;w<words;w++){
                 if((w&4095)==0)token.ThrowIfCancellationRequested();
                 ulong mask=0;
                 if(next>=0&&entries[next].Word==w){MaskWord entry=entries[next];mask=entry.Bits;next=entry.Next;}
@@ -1039,6 +1043,48 @@ namespace CentralBC.Comparator {
                 borrow=(xx<yy||(borrow!=0&&xx==yy))?1UL:0UL;
                 state[w]=xx&~delta;
             }
+        }
+
+        // Delete only literal units absent everywhere on the opposite side.
+        // They cannot participate in ANY common subsequence. Solve the reduced
+        // global problem and restore their original coordinates and order.
+        private static bool ReducedCheckpointLcs(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token,out string reason){
+            reason="CheckpointAdmission";
+            if(n<1||m<1||(long)n+m>1000000)return false;
+            var inA=new HashSet<string>(StringComparer.Ordinal);
+            var shared=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();inA.Add(a[start+i]);}
+            var yy=new List<string>();var mapB=new List<int>();
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                string key=b[start+j];if(!inA.Contains(key))continue;
+                shared.Add(key);yy.Add(key);mapB.Add(start+j);
+            }
+            inA=null;
+            var xx=new List<string>();var mapA=new List<int>();
+            for(int i=0;i<n;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                if(shared.Contains(a[start+i])){xx.Add(a[start+i]);mapA.Add(start+i);}
+            }
+            if(xx.Count==n&&yy.Count==m)
+                return CheckpointLcs(a,b,start,n,m,budget,rows,token,out reason);
+            var reduced=new List<DiffRow>();
+            if(xx.Count>0&&yy.Count>0&&!CheckpointLcs(xx.ToArray(),yy.ToArray(),0,xx.Count,yy.Count,budget,reduced,token,out reason)){
+                reason+="; CheckpointCompactA="+xx.Count+"; CheckpointCompactB="+yy.Count;return false;
+            }
+            int ia=start,ib=start;
+            foreach(DiffRow row in reduced){
+                token.ThrowIfCancellationRequested();
+                if(row.Kind!="Equal")continue;
+                int ma=mapA[row.LineA.Value-1],mb=mapB[row.LineB.Value-1];
+                if(ma<ia||mb<ib||!Eq(a[ma],b[mb]))throw new InvalidOperationException("Reduced checkpoint reconstruction invariant failed.");
+                while(ia<ma){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
+                while(ib<mb){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+                rows.Add(Same(a,ia++,ib++));
+            }
+            while(ia<start+n){if((ia&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,ia++));}
+            while(ib<start+m){if((ib&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,ib++));}
+            reason=null;return true;
         }
         // Numeric-only profile of a failed exact alignment. No content,
         // hashes of literals or proprietary identifiers enter diagnostics.
@@ -1058,7 +1104,7 @@ namespace CentralBC.Comparator {
             return "Diff work/trace limit exceeded (exact engines exhausted). Limit="+budget+
                 "; LinesA="+a.Length+"; LinesB="+b.Length+"; Prefix="+start+"; Suffix="+suffix+
                 "; MiddleA="+n+"; MiddleB="+m+"; MatrixCells="+((long)n+1)*((long)m+1)+
-                "; MatchingPairs="+pairs+"; SharedValues="+shared.Count+"; MatchableA="+matchedA+"; MatchableB="+matchedB+
+                "; BudgetScope=MemberAlignment; MatchingPairs="+pairs+"; SharedValues="+shared.Count+"; MatchableA="+matchedA+"; MatchableB="+matchedB+
                 "; DenseMaskWordsUpper="+((long)shared.Count*((m+63L)/64))+
                 "; BitFallback="+bitReason.Replace("; ","; Bit")+"; LastFallback="+partitionReason+".";
         }
@@ -1256,7 +1302,7 @@ namespace CentralBC.Comparator {
                             string extendedReason="NotAdmitted",checkpointReason="NotAdmitted";
                             if((maxCells!=32000000L || (long)n+m>1000000L ||
                                !BitParallelLcs(a,b,prefix,n,m,128000000L,rows,token,out extendedReason)) &&
-                               (maxCells!=32000000L || !CheckpointLcs(a,b,prefix,n,m,6000000000L,rows,token,out checkpointReason))){
+                               (maxCells!=32000000L || !ReducedCheckpointLcs(a,b,prefix,n,m,6000000000L,rows,token,out checkpointReason))){
                                 string message=ExplainDiffLimit(a,b,prefix,n,m,suffix,maxCells,bitReason,partitionReason,token);
                                 if(maxCells==32000000L)message+=" ExtendedScoreWorkLimit=128000000; ExtendedFallback="+extendedReason+"; CheckpointFallback="+checkpointReason+".";
                                 return Partial(message);

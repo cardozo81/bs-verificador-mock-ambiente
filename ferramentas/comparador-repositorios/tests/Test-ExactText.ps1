@@ -401,3 +401,17 @@ for($i=0;$i -lt $plan.Count;$i+=256){
 Assert-True ($aa.ToString() -ceq $left -and $bb.ToString() -ceq $right) 'Chunk reconstruction of both literals'
 $denied=[CentralBC.Comparator.ExactText]::PlanCompactPackageEvidence($left,$right,32000000,3,17000,$compactToken)
 Assert-True (-not $denied.EvidenceReady -and $denied.Diagnostic -like '*MaxPackageRows*') 'No material rows may use equal context reserve'
+
+# Nonmatching units are removed only for scoring, never from evidence.
+# Exercise shifts that cross both checkpoint and 64-bit word boundaries.
+$reduced=[CentralBC.Comparator.ExactText].GetMethod('ReducedCheckpointLcs',[Reflection.BindingFlags]'NonPublic,Static')
+foreach($case in 0..9){
+    [string[]]$a=@(for($i=0;$i -lt 145;$i++){if($i%7 -eq 0){"only-a-$i`n"}else{"v$($rng.Next(8))`n"}})
+    [string[]]$b=@(for($i=0;$i -lt 170;$i++){if($i%5 -eq 0){"only-b-$i`n"}else{"v$($rng.Next(8))`n"}})
+    $rows=[System.Collections.Generic.List[CentralBC.Comparator.DiffRow]]::new()
+    [object[]]$call=@($a,$b,0,$a.Length,$b.Length,1000000L,$rows.PSObject.BaseObject,[Threading.CancellationToken]::None,$null)
+    Assert-True ([bool]$reduced.Invoke($null,$call)) 'Reduced checkpoint admitted'
+    Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Add'}|ForEach-Object {$_.Text})) -ceq (-join $a)) 'Reduced checkpoint preserves A'
+    Assert-True ((-join @($rows|Where-Object {$_.Kind -cne 'Remove'}|ForEach-Object {$_.Text})) -ceq (-join $b)) 'Reduced checkpoint preserves B'
+    Assert-True (@($rows|Where-Object {$_.Kind -cne 'Equal'}).Count -eq (Get-EditCost (-join $a) (-join $b))) 'Reduced checkpoint exact optimum'
+}

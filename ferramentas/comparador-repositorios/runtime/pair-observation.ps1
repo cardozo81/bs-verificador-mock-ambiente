@@ -379,7 +379,7 @@ function Get-BcIncompleteCauseRows {
 # from Observed: a theoretical matrix size is not actual work consumed.
 function Get-BcLimitDiagnosticProfile([string]$Message){
     $metrics=[ordered]@{}
-    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','RequiredWork','MaskEntries','BlockA','BlockB','BitWorkRemaining','BitRequiredWork','BitMaskEntries','BitBlockA','BitBlockB','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows','ExtendedScoreWorkLimit')){
+    foreach($key in @('Limit','Observed','LinesA','LinesB','Prefix','Suffix','MiddleA','MiddleB','MatrixCells','MatchingPairs','SharedValues','MatchableA','MatchableB','DenseMaskWordsUpper','CompactA','CompactB','BlocksAttempted','WorkRemaining','RequiredWork','MaskEntries','BlockA','BlockB','BitWorkRemaining','BitRequiredWork','BitMaskEntries','BitBlockA','BitBlockB','Nodes','NodesA','NodesB','Elements','ElementsA','ElementsB','Attributes','AttributesA','AttributesB','Comments','CommentsA','CommentsB','TextUnits','TextUnitsA','TextUnitsB','Depth','DepthA','DepthB','RequiredRows','RemainingRows','RemainingContextRows','ChangedRows','EqualRows','ExtendedScoreWorkLimit','CheckpointRequiredBytes','CheckpointRequiredWork','CheckpointCompactA','CheckpointCompactB')){
         $hit=[regex]::Match($Message,('(?:^|[.;\s])'+$key+'=(\d+)(?=[;\.\s]|$)'))
         if($hit.Success){
             [long]$number=0
@@ -392,6 +392,10 @@ function Get-BcLimitDiagnosticProfile([string]$Message){
         $hit=[regex]::Match($Message,('(?:^|;\s*)'+$key+'=(PreparationBudget|NoReduction|CompactLcsBudgetOrMaskLimit|ScorePreparationBudget|ScoreProfileBudget|SparseScorePreparationBudget|SparseScoreMatchBudget|SparseScoreSearchBudget|SparseScoreOutputBudget|SparseMaskEntryLimit|MaskConstructionBudget|ScoreWordBudget|EqualBoundaryBudget|SingleRowBudget|SingleColumnBudget|SplitSelectionBudget|Unknown)(?=[;\.]|$)'))
         if($hit.Success){$metrics[$key]=$hit.Groups[1].Value}
     }
+    $hit=[regex]::Match($Message,'(?:^|;\s*)BudgetScope=(MemberAlignment|PackageTree)(?=[;\.]|$)')
+    if($hit.Success){$metrics['BudgetScope']=$hit.Groups[1].Value}
+    $hit=[regex]::Match($Message,'(?:^|;\s*)CheckpointFallback=(CheckpointAdmission|CheckpointMemoryLimit|CheckpointWordLimit|NotAdmitted)(?=[;\.]|$)')
+    if($hit.Success){$metrics['CheckpointFallback']=$hit.Groups[1].Value}
     if($metrics.Count){return [pscustomobject]$metrics}
     return $null
 }
