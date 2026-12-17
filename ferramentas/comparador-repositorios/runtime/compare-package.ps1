@@ -307,7 +307,7 @@ function Compare-BcCapturedPackage {
                         inlineStatus=$(if($comparison.Diff){$comparison.Diff.InlineStatus});inlineDiagnostic=$(if($comparison.Diff){$comparison.Diff.InlineDiagnostic})
                         encodingA=$(if($comparison.A){$comparison.A.EncodingName});encodingB=$(if($comparison.B){$comparison.B.EncodingName})
                         bomA=$(if($comparison.A){$comparison.A.HasBom});bomB=$(if($comparison.B){$comparison.B.HasBom})
-                        rows=@(if($comparison.Diff){$comparison.Diff.Rows})
+                        rows=$(if($comparison.Diff){,$comparison.Diff.Rows}else{,[CentralBC.Comparator.DiffRow[]]@()})
                     }
                 }
                 if($textStatus -ceq 'Inconclusive' -and $null -ne $x.bytes -and $null -ne $y.bytes){

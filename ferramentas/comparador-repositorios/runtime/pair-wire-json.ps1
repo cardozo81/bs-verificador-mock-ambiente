@@ -16,8 +16,9 @@ function Get-BcNativeXmlDeltaSlot($Structure){
         Get-BcNativeTypedSlot $Structure.xmlComments 'B' 'XmlComments' ([CentralBC.Comparator.XmlObservedComment])
     }
 }
-function Get-BcNativeJsonSlots($Package){
+function Get-BcNativeJsonSlots($Package,[bool]$LiteralOnly=$false){
     if($null -eq $Package){return}
+    if(-not $LiteralOnly){
     Get-BcNativeXmlDeltaSlot $Package.xmlStructure
     foreach($side in @('A','B')){
         $d=$Package.('definition'+$side)
@@ -27,6 +28,7 @@ function Get-BcNativeJsonSlots($Package){
         if($null -ne $d -and $d.independentNodes -is [CentralBC.Comparator.XmlInventoryRecord[]] -and $d.independentNodes.Length -ge 256){
             [pscustomobject]@{owner=$d;name='independentNodes';kind='Inventory'}
         }
+    }
     }
     foreach($e in $Package.entries){
         if($null -eq $e){continue}
@@ -39,11 +41,11 @@ function Get-BcNativeJsonSlots($Package){
         # Package text rows originate from the native exact text motor.
         if($e.diff -and $e.diff.rows.Count -ge 256){
             $typed=$true
-            foreach($row in $e.diff.rows){if($row -isnot [CentralBC.Comparator.DiffRow]){$typed=$false;break}}
+            if($e.diff.rows -isnot [CentralBC.Comparator.DiffRow[]]){foreach($row in $e.diff.rows){if($row -isnot [CentralBC.Comparator.DiffRow]){$typed=$false;break}}}
             if($typed){[pscustomobject]@{owner=$e.diff;name='rows';kind='DiffRows'}}
         }
-        Get-BcNativeXmlDeltaSlot $e.xmlStructure
-        Get-BcNativeJsonSlots $e.nestedPackage
+        if(-not $LiteralOnly){Get-BcNativeXmlDeltaSlot $e.xmlStructure}
+        Get-BcNativeJsonSlots $e.nestedPackage $LiteralOnly
     }
 }
 function Test-BcNativeJsonHost {
@@ -67,6 +69,28 @@ function Test-BcNativeJsonHost {
     }
     return $script:BcNativeJsonQualified
 }
+function Get-BcLiteralJsonProfile {
+    if($null -eq (Get-Variable -Name BcLiteralJsonProbed -Scope Script -ErrorAction SilentlyContinue)){
+        $script:BcLiteralJsonProbed=$true;$script:BcLiteralJsonProfile=$null
+        try{
+            $probe=[CentralBC.Comparator.LiteralJsonWire]::Probe()
+            $reference=ConvertTo-Json -InputObject $probe -Depth 100 -Compress -WarningAction Stop
+            $script:BcLiteralJsonProfile=[CentralBC.Comparator.LiteralJsonWire]::Qualify($reference)
+            if($script:BcLiteralJsonProfile){
+                # Validate escaping in actual maps, including markup, controls,
+                # non-ASCII and integer/null/array distinctions, not just a string.
+                $map=[Collections.Specialized.OrderedDictionary]::new()
+                $map.Add('literal',('</script>"\&'+[char]0x00e9+[char]0x2028+[char]0))
+                $map.Add('null',$null);$map.Add('array',[object[]]@('x',$null,1,$true));$map.Add('empty',[object[]]@())
+                $writer=[CentralBC.Comparator.BoundedJsonTextWriter]::new(65536,[Threading.CancellationToken]::None)
+                try{
+                    if(-not $script:BcLiteralJsonProfile.TryWrite($writer,$map,[Threading.CancellationToken]::None) -or $writer.ToString() -cne (ConvertTo-Json -InputObject $map -Depth 100 -Compress -WarningAction Stop)){$script:BcLiteralJsonProfile=$null}
+                }finally{$writer.Dispose()}
+            }
+        }catch{$script:BcLiteralJsonProfile=$null}
+    }
+    return $script:BcLiteralJsonProfile
+}
 function ConvertTo-BcPairWireJson {
     param($Pair,[Threading.CancellationToken]$Token,[switch]$ReferenceOnly)
     $Token.ThrowIfCancellationRequested()
@@ -83,15 +107,24 @@ function ConvertTo-BcPairWireJson {
     if($nativeEnabled -and $null -ne $Pair.exclusiveFile.packagePreview){
         $slots+=@(Get-BcNativeJsonSlots $Pair.exclusiveFile.packagePreview)
     }
+    $literalProfile=$null
+    if(-not $ReferenceOnly -and -not $nativeEnabled){
+        if($null -ne $Pair.package){$slots+=@(Get-BcNativeJsonSlots $Pair.package $true)}
+        if($null -ne $Pair.exclusiveFile.packagePreview){$slots+=@(Get-BcNativeJsonSlots $Pair.exclusiveFile.packagePreview $true)}
+        if($slots.Count -gt 0){
+            $literalProfile=Get-BcLiteralJsonProfile
+            if($null -eq $literalProfile){$slots=@()}
+        }
+    }
     if($slots.Count -eq 0){
         $outcome=if($ReferenceOnly){'ReferenceRequested'}elseif(-not $nativeEnabled){$script:BcNativeJsonHostReason}else{'NoEligibleFragments'}
         return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0;nativeOutcome=$outcome}
     }
     $serializerType='Newtonsoft.Json.JsonSerializer' -as [type]
-    if(-not $serializerType){
+    if(-not $serializerType -and $null -eq $literalProfile){
         return [pscustomobject]@{json=(ConvertTo-Json -InputObject $Pair -Depth 100 -Compress -WarningAction Stop);nativeFragments=0;nativeChars=[long]0;nativeOutcome='HostSerializerUnavailable'}
     }
-    $serializer=$serializerType::CreateDefault()
+    $serializer=if($nativeEnabled){$serializerType::CreateDefault()}else{$null}
     $prefix='BCWIRE'+[guid]::NewGuid().ToString('N')+'_'
     $parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
     $restore=New-Object 'System.Collections.Generic.List[object]'
@@ -113,11 +146,13 @@ function ConvertTo-BcPairWireJson {
                 try{
                     $nativeValue=$value.PSObject.BaseObject
                     if($slot.kind -ceq 'DiffRows'){$nativeValue=[CentralBC.Comparator.DiffRow[]]$value}
-                    $serializer.Serialize($writer,$nativeValue)
+                    if($null -ne $literalProfile){
+                        if(-not $literalProfile.TryWrite($writer,$nativeValue,$Token)){continue}
+                    }else{$serializer.Serialize($writer,$nativeValue)}
                     $raw=$writer.ToString()
                 }catch{
                     $Token.ThrowIfCancellationRequested()
-                    if($writer.LimitExceeded){break}
+                    if($writer.LimitExceeded){continue}
                     throw
                 }finally{$writer.Dispose()}
             }
@@ -130,7 +165,7 @@ function ConvertTo-BcPairWireJson {
             }
             if(-not $script:BcNativeJsonKinds[$slot.kind]){continue}
             # Bound retained fragment strings independently; never increase quotas.
-            if($chars+$raw.Length -gt 16777216){break}
+            if($chars+$raw.Length -gt 16777216){continue}
             if($fresh){$cache.Add([pscustomobject]@{kind=$slot.kind;value=$value;json=$raw})}
             $marker=$prefix+$restore.Count
             $restore.Add([pscustomobject]@{owner=$slot.owner;name=$slot.name;value=$value})
@@ -164,7 +199,7 @@ function ConvertTo-BcPairWireJson {
     }
     $Token.ThrowIfCancellationRequested()
     if(-not $fallback -and $null -ne $candidate){
-        return [pscustomobject]@{json=$candidate;nativeFragments=$parts.Count;nativeChars=$chars;nativeOutcome='NativeFragments'}
+        return [pscustomobject]@{json=$candidate;nativeFragments=$parts.Count;nativeChars=$chars;nativeOutcome=$(if($literalProfile){'LiteralFragments'}else{'NativeFragments'})}
     }
     $parts.Clear();$cache.Clear();$candidate=$null;$builder=$null;$envelope=$null;$raw=$null
     $outcome=if($fallback){'ReferenceAfterFragmentError'}else{'NoQualifiedFragmentOrBudget'}

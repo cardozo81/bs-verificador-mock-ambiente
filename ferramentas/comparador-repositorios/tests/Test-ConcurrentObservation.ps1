@@ -95,6 +95,19 @@ try{
         Write-Host "NATIVE FRAGMENTS: $($candidate.nativeFragments)"
         Assert-True ($candidate.nativeFragments -gt 0) 'Qualified native history type uses dense fragments'
     }else{Write-Host 'LIMITATION: native history serializer not qualified on this host; reference retained.'}
+    # Literal fallback is independently checked against host reference, including
+    # the complete dense Pair; never relax wire parity on an unqualified host.
+    $literalProfile=Get-BcLiteralJsonProfile
+    if($literalProfile){
+        $writer=[CentralBC.Comparator.BoundedJsonTextWriter]::new(16777216,[Threading.CancellationToken]::None)
+        try{
+            $history=@($rawPair.package.entries|Where-Object {$_.historyA -and $_.historyA.records.Count -ge 256})[0].historyA
+            Assert-True ($null -ne $history -and $literalProfile.TryWrite($writer,$history.PSObject.BaseObject,[Threading.CancellationToken]::None)) 'Qualified literal history writer accepts dense native ordered maps'
+            Assert-True ($writer.ToString() -ceq (ConvertTo-Json -InputObject $history -Depth 100 -Compress)) 'Literal history writer exact reference wire'
+        }finally{$writer.Dispose()}
+        $writer=[CentralBC.Comparator.BoundedJsonTextWriter]::new(1000,[Threading.CancellationToken]::None)
+        try{Assert-True (-not $literalProfile.TryWrite($writer,[char]::ConvertFromUtf32(0x1F600),[Threading.CancellationToken]::None)) 'Supplementary character deliberately falls back'}finally{$writer.Dispose()}
+    }
     $xmlPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.xmlStructure})[0]
     $xmlReference=ConvertTo-BcPairWireJson $xmlPair ([Threading.CancellationToken]::None) -ReferenceOnly
     $xmlCandidate=ConvertTo-BcPairWireJson $xmlPair ([Threading.CancellationToken]::None)
