@@ -224,6 +224,13 @@ function Compare-BcCapturedPackage {
     if($MaxHistoryXmlCharacters -eq 0){$MaxHistoryXmlCharacters=$MaxXmlCharacters}
     if($null -eq $StageTimings){$StageTimings=@{}}
     if($null -eq $Budget){$Budget=@{entriesA=$MaxEntries;entriesB=$MaxEntries;bytesA=$MaxTotalBytes;bytesB=$MaxTotalBytes;remainingRows=$MaxResultRows}}
+    # Only the maximum configured legacy cardinalities enable the independent
+    # equal-context reserve. Smaller operator limits and RAM contracts remain
+    # unchanged. All nested paired packages share the same reserve.
+    if(-not $Budget.Contains('remainingCompactContextRows')){
+        $Budget['remainingCompactContextRows']=if($CompactSpool -and -not $ExclusiveSide -and $Depth -eq 0 -and $MaxLines -eq 1000000 -and $MaxResultRows -eq 1000000){1000000}else{0}
+        $Budget['maxCompactContextRows']=$Budget.remainingCompactContextRows
+    }
     if(-not $Budget.Contains('previewBytes')){$Budget['previewBytes']=[long][Math]::Min($MaxCaptureBytes,8388608);$Budget['previewLines']=[int][Math]::Min($MaxLines,50000)}
     # Optional exclusive children of paired ZIPs never consume mandatory
     # comparison quotas. Share a single bounded budget over the paired tree.
@@ -343,8 +350,8 @@ function Compare-BcCapturedPackage {
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
                 $mark=$stageClock.Elapsed.TotalMilliseconds
                 try{
-                    if($CompactSpool -and $Budget.remainingRows -ge 16384){
-                        $comparison=[CentralBC.Comparator.TextComparison]::CompareForSpool($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,[int]$Budget.remainingRows,$CancellationToken)
+                    if($CompactSpool -and ($Budget.remainingRows+$Budget.remainingCompactContextRows) -ge 16384){
+                        $comparison=[CentralBC.Comparator.TextComparison]::CompareForSpool($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,[int]$Budget.remainingRows,[int]$Budget.remainingCompactContextRows,$CancellationToken)
                     }else{$comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)}
                 }
                 finally{$StageTimings['zipTextDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
@@ -352,8 +359,10 @@ function Compare-BcCapturedPackage {
                 if($textStatus -eq 'Inconclusive'){$analysisIncomplete=$true}
                 if($null -ne $comparison.Compact){
                     $compact=$comparison.Compact
-                    if(-not $compact.EvidenceReady -or $compact.Count -gt $Budget.remainingRows){throw 'Compact evidence admission invariant failed.'}
-                    $Budget.remainingRows-=$compact.Count
+                    $regularRows=$compact.Count-$compact.ContextOverflowRows
+                    if(-not $compact.EvidenceReady -or $regularRows -gt $Budget.remainingRows -or $compact.ContextOverflowRows -gt $Budget.remainingCompactContextRows){throw 'Compact evidence admission invariant failed.'}
+                    $Budget.remainingRows-=$regularRows
+                    $Budget.remainingCompactContextRows-=$compact.ContextOverflowRows
                     $text=[pscustomobject]@{
                         status=$comparison.Status;diagnostic=$comparison.Diagnostic;textPolicy=$textPolicy
                         inlineStatus=$compact.InlineStatus;inlineDiagnostic=$compact.InlineDiagnostic
@@ -652,7 +661,11 @@ function Compare-BcCapturedPackage {
             maxDepth=$MaxNestedZipDepth;maxEntriesPerSide=$MaxEntries;maxExpandedBytesPerSide=$MaxTotalBytes;maxDiffRows=$MaxResultRows
             reservedEntriesA=$MaxEntries-$Budget.entriesA;reservedEntriesB=$MaxEntries-$Budget.entriesB
             reservedBytesA=$MaxTotalBytes-$Budget.bytesA;reservedBytesB=$MaxTotalBytes-$Budget.bytesB
-            retainedDiffRows=$MaxResultRows-$Budget.remainingRows
+            retainedDiffRows=$MaxResultRows-$Budget.remainingRows+$Budget.maxCompactContextRows-$Budget.remainingCompactContextRows
+        }
+        if($Budget.maxCompactContextRows -gt 0){
+            $result.nestedBudget|Add-Member -NotePropertyName maxCompactContextRows -NotePropertyValue $Budget.maxCompactContextRows
+            $result.nestedBudget|Add-Member -NotePropertyName retainedCompactContextRows -NotePropertyValue ($Budget.maxCompactContextRows-$Budget.remainingCompactContextRows)
         }
     }
     [pscustomobject]$result

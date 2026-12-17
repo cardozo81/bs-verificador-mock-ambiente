@@ -347,3 +347,17 @@ Assert-Diff $runA $runB 14000 150000
 $runA=("a`n"*5000)+("b`n"*4000)+("c`n"*3000)
 $runB=("b`n"*3500)+("x`n"*1000)+("c`n"*2500)+("a`n"*6000)
 Assert-Diff $runA $runB 13000 150000
+
+# Production route beyond the legacy line ceiling, with a separate reserve
+# for proven equal context and unchanged normal divergence quota.
+$left=("same`n"*1000001)+"old`r`n"+("tail`n"*10)
+$right=("same`n"*1000001)+"new`r`n"+("tail`n"*10)
+$ready=[CentralBC.Comparator.ExactText]::PlanCompactEvidence($left,$right,1000000,32000000,1000000,1000000,$compactToken)
+Assert-True ($ready.EvidenceReady -and $ready.Count -eq 1000013 -and $ready.ContextOverflowRows -eq 13 -and $ready.InlineStatus -ceq 'Complete') 'Production proof beyond one million logical lines'
+$page=$ready.ReadPage(1000000,4,$compactToken)
+Assert-True ($page[1].Kind -ceq 'Remove' -and $page[1].AlignedLine -eq 1000002 -and $page[2].Kind -ceq 'Add' -and $page[2].AlignedLine -eq 1000002) 'Production coordinates and inline evidence above legacy ceiling'
+$rejected=[CentralBC.Comparator.ExactText]::PlanCompactEvidence($left,$right,1000000,32000000,1000000,12,$compactToken)
+Assert-True (-not $rejected.EvidenceReady) 'Insufficient overflow reserve fails closed'
+$rejected=[CentralBC.Comparator.ExactText]::PlanCompactEvidence($left,$right,1000000,32000000,1,1000000,$compactToken)
+Assert-True (-not $rejected.EvidenceReady) 'Context reserve cannot replace normal divergence quota'
+$ready=$null;$left=$null;$right=$null

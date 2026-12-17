@@ -66,6 +66,20 @@ try{
         Assert-True ($last.Count -eq 5 -and $last[0].Kind -ceq 'Remove' -and $last[1].Kind -ceq 'Add' -and $last[0].EolOnly -and $last[1].EolOnly -and $last[0].AlignedLine -eq 16385 -and $last[1].AlignedLine -eq 16385) 'Authenticated page retains reciprocal EOL alignment'
     }finally{$spool.Dispose();$store.Dispose();[IO.File]::Delete((Join-Path $a 'compact.zip'));[IO.File]::Delete((Join-Path $b 'compact.zip'))}
     $compactPackage=$null;$referencePackage=$null;$rows=$null
+    # The production package path can exceed the historical line ceiling
+    # without building a million-row graph; small operator limits still apply.
+    $compactLeft=("same`n"*1000001)+"old`n"
+    $compactRight=("same`n"*1000001)+"new`n"
+    New-FixtureZip (Join-Path $a 'overflow.zip') @((Entry 'member.txt' $compactLeft))
+    New-FixtureZip (Join-Path $b 'overflow.zip') @((Entry 'member.txt' $compactRight))
+    try{
+        $overflow=Compare-Fixture 'overflow.zip' 8000000 8000000 @{CompactSpool=$true;MaxLines=1000000;MaxResultRows=1000000}
+        $plan=$overflow.entries[0].diff.rows
+        Assert-True ($overflow.status -ceq 'ObservedInternalBytes' -and $plan.EvidenceReady -and $plan.Count -eq 1000003 -and $overflow.nestedBudget.retainedCompactContextRows -eq 3 -and $overflow.nestedBudget.retainedDiffRows -eq 1000003) 'Production package context reserve covers legacy overflow'
+        $restricted=Compare-Fixture 'overflow.zip' 8000000 8000000 @{CompactSpool=$true;MaxLines=999999;MaxResultRows=1000000}
+        Assert-True ($restricted.status -ceq 'Partial' -and $restricted.entries[0].diff.diagnostic -like '*Line limit exceeded*') 'Smaller explicit line limit remains enforced'
+    }finally{[IO.File]::Delete((Join-Path $a 'overflow.zip'));[IO.File]::Delete((Join-Path $b 'overflow.zip'))}
+    $overflow=$null;$restricted=$null;$plan=$null;$compactLeft=$null;$compactRight=$null
     $common=@((Entry 'nested/' ''),(Entry 'nested/value.skye' 'same'),(Entry 'resource.txt' 'raw'))
     New-FixtureZip (Join-Path $a 'generic.zip') $common 1
     New-FixtureZip (Join-Path $b 'generic.zip') $common 2

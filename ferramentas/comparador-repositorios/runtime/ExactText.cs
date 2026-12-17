@@ -161,6 +161,7 @@ namespace CentralBC.Comparator {
         public long ChangedRows {get;internal set;}
         public int RunCount {get{return runs==null?0:runs.Length;}}
         public bool EvidenceReady {get;internal set;}
+        public int ContextOverflowRows {get;internal set;}
         public string InlineStatus {get;internal set;}
         public string InlineDiagnostic {get;internal set;}
         public int Count {get{return checked((int)RowCount);}}
@@ -1027,14 +1028,21 @@ namespace CentralBC.Comparator {
             rows+=count;if(kind!="Equal")changes+=count;
         }
         public static CompactTextAlignment PlanCompactAlignment(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,CancellationToken token){
-            return PlanCompactCore(a,b,maxMiddleLines,maxCells,maxIndexBytes,0,0,false,token);
+            return PlanCompactCore(a,b,maxMiddleLines,maxCells,maxIndexBytes,0,0,0,false,token);
         }
-        // Disk-backed package evidence only; retain the existing logical quotas.
+        // Disk-backed package evidence only. An explicit independent context
+        // reserve can absorb only proved equal ends, never divergent rows.
         public static CompactTextAlignment PlanCompactEvidence(string a,string b,int maxLines,long maxCells,int maxLogicalRows,CancellationToken token){
-            if(maxLines<1||maxLogicalRows<1||maxLogicalRows>1000000)throw new ArgumentOutOfRangeException();
-            return PlanCompactCore(a,b,Math.Min(maxLines,65536),maxCells,32L*1024*1024,maxLines,maxLogicalRows,true,token);
+            return PlanCompactEvidence(a,b,maxLines,maxCells,maxLogicalRows,0,token);
         }
-        private static CompactTextAlignment PlanCompactCore(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,int maxLines,int maxLogicalRows,bool evidence,CancellationToken token){
+        public static CompactTextAlignment PlanCompactEvidence(string a,string b,int maxLines,long maxCells,int maxLogicalRows,int maxContextOverflowRows,CancellationToken token){
+            if(maxLines<1||maxLines>1000000||maxLogicalRows<0||maxLogicalRows>1000000||
+               maxContextOverflowRows<0||maxContextOverflowRows>1000000||
+               (maxContextOverflowRows>0&&maxLines!=1000000)||maxLogicalRows+maxContextOverflowRows<1)
+                throw new ArgumentOutOfRangeException();
+            return PlanCompactCore(a,b,Math.Min(maxLines,65536),maxCells,32L*1024*1024,maxLines,maxLogicalRows,maxContextOverflowRows,true,token);
+        }
+        private static CompactTextAlignment PlanCompactCore(string a,string b,int maxMiddleLines,long maxCells,long maxIndexBytes,int maxLines,int maxLogicalRows,int maxContextOverflowRows,bool evidence,CancellationToken token){
             if(a==null||b==null||maxMiddleLines<1||maxMiddleLines>1000000||maxCells<1||maxCells>32000000||maxIndexBytes<1||maxIndexBytes>67108864)
                 throw new ArgumentException("Invalid compact alignment limits.");
             token.ThrowIfCancellationRequested();
@@ -1042,7 +1050,8 @@ namespace CentralBC.Comparator {
             long indexBytes=4L*((long)na+nb);
             var failure=new CompactTextAlignment{Status="Inconclusive",LinesA=na,LinesB=nb,IndexBytes=indexBytes};
             if(indexBytes>maxIndexBytes){failure.Diagnostic="Compact line index byte budget exceeded.";return failure;}
-            if(evidence&&(na>maxLines||nb>maxLines||Math.Max(na,nb)>maxLogicalRows)){
+            if(evidence&&(na>(long)maxLines+maxContextOverflowRows||nb>(long)maxLines+maxContextOverflowRows||
+               Math.Max(na,nb)>(long)maxLogicalRows+maxContextOverflowRows)){
                 failure.Diagnostic="Compact production logical row/line budget exceeded.";return failure;
             }
             int[] ea=LineEnds(a,na,token),eb=LineEnds(b,nb,token);
@@ -1096,8 +1105,11 @@ namespace CentralBC.Comparator {
             }
             AddRun(runs,"Equal",na-suffix,nb-suffix,suffix,ref rows,ref changes);
             token.ThrowIfCancellationRequested();
-            if(evidence&&rows>maxLogicalRows){failure.Diagnostic="Compact production logical row budget exceeded.";return failure;}
-            return new CompactTextAlignment(a,b,ea,eb,runs.ToArray()){Status="Aligned",LinesA=na,LinesB=nb,IndexBytes=indexBytes,RowCount=rows,ChangedRows=changes,
+            long overflow=evidence?Math.Max(0L,rows-maxLogicalRows):0L;
+            if(evidence&&(overflow>maxContextOverflowRows||overflow>(long)prefix+suffix)){
+                failure.Diagnostic="Compact production logical row budget exceeded.";return failure;
+            }
+            return new CompactTextAlignment(a,b,ea,eb,runs.ToArray()){Status="Aligned",LinesA=na,LinesB=nb,IndexBytes=indexBytes,RowCount=rows,ChangedRows=changes,ContextOverflowRows=(int)overflow,
                 EvidenceReady=evidence,EvidenceMiddle=annotated==null?null:annotated.Rows,EvidenceMiddleOffset=prefix,
                 InlineStatus=evidence?(annotated==null?"Complete":annotated.InlineStatus):null,
                 InlineDiagnostic=annotated==null?null:annotated.InlineDiagnostic};
