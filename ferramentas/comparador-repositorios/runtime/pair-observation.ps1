@@ -156,6 +156,10 @@ function Get-BcIncompleteCauseRows {
         MaxPackageRows='MaxPackageRows:\s*[^;]*(?:budget|limit) exceeded'
         MaxLines='Line limit exceeded\.'
         MaxCells='Diff work/trace limit exceeded'
+        ZipIntegrity='Truncated ZIP|ZIP end record unavailable|Malformed central ZIP entry|Local/central ZIP (?:size or CRC |name )?disagreement|ZIP entry length or CRC-32 mismatch|Missing or ambiguous ZIP data descriptor'
+        ZipUnsupported='Multi-disk ZIP unsupported|ZIP64 unsupported|Unsupported ZIP flags or compression|ZIP link/reparse entry rejected|Non-ASCII legacy ZIP filename unsupported'
+        TextEncoding='Unsupported control character; textual interpretation inconclusive|Encoding round-trip mismatch'
+        XmlDepth='XML structure depth limit exceeded \(fixed safety limit'
     }
     $found=$false
     foreach($key in $patterns.Keys){

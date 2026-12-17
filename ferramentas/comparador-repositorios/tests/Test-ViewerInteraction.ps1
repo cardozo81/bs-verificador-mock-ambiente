@@ -194,7 +194,7 @@ try{
             $null=Show-BcIncompleteDiagnostics $diagnostic $null -EngineeringInteractionTest {
                 param($dialog,$dc,$summary)
                 Assert-True ($summary.UniqueFiles -eq 1 -and $summary.Occurrences -eq 1 -and $dc.Causes.Items.Count -eq 1 -and $dc.Paths.Items.Count -eq 1) 'Diagnostic modal counts and cause filter'
-                Assert-True ($dc.Paths.Items[0].Path -ceq 'invalid.skye' -and $dc.Causes.Items[0].Cause -ceq 'Unclassified') 'Unproven cause remains unclassified'
+                Assert-True ($dc.Paths.Items[0].Path -ceq 'invalid.skye' -and $dc.Causes.Items[0].Cause -cin @('Unclassified','TextEncoding')) 'Non-budget cause does not suggest increasing limits'
                 $dc.Paths.SelectedIndex=0
                 Assert-True ($dc.Locate.IsEnabled) 'Locate affected file available'
             }

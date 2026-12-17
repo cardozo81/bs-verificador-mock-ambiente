@@ -67,6 +67,34 @@ try{
     [IO.File]::WriteAllText($invalidA,'valid');[IO.File]::WriteAllBytes($invalidB,[byte[]]@(255))
     $invalid=New-BcComparisonSession -A $a -B $b
     Assert-True ($invalid.status -ceq 'Partial' -and $null -eq $invalid.store -and $invalid.incompleteCount -eq 1 -and $invalid.incompleteDiagnostics[0].path -ceq 'invalid.skye' -and $invalid.incompleteDiagnostics[0].text -ceq 'Inconclusive') 'Partial diagnostic without publishing a partial session'
+    # More than the envelope's 100 diagnostic samples, plus a real limited ZIP.
+    . (Join-Path $runtime 'presentation.ps1')
+    Add-Type -AssemblyName System.IO.Compression
+    $fixtureNames=@(1..100|ForEach-Object {'invalid-{0:D3}.skye' -f $_})
+    foreach($name in $fixtureNames){
+        [IO.File]::WriteAllText((Join-Path $a $name),'valid')
+        [IO.File]::WriteAllBytes((Join-Path $b $name),[byte[]]@(255))
+    }
+    foreach($side in @($a,$b)){
+        $stream=[IO.File]::Open((Join-Path $side 'limited.zip'),[IO.FileMode]::CreateNew)
+        $zip=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$false)
+        try{
+            foreach($name in @('one.txt','two.txt')){
+                $member=$zip.CreateEntry($name);$data=$member.Open()
+                try{$data.WriteByte($(if($side -ceq $a){65}else{66}))}finally{$data.Dispose()}
+            }
+        }finally{$zip.Dispose()}
+    }
+    $retained=New-BcComparisonSession -A $a -B $b -RetainDiagnosticPartial -PackageLimits @{MaxZipEntries=1}
+    try{
+        Assert-True ($retained.status -ceq 'Partial' -and $retained.incompleteCount -eq 102 -and $retained.incompleteDiagnostics.Count -eq 100 -and $retained.diagnosticsTruncated) 'Retained diagnostic sample boundary'
+        $summary=Get-BcIncompleteSummary $retained
+        $zipGroup=@($summary.Groups|Where-Object {$_.Cause -ceq 'MaxZipEntries'})[0]
+        Assert-True ($summary.UniqueFiles -eq 102 -and $summary.Occurrences -eq 102 -and $zipGroup.Files -eq 1 -and $zipGroup.Effective -ceq '1' -and $zipGroup.Observed -ceq '2' -and $zipGroup.Rows[0].Path -ceq 'limited.zip') 'Complete diagnostic index independent of envelope sample; actual ZIP limit and value'
+    }finally{
+        if($retained.store){$retained.store.Dispose()}
+        foreach($name in @($fixtureNames)+'limited.zip'){[IO.File]::Delete((Join-Path $a $name));[IO.File]::Delete((Join-Path $b $name))}
+    }
     [IO.File]::Delete($invalidA);[IO.File]::Delete($invalidB)
     $cts=[System.Threading.CancellationTokenSource]::new()
     try{

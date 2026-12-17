@@ -691,7 +691,7 @@ function Show-BcIncompleteDiagnostics {
   <DataGrid Name="Paths" Grid.Row="3">
    <DataGrid.Columns><DataGridTextColumn Header="Caminho relativo" Binding="{Binding Path}" Width="*"><DataGridTextColumn.CellStyle><Style TargetType="DataGridCell"><Setter Property="ToolTip" Value="{Binding Path}"/></Style></DataGridTextColumn.CellStyle></DataGridTextColumn><DataGridTextColumn Header="Tipo" Binding="{Binding ContentKind}" Width="150"/><DataGridTextColumn Header="Observado" Binding="{Binding ObservedLabel}" Width="130"/></DataGrid.Columns>
   </DataGrid>
-  <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="Locate" Content="Localizar arquivo no comparador" IsEnabled="False"/><Button Name="Close" Content="Fechar" IsCancel="True"/></StackPanel>
+  <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"><Button Name="Locate" Content="Localizar arquivo no comparador" IsEnabled="False"/><Button Name="Close" Content="Fechar"/></StackPanel>
  </Grid>
 </Window>
 '@
@@ -710,6 +710,7 @@ function Show-BcIncompleteDiagnostics {
     $dc.Paths.Add_SelectionChanged({$dc.Locate.IsEnabled=($null -ne $dc.Paths.SelectedItem)})
     $dc.Locate.Add_Click({if($dc.Paths.SelectedItem){$selection.Path=[string]$dc.Paths.SelectedItem.Path;$dialog.Close()}})
     $dc.Close.Add_Click({$dialog.Close()})
+    $dialog.Add_KeyDown({param($sender,$eventArgs) if($eventArgs.Key -eq [Windows.Input.Key]::Escape){$eventArgs.Handled=$true;$dialog.Close()}})
     $dc.Causes.ItemsSource=@($summary.Groups)
     if($summary.Groups.Count){$dc.Causes.SelectedIndex=0}
     if($EngineeringInteractionTest){try{& $EngineeringInteractionTest $dialog $dc $summary}finally{$dialog.Close()}}

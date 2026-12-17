@@ -849,8 +849,9 @@ function Get-BcWorkbookPage {
 function Get-BcIncompleteSummary {
     param([Parameter(Mandatory)]$Session)
     Assert-BcReadablePresentationSession $Session
-    $labels=[ordered]@{MaxCaptureBytes='Captura do arquivo';MaxZipEntries='Quantidade de membros ZIP';MaxZipEntryBytes='Tamanho de membro ZIP';MaxZipTotalBytes='Expansão acumulada ZIP';MaxNestedZipDepth='Profundidade de ZIP interno';MaxXmlBytes='Tamanho XML';MaxXmlCharacters='Caracteres XML';MaxXmlNodes='Nós XML';MaxHistoryRecords='Registros de histórico';MaxPackageRows='Linhas de evidência';MaxLines='Linhas de texto';MaxCells='Complexidade do diff textual';Unclassified='Causa sem limite comprovado'}
-    $bounds=@{MaxCaptureBytes=134217728;MaxLines=1000000;MaxCells=16000000;MaxZipEntries=10000;MaxZipEntryBytes=134217728;MaxZipTotalBytes=536870912;MaxNestedZipDepth=6;MaxXmlBytes=134217728;MaxXmlCharacters=67108864;MaxXmlNodes=500000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
+    $labels=[ordered]@{MaxCaptureBytes='Captura do arquivo';MaxZipEntries='Quantidade de membros ZIP';MaxZipEntryBytes='Tamanho de membro ZIP';MaxZipTotalBytes='Expansão acumulada ZIP';MaxNestedZipDepth='Profundidade de ZIP interno';MaxXmlBytes='Tamanho XML';MaxXmlCharacters='Caracteres XML';MaxXmlNodes='Nós XML';MaxHistoryRecords='Registros de histórico';MaxPackageRows='Linhas de evidência';MaxLines='Linhas de texto';MaxCells='Complexidade do diff textual';ZipIntegrity='Integridade ZIP não comprovada';ZipUnsupported='Formato ZIP não suportado ou rejeitado';TextEncoding='Codificação ou caracteres textuais';XmlDepth='Profundidade XML: proteção fixa';Unclassified='Causa sem limite comprovado'}
+    $bounds=Get-BcPackageLimitBounds
+    $bounds.MaxCaptureBytes=134217728;$bounds.MaxLines=1000000;$bounds.MaxCells=16000000
     $parameters=$Session.initial.parameters
     $all=@($Session.incompleteCauseRows | Where-Object {$_})
     $groups=@(foreach($group in @($all|Group-Object Cause)){
@@ -862,6 +863,7 @@ function Get-BcIncompleteSummary {
             $maxObserved=($values|Measure-Object Observed -Maximum).Maximum
             $lower=@($values|Where-Object {$_.Observed -eq $maxObserved -and $_.LowerBound}).Count -gt 0
         }
+        if($key -in @('ZipIntegrity','ZipUnsupported','TextEncoding','XmlDepth')){$configurable='Não por estes limites';$suggested='Inspecionar evidência original'}
         if($bounds.ContainsKey($key)){
             $ceiling=[long]$bounds[$key]
             if($key -in @('MaxCaptureBytes','MaxLines','MaxCells')){$effective=$parameters.$key}
