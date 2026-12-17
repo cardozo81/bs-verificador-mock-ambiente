@@ -107,6 +107,17 @@ try{
         Assert-True ($fixtureStore.Read(1) -ceq $referenceFixture) 'Incremental wire matches nested host scalar and container semantics'
         Assert-True ((ConvertTo-Json -InputObject $wireFixture -Depth 100 -Compress -WarningAction Stop) -ceq $referenceFixture) 'Incremental wire restores original graph'
     }finally{$fixtureSpool.Dispose();$fixtureStore.Dispose()}
+    # Direct fast path for large native row arrays must remain wire-equivalent.
+    $diffFixture=[CentralBC.Comparator.ExactText]::Compare(("a`n"*200)+"x",("a`n"*200)+"y",1000,1000000)
+    $nativeFixture=[pscustomobject]@{rows=$diffFixture.Rows}
+    $nativeOracle=ConvertTo-Json -InputObject $nativeFixture -Depth 100 -Compress -WarningAction Stop
+    $nativeSpool=New-BcPairWireSpool $nativeFixture ([Threading.CancellationToken]::None) $spoolContext
+    $nativeStore=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),1MB,1,$true)
+    try{
+        $nativeStore.AppendSpool('native.json',$null,'Different','Text',$false,$nativeSpool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None)
+        $nativeStore.Seal(1)
+        Assert-True ($nativeStore.Read(1) -ceq $nativeOracle) 'Native incremental array matches host wire'
+    }finally{$nativeSpool.Dispose();$nativeStore.Dispose()}
     # Full production graph parity above includes dense histories in both hosts.
     # The reference-only path and candidate must restore the original graph.
     $rawPair=@(Invoke-BcRepositoryObservation -A $a -B $b -MaxWorkers 1|Where-Object {$_.event -ceq 'Pair' -and $_.package}|Select-Object -First 1)[0]

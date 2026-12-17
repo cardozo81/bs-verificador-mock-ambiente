@@ -242,6 +242,39 @@ function Get-BcStreamJsonProfile {
     }
     return $script:BcStreamJsonProfile
 }
+# Qualify each explicit native row shape against a small real sample.
+# No reference serialization of an entire dense array is attempted.
+function TryWrite-BcNativeStreamArray {
+    param([array]$Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token)
+    if($Value.Length -lt 64 -or $Value.Rank -ne 1){return $false}
+    $kind=$Value.GetType().GetElementType().FullName
+    if($kind -ceq 'System.Object'){
+        if($Value[0] -isnot [Collections.Specialized.OrderedDictionary]){return $false}
+        $kind='OrderedHistoryRecords'
+    }elseif($kind -cnotin @('CentralBC.Comparator.DiffRow','CentralBC.Comparator.XmlObservedDifference','CentralBC.Comparator.XmlInventoryRecord','CentralBC.Comparator.XmlObservedComment','CentralBC.Comparator.UuidOccurrence')){return $false}
+    $profile=Get-BcStreamJsonProfile
+    if(-not $profile){return $false}
+    if($null -eq (Get-Variable -Name BcStreamNativeKinds -Scope Script -ErrorAction SilentlyContinue)){$script:BcStreamNativeKinds=@{}}
+    if(-not $script:BcStreamNativeKinds.ContainsKey($kind)){
+        # A bounded writer rejects huge individual rows before host comparison.
+        for($i=0;$i -lt [Math]::Min(4,$Value.Length);$i++){
+            if($null -eq $Value[$i]){continue}
+            $probe=[CentralBC.Comparator.BoundedJsonTextWriter]::new(65536,$Token)
+            try{
+                [object[]]$sample=@($Value[$i])
+                if(-not $profile.TryWriteStreamingValue($probe,$sample,$script:BcStreamJsonSupplementary,$Token)){continue}
+                $expected=ConvertTo-Json -InputObject $sample -Depth 100 -Compress -WarningAction Stop
+                $script:BcStreamNativeKinds[$kind]=($expected -ceq $probe.ToString())
+                break
+            }catch{
+                $Token.ThrowIfCancellationRequested()
+                if(-not $probe.LimitExceeded){throw}
+            }finally{$probe.Dispose()}
+        }
+    }
+    if(-not $script:BcStreamNativeKinds[$kind]){return $false}
+    return $profile.TryWriteStreamingValue($Writer,$Value.PSObject.BaseObject,$script:BcStreamJsonSupplementary,$Token)
+}
 # The shallow envelope goes through the host itself. In particular PS 5.1
 # distinguishes AutomationNull in a nested note property from explicit null.
 # Do not recreate scalar properties or coerce them in a recursive projection.
@@ -293,6 +326,7 @@ function Write-BcStreamJsonValue {
         Write-BcStreamJsonContainer $Value $Writer $Token $Depth;return
     }
     if($Value -is [array] -or $Value -is [Collections.IList]){
+        if($Value -is [array] -and (TryWrite-BcNativeStreamArray $Value $Writer $Token)){return}
         $Writer.Write('[');$first=$true
         foreach($entry in $Value){
             if(-not $first){$Writer.Write(',')};$first=$false
