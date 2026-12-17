@@ -473,6 +473,64 @@ function Get-BcDeferredMemberDiffRows {
     if($reviewable -ne [bool]$Section.indexedReviewable){throw 'Deferred member reviewability mismatch.'}
     return ,$rows
 }
+# Direct member-diff paging with authenticated chunks and original indices.
+function Get-BcDeferredDiffIndexInfo($Session,[int]$Id,$Section){
+    if(-not $Section.lazyKey){return $null}
+    Assert-BcReadablePresentationSession $Session
+    $info=$Session.store.GetArraySegment($Id,[string]$Section.lazyKey)
+    if($null -ne $info -and $info.RowCount -ne [int]$Section.rowCount){throw 'Deferred diff index cardinality mismatch.'}
+    return $info
+}
+function Read-BcDeferredDiffChunk($Session,[int]$Id,$Info,[int]$Chunk,[Threading.CancellationToken]$Token){
+    $Token.ThrowIfCancellationRequested()
+    $json=$Session.store.ReadArrayChunk($Id,$Info.Key,$Chunk,$Token)
+    $Token.ThrowIfCancellationRequested()
+    return ,(ConvertFrom-BcEvidenceArrayJson -Json $json -ExpectedCount ([Math]::Min(256,$Info.RowCount-$Chunk*256)))
+}
+function Get-BcDeferredDiffPage {
+    param($Session,[int]$Id,$Section,[ValidateRange(0,2000000)][int]$Offset=0,
+        [ValidateRange(1,500)][int]$Limit=100,[Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $Token.ThrowIfCancellationRequested()
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info){throw 'Deferred diff has no paged index.'}
+    $last=[Math]::Min($info.RowCount,$Offset+$Limit)
+    $rows=[Collections.Generic.List[object]]::new()
+    for($chunk=[int][Math]::Floor($Offset/256.0);$chunk -lt $info.ChunkCount -and $chunk*256 -lt $last;$chunk++){
+        $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token
+        for($i=[Math]::Max($Offset,$chunk*256);$i -lt [Math]::Min($last,($chunk+1)*256);$i++){
+            $Token.ThrowIfCancellationRequested()
+            $rows.Add((ConvertTo-BcDiffDisplayRow $items[$i-$chunk*256] $i))
+        }
+        $items=$null
+    }
+    [pscustomobject]@{total=$info.RowCount;offset=$Offset;limit=$Limit;rows=$rows.ToArray()}
+}
+function Find-BcDeferredDiffMatch {
+    param($Session,[int]$Id,$Section,[ValidateRange(-1,2000000)][int]$Index=-1,
+        [AllowEmptyString()][string]$Query='', [switch]$Change,[switch]$Previous,
+        [Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $Token.ThrowIfCancellationRequested()
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info){throw 'Deferred diff has no paged index.'}
+    if(-not $Change -and [string]::IsNullOrEmpty($Query)){return -1}
+    $i=if($Previous){[Math]::Min($Index-1,$info.RowCount-1)}else{$Index+1}
+    $step=if($Previous){-1}else{1}
+    $current=-1;$items=$null
+    while($i -ge 0 -and $i -lt $info.RowCount){
+        $Token.ThrowIfCancellationRequested()
+        $chunk=[int][Math]::Floor($i/256.0)
+        if($chunk -ne $current){
+            $items=$null
+            $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token
+            $current=$chunk
+        }
+        $row=$items[$i-$chunk*256]
+        if($Change){if($row.Kind -cne 'Equal'){return $i}}
+        elseif(([string]$row.Text).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $i}
+        $i+=$step
+    }
+    return -1
+}
 function Get-BcDirectoryPresentationPage {
     param([Parameter(Mandatory)]$Session,[string]$Directory='',
         [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)

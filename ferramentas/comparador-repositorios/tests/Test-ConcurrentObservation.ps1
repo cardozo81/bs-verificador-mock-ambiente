@@ -174,6 +174,19 @@ try{
             Assert-True ($null -eq $section.rows -and $section.id -eq $expected.id -and $section.label -ceq $expected.label) 'Deferred section identity and initial memory'
             $loaded=Get-BcDeferredMemberDiffRows $parallel $id $section
             Assert-True ((ConvertTo-Json -InputObject $loaded -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $expected.rows -Depth 100 -Compress)) ('Deferred rows equal full projection: record={0}; section={1}; actualType={2}; expectedType={3}; count={4}/{5}' -f $id,$section.id,$loaded.GetType().FullName,$expected.rows.GetType().FullName,$loaded.Count,$expected.rows.Count)
+            $info=Get-BcDeferredDiffIndexInfo $parallel $id $section
+            if($null -ne $info){
+                foreach($offset in @(0,250,$loaded.Count)){
+                    $page=Get-BcDeferredDiffPage $parallel $id $section -Offset $offset -Limit 100
+                    $oracle=Get-BcDiffPresentationPage -Rows $loaded -Offset $offset -Limit 100
+                    Assert-True ((ConvertTo-Json -InputObject $page -Depth 100 -Compress) -ceq (ConvertTo-Json -InputObject $oracle -Depth 100 -Compress)) 'Indexed diff page matches complete projection'
+                }
+                Assert-True ((Find-BcDeferredDiffMatch $parallel $id $section -Change) -eq (Get-BcNextDifference -Rows $loaded)) 'Indexed next difference'
+                Assert-True ((Find-BcDeferredDiffMatch $parallel $id $section -Change -Previous -Index $loaded.Count) -eq (Get-BcNextDifference -Rows $loaded -Previous -Index $loaded.Count)) 'Indexed previous difference'
+                $query=[string]$loaded[0].Text
+                Assert-True ((Find-BcDeferredDiffMatch $parallel $id $section -Query $query) -eq (Find-BcDiffLine -Rows $loaded -Query $query)) 'Indexed literal search'
+                Assert-True ($null -eq $section.rows) 'Indexed queries leave section unhydrated'
+            }
             $deferredSections++
         }
     }
