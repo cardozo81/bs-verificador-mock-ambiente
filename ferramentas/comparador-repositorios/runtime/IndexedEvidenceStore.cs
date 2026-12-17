@@ -169,6 +169,121 @@ namespace CentralBC.Comparator {
             if(backing.Length!=bounded.Written)throw new IOException("Evidence spool length changed.");
             backing.Position=0;return backing;
         }
+        // Private process-to-process transport. Only a completed spool can be
+        // sent. A receiving spool remains unavailable until the full header,
+        // payload, digest and EOF have been verified. No giant JSON string.
+        private const int TransportMagic=0x31435042; // BPC1
+        private const int TransportHeaderLimit=32*1024*1024;
+        private static readonly UTF8Encoding TransportUtf8=new UTF8Encoding(false,true);
+        private static void WriteTransportString(BinaryWriter w,string value,int limit){
+            if(value==null)throw new ArgumentNullException("value");
+            int n=TransportUtf8.GetByteCount(value);
+            if(n<1||n>limit)throw new IOException("Isolated evidence string limit exceeded.");
+            w.Write(n);w.Write(TransportUtf8.GetBytes(value));
+        }
+        private static byte[] ReadTransportBytes(BinaryReader r,int n){
+            if(n<0)throw new IOException("Invalid isolated evidence length.");
+            byte[] data=r.ReadBytes(n);
+            if(data.Length!=n)throw new EndOfStreamException("Incomplete isolated evidence.");
+            return data;
+        }
+        private static string ReadTransportString(BinaryReader r,int limit){
+            int n=r.ReadInt32();
+            if(n<1||n>limit)throw new IOException("Invalid isolated evidence string length.");
+            return TransportUtf8.GetString(ReadTransportBytes(r,n));
+        }
+        public void WriteTransport(Stream output,string envelope,CancellationToken cancellation){
+            if(output==null||!output.CanWrite)throw new ArgumentException("Writable transport required.");
+            Stream source=OpenRead();
+            byte[] header;
+            using(var mem=new MemoryStream())
+            using(var w=new BinaryWriter(mem,TransportUtf8,true)){
+                w.Write(TransportMagic);w.Write(checked((int)LogicalBytes));w.Write(checked((int)Characters));
+                WriteTransportString(w,envelope,8*1024*1024);
+                if(segments.Count>262144)throw new IOException("Isolated evidence segment limit exceeded.");
+                w.Write(segments.Count);
+                foreach(var kv in segments){
+                    cancellation.ThrowIfCancellationRequested();
+                    WriteTransportString(w,kv.Key,16384);
+                    var v=kv.Value;w.Write(v.Offset);w.Write(v.Length);w.Write(v.DiffRows);
+                    w.Write(v.ArrayRows);w.Write(v.ArrayChunks);w.Write(v.Supplementary);w.Write(v.Reviewable);
+                    if(mem.Length>TransportHeaderLimit)throw new IOException("Isolated evidence header limit exceeded.");
+                }
+                w.Flush();header=mem.ToArray();
+            }
+            using(var sha=SHA256.Create())
+            using(var w=new BinaryWriter(output,TransportUtf8,true)){
+                cancellation.ThrowIfCancellationRequested();
+                w.Write(header.Length);w.Write(header);
+                sha.TransformBlock(header,0,header.Length,header,0);
+                var buffer=new byte[65536];long left=LogicalBytes;
+                while(left>0){
+                    cancellation.ThrowIfCancellationRequested();
+                    int n=source.Read(buffer,0,(int)Math.Min(left,buffer.Length));
+                    if(n<=0)throw new EndOfStreamException("Incomplete isolated evidence spool.");
+                    sha.TransformBlock(buffer,0,n,buffer,0);w.Write(buffer,0,n);left-=n;
+                }
+                sha.TransformFinalBlock(new byte[0],0,0);w.Write(sha.Hash);w.Flush();
+            }
+        }
+        public sealed class ReceivedTransport : IDisposable {
+            public string Envelope {get;internal set;}
+            public EvidenceJsonSpool Spool {get;internal set;}
+            public void Dispose(){if(Spool!=null){Spool.Dispose();Spool=null;}}
+        }
+        public static ReceivedTransport ReadTransport(Stream input,Stream target,long maxLogicalBytes,CancellationToken cancellation){
+            EvidenceJsonSpool spool=null;
+            try{
+                if(input==null||!input.CanRead||maxLogicalBytes<1||maxLogicalBytes>Int32.MaxValue)throw new ArgumentException("Invalid isolated transport.");
+                spool=new EvidenceJsonSpool(target,cancellation);target=null;
+                using(var reader=new BinaryReader(input,TransportUtf8,true))
+                using(var sha=SHA256.Create()){
+                    cancellation.ThrowIfCancellationRequested();
+                    int headerLength=reader.ReadInt32();
+                    if(headerLength<20||headerLength>TransportHeaderLimit)throw new IOException("Invalid isolated evidence header.");
+                    byte[] header=ReadTransportBytes(reader,headerLength);
+                    sha.TransformBlock(header,0,header.Length,header,0);
+                    string envelope;int length,characters;
+                    using(var mem=new MemoryStream(header,false))
+                    using(var h=new BinaryReader(mem,TransportUtf8,true)){
+                        if(h.ReadInt32()!=TransportMagic)throw new IOException("Invalid isolated evidence version.");
+                        length=h.ReadInt32();characters=h.ReadInt32();
+                        if(length<1||length>maxLogicalBytes||characters<1||characters>length)throw new IOException("Isolated evidence logical limit exceeded.");
+                        envelope=ReadTransportString(h,8*1024*1024);
+                        int count=h.ReadInt32();
+                        if(count<0||count>262144)throw new IOException("Invalid isolated evidence segment count.");
+                        for(int i=0;i<count;i++){
+                            cancellation.ThrowIfCancellationRequested();
+                            string key=ReadTransportString(h,16384);
+                            var v=new EvidenceRange{Offset=h.ReadInt32(),Length=h.ReadInt32(),DiffRows=h.ReadInt32(),ArrayRows=h.ReadInt32(),ArrayChunks=h.ReadInt32(),Supplementary=h.ReadBoolean(),Reviewable=h.ReadBoolean()};
+                            if(v.Offset<0||v.Length<1||v.Offset>length-v.Length||v.DiffRows< -1||v.ArrayRows< -1||
+                               v.ArrayChunks<0||(v.ArrayRows<0?v.ArrayChunks!=0:v.ArrayChunks!=(v.ArrayRows+255L)/256)||
+                               (v.DiffRows>=0&&v.ArrayRows>=0&&v.DiffRows!=v.ArrayRows)||
+                               spool.segments.ContainsKey(key))throw new IOException("Invalid isolated evidence range.");
+                            spool.segments.Add(key,v);
+                        }
+                        if(mem.Position!=mem.Length)throw new IOException("Unexpected isolated evidence header data.");
+                    }
+                    var buffer=new byte[65536];int remaining=length;
+                    while(remaining>0){
+                        cancellation.ThrowIfCancellationRequested();
+                        int n=input.Read(buffer,0,Math.Min(remaining,buffer.Length));
+                        if(n<=0)throw new EndOfStreamException("Incomplete isolated evidence payload.");
+                        sha.TransformBlock(buffer,0,n,buffer,0);spool.bounded.Write(buffer,0,n);remaining-=n;
+                    }
+                    sha.TransformFinalBlock(new byte[0],0,0);
+                    byte[] expected=ReadTransportBytes(reader,32);int mismatch=0;
+                    for(int i=0;i<expected.Length;i++)mismatch|=expected[i]^sha.Hash[i];
+                    if(mismatch!=0||input.ReadByte()!=-1)throw new IOException("Isolated evidence integrity mismatch.");
+                    cancellation.ThrowIfCancellationRequested();
+                    spool.Characters=characters;spool.Complete();
+                    var result=new ReceivedTransport{Envelope=envelope,Spool=spool};spool=null;return result;
+                }
+            }finally{
+                if(spool!=null)spool.Dispose();
+                if(target!=null)target.Dispose();
+            }
+        }
         protected override void Dispose(bool disposing){
             if(disposing&&!disposed){disposed=true;try{writer.Dispose();}catch{if(completed)throw;}finally{backing.Dispose();}}
             base.Dispose(disposing);

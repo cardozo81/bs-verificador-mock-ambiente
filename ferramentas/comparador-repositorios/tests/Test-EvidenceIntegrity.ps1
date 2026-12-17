@@ -267,3 +267,46 @@ foreach($framed in @($false,$true)){
         Assert-True ($rejected -and $store.IsSealed) 'Rejected export destination preserves session'
     }finally{if($spool){$spool.Dispose()};$output.Dispose();$store.Dispose()}
 }
+
+# Cross-process transport is exact, paged, bounded and fail-closed.
+$token=[Threading.CancellationToken]::None
+$source=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),$token)
+$pipe=[IO.MemoryStream]::new()
+$target=$null;$received=$null;$transportStore=$null
+try{
+    $source.Write('{"rows":')
+    $start=$source.BeginSegment()
+    $literal='["'+[char]::ConvertFromUtf32(0x1F600)+('x'*70000)+'"]'
+    $source.Write($literal);$source.EndSegment('/rows',$start)
+    $source.SetArraySegmentInfo('/rows',1,1,$true)
+    $source.Write('}');$source.Complete()
+    $source.WriteTransport($pipe,'{"ordinal":1}',$token)
+    $wire=$pipe.ToArray()
+    $pipe.Position=0
+    $received=[CentralBC.Comparator.EvidenceJsonSpool]::ReadTransport($pipe,[IO.MemoryStream]::new(),1MB,$token)
+    Assert-True ($received.Envelope -ceq '{"ordinal":1}' -and $received.Spool.LogicalBytes -eq $source.LogicalBytes -and $received.Spool.SegmentCount -eq 1) 'Authenticated process transfer preserves metadata and range'
+    $transportStore=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),1MB,1)
+    $transportStore.AppendSpool('transfer.zip',$null,'Different','Zip',$false,$received.Spool,$null,$null,$false,$null,$null,$token)
+    $transportStore.Seal(1)
+    Assert-True ($transportStore.Read(1) -ceq ('{"rows":'+$literal+'}') -and $transportStore.ReadSegment(1,'/rows',$token) -ceq $literal) 'Imported payload and segment are byte exact'
+    foreach($mode in @('Corrupt','Truncate','Trailing','Quota','Cancelled')){
+        [byte[]]$bad=$wire.Clone()
+        $limit=1MB;$cts=[Threading.CancellationTokenSource]::new()
+        switch($mode){
+            'Corrupt' {$bad[$bad.Length-33]=$bad[$bad.Length-33] -bxor 1}
+            'Truncate' {$bad=[byte[]]$bad[0..($bad.Length-2)]}
+            'Trailing' {$bad=[byte[]]($bad+0)}
+            'Quota' {$limit=1}
+            'Cancelled' {$cts.Cancel()}
+        }
+        $input=[IO.MemoryStream]::new($bad);$target=[IO.MemoryStream]::new();$rejected=$false
+        try{
+            try{$invalid=[CentralBC.Comparator.EvidenceJsonSpool]::ReadTransport($input,$target,$limit,$cts.Token);$invalid.Dispose()}catch{$rejected=$true}
+            Assert-True ($rejected -and -not $target.CanRead) ('Invalid transfer rejected and target disposed: '+$mode)
+        }finally{$input.Dispose();$target.Dispose();$cts.Dispose()}
+    }
+}finally{
+    if($transportStore){$transportStore.Dispose()};if($received){$received.Dispose()}
+    $source.Dispose();$pipe.Dispose()
+}
+Write-Host 'PASS isolated process evidence transport, integrity, bounds and cleanup'
