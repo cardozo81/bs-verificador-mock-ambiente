@@ -217,7 +217,8 @@ function Compare-BcCapturedPackage {
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [System.Collections.IDictionary]$StageTimings,
         [ValidateSet('','A','B')][string]$ExclusiveSide='',
-        [ValidateRange(0,268435456)][int]$MaxHistoryXmlCharacters=0
+        [ValidateRange(0,268435456)][int]$MaxHistoryXmlCharacters=0,
+        [switch]$CompactSpool
     )
     $ErrorActionPreference='Stop'
     if($MaxHistoryXmlCharacters -eq 0){$MaxHistoryXmlCharacters=$MaxXmlCharacters}
@@ -341,11 +342,26 @@ function Compare-BcCapturedPackage {
             if($condition -eq 'Different' -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))){
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
                 $mark=$stageClock.Elapsed.TotalMilliseconds
-                try{$comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)}
+                try{
+                    if($CompactSpool -and $Budget.remainingRows -ge 16384){
+                        $comparison=[CentralBC.Comparator.TextComparison]::CompareForSpool($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,[int]$Budget.remainingRows,$CancellationToken)
+                    }else{$comparison=[CentralBC.Comparator.TextComparison]::Compare($x.bytes,$y.bytes,$MaxEntryBytes,$MaxLines,$MaxCells,$CancellationToken)}
+                }
                 finally{$StageTimings['zipTextDiffMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 $textStatus=$comparison.Status
                 if($textStatus -eq 'Inconclusive'){$analysisIncomplete=$true}
-                if($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $Budget.remainingRows){
+                if($null -ne $comparison.Compact){
+                    $compact=$comparison.Compact
+                    if(-not $compact.EvidenceReady -or $compact.Count -gt $Budget.remainingRows){throw 'Compact evidence admission invariant failed.'}
+                    $Budget.remainingRows-=$compact.Count
+                    $text=[pscustomobject]@{
+                        status=$comparison.Status;diagnostic=$comparison.Diagnostic;textPolicy=$textPolicy
+                        inlineStatus=$compact.InlineStatus;inlineDiagnostic=$compact.InlineDiagnostic
+                        encodingA=$comparison.A.EncodingName;encodingB=$comparison.B.EncodingName
+                        bomA=$comparison.A.HasBom;bomB=$comparison.B.HasBom;rows=$compact
+                    }
+                    $compact=$null
+                }elseif($null -ne $comparison.Diff -and $comparison.Diff.Rows.Length -gt $Budget.remainingRows){
                     $textStatus='Inconclusive';$analysisIncomplete=$true
                     $text=[pscustomobject]@{status='Inconclusive';diagnostic=('MaxPackageRows: package result row budget exceeded. Observed={0}; Limit={1}; RequiredRows={0}; RemainingRows={1}.' -f $comparison.Diff.Rows.Length,$Budget.remainingRows);rows=@()}
                 }else{
@@ -430,7 +446,7 @@ function Compare-BcCapturedPackage {
                     $reason=if($Depth -ge $MaxNestedZipDepth){'MaxNestedZipDepth: nested ZIP depth limit exceeded.'}else{'MaxCaptureBytes: nested ZIP capture budget exceeded.'}
                     $nested=[pscustomobject]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';memberCoverage='NotEstablished';diffCoverage='NotEstablished';diagnostic=$reason;entries=@()}
                 }else{
-                    $nested=Compare-BcCapturedPackage -Captured $child -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxHistoryXmlCharacters $MaxHistoryXmlCharacters -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings
+                    $nested=Compare-BcCapturedPackage -Captured $child -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxHistoryXmlCharacters $MaxHistoryXmlCharacters -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings -CompactSpool:$CompactSpool
                 }
                 $child=$null
                 $CancellationToken.ThrowIfCancellationRequested()

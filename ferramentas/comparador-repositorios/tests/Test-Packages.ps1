@@ -37,6 +37,33 @@ try{
     $a=Join-Path $root 'A';$b=Join-Path $root 'B'
     foreach($dir in @($a,$b)){[void][IO.Directory]::CreateDirectory($dir)}
     Assert-True ([CentralBC.Comparator.ZipIntegrity]::Crc([Text.Encoding]::ASCII.GetBytes('123456789')) -eq [uint32]3421780262) 'CRC reference vector'
+    # Real package producer, canonical spool, authenticated index and page reader.
+    . (Join-Path $runtime 'pair-wire-json.ps1')
+    $compactLeft=("same`n"*16384)+"one`r`ntwo`r`n"+"tail`n"
+    $compactRight=("same`n"*16384)+"one`ntwo`n"+"tail`n"
+    New-FixtureZip (Join-Path $a 'compact.zip') @((Entry 'member.txt' $compactLeft))
+    New-FixtureZip (Join-Path $b 'compact.zip') @((Entry 'member.txt' $compactRight))
+    $compactPackage=Compare-Fixture 'compact.zip' 1000000 1000000 @{CompactSpool=$true}
+    $referencePackage=Compare-Fixture 'compact.zip'
+    $rows=$compactPackage.entries[0].diff.rows
+    Assert-True ($compactPackage.status -ceq 'ObservedInternalBytes' -and $rows -is [CentralBC.Comparator.CompactTextAlignment] -and $rows.EvidenceReady -and $compactPackage.nestedBudget.retainedDiffRows -eq $referencePackage.nestedBudget.retainedDiffRows) 'Package compact producer and logical quota parity'
+    $token=[Threading.CancellationToken]::None
+    $spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),$token)
+    $store=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),33554432,1)
+    try{
+        Write-BcStreamJsonValue -Value ([pscustomobject]@{package=$compactPackage}) -Writer $spool -Token $token -SegmentPath ''
+        $spool.Complete()
+        $store.AppendSpool('compact.zip',$null,'Different','Zip',$false,$spool,$null,$null,$false,$null,$null,$token)
+        $store.Seal(1)
+        $key='/package/entries/0/diff/rows'
+        $segment=$store.GetDiffSegment(1,$key)
+        Assert-True ($segment -and $store.GetArraySegment(1,$key).RowCount -eq $rows.Count) 'Compact canonical diff segment indexed'
+        $expected=ConvertTo-Json -InputObject $referencePackage.entries[0].diff.rows -Depth 100 -Compress
+        Assert-True ($store.ReadSegment(1,$key,$token) -ceq $expected) 'Entire compact spool row wire matches reference'
+        $last=@(ConvertFrom-Json -InputObject ($store.ReadArrayChunk(1,$key,64,$token)))
+        Assert-True ($last.Count -eq 5 -and $last[0].EolOnly -and $last[0].AlignedLine -eq 16385) 'Authenticated page retains reciprocal EOL alignment'
+    }finally{$spool.Dispose();$store.Dispose();[IO.File]::Delete((Join-Path $a 'compact.zip'));[IO.File]::Delete((Join-Path $b 'compact.zip'))}
+    $compactPackage=$null;$referencePackage=$null;$rows=$null
     $common=@((Entry 'nested/' ''),(Entry 'nested/value.skye' 'same'),(Entry 'resource.txt' 'raw'))
     New-FixtureZip (Join-Path $a 'generic.zip') $common 1
     New-FixtureZip (Join-Path $b 'generic.zip') $common 2

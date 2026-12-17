@@ -308,3 +308,29 @@ foreach($case in @(@{a='';b="one`n"},@{a="x`ra`r`nb`n";b="x`rb`na`r`n"},@{a="sam
     $rows=$candidate.ReadPage(0,100,[Threading.CancellationToken]::None)
     Assert-True ((-join @($rows|Where-Object Kind -cne 'Add'|ForEach-Object Text)) -ceq $case.a -and (-join @($rows|Where-Object Kind -cne 'Remove'|ForEach-Object Text)) -ceq $case.b) 'Compact alignment full reconstruction'
 }
+
+# Canonical evidence parity at page boundaries and across EOL edit blocks.
+$compactToken=[Threading.CancellationToken]::None
+$prefix="same`n"*16383+"boundary`n"
+$suffix="tail`n"*3
+foreach($case in @(
+    @{a="old`r`n";b="new`r`n"},
+    @{a="one`r`ntwo`r`n";b="one`ntwo`n"},
+    @{a="one`n";b=""},
+    @{a="";b="added`n"},
+    @{a=("old"+[char]::ConvertFromUtf32(0x1f600)+"`n");b=("new"+[char]::ConvertFromUtf32(0x1f601)+"`n")},
+    @{a="a`nb`n";b="c`nd`n"}
+)){
+    $left=$prefix+$case.a+$suffix;$right=$prefix+$case.b+$suffix
+    $canonical=[CentralBC.Comparator.ExactText]::Compare($left,$right,30000,32000000,$compactToken)
+    $ready=[CentralBC.Comparator.ExactText]::PlanCompactEvidence($left,$right,30000,32000000,40000,$compactToken)
+    Assert-True ($ready.EvidenceReady -and $canonical.Status -ceq 'Complete' -and $ready.Count -eq $canonical.Rows.Length -and $ready.InlineStatus -ceq $canonical.InlineStatus -and $ready.InlineDiagnostic -ceq $canonical.InlineDiagnostic) 'Compact production status and cardinality parity'
+    foreach($at in @(0,16382,($ready.Count-1))){
+        $count=[Math]::Min(8,$ready.Count-$at)
+        $actual=$ready.ReadPage($at,$count,$compactToken)
+        $expected=[CentralBC.Comparator.DiffRow[]]$canonical.Rows[$at..($at+$count-1)]
+        Assert-True ((ConvertTo-Json -InputObject $actual -Depth 10 -Compress) -ceq (ConvertTo-Json -InputObject $expected -Depth 10 -Compress)) 'Compact canonical rows preserve all fields and order'
+    }
+}
+$denied=[CentralBC.Comparator.ExactText]::PlanCompactEvidence($left,$right,30000,32000000,16384,$compactToken)
+Assert-True (-not $denied.EvidenceReady) 'Compact evidence cannot bypass logical row budget'
