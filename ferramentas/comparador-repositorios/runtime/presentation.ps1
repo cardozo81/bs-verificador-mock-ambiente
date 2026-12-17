@@ -428,7 +428,12 @@ function Get-BcPresentationDetail {
     $sections=New-Object 'System.Collections.Generic.List[object]'
     if($detail.file.LiteralPreview){foreach($section in @(Get-BcLiteralPreviewSections $detail.file.LiteralPreview 0 'Arquivo')){$sections.Add($section)}}
     elseif($null -ne $detail.file -and $null -ne $detail.file.Diff){
+        $deferred=if($LazyMemberDiff){$Session.store.GetDiffSegment($Id,'/file/Diff/Rows')}else{$null}
+        if($null -ne $deferred -and $deferred.RowCount -gt 0){
+            $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=$null;lazyKey=$deferred.Key;rowCount=$deferred.RowCount;indexedReviewable=$deferred.Reviewable})
+        }else{
         $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
+        }
     }
     if($detail.exclusiveFile.preview.status -ceq 'Complete'){
         $p=$detail.exclusiveFile.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}

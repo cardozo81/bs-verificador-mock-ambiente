@@ -59,6 +59,86 @@ namespace CentralBC.Comparator {
             return rows.ToArray();
         }
     }
+    // Presentation-only compact layout: coordinates and flags, not text.
+    public sealed class DiffLayoutIndex {
+        private readonly int[] starts;
+        private readonly byte[] flags;
+        public int OriginalTotal {get;private set;}
+        public int Count {get{return starts.Length;}}
+        internal DiffLayoutIndex(int[] s,byte[] f,int total){starts=s;flags=f;OriginalTotal=total;}
+        public DiffContextEntry Get(int i){
+            if(i<0||i>=Count)throw new ArgumentOutOfRangeException("i");
+            int end=i+1<Count?starts[i+1]:OriginalTotal;
+            return new DiffContextEntry{kind=flags[i]==1?"Context":flags[i]==3?"Aligned":"Row",start=starts[i],count=end-starts[i]};
+        }
+        public int Find(int original){
+            if(original<0||original>=OriginalTotal)return -1;
+            int i=Array.BinarySearch(starts,original);
+            return i>=0?i:(~i)-1;
+        }
+        public int NextChanged(int original,bool previous,CancellationToken token){
+            int current=Find(original);
+            for(int i=previous?current-1:current+1;i>=0&&i<Count;i+=previous?-1:1){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                if(flags[i]>=2)return starts[i];
+            }
+            return -1;
+        }
+    }
+    public sealed class DiffLayoutBuilder {
+        private readonly bool fold,split;
+        private readonly int context,expected;
+        private readonly List<int> starts=new List<int>();
+        private readonly List<byte> flags=new List<byte>();
+        private int total,equalStart=-1,pending=-1,pendingA,pendingB,pendingAligned;
+        private string pendingKind;
+        private bool pendingComplete,finished;
+        public DiffLayoutBuilder(int expected,bool fold,bool split,int context){
+            if(expected<0||context<0||context>100)throw new ArgumentOutOfRangeException();
+            this.expected=expected;this.fold=fold;this.split=split;this.context=context;
+        }
+        private void Emit(int index,byte flag){
+            if(starts.Count>0&&index<=starts[starts.Count-1])throw new InvalidOperationException("Diff projection order.");
+            starts.Add(index);flags.Add(flag);
+        }
+        private void FlushPending(){
+            if(pending>=0){Emit(pending,2);pending=-1;pendingKind=null;}
+        }
+        private void FlushEqual(int end,bool hasNext){
+            if(equalStart<0)return;
+            int start=equalStart,leading=start>0?Math.Min(context,end-start):0;
+            int trailing=hasNext?Math.Min(context,end-start-leading):0;
+            for(int i=start;i<start+leading;i++)Emit(i,0);
+            if(end-start-leading-trailing>0)Emit(start+leading,1);
+            for(int i=end-trailing;i<end;i++)Emit(i,0);
+            equalStart=-1;
+        }
+        public void Add(string kind,int lineA,int lineB,int aligned,bool complete){
+            if(finished||total>=expected)throw new InvalidOperationException("Diff projection cardinality.");
+            int index=total++;
+            if(kind=="Equal"){
+                FlushPending();
+                if(fold){if(equalStart<0)equalStart=index;}else Emit(index,0);
+                return;
+            }
+            FlushEqual(index,true);
+            if(!split){Emit(index,2);return;}
+            if(pending>=0){
+                bool pair=pendingComplete&&complete&&pendingAligned>0&&aligned>0&&
+                    ((pendingKind=="Remove"&&kind=="Add"&&pendingAligned==lineB&&aligned==pendingA)||
+                     (pendingKind=="Add"&&kind=="Remove"&&pendingAligned==lineA&&aligned==pendingB));
+                if(pair){Emit(pending,3);pending=-1;pendingKind=null;return;}
+                FlushPending();
+            }
+            pending=index;pendingKind=kind;pendingA=lineA;pendingB=lineB;pendingAligned=aligned;pendingComplete=complete;
+        }
+        public DiffLayoutIndex Finish(){
+            if(finished||total!=expected)throw new InvalidOperationException("Diff projection cardinality.");
+            FlushPending();FlushEqual(total,false);finished=true;
+            if(total>0&&(starts.Count==0||starts[0]!=0))throw new InvalidOperationException("Diff projection coverage.");
+            return new DiffLayoutIndex(starts.ToArray(),flags.ToArray(),total);
+        }
+    }
     public static class ExactText {
         // BOM-free input uses the explicit strict UTF-8 policy, not encoding inference.
         public static TextEvidence Decode(byte[] bytes, int maxBytes) {

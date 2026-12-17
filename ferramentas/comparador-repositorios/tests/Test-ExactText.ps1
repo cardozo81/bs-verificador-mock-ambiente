@@ -276,3 +276,12 @@ for($case=0;$case -lt 5;$case++){
     $y=-join @(for($i=0;$i -lt 260;$i++){('q'+$rng.Next(150))+[char]10})
     Assert-Diff $x $y (Get-EditCost $x $y) 75000
 }
+
+# Compact coordinates across a simulated chunk boundary and folded context.
+$builder=[CentralBC.Comparator.DiffLayoutBuilder]::new(270,$true,$true,3)
+for($i=0;$i -lt 255;$i++){$builder.Add('Equal',$i+1,$i+1,0,$false)}
+$builder.Add('Remove',256,0,256,$true);$builder.Add('Add',0,256,256,$true)
+for($i=257;$i -lt 270;$i++){$builder.Add('Equal',$i,$i,0,$false)}
+$layout=$builder.Finish()
+Assert-True ($layout.OriginalTotal -eq 270 -and $layout.Get($layout.Find(255)).kind -ceq 'Aligned' -and $layout.Find(255) -eq $layout.Find(256)) 'Compact layout reciprocal alignment across chunks'
+Assert-True ($layout.Get($layout.Find(0)).kind -ceq 'Context' -and $layout.Get($layout.Find(269)).kind -ceq 'Context' -and $layout.NextChanged(-1,$false,[Threading.CancellationToken]::None) -eq 255) 'Compact context and change navigation'
