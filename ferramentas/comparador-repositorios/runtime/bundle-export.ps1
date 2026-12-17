@@ -30,6 +30,20 @@ function Add-BcBundleEntry {
         $State.files.Add([pscustomobject]@{path=$Name;size=[long]$length;sha256=$digest})
     }
 }
+# Stream the canonical bytes into the unpublished ZIP entry. The manifest
+# records the verified digest, never a hash of the UI projection.
+function Add-BcBundleEvidenceEntry {
+    param($Archive,$State,$Session,[int]$Id,[string]$Name)
+    $State.token.ThrowIfCancellationRequested()
+    $length=$Session.store.RecordLogicalBytes($Id)
+    if($State.count -ge $State.maxEntries){throw ('MaxExportEntries: export entry limit exceeded. Count={0}; Limit={1}; Next={2}.' -f $State.count,$State.maxEntries,$Name)}
+    if($length -gt ($State.maxBytes-$State.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry={3}.' -f $State.bytes,$length,$State.maxBytes,$Name)}
+    $entry=$Archive.CreateEntry($Name,[IO.Compression.CompressionLevel]::Optimal)
+    $stream=$entry.Open()
+    try{$digest=$Session.store.CopyRecordTo($Id,$stream,$State.token)}finally{$stream.Dispose()}
+    $State.bytes+=[long]$length;$State.count++
+    $State.files.Add([pscustomobject]@{path=$Name;size=[long]$length;sha256=$digest})
+}
 function Format-BcBundleWorkbookSide($Row,[string]$Side){
     $segments=@($Row.('formulaSegments'+$Side))
     $details=ConvertTo-BcHtmlText $Row.('displayDetail'+$Side)
@@ -134,7 +148,7 @@ function Export-BcComparisonBundleToStream {
             foreach($row in $page.rows){
                 $CancellationToken.ThrowIfCancellationRequested()
                 $id=$row.Id;$recordIds.Add([int]$id);$selectedCounts[$row.Category]=1+[int]$selectedCounts[$row.Category]
-                $view=Get-BcPresentationDetail $Session $id -CancellationToken $CancellationToken;$record=$view.detail
+                $view=Get-BcPresentationDetail $Session $id -CancellationToken $CancellationToken -OmitRawJson -LazySupplementary;$record=$view.detail
                 $sizeA=$null;$sizeB=$null;$hashA=$null;$hashB=$null
                 if($null -ne $record.file){$sizeA=$record.file.SizeA;$sizeB=$record.file.SizeB;$hashA=$record.file.Sha256A;$hashB=$record.file.Sha256B}
                 elseif($null -ne $record.exclusiveFile){
@@ -152,12 +166,15 @@ function Export-BcComparisonBundleToStream {
                 $csvBytes+=$nextCsvBytes
                 [void]$csv.AppendLine($csvLine)
                 [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ReviewPriority))+'</td></tr>')
-                Add-BcBundleEntry $archive $state ('pair-'+$id+'.json') $view.json
+                Add-BcBundleEvidenceEntry $archive $state $Session $id ('pair-'+$id+'.json')
                 $body=[Text.StringBuilder]::new()
                 [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+' · '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</p>')
                 [void]$body.Append('<table><tr><th></th><th>A</th><th>B</th></tr><tr><th>Bytes</th><td>'+(ConvertTo-BcHtmlText $sizeA)+'</td><td>'+(ConvertTo-BcHtmlText $sizeB)+'</td></tr><tr><th>SHA-256</th><td><code>'+(ConvertTo-BcHtmlText $hashA)+'</code></td><td><code>'+(ConvertTo-BcHtmlText $hashB)+'</code></td></tr></table>')
                 if($view.diffSections.Count -eq 0){[void]$body.Append('<p>'+(ConvertTo-BcHtmlText $view.noTextDiffMessage)+'</p>')}
                 foreach($section in $view.diffSections){
+                    $CancellationToken.ThrowIfCancellationRequested()
+                    if($section.lazyKey){$section.rows=Get-BcDeferredMemberDiffRows $Session $id $section -CancellationToken $CancellationToken}
+                    try{
                     [void]$body.Append('<h2>'+(ConvertTo-BcHtmlText $section.label)+'</h2><p>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $section.status))+' · Intralinha: '+(ConvertTo-BcHtmlText (Get-BcInlinePresentationLabel $section.inlineStatus))+' · '+$section.rows.Count+' linhas de evidência</p><ul>')
                     # Page on the shared split index so aligned pairs cannot straddle pages.
                     # Unified uses exactly the corresponding original range, in original order.
@@ -180,6 +197,7 @@ function Export-BcComparisonBundleToStream {
                         Add-BcBundleEntry $archive $state $name (New-BcBundleHtml ('{0} · {1}' -f $section.label,$number) $diffBody)
                     }
                     [void]$body.Append('</ul>')
+                    }finally{if($section.lazyKey){$section.rows=$null};$splitIndex=$null;$originalRows=$null;$splitPage=$null;$diffPage=$null}
                 }
                 $bookNumber=0
                 foreach($book in @(Get-BcWorkbookSections $record)){
@@ -246,7 +264,7 @@ function Export-BcComparisonBundleToStream {
                     [void]$body.Append('<h2>Prévia PNG — '+(ConvertTo-BcHtmlText $section.label)+' — somente '+(ConvertTo-BcHtmlText $image.side)+'</h2><p>O outro lado não contém o arquivo. Não é comparação de pixels.</p><img alt="Imagem capturada" style="max-width:100%;height:auto" src="data:image/png;base64,'+$encoded+'">')
                 }
                 if($null -ne $record.xmlStructure -or $null -ne $record.package.xmlStructure -or $null -ne $record.package.definitionA.inventory -or $null -ne $record.package.definitionB.inventory){
-                    [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record))+'</pre></details>')
+                    [void]$body.Append('<details><summary>Estrutura XML e comentários</summary><pre>'+(ConvertTo-BcHtmlText (Format-BcXmlEvidence $record -Session $Session -Id $id))+'</pre></details>')
                 }
                 if($view.overview.entries.Count -gt 0){
                     [void]$body.Append('<h2>Entradas ZIP e históricos</h2><p>'+ $view.overview.entries.Count +' entradas observadas; todos os campos capturados no JSON integral.</p><ul>')

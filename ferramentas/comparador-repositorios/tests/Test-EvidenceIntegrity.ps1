@@ -243,3 +243,27 @@ try{
     Assert-True ($store.ReadDetailProjection(1,$true,[Threading.CancellationToken]::None) -ceq '{"nodes":[]}') 'Supplementary projection'
     Assert-True ($store.Read(1) -ceq ('{"nodes":['+$first+',257]}')) 'Canonical array remains intact'
 }finally{$spool.Dispose();$store.Dispose()}
+
+# Canonical export bytes are exact for legacy and framed records; destination
+# rejection must not invalidate a previously verified session.
+foreach($framed in @($false,$true)){
+    $memory=[IO.MemoryStream]::new();$store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,8MB,1,$true)
+    $spool=$null;$output=[IO.MemoryStream]::new()
+    try{
+        $payload='{"literal":"'+('x'*1100000)+[char]::ConvertFromUtf32(0x1f600)+'"}'
+        if($framed){
+            $spool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),[Threading.CancellationToken]::None)
+            $spool.Write($payload);$spool.Complete()
+            $store.AppendSpool('export.txt',$null,'Different','Text',$false,$spool,$null,$null,$false,$null,$null,[Threading.CancellationToken]::None)
+        }else{$store.Append('export.txt',$null,'Different',$false,$payload)}
+        $store.Seal(1)
+        $hash=$store.CopyRecordTo(1,$output,[Threading.CancellationToken]::None)
+        $expected=[Text.Encoding]::UTF8.GetBytes($payload)
+        $sha=[Security.Cryptography.SHA256]::Create()
+        try{$expectedHash=[BitConverter]::ToString($sha.ComputeHash($expected)).Replace('-','').ToLowerInvariant()}finally{$sha.Dispose()}
+        Assert-True ($hash -ceq $expectedHash -and $store.RecordLogicalBytes(1) -eq $expected.Length -and [Text.Encoding]::UTF8.GetString($output.ToArray()) -ceq $payload) 'Canonical streamed export exact bytes and digest'
+        $closed=[IO.MemoryStream]::new();$closed.Dispose();$rejected=$false
+        try{[void]$store.CopyRecordTo(1,$closed,[Threading.CancellationToken]::None)}catch{$rejected=$true}
+        Assert-True ($rejected -and $store.IsSealed) 'Rejected export destination preserves session'
+    }finally{if($spool){$spool.Dispose()};$output.Dispose();$store.Dispose()}
+}

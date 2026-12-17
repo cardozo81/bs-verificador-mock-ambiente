@@ -559,6 +559,46 @@ namespace CentralBC.Comparator {
                 catch{faulted=true;throw;}
             }
         }
+        public int RecordLogicalBytes(int id){
+            lock(gate){Check(true);if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");return rows[id-1].LogicalLength;}
+        }
+        // The target is an unpublished staging stream. If any validation fails,
+        // the caller must discard it; no bytes are returned as a verified export.
+        public string CopyRecordTo(int id,Stream target,CancellationToken token){
+            if(target==null||!target.CanWrite||Object.ReferenceEquals(target,stream))throw new ArgumentException("Independent writable target required.");
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var row=rows[id-1];token.ThrowIfCancellationRequested();
+                if(row.Frames==null){
+                    // Reference records retain the original compatibility path.
+                    string json=Read(id,token);
+                    return ZipIntegrity.WriteUtf8(target,json,row.LogicalLength,token);
+                }
+                bool writing=false;
+                try{
+                    VerifyLength();
+                    var buffers=new FrameBuffers(Math.Min(FrameBytes,row.LogicalLength));
+                    using(var sha=SHA256.Create()){
+                        int total=0;
+                        foreach(var frame in row.Frames){
+                            token.ThrowIfCancellationRequested();
+                            if(frame.LogicalOffset!=total||frame.LogicalLength>row.LogicalLength-total)throw new IOException("Evidence frame sequence mismatch.");
+                            byte[] raw=ReadFrame(frame,buffers,token);
+                            sha.TransformBlock(raw,0,frame.LogicalLength,raw,0);
+                            writing=true;target.Write(raw,0,frame.LogicalLength);writing=false;
+                            total+=frame.LogicalLength;
+                        }
+                        if(total!=row.LogicalLength)throw new IOException("Incomplete evidence record.");
+                        sha.TransformFinalBlock(new byte[0],0,0);
+                        VerifyHash(sha.Hash,row.LogicalHash,"Evidence record logical hash mismatch.");
+                        token.ThrowIfCancellationRequested();
+                        return BitConverter.ToString(sha.Hash).Replace("-","").ToLowerInvariant();
+                    }
+                }catch(OperationCanceledException){if(!token.IsCancellationRequested&&!writing)faulted=true;throw;}
+                catch{if(!writing)faulted=true;throw;}
+            }
+        }
         public string ReadSegment(int id,string key,CancellationToken token){
             lock(gate){
                 Check(true);

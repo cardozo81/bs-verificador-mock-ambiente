@@ -649,8 +649,8 @@ function Format-BcEntryEvidence {
     if($Session -and $Entry.evidenceSegmentKey){
         # This is a compact projection: deferred arrays are intentionally not
         # represented as empty canonical evidence in the displayed JSON.
-        $lines.Add('--- Metadados da entrada (projeção; conteúdo integral na Evidência JSON) ---')
-        $lines.Add((ConvertTo-Json -InputObject ($Entry|Select-Object path,role,contentKind,condition,sizeA,sizeB,sha256A,sha256B,crc32A,crc32B,textStatus) -Depth 10 -WarningAction Stop))
+        $lines.Add('--- Evidência estruturada da entrada (projeção; arrays com bcArraySegments são consultados sob demanda; conteúdo integral na Evidência JSON) ---')
+        $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
     }else{
         $lines.Add('--- Evidência estruturada da entrada ---')
         $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
