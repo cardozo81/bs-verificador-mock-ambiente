@@ -35,11 +35,16 @@ namespace CentralBC.Comparator {
             }
         }
         public static ZipRecord[] Inspect(byte[] b,int maxEntries,long maxEntryBytes,long maxTotalBytes) {
+            return Inspect(b,maxEntries,maxEntryBytes,maxTotalBytes,CancellationToken.None);
+        }
+        public static ZipRecord[] Inspect(byte[] b,int maxEntries,long maxEntryBytes,long maxTotalBytes,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
             if(b==null || maxEntries<1 || maxEntryBytes<1 || maxTotalBytes<1)
                 throw new ArgumentException("Invalid ZIP input or limits.");
             Need(b.Length>=22,"Truncated ZIP.");
             int end=-1;
             for(int p=b.Length-22;p>=Math.Max(0,b.Length-65557);p--) {
+                if((p&1023)==0)token.ThrowIfCancellationRequested();
                 if(U32(b,p)==0x06054b50U && (long)p+22+U16(b,p+20)==b.Length) {
                     Need(end<0,"Ambiguous ZIP end record."); end=p;
                 }
@@ -56,6 +61,7 @@ namespace CentralBC.Comparator {
             var ranges=new List<KeyValuePair<int,int>>();
             long total=0;
             for(int i=0;i<count;i++) {
+                token.ThrowIfCancellationRequested();
                 Need(pos<=end-46 && U32(b,pos)==0x02014b50U,"Malformed central ZIP entry.");
                 int flags=U16(b,pos+8),method=U16(b,pos+10);
                 Need((flags & ~0x080e)==0 && (method==0 || method==8),"Unsupported ZIP flags or compression.");
@@ -107,9 +113,11 @@ namespace CentralBC.Comparator {
             ranges.Sort(delegate(KeyValuePair<int,int> x,KeyValuePair<int,int> y){return x.Key.CompareTo(y.Key);});
             int next=0;
             foreach(var r in ranges) {
+                token.ThrowIfCancellationRequested();
                 Need(r.Key==next,"Overlapping or unindexed local ZIP data."); next=r.Value;
             }
             Need(next==(int)centralStart,"Unindexed ZIP payload.");
+            token.ThrowIfCancellationRequested();
             return records.ToArray();
         }
         private static readonly uint[] Table=BuildTable();

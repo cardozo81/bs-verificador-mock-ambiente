@@ -113,3 +113,17 @@ try{
     Assert-True ($rejected -and $cancelledStore.Count -eq 0 -and -not $cancelledStore.IsSealed) 'Cancelled append never registers evidence'
 }finally{$cts.Dispose();$cancelledStore.Dispose()}
 Write-Host 'PASS lossless bounded compressed evidence and capacity diagnostics'
+
+# Cancellation during a read must not invalidate a previously sealed store.
+foreach($compressed in @($false,$true)){
+    $memory=[IO.MemoryStream]::new()
+    $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1MB,2,$compressed)
+    $cts=[Threading.CancellationTokenSource]::new()
+    try{
+        $literal='{"text":"'+('x'*65525)+[char]::ConvertFromUtf32(0x1F600)+('y'*80000)+'"}'
+        $store.Append('read.txt',$null,'Different',$false,$literal);$store.Seal(1)
+        $cts.Cancel();$rejected=$false
+        try{[void]$store.Read(1,$cts.Token)}catch{$rejected=$true}
+        Assert-True ($rejected -and $store.IsSealed -and $store.Read(1) -ceq $literal) 'Cancelled read preserves valid seal; bounded hash verifies full Unicode payload'
+    }finally{$cts.Dispose();$store.Dispose()}
+}

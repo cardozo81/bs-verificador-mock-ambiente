@@ -152,6 +152,12 @@ try{
     # Stream-only integrity must still verify length, CRC and SHA, without allocating a member-sized buffer.
     $bytes=[Text.Encoding]::UTF8.GetBytes('stream-only synthetic')
     $record=[CentralBC.Comparator.ZipIntegrity]::Inspect([IO.File]::ReadAllBytes((Join-Path $a 'outer-presence.zip')),10,1024,1024)[0]
+    $inspectCts=[Threading.CancellationTokenSource]::new()
+    try{
+        $inspectCts.Cancel();$rejected=$false
+        try{[void][CentralBC.Comparator.ZipIntegrity]::Inspect([IO.File]::ReadAllBytes((Join-Path $a 'outer-presence.zip')),10,1024,1024,$inspectCts.Token)}catch{$rejected=$true}
+        Assert-True $rejected 'ZIP directory inspection observes cancellation before work'
+    }finally{$inspectCts.Dispose()}
     $mem=[IO.MemoryStream]::new([Text.Encoding]::UTF8.GetBytes('a'))
     try{$verified=[CentralBC.Comparator.ZipIntegrity]::ReadEntry($mem,$record,1024,[Threading.CancellationToken]::None,$false)
         Assert-True ($null -eq $verified.bytes -and $verified.size -eq 1 -and $verified.sha256 -ceq [CentralBC.Comparator.ZipIntegrity]::Sha256([Text.Encoding]::UTF8.GetBytes('a'))) 'Stream-only verified same bytes and hash'

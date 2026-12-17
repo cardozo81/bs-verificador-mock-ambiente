@@ -222,8 +222,10 @@ namespace CentralBC.Comparator {
         private static bool Disjoint(string[] a,string[] b,int start,int n,int m,long budget,CancellationToken token) {
             if((long)n+m>budget)return false;
             var values=new HashSet<string>(StringComparer.Ordinal);
-            for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();values.Add(a[start+i]);}
-            for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();if(values.Contains(b[start+j]))return false;}
+            string[] small=n<=m?a:b,large=n<=m?b:a;
+            int ns=Math.Min(n,m),nl=Math.Max(n,m);
+            for(int i=0;i<ns;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();values.Add(small[start+i]);}
+            for(int j=0;j<nl;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();if(values.Contains(large[start+j]))return false;}
             return true;
         }
         // A full subsequence of the shorter middle proves the maximum possible
@@ -322,6 +324,35 @@ namespace CentralBC.Comparator {
             while(z<m){if((z&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+z++));}
             return true;
         }
+        // Last exact fallback for dense repetition of a single common unit.
+        // If there is only one shared value, min(countA,countB) is the
+        // optimal LCS length, regardless of the surrounding unmatched units.
+        // Prove uniqueness before emitting; existing successful paths retain
+        // their tie-breaking and wire output.
+        private static bool SingleSharedValue(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token){
+            if(3L*(n+m)>budget)return false;
+            var values=new HashSet<string>(StringComparer.Ordinal);
+            for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();values.Add(a[start+i]);}
+            string shared=null;
+            for(int j=0;j<m;j++){
+                if((j&1023)==0)token.ThrowIfCancellationRequested();
+                string value=b[start+j];
+                if(!values.Contains(value))continue;
+                if(shared==null)shared=value;
+                else if(!Eq(shared,value))return false;
+            }
+            if(shared==null)return false;
+            int x=0,y=0;
+            while(x<n&&y<m){
+                token.ThrowIfCancellationRequested();
+                if(!Eq(a[start+x],shared)){rows.Add(Del(a,start+x++));continue;}
+                if(!Eq(b[start+y],shared)){rows.Add(Add(b,start+y++));continue;}
+                rows.Add(Same(a,start+x++,start+y++));
+            }
+            while(x<n){if((x&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,start+x++));}
+            while(y<m){if((y&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,start+y++));}
+            return true;
+        }
         // Exact LCS with common prefix/suffix reduction. Bounded matrix; baseline candidate,
         // with bounded Myers for large divergent regions. No partial scripts are returned.
         public static DiffResult Compare(string textA,string textB,int maxLines,long maxCells) {
@@ -354,7 +385,7 @@ namespace CentralBC.Comparator {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
+                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
                 } else {
                     // Two score rows plus two-bit decisions, same tie rule.
                     long cells=(long)n*m;

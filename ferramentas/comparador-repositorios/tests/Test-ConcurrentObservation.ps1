@@ -74,6 +74,7 @@ try{
     Assert-True ($parallel.final.timings.peakActiveWorkers -ge 1 -and $parallel.final.timings.peakActiveWorkers -le $parallel.initial.initialWorkerLimit -and $parallel.final.timings.peakActiveWorkers -le $parallel.final.timings.peakInFlight -and $serial.final.timings.peakActiveWorkers -eq 1) 'Actual executing worker bound'
     Assert-True ($parallel.final.timings.observedSourceBytes -eq $serial.final.timings.observedSourceBytes -and $parallel.final.timings.revalidatedSourceBytes -eq $parallel.final.timings.observedSourceBytes) 'Observed source bytes and rehash scope'
     Assert-True ($parallel.final.timings.distinctMemoryDeferredItems -ge 0 -and $parallel.final.timings.distinctMemoryDeferredItems -le $parallel.final.timings.memoryAdmissionDeferrals -and $parallel.final.timings.distinctMemoryDeferredItems -le $parallel.initial.pairCount) 'Distinct memory deferrals bounded by items and attempts'
+    Assert-True ($parallel.final.timings.completedInvocationsCollectedEarly -ge 0 -and $parallel.final.timings.completedInvocationsCollectedEarly -le $parallel.observedCount) 'Early invocation collection is bounded by actual records'
     Write-Host "PEAK EXECUTING WORKERS: $($parallel.final.timings.peakActiveWorkers)"
     if($parallel.final.timings.peakActiveWorkers -lt 2){Write-Host 'LIMITATION: memory/CPU admission allowed only sequential work; actual parallelism not exercised.'}
     else{Write-Host "ACTUAL IN-FLIGHT WORK: $($parallel.final.timings.peakInFlight)"}

@@ -338,44 +338,56 @@ namespace CentralBC.Comparator {
                 return result.ToArray();
             }
         }
-        public string Read(int id) {
+        public string Read(int id) { return Read(id,CancellationToken.None); }
+        public string Read(int id,CancellationToken token) {
             lock(gate) {
                 Check(true);
                 if(id<1||id>rows.Count) throw new ArgumentOutOfRangeException("id");
                 try {
                     VerifyLength();
                     var row=rows[id-1];
+                    token.ThrowIfCancellationRequested();
                     byte[] bytes=new byte[row.Length];stream.Position=row.Offset;
-                    int read=0;
-                    while(read<bytes.Length) {
-                        int n=stream.Read(bytes,read,bytes.Length-read);
-                        if(n<=0) throw new IOException("Incomplete evidence stream.");
-                        read+=n;
+                    byte[] actual;
+                    using(var sha=SHA256.Create()){
+                        int read=0;
+                        while(read<bytes.Length) {
+                            token.ThrowIfCancellationRequested();
+                            int n=stream.Read(bytes,read,Math.Min(65536,bytes.Length-read));
+                            if(n<=0) throw new IOException("Incomplete evidence stream.");
+                            sha.TransformBlock(bytes,read,n,bytes,read);
+                            read+=n;
+                        }
+                        sha.TransformFinalBlock(new byte[0],0,0);actual=sha.Hash;
                     }
-                    byte[] actual;using(var sha=SHA256.Create())actual=sha.ComputeHash(bytes);
                     int difference=0;
                     for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.PayloadHash[i];
                     if(difference!=0)throw new IOException("Evidence payload hash mismatch.");
+                    token.ThrowIfCancellationRequested();
                     if(!row.Compressed)return Utf8.GetString(bytes);
                     // The stored bytes were authenticated against their per-record hash first.
                     // Bound decompression by the original length recorded during append.
                     byte[] raw=new byte[row.LogicalLength];
                     using(var packed=new MemoryStream(bytes,false))
-                    using(var deflate=new DeflateStream(packed,CompressionMode.Decompress)) {
+                    using(var deflate=new DeflateStream(packed,CompressionMode.Decompress))
+                    using(var sha=SHA256.Create()) {
                         int offset=0;
                         while(offset<raw.Length) {
-                            int n=deflate.Read(raw,offset,raw.Length-offset);
+                            token.ThrowIfCancellationRequested();
+                            int n=deflate.Read(raw,offset,Math.Min(65536,raw.Length-offset));
                             if(n<=0)throw new IOException("Incomplete compressed evidence.");
-                            offset+=n;
+                            sha.TransformBlock(raw,offset,n,raw,offset);offset+=n;
                         }
                         if(deflate.ReadByte()!=-1)throw new IOException("Compressed evidence exceeds recorded length.");
+                        sha.TransformFinalBlock(new byte[0],0,0);actual=sha.Hash;
                     }
-                    using(var sha=SHA256.Create())actual=sha.ComputeHash(raw);
                     difference=0;
                     for(int i=0;i<actual.Length;i++)difference|=actual[i]^row.LogicalHash[i];
                     if(difference!=0)throw new IOException("Logical evidence payload hash mismatch.");
+                    token.ThrowIfCancellationRequested();
                     return Utf8.GetString(raw);
-                } catch { faulted=true;throw; }
+                } catch(OperationCanceledException) { if(!token.IsCancellationRequested)faulted=true;throw; }
+                catch { faulted=true;throw; }
             }
         }
         public void Dispose() {

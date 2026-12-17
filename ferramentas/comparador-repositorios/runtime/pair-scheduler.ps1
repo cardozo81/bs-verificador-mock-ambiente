@@ -15,7 +15,7 @@ try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $
         [void]$ps.AddScript($command,$false)
         foreach($arg in @($Engine,$A,$B,$Item,$MaxCaptureBytes,$MaxLines,$MaxCells,$Token,$Activity,$PackageLimits,$SerializePair)){[void]$ps.AddArgument($arg)}
         $async=$ps.BeginInvoke()
-        [pscustomobject]@{powerShell=$ps;async=$async}
+        [pscustomobject]@{powerShell=$ps;async=$async;received=$false;result=$null}
     }catch{$ps.Dispose();throw}
 }
 function Receive-BcPlanItemTask {
@@ -26,5 +26,16 @@ function Receive-BcPlanItemTask {
         if($Token.IsCancellationRequested){return}
         if($result.Count -ne 1 -or $null -eq $result[0].pair){throw 'Invalid plan item worker result.'}
         return $result[0]
-    }finally{$Task.powerShell.Dispose()}
+    }finally{
+        $Task.powerShell.Dispose()
+        $Task.powerShell=$null;$Task.async=$null
+    }
+}
+# Release the invocation and arguments as soon as a task has completed.
+# The result and its full reservation remain in the ordered window.
+function Complete-BcPlanItemTask {
+    param($Task,[Threading.CancellationToken]$Token)
+    if($Task.received){return}
+    $Task.result=Receive-BcPlanItemTask $Task $Token
+    $Task.received=$true
 }

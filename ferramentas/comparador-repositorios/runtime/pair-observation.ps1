@@ -38,7 +38,9 @@ function Get-BcEvidenceIndexRow {
             if($single.side -ceq 'A'){$sizeA=$single.size}else{$sizeB=$single.size}
         }
     }
-    $folder=@(($a+$b)|Where-Object {$_.Kind -ceq 'Directory'}).Count -gt 0
+    $folder=$false
+    foreach($entry in $a){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}
+    if(-not $folder){foreach($entry in $b){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}}
     [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
 }
 # Internal only: prepare one JSON payload in its producing runspace. The

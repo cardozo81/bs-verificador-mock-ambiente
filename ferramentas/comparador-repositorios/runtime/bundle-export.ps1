@@ -134,7 +134,7 @@ function Export-BcComparisonBundleToStream {
             foreach($row in $page.rows){
                 $CancellationToken.ThrowIfCancellationRequested()
                 $id=$row.Id;$recordIds.Add([int]$id);$selectedCounts[$row.Category]=1+[int]$selectedCounts[$row.Category]
-                $view=Get-BcPresentationDetail $Session $id;$record=$view.detail
+                $view=Get-BcPresentationDetail $Session $id -CancellationToken $CancellationToken;$record=$view.detail
                 $sizeA=$null;$sizeB=$null;$hashA=$null;$hashB=$null
                 if($null -ne $record.file){$sizeA=$record.file.SizeA;$sizeB=$record.file.SizeB;$hashA=$record.file.Sha256A;$hashB=$record.file.Sha256B}
                 elseif($null -ne $record.exclusiveFile){

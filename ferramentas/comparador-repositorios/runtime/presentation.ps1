@@ -303,10 +303,13 @@ function Get-BcImagePreviewSections($Detail,[object[]]$Entries){
     }
 }
 function Get-BcPresentationDetail {
-    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id,
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     Assert-BcReadablePresentationSession $Session
-    $json=$Session.store.Read($Id)
+    $json=$Session.store.Read($Id,$CancellationToken)
+    $CancellationToken.ThrowIfCancellationRequested()
     $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    $CancellationToken.ThrowIfCancellationRequested()
     # UI/export projection only: the canonical record retains optional ZIP
     # evidence under exclusiveFile, not a fabricated paired package.
     if($null -eq $detail.package -and $detail.exclusiveFile.packagePreview){$detail.package=$detail.exclusiveFile.packagePreview}

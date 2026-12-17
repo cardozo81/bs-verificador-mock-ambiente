@@ -191,3 +191,9 @@ foreach($case in @(
         foreach($span in $other.ChangedSpans){Assert-True ($span.Start -ge $bodyB.Length) 'EOL B never highlights body'}
     }
 }
+
+# Dense unmatched runs surrounding one repeated common literal: the exact
+# upper bound is min(countA,countB), even when trace limits reject Myers/LCS.
+$da=('left-A'+[char]10)*600+('common'+[char]10)*600+('left-Z'+[char]10)*600
+$db=('right-A'+[char]10)*600+('common'+[char]10)*400+('right-Z'+[char]10)*600
+Assert-Diff $da $db 2600 20000

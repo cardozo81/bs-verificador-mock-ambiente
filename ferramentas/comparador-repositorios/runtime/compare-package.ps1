@@ -19,7 +19,7 @@ function Open-BcComparisonPackage {
         $entryLimit=[int][Math]::Max(1,[Math]::Min($MaxEntries,$Budget[$entryKey]))
         $byteLimit=[long][Math]::Max(1,[Math]::Min($MaxTotalBytes,$Budget[$byteKey]))
     }
-    $records=[CentralBC.Comparator.ZipIntegrity]::Inspect($Bytes,$entryLimit,$MaxEntryBytes,$byteLimit)
+    $records=[CentralBC.Comparator.ZipIntegrity]::Inspect($Bytes,$entryLimit,$MaxEntryBytes,$byteLimit,$CancellationToken)
     if($null -ne $Budget){
         [long]$reserved=0
         foreach($record in $records){$reserved+=$record.Length}
@@ -41,11 +41,13 @@ function Open-BcComparisonPackage {
                 $r.Length -ne $e.Length -or $r.CompressedLength -ne $e.CompressedLength){throw 'Invalid or inconsistent internal ZIP path/size.'}
             $name=$r.Name.TrimEnd('/')
             $segments=$name.Split('/')
+            $prefix=''
             for($j=0;$j -lt $segments.Length;$j++){
+                $CancellationToken.ThrowIfCancellationRequested()
                 $segment=$segments[$j]
                 if($segment -match '[<>|?*"]' -or $segment.EndsWith('.') -or $segment.EndsWith(' ') -or
                    $segment -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|$)'){throw 'Unsafe ZIP path segment.'}
-                $prefix=($segments[0..$j] -join '/')
+                $prefix=if($j -eq 0){$segment}else{$prefix+'/'+$segment}
                 $kind=if($j -lt $segments.Length-1 -or $r.Name.EndsWith('/')){'Directory'}else{'File'}
                 if($paths.ContainsKey($prefix)){
                     $known=$paths[$prefix]
@@ -386,7 +388,11 @@ function Compare-BcCapturedPackage {
             $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview;imagePreview=$imagePreview})
         }
         $CancellationToken.ThrowIfCancellationRequested()
-        $result.entries=$rows.ToArray();$result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'
+        # Do not keep the final member capture or temporary comparison graph
+        # alive during Definition DOM/inventory construction.
+        $x=$null;$y=$null;$verified=$null;$single=$null;$comparison=$null;$child=$null
+        $result.entries=$rows.ToArray();$rows=$null
+        $result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'
         $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}
         $mark=$stageClock.Elapsed.TotalMilliseconds
         try{
