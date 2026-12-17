@@ -11,6 +11,8 @@
     MaxZipTotalBytes = 268435456     # maximum 1 GiB cumulative expanded bytes per side (includes OPC XML rereads)
     MaxXmlBytes = 67108864           # maximum 256 MiB per XML/history
     MaxXmlCharacters = 67108864      # maximum 134217728 characters
+    # Optional: history streaming only; absent inherits MaxXmlCharacters. DOM fallback keeps the smaller budget.
+    # MaxHistoryXmlCharacters = 268435456 # maximum 268435456 characters
     MaxXmlNodes = 250000             # maximum 1000000 structural nodes
     MaxHistoryRecords = 50000        # maximum 100000 per side
     MaxPackageRows = 400000          # maximum 1000000 internal diff rows; also workbook fields per side (including row/column, applied XF and explicit style references) and differences

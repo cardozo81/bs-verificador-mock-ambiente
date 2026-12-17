@@ -170,9 +170,11 @@ function Compare-BcCapturedPackage {
         [System.Collections.IDictionary]$Budget,
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [System.Collections.IDictionary]$StageTimings,
-        [ValidateSet('','A','B')][string]$ExclusiveSide=''
+        [ValidateSet('','A','B')][string]$ExclusiveSide='',
+        [ValidateRange(0,268435456)][int]$MaxHistoryXmlCharacters=0
     )
     $ErrorActionPreference='Stop'
+    if($MaxHistoryXmlCharacters -eq 0){$MaxHistoryXmlCharacters=$MaxXmlCharacters}
     if($null -eq $StageTimings){$StageTimings=@{}}
     if($null -eq $Budget){$Budget=@{entriesA=$MaxEntries;entriesB=$MaxEntries;bytesA=$MaxTotalBytes;bytesB=$MaxTotalBytes;remainingRows=$MaxResultRows}}
     if(-not $Budget.Contains('previewBytes')){$Budget['previewBytes']=[long][Math]::Min($MaxCaptureBytes,8388608);$Budget['previewLines']=[int][Math]::Min($MaxLines,50000)}
@@ -346,8 +348,8 @@ function Compare-BcCapturedPackage {
             if($role -ceq 'HistoryRaw'){
                 $mark=$stageClock.Elapsed.TotalMilliseconds
                 try{
-                    $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -CancellationToken $CancellationToken
-                    $historyB=if($condition -ceq 'Equal'){$historyA}else{Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxXmlCharacters -CancellationToken $CancellationToken}
+                    $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxHistoryXmlCharacters -MaxDomCharacters $MaxXmlCharacters -CancellationToken $CancellationToken
+                    $historyB=if($condition -ceq 'Equal'){$historyA}else{Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxHistoryXmlCharacters -MaxDomCharacters $MaxXmlCharacters -CancellationToken $CancellationToken}
                 }finally{$StageTimings['zipHistoryMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 # PartialKnownFields is a limitation of semantic projection, not of verified bytes.
                 # Preserve the complete literal XML on unknown shapes; a decoding failure
@@ -382,7 +384,7 @@ function Compare-BcCapturedPackage {
                     $reason=if($Depth -ge $MaxNestedZipDepth){'MaxNestedZipDepth: nested ZIP depth limit exceeded.'}else{'MaxCaptureBytes: nested ZIP capture budget exceeded.'}
                     $nested=[pscustomobject]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';memberCoverage='NotEstablished';diffCoverage='NotEstablished';diagnostic=$reason;entries=@()}
                 }else{
-                    $nested=Compare-BcCapturedPackage -Captured $child -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings
+                    $nested=Compare-BcCapturedPackage -Captured $child -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxHistoryXmlCharacters $MaxHistoryXmlCharacters -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings
                 }
                 $child=$null
                 $CancellationToken.ThrowIfCancellationRequested()

@@ -2,10 +2,10 @@
 # Only numeric budgets; no roots, auto-export, execution, or persistent session.
 # Shared validation for direct internal calls and the literal PSD1 resolver.
 function Get-BcPackageLimitDefaults {
-    @{MaxNestedZipDepth=3;MaxZipEntries=2000;MaxZipEntryBytes=67108864;MaxZipTotalBytes=268435456;MaxXmlBytes=67108864;MaxXmlCharacters=67108864;MaxXmlNodes=250000;MaxHistoryRecords=50000;MaxPackageRows=400000}
+    @{MaxNestedZipDepth=3;MaxZipEntries=2000;MaxZipEntryBytes=67108864;MaxZipTotalBytes=268435456;MaxXmlBytes=67108864;MaxXmlCharacters=67108864;MaxHistoryXmlCharacters=67108864;MaxXmlNodes=250000;MaxHistoryRecords=50000;MaxPackageRows=400000}
 }
 function Get-BcPackageLimitBounds {
-    @{MaxNestedZipDepth=6;MaxZipEntries=10000;MaxZipEntryBytes=268435456;MaxZipTotalBytes=1073741824;MaxXmlBytes=268435456;MaxXmlCharacters=134217728;MaxXmlNodes=1000000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
+    @{MaxNestedZipDepth=6;MaxZipEntries=10000;MaxZipEntryBytes=268435456;MaxZipTotalBytes=1073741824;MaxXmlBytes=268435456;MaxXmlCharacters=134217728;MaxHistoryXmlCharacters=268435456;MaxXmlNodes=1000000;MaxHistoryRecords=100000;MaxPackageRows=1000000}
 }
 function Resolve-BcPackageLimits {
     param([System.Collections.IDictionary]$Overrides=@{})
@@ -16,6 +16,8 @@ function Resolve-BcPackageLimits {
         if(($value -isnot [int] -and $value -isnot [long]) -or $value -lt 1 -or $value -gt $bounds[$key]){throw ('Limite invalido: '+$key+' (maximo '+$bounds[$key]+')')}
         $effective[$key]=[int]$value
     }
+    # Absence inherits the effective XML character budget, preserving old config behavior.
+    if(-not $Overrides.Contains('MaxHistoryXmlCharacters')){$effective.MaxHistoryXmlCharacters=$effective.MaxXmlCharacters}
     if($effective.MaxZipEntryBytes -gt $effective.MaxZipTotalBytes){throw 'MaxZipEntryBytes nao pode exceder MaxZipTotalBytes.'}
     return $effective
 }

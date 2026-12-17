@@ -3,7 +3,7 @@
 # Read only the bytes already verified by the package engine.
 function Get-BcCapturedHistory {
     param([byte[]]$Bytes,[ValidateRange(1,100000)][int]$MaxRecords=20000,[int]$MaxBytes=33554432,[int]$MaxCharacters=33554432,
-          [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+          [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[ValidateRange(1,268435456)][int]$MaxDomCharacters=$MaxCharacters)
     if($null -eq $Bytes){return [pscustomobject]@{status='Absent';records=@();diagnostic=$null}}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
@@ -17,10 +17,13 @@ function Get-BcCapturedHistory {
             while($null -ne $cause.InnerException){$cause=$cause.InnerException}
             if($cause -isnot [Xml.XmlException]){throw}
             # A proven character quota cannot be lifted by the same-budget DTD fallback.
-            if($cause.Message.IndexOf('MaxCharactersInDocument',[StringComparison]::OrdinalIgnoreCase) -ge 0){throw}
+            if($cause.Message.IndexOf('MaxCharactersInDocument',[StringComparison]::OrdinalIgnoreCase) -ge 0){
+                if($MaxCharacters -ne $MaxDomCharacters){throw ('MaxHistoryXmlCharacters: XML character limit exceeded. Limit={0}.' -f $MaxCharacters)}
+                throw
+            }
             # Existing restricted external DOCTYPE fallback; never retry record limits.
             $ignored=$false
-            $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters $MaxCharacters -RelativePath 'Editor/History.log' -DtdIgnored ([ref]$ignored)
+            $doc=Read-BcCapturedXml -Bytes $Bytes -MaxBytes $MaxBytes -MaxCharacters ([Math]::Min($MaxCharacters,$MaxDomCharacters)) -RelativePath 'Editor/History.log' -DtdIgnored ([ref]$ignored)
             $history=[CentralBC.Comparator.HistoryObservation]::Observe($doc,$MaxRecords,$CancellationToken)
             if($ignored){$history.Add('doctypeIgnored',$true)}
             return ,$history

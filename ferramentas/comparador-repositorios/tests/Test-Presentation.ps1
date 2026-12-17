@@ -36,6 +36,11 @@ foreach($sample in @('',('a'*16383)+[char]::ConvertFromUtf32(0x1f600)+[char]0+('
         Assert-True ($digest -ceq [CentralBC.Comparator.ZipIntegrity]::Sha256($expected) -and $stream.Length -eq $expected.Length -and [Convert]::ToBase64String($stream.ToArray()) -ceq [Convert]::ToBase64String($expected)) 'Bounded UTF-8 writer preserves exact bytes and SHA'
     }finally{$stream.Dispose()}
 }
+$inherited=Resolve-BcPackageLimits @{MaxXmlCharacters=12345}
+$dedicated=Resolve-BcPackageLimits @{MaxXmlCharacters=12345;MaxHistoryXmlCharacters=268435456}
+Assert-True ($inherited.MaxHistoryXmlCharacters -eq 12345 -and $dedicated.MaxHistoryXmlCharacters -eq 268435456 -and $dedicated.MaxXmlCharacters -eq 12345) 'History budget inheritance and independent ceiling'
+$historyCause=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='MaxHistoryXmlCharacters: XML character limit exceeded. Limit=12345.'}) 'a.zip' 'Zip')
+Assert-True ($historyCause.Count -eq 1 -and $historyCause[0].Cause -ceq 'MaxHistoryXmlCharacters') 'Independent history character diagnosis'
 $causeRows=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='Definition A: MaxXmlNodes: XML structure limit exceeded. Limit=100000.; member: MaxHistoryRecords: History record limit exceeded. Observed=25001; Limit=20000.; again MaxXmlNodes: XML structure limit exceeded.'}) 'a.zip' 'Zip')
 Assert-True ($causeRows.Count -eq 2 -and @($causeRows|Where-Object {$_.Cause -ceq 'MaxHistoryRecords'})[0].Observed -eq 25001) 'Distinct explicit causes and observed history count'
 $unknown=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='XML reader (MaxXmlCharacters=42; MaxXmlBytes=99): malformed XML'}) 'b.zip' 'Zip')

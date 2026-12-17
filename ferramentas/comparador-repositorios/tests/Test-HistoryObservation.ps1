@@ -97,6 +97,10 @@ foreach($xml in $fixtures){
 $large='<History>'+('<Entry Prop="p" User=""><Node Name="n"><Parent Name="p"/></Node></Entry>'*2000)+'</History>'
 $largeBytes=[Text.Encoding]::UTF8.GetBytes($large)
 $streamed=Get-BcCapturedHistory $largeBytes -MaxRecords 2000
+$extended=Get-BcCapturedHistory $largeBytes -MaxRecords 2000 -MaxCharacters 1000000 -MaxDomCharacters 1024
+Assert-True ($extended.status -ceq 'ObservedKnownFields' -and (ConvertTo-Json -InputObject $extended -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $streamed -Depth 20 -Compress)) 'Dedicated history character budget works without lifting DOM limit'
+$shortHistory=Get-BcCapturedHistory $largeBytes -MaxRecords 2000 -MaxCharacters 1024 -MaxDomCharacters 512
+Assert-True ($shortHistory.status -ceq 'Inconclusive' -and $shortHistory.records.Count -eq 0 -and $shortHistory.diagnostic -like '*MaxHistoryXmlCharacters*') 'Dedicated limit remains fail closed'
 $dom=Read-BcCapturedXml -Bytes $largeBytes
 $oracle=[CentralBC.Comparator.HistoryObservation]::Observe($dom,2000,[Threading.CancellationToken]::None)
 Assert-True ((ConvertTo-Json -InputObject $streamed -Depth 20 -Compress) -ceq (ConvertTo-Json -InputObject $oracle -Depth 20 -Compress)) 'Streaming history retains all ordered records'

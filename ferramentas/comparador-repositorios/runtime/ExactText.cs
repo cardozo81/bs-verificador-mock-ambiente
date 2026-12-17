@@ -385,7 +385,7 @@ namespace CentralBC.Comparator {
         // reaches the multiset upper bound. A surplus unit can be skipped;
         // if neither side can be skipped or the bound is not reached, decline.
         // Two passes prevent publication of a speculative script.
-        private static bool SurplusIntersection(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token){
+        private static bool SurplusIntersection(string[] a,string[] b,int start,int n,int m,long budget,List<DiffRow> rows,CancellationToken token,bool preferB=false){
             if(5L*(n+m)>budget)return false;
             var ca=new Dictionary<string,int>(StringComparer.Ordinal);
             var cb=new Dictionary<string,int>(StringComparer.Ordinal);
@@ -404,7 +404,8 @@ namespace CentralBC.Comparator {
                     ca[av]--;cb[bv]--;x++;y++;
                 }else{
                     int otherA,otherB;cb.TryGetValue(av,out otherA);ca.TryGetValue(bv,out otherB);
-                    if(ca[av]>otherA){ca[av]--;x++;}
+                    if(preferB&&cb[bv]>otherB){cb[bv]--;y++;}
+                    else if(ca[av]>otherA){ca[av]--;x++;}
                     else if(cb[bv]>otherB){cb[bv]--;y++;}
                     else return false;
                 }
@@ -453,7 +454,7 @@ namespace CentralBC.Comparator {
                     if(Disjoint(a,b,prefix,n,m,maxCells,token)) {
                         for(int i=0;i<n;i++){if((i&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Del(a,prefix+i));}
                         for(int j=0;j<m;j++){if((j&1023)==0)token.ThrowIfCancellationRequested();rows.Add(Add(b,prefix+j));}
-                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
+                    } else if(!Subsequence(a,b,prefix,n,m,maxCells,rows,token) && !OrderedIntersection(a,b,prefix,n,m,maxCells,rows,token) && !Myers(a,b,prefix,n,m,maxCells,rows,token) && !SparseLcs(a,b,prefix,n,m,maxCells,rows,token) && !SingleSharedValue(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token) && !SurplusIntersection(a,b,prefix,n,m,maxCells,rows,token,true)) return Partial("Diff work/trace limit exceeded (Myers and sparse LCS). Limit="+maxCells+".");
                 } else {
                     // Two score rows plus two-bit decisions, same tie rule.
                     long cells=(long)n*m;

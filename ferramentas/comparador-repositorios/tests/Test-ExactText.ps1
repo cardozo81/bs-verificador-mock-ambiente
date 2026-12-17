@@ -100,6 +100,11 @@ $short="a`nb`n"*2000
 $long=("b`na`na`n"*2000)+"b`na`n"
 Assert-Diff $short $long 2002 25000
 Assert-Diff $long $short 2002 25000
+# Dense blocks with surplus on both sides: the reverse tie preference reaches
+# the proven multiset bound where the original preference can fail.
+$blockA=('a'+[char]10)*3000+('b'+[char]10)*1000+('a'+[char]10)*1000
+$blockB=('b'+[char]10)*1000+('a'+[char]10)*3000+('b'+[char]10)*1000
+Assert-Diff $blockA $blockB 2000 60000
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb`nc","x`ny`nz",100,2)
 Assert-True ($limited.Status -ceq 'Inconclusive' -and $limited.Rows.Count -eq 0) 'Explicit matrix limit'
 $limited=[CentralBC.Comparator.ExactText]::Compare("a`nb","a`nb",1,100)
