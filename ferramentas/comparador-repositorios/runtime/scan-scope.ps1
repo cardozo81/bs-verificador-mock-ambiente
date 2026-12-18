@@ -242,9 +242,8 @@ function Get-BcScanDefinitionZipClass {
     $main=$false
     foreach($name in $Package.index.Keys){
         $CancellationToken.ThrowIfCancellationRequested()
-        if($name -match '^Definition_[^/\\]+\.xml
+        if($name -match '^Definition_[^/\\]+\.xml$' -and $Package.paths.ContainsKey($name) -and $Package.paths[$name].kind -ceq 'File'){$main=$true;break}
     }
-    # The package path index includes directories implied by member paths.
     $editor=$Package.paths.ContainsKey('Editor') -and $Package.paths['Editor'].kind -ceq 'Directory'
     if($main -and $editor){'Definition'}else{'Generic'}
 }
@@ -258,21 +257,6 @@ function Get-BcScanZipPairSelection {
         if($classB -ne 'Absent'){Get-BcScanFileDecision $policy $Path $classB}
     )
     [pscustomobject]@{classA=$classA;classB=$classB;decision=(Get-BcScanPairDecision $decisions)}
-}
-function Get-BcScanComponentKey([string]$Path){
-    if($Path -match '^Definition_[^/\\]+\.xml$'){return 'Main'}
-    if($Path -ceq 'Editor/History.log'){return 'History'}
-    if($Path -ceq 'Editor/Comments.xml' -or $Path -match '^Editor/Comment(?:\.(?:txt|xml|log))?$'){return 'Comments'}
-    'Other'
-}
-function Test-BcScanSelectedComponent($Scope,[string]$Path){
-    Test-BcScanOperatorMatch $Scope.ComponentOperator ($Scope.ComponentKeys -contains (Get-BcScanComponentKey $Path))
-}
- -and $Package.paths.ContainsKey($name) -and $Package.paths[$name].kind -ceq 'File'){$main=$true;break}
-    }
-    # The package path index includes directories implied by member paths.
-    $editor=$Package.paths.ContainsKey('Editor') -and $Package.paths['Editor'].kind -ceq 'Directory'
-    if($main -and $editor){'Definition'}else{'Generic'}
 }
 function Get-BcScanComponentKey([string]$Path){
     if($Path -match '^Definition_[^/\\]+\.xml$'){return 'Main'}
