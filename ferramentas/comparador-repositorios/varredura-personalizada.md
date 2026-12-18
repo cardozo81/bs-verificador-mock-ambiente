@@ -25,3 +25,7 @@ Os resultados de investigação ficam no JSON da evidência. A entrada de histó
 ## Certificação pendente
 
 Executar os testes de política, observação, sessão, exportação e interação WPF em Windows PowerShell 5.1 e PowerShell 7; medir a comparação padrão contra a baseline e a restrita contra a completa, registrando tempo, memória, volume verificado, membros e evidência. Usar os limites locais existentes. Nenhum resultado de desempenho ou homologação deve ser inferido da implementação sem execução.
+
+### Certificação de capacidade na branch de implementação
+
+Os jobs opcionais de referência, ZIP563, recuperação de limites, ZIP denso e capacidade residual aceitam a branch de varredura personalizada, mantendo seus requisitos e comandos existentes. Podem ser acionados por marcadores de commit já previstos no workflow. A fixture de escopo também registra `BC_SCAN_SCOPE_BENCHMARK` com tempo, bytes lidos, arquivos revalidados, evidência e amostras de memória para a mesma entrada completa/restrita. A redução de trabalho é verificada; tempo e memória são observações do ambiente, não garantia de desempenho no equipamento de homologação.

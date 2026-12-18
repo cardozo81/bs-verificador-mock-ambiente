@@ -6,6 +6,13 @@ $compilerOptions=Get-BcRuntimeCompilerOptions
 Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 . (Join-Path $runtime 'comparison-session.ps1')
 . (Join-Path $runtime 'presentation.ps1')
+. (Join-Path $runtime 'bundle-export.ps1')
+function Read-BcScopeBundleEntry($Archive,[string]$Name){
+    $entry=$Archive.GetEntry($Name)
+    if(!$entry){throw ('Missing bundle entry: '+$Name)}
+    $reader=[IO.StreamReader]::new($entry.Open())
+    try{return $reader.ReadToEnd()}finally{$reader.Dispose()}
+}
 function Assert-BcEarly($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-scope-'+[guid]::NewGuid().ToString('N'))
 try{
@@ -128,6 +135,16 @@ try{
     [IO.File]::WriteAllText((Join-Path $vb 'eol.txt'),"one`ntwo`n",$utf8)
     [IO.File]::WriteAllText((Join-Path $va 'terminal.txt'),"same`n",$utf8)
     [IO.File]::WriteAllText((Join-Path $vb 'terminal.txt'),'same',$utf8)
+    [IO.File]::WriteAllText((Join-Path $va 'mixed-eol.txt'),"one`r`ntwo`rthree`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $vb 'mixed-eol.txt'),"one`ntwo`r`nthree`r",$utf8)
+    [IO.File]::WriteAllText((Join-Path $va 'space.txt'),"one `r`ntwo`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $vb 'space.txt'),"one`ntwo`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $va 'blank.txt'),"one`r`n`r`ntwo`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $vb 'blank.txt'),"one`ntwo`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $va 'bom.txt'),"one`r`ntwo`n",[Text.UTF8Encoding]::new($true))
+    [IO.File]::WriteAllText((Join-Path $vb 'bom.txt'),"one`ntwo`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $va 'encoding.txt'),"one`r`ntwo`n",[Text.UnicodeEncoding]::new($false,$true))
+    [IO.File]::WriteAllText((Join-Path $vb 'encoding.txt'),"one`ntwo`n",$utf8)
     $packB['Editor/Comment.txt']='Cliente'
     $packA['Definition_Synthetic.xml']=$xml1.Replace('<Item>',"`r`n<Item>")
     $packB['Definition_Synthetic.xml']=$xml2.Replace('<Item>',"`n<Item>")
@@ -150,7 +167,8 @@ try{
         $eolPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedEol
         $combinedPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersionEol
         Assert-BcEarly ($versionPage.total -eq 1 -and $versionPage.rows[0].Path -ceq 'version.zip') 'Version-only review indexed.'
-        Assert-BcEarly ($eolPage.total -eq 1 -and $eolPage.rows[0].Path -ceq 'eol.txt') 'Final terminator removal is not EOL convention.'
+        Assert-BcEarly ($eolPage.total -eq 2 -and @($eolPage.rows|Where-Object {$_.Path -cin @('eol.txt','mixed-eol.txt')}).Count -eq 2) 'Mixed EOL is eligible; BOM, encoding, spaces, blank lines and terminal changes are not.'
+        foreach($row in $eolPage.rows){Assert-BcEarly ($row.Category -ceq 'Different') 'EOL policy does not rewrite binary condition.'}
         Assert-BcEarly ($combinedPage.total -eq 1 -and $combinedPage.rows[0].Path -ceq 'combined.zip') 'Combined proof indexed.'
         $detail=Get-BcPresentationDetail $session $combinedPage.rows[0].Id -OmitRawJson -LazySupplementary
         Assert-BcEarly ($detail.detail.package.definitionReview.priority -ceq 'ReviewHigh' -and $detail.detail.package.scanReview.priority -ceq 'ReviewRecommendedVersionEol') 'Original physical priority and configured priority are both retained.'
@@ -160,7 +178,62 @@ try{
         $other=Get-BcPresentationPage $session -ReviewPriority ReviewPoint -Query 'other.zip'
         $otherDetail=Get-BcPresentationDetail $session $other.rows[0].Id -OmitRawJson -LazySupplementary
         Assert-BcEarly ($otherDetail.detail.package.definitionReview.priority -ceq 'ReviewHigh' -and !$otherDetail.detail.package.scanReview.allChangesCosmetic -and @($otherDetail.detail.package.scanReview.remainingMembers).Count -eq 1) 'Physical triggers and relevant member trace both preserved.'
+        # The filtered bundle is a projection of sealed evidence, not a new scan.
+        $stream=[IO.MemoryStream]::new()
+        try{
+            $built=Export-BcComparisonBundleToStream $session $stream -Filter @{ReviewPriority='ReviewPoint';Query='other.zip'}
+            $verified=Test-BcComparisonBundleStream $stream $session.id
+            Assert-BcEarly ($built.status -ceq 'BuiltExperimental' -and $verified.records -eq 1) 'Scoped filtered bundle integrity verified.'
+            $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Read,$true)
+            try{
+                $manifest=Read-BcScopeBundleEntry $archive 'manifest.json'|ConvertFrom-Json
+                $csv=@(Read-BcScopeBundleEntry $archive 'inventory.csv'|ConvertFrom-Csv)
+                $html=Read-BcScopeBundleEntry $archive 'list-1.html'
+                $json=Read-BcScopeBundleEntry $archive ('pair-'+$other.rows[0].Id+'.json')|ConvertFrom-Json
+                Assert-BcEarly ($manifest.initial.scanScope.coverage -ceq 'FullWithReviewPolicy' -and $manifest.filter.ReviewPriority -ceq 'ReviewPoint') 'Manifest retains executed scope and later filter.'
+                Assert-BcEarly ($csv.Count -eq 1 -and $csv[0].category -ceq 'Different' -and $csv[0].reviewPriority -ceq 'ReviewPoint' -and $csv[0].sha256A -cne $csv[0].sha256B) 'CSV retains both physical identity and projected review.'
+                Assert-BcEarly ($html.Contains('Revisão pontual') -and $html.Contains('Investigação')) 'HTML projects the same scoped classification.'
+                Assert-BcEarly ($json.package.definitionReview.priority -ceq 'ReviewHigh' -and $json.package.scanReview.priority -ceq 'ReviewPoint') 'JSON preserves original and projected review.'
+            }finally{$archive.Dispose()}
+        }finally{$stream.Dispose()}
+        # Temporarily hide source roots: query/filter must still use captured index.
+        $movedA=$va+'-hidden';$movedB=$vb+'-hidden'
+        [IO.Directory]::Move($va,$movedA)
+        try{
+            [IO.Directory]::Move($vb,$movedB)
+            try{Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewPoint -Query 'other.zip').total -eq 1) 'Posterior filtering needs no source reads.'}
+            finally{[IO.Directory]::Move($movedB,$vb)}
+        }finally{[IO.Directory]::Move($movedA,$va)}
     }finally{if($session.store){$session.store.Dispose()}}
+    foreach($policy in @(@{ReviewVersion='Disregard'},@{ReviewEol='Disregard'})){
+        $independent=New-BcComparisonSession -A $va -B $vb -ScanScope $policy
+        try{
+            Assert-BcEarly ($independent.status -ceq 'ObservedStable') 'Independent policy session stable.'
+            Assert-BcEarly ((Get-BcPresentationPage $independent -ReviewPriority ReviewHigh -Query 'combined.zip').total -eq 1) 'Neither option alone ignores combined XML changes.'
+            if($policy.ReviewVersion){
+                Assert-BcEarly ((Get-BcPresentationPage $independent -ReviewPriority ReviewRecommendedVersion -Query 'version.zip').total -eq 1) 'Version-only policy works.'
+                Assert-BcEarly ((Get-BcPresentationPage $independent -ReviewPriority ReviewRecommendedEol).total -eq 0) 'EOL opt-in independent.'
+            }else{
+                Assert-BcEarly ((Get-BcPresentationPage $independent -ReviewPriority ReviewRecommendedEol).total -eq 2) 'EOL-only policy works.'
+                Assert-BcEarly ((Get-BcPresentationPage $independent -ReviewPriority ReviewRecommendedVersion).total -eq 0) 'Version opt-in independent.'
+            }
+        }finally{if($independent.store){$independent.store.Dispose()}}
+    }
+    # Measured restriction: identical fixture, complete vs selected text.
+    $measure=@()
+    foreach($mode in @('Full','Restricted')){
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        $params=@{A=$va;B=$vb;MaxWorkers=2}
+        if($mode -ceq 'Restricted'){$params.ScanScope=@{FormatOperator='Only';FormatKeys=@('txt')}}
+        $sample=New-BcComparisonSession @params
+        $timer.Stop()
+        try{
+            Assert-BcEarly ($sample.status -ceq 'ObservedStable') 'Benchmark fixture stable.'
+            $measure+= [pscustomobject]@{mode=$mode;elapsedMs=$timer.ElapsedMilliseconds;observed=$sample.observedCount;sourceBytes=$sample.final.timings.observedSourceBytes;revalidatedFiles=$sample.final.revalidatedFiles;logicalEvidenceBytes=$sample.logicalPayloadBytes;memorySamples=$sample.final.timings.serializationMemorySamples}
+        }finally{if($sample.store){$sample.store.Dispose()}}
+    }
+    Assert-BcEarly ($measure[1].sourceBytes -lt $measure[0].sourceBytes -and $measure[1].revalidatedFiles -lt $measure[0].revalidatedFiles -and $measure[1].observed -lt $measure[0].observed) 'Restricted scan reduces observed source work.'
+    Write-Host ('BC_SCAN_SCOPE_BENCHMARK '+(ConvertTo-Json -InputObject $measure -Depth 8 -Compress))
 
 }finally{
     if([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)}

@@ -96,7 +96,7 @@ function Show-BcComparisonViewer {
         if($coverage.coverage -ceq 'FullWithReviewPolicy'){
             $controls.Summary.Text+=' | Cobertura integral: relevância configurada, evidência física preservada'
         }else{
-            $controls.Summary.Text+=' | Analisados: '+$coverage.selectedPairCount+'/'+$coverage.originalPairCount+' | Fora do escopo: '+$coverage.excludedPairs+' | Para ampliar a cobertura, execute nova varredura'
+            $controls.Summary.Text+=' | Registros retidos: '+$coverage.selectedPairCount+'/'+$coverage.originalPairCount+' | Fora do escopo: '+$coverage.excludedPairs+' | Para ampliar a cobertura, execute nova varredura'
         }
         if($Session.initial.scanScope.coverage -ceq 'SelectedInvestigation'){$controls.Summary.Text+=' | Correspondências: '+$Session.initial.scanScope.investigationMatchedPairs+' | Indeterminados: '+$Session.initial.scanScope.investigationIndeterminatePairs+' | Exclusões por critério: '+$Session.initial.scanScope.investigationExcludedPairs}
     }

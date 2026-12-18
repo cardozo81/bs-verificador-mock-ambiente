@@ -150,9 +150,12 @@ $reviewEol=Resolve-BcScanScope @{FormatOperator='Only';FormatKeys=@('txt');Revie
 Assert-BcScope ($reviewEol.ReviewVersion -ceq 'Consider' -and $reviewEol.ReviewEol -ceq 'Disregard') 'EOL policy applies independently of Definitions.'
 Assert-BcScope (-not (Test-BcScanScopeComplete (Resolve-BcScanScope @{ReviewEol='Disregard'}))) 'Review choice survives complete-scope optimization.'
 $reviewScope=Resolve-BcScanScope @{ReviewVersion='Disregard';ReviewEol='Disregard'}
-$pkg=[pscustomobject]@{status='ObservedInternalBytes';memberCoverage='VerifiedAllMembers';scanDetailCoverage='AllMembers';pathConflicts=@();definitionA=@{entry='Definition_1.xml'};definitionB=@{entry='Definition_1.xml'};definitionReview=@{priority='ReviewHigh'};scanReviewVersion=@{change='Changed';exclusive='Proven'};entries=@([pscustomobject]@{path='Definition_1.xml';condition='Different'},[pscustomobject]@{path='Editor/History.log';condition='Different';scanEolOnly=$true})}
+$pkg=[pscustomobject]@{status='ObservedInternalBytes';memberCoverage='VerifiedAllMembers';scanDetailCoverage='AllMembers';pathConflicts=@();definitionA=@{entry='Definition_1.xml'};definitionB=@{entry='Definition_1.xml'};definitionReview=@{priority='ReviewHigh';triggers=@(@{path='Definition_1.xml';rank=3},@{path='Editor/History.log';rank=2})};scanReviewVersion=@{change='Changed';exclusive='Proven'};entries=@([pscustomobject]@{path='Definition_1.xml';condition='Different'},[pscustomobject]@{path='Editor/History.log';condition='Different';scanEolOnly=$true})}
 Assert-BcScope ((Get-BcScanCosmeticPackageReview $pkg $reviewScope).priority -ceq 'ReviewRecommendedVersionEol') 'Version plus independently proven member EOL.'
 $pkg.entries[1].scanEolOnly=$false
-Assert-BcScope ($null -eq (Get-BcScanCosmeticPackageReview $pkg $reviewScope)) 'Substantive member prevents cosmetic downgrade.'
+Assert-BcScope ((Get-BcScanCosmeticPackageReview $pkg $reviewScope).priority -ceq 'ReviewIdeal') 'Substantive history retains its ranked priority.'
+$pkg.definitionReview.triggers=@(@{path='Definition_1.xml';rank=3})
+Assert-BcScope ((Get-BcScanCosmeticPackageReview $pkg $reviewScope).priority -ceq 'ReviewHigh') 'Unranked substantive member prevents uncertain reduction.'
+$pkg.definitionReview.triggers=@(@{path='Definition_1.xml';rank=3},@{path='Editor/History.log';rank=2})
 $pkg.entries[1].scanEolOnly=$true;$pkg.status='Partial'
 Assert-BcScope ($null -eq (Get-BcScanCosmeticPackageReview $pkg $reviewScope)) 'Incomplete evidence prevents downgrade.'
