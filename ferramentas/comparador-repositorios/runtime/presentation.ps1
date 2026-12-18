@@ -25,6 +25,8 @@ function Get-BcPresentationLabel {
         'TextOrStructured' {'Diff textual/estrutural disponível'}
         'MixedCoverage' {'Diff disponível e membros apenas binários/exclusivos'}
         'NoContentDifference' {'Sem diferença interna comprovada'}
+        'SelectedComponents' {'Detalhamento limitado aos componentes selecionados'}
+        'NotRequested' {'Fora do detalhamento solicitado'}
         'OnlyA' {'Somente A'}
         'OnlyB' {'Somente B'}
         'Directory' {'Diretório'}
@@ -761,6 +763,7 @@ function Get-BcEvidenceOverview {
         $package=$Detail.package
         $lines.Add('ZIP: '+(Get-BcPresentationLabel $package.packageCondition)+' | '+$package.status)
         $lines.Add('Cobertura dos membros: '+$package.memberCoverage)
+        if($package.scanDetailCoverage -ceq 'SelectedComponents'){$lines.Add('Detalhamento parcial por escopo: '+$package.scanSelectedDetailMembers+' membros selecionados; '+$package.scanExcludedDetailMembers+' membros somente com integridade/hash. Não equivale a análise integral.')}
         if($package.definitionReview){
             $lines.Add('Revisão da Definition: '+(Get-BcPresentationLabel $package.definitionReview.priority))
             foreach($trigger in @($package.definitionReview.triggers|Where-Object {$null -ne $_})){

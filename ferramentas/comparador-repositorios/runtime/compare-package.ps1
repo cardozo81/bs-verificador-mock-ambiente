@@ -269,7 +269,7 @@ function Compare-BcCapturedPackage {
     }
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
-    $structuralSelection=$null
+    $structuralSelection=$null;$scopeComponents=$false;$mainDetailSelected=$true;$excludedDetailMembers=0
     if($null -ne $ScanScope){. (Join-Path $PSScriptRoot 'scan-scope.ps1')}
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@();definitionReview=$null}
     try{
@@ -322,7 +322,9 @@ function Compare-BcCapturedPackage {
                 return [pscustomobject]$result
             }
             $result['scanSelection']=if($structuralSelection.decision -ceq 'Excluded'){'IncludedForConflict'}else{$structuralSelection.decision}
-            $result['scanDetailCoverage']='AllMembers'
+            $scopeComponents=$ScanScope.ComponentOperator -ne 'All' -and ($structuralSelection.classA -ceq 'Definition' -or $structuralSelection.classB -ceq 'Definition')
+            if($scopeComponents){$mainDetailSelected=Test-BcScanOperatorMatch $ScanScope.ComponentOperator ($ScanScope.ComponentKeys -contains 'Main')}
+            $result['scanDetailCoverage']=if($scopeComponents){'SelectedComponents'}else{'AllMembers'}
         }
         $keys=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $keys.UnionWith($left.index.Keys);$keys.UnionWith($right.index.Keys)
@@ -336,17 +338,18 @@ function Compare-BcCapturedPackage {
         foreach($key in $ordered){
             $CancellationToken.ThrowIfCancellationRequested()
             $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null;$preview=$null;$literalPreview=$null;$imagePreview=$null
-            $textCandidate=-not $key.EndsWith('/') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))
+            $detailSelected=-not $scopeComponents -or (Test-BcScanSelectedComponent $ScanScope $key)
+            $textCandidate=$detailSelected -and -not $key.EndsWith('/') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))
             $both=$left.index.ContainsKey($key) -and $right.index.ContainsKey($key)
-            $needsStructure=$key -ceq 'Editor/History.log' -or $key -match '^Definition_[^/\\]+\.xml$'
+            $needsStructure=($detailSelected -and $key -ceq 'Editor/History.log') -or $key -match '^Definition_[^/\\]+\.xml$'
             # Exclusive external ZIP trees share the same expansion/entry/row
             # budgets; bound optional nested capture before reading the member.
             $previewTreeBudget=if($ExclusiveSide){$Budget}else{$Budget.exclusiveChildBudget}
-            $needsExclusiveZipCapture=-not $both -and $Depth -lt $MaxNestedZipDepth -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key)
-            $exclusiveWorkbookCandidate=-not $both -and [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx')
-            $imageCandidate=-not $both -and [CentralBC.Comparator.RasterPreview]::IsCandidate($key)
+            $needsExclusiveZipCapture=$detailSelected -and -not $both -and $Depth -lt $MaxNestedZipDepth -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key)
+            $exclusiveWorkbookCandidate=$detailSelected -and -not $both -and [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx')
+            $imageCandidate=$detailSelected -and -not $both -and [CentralBC.Comparator.RasterPreview]::IsCandidate($key)
             $imageLimit=[int][Math]::Min(4194304,[Math]::Min($MaxCaptureBytes,$Budget.previewBytes))
-            $needsPairCapture=$both -and ($textCandidate -or [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key) -or [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx'))
+            $needsPairCapture=$detailSelected -and $both -and ($textCandidate -or [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($key) -or [IO.Path]::GetExtension($key) -iin @('.xls','.xlsx'))
             # CRC and declared size are only a hint to defer large allocations.
             # Both streams still undergo independent length/CRC/SHA verification.
             $deferCapture=$false
@@ -398,6 +401,19 @@ function Compare-BcCapturedPackage {
             }
             if($condition -ne 'Equal'){$different=$true}
             $contentKind=if($key.EndsWith('/')){'Directory'}else{[CentralBC.Comparator.ContentPolicy]::Kind($key)}
+            if(-not $detailSelected){
+                # All members retain independently verified bytes, CRC and SHA;
+                # only expensive detailed engines are omitted. Keep main XML
+                # capture for existing Definition recognition and priority.
+                $role=if($key -ceq 'Editor/History.log'){'HistoryRaw'}elseif($key -match '^Definition_[^/\\]+\.xml$'){'MainXmlCandidate'}else{'Entry'}
+                if($role -ceq 'MainXmlCandidate'){
+                    if($null -ne $x -and $mainCandidatesA.Count -eq 1 -and $key -ceq $mainCandidatesA[0] -and $x.size -le $MaxXmlBytes){$mainBytesA=$x.bytes;$mainPathA=$key}
+                    if($null -ne $y -and $mainCandidatesB.Count -eq 1 -and $key -ceq $mainCandidatesB[0] -and $y.size -le $MaxXmlBytes){$mainBytesB=if($condition -ceq 'Equal'){,$x.bytes}else{,$y.bytes};$mainPathB=$key}
+                }
+                $excludedDetailMembers++
+                $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus='NotRequested';scanDetailCoverage='OutsideScope';diff=$null;xmlStructure=$null;historyA=$null;historyB=$null;workbook=$null;nestedPackage=$null;preview=$null;literalPreview=$null;imagePreview=$null})
+                continue
+            }
             $textStatus=if($contentKind -ceq 'BinaryImage'){'NotApplicableBinaryImage'}elseif($contentKind -ceq 'BinaryDocument'){'NotApplicableBinaryDocument'}elseif($contentKind -ceq 'Zip'){'NotApplicableNestedZip'}else{'NotApplicable'}
             if($condition -eq 'Different' -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))){
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
@@ -591,7 +607,7 @@ function Compare-BcCapturedPackage {
         foreach($side in @('A','B')){
             $d=if($side -eq 'A'){$da}else{$db}
             $inventory=$null;$nodes=$null
-            if($d.status -ceq 'Recognized'){
+            if($d.status -ceq 'Recognized' -and $mainDetailSelected){
                 try{
                     $tree=if($side -ceq 'B' -and $null -ne $treeA -and $null -ne $mainRow){
                         if($mainRow.condition -ceq 'Equal'){$treeA}
@@ -672,7 +688,7 @@ function Compare-BcCapturedPackage {
                     $analysisIncomplete=$true
                 }
             }
-            $result.nodeInventoryPolicy='IndependentObservedSides'
+            $result.nodeInventoryPolicy=if($mainDetailSelected){'IndependentObservedSides'}else{'NotRequested'}
         }
         # The result now owns all evidence needed for the wire. Drop DOMs and
         # traversal wrappers before coverage and diagnostic projection.
@@ -684,7 +700,9 @@ function Compare-BcCapturedPackage {
             $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} 'Absent'{'Absent'} default{'DefinitionCandidate'}}
         }
         if($ExclusiveSide){$result.packageCondition='PresenceOnly';$result['exclusiveSide']=$ExclusiveSide}else{$result.definitionReview=Get-BcDefinitionReview $result}
+        if($scopeComponents){$result['scanExcludedDetailMembers']=$excludedDetailMembers;$result['scanSelectedDetailMembers']=$result.entries.Count-$excludedDetailMembers}
         if($analysisIncomplete){$result.diffCoverage='Partial'}
+        elseif($scopeComponents){$result.diffCoverage='SelectedComponents'}
         elseif(-not $different){$result.diffCoverage='NoContentDifference'}
         else{
             $detailed=0;$binary=0;$exclusive=0

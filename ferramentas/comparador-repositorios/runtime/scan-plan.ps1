@@ -33,3 +33,18 @@ function Select-BcScanEarlyPlan {
     }
     [pscustomobject]@{plan=$selected.ToArray();originalCount=$Plan.Length;excludedPairs=$excluded;excludedCommonPairs=$excludedCommon;excludedFilesA=$excludedA;excludedFilesB=$excludedB;excludedBytesA=$bytesA;excludedBytesB=$bytesB;pendingZipClassification=$pending}
 }
+
+# Existing exclusive preview reservation assumes an 8 MiB capture. A scoped
+# ZIP needs the configured integrity limits, so use the conservative paired
+# complex reserve; ordinary exclusive and full scans remain unchanged.
+function Get-BcScanScopedReservation($Item,$Scope,[long]$Estimate,[int]$MemoryBasis){
+    if($Item.Condition -cin @('OnlyA','OnlyB')){
+        $entry=if($Item.A.Length){$Item.A[0]}else{$Item.B[0]}
+        if($entry.Kind -ceq 'File' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($entry.RelativePath)){
+            if($Scope.ComponentOperator -ne 'All' -or (Get-BcScanFileDecision (New-BcScanFormatPolicy $Scope) $entry.RelativePath) -ceq 'NeedsClassification'){
+                return [Math]::Max($Estimate,8L*$MemoryBasis+512MB)
+            }
+        }
+    }
+    $Estimate
+}

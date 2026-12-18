@@ -206,7 +206,7 @@ function Get-BcPlanItemObservationCore {
         $scopeEntry=if($item.A.Length){$item.A[0]}else{$item.B[0]}
         if($scopeEntry.Kind -ceq 'File' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($scopeEntry.RelativePath)){
             $formatPolicy=New-BcScanFormatPolicy $ScanScope
-            if((Get-BcScanFileDecision $formatPolicy $scopeEntry.RelativePath) -ceq 'NeedsClassification'){$zipScope=$ScanScope}
+            if($ScanScope.ComponentOperator -ne 'All' -or (Get-BcScanFileDecision $formatPolicy $scopeEntry.RelativePath) -ceq 'NeedsClassification'){$zipScope=$ScanScope}
         }
     }
     if($item.Condition -ceq 'PairedFile'){
@@ -295,7 +295,11 @@ function Get-BcPlanItemObservationCore {
             if($ok -and $zipPreviewCandidate){
                 if($read.CaptureStatus -ceq 'Captured'){
                     $capture=[pscustomobject]@{Evidence=[pscustomobject]@{BinaryStatus='Exclusive';RelativePath=$entry.RelativePath};Left=$(if($side -ceq 'A'){$read});Right=$(if($side -ceq 'B'){$read})}
-                    $zipPreview=Compare-BcCapturedPackage -Captured $capture -ExclusiveSide $side -MaxCaptureBytes $previewBytes -MaxEntries ([Math]::Min($PackageLimits.MaxZipEntries,2000)) -MaxEntryBytes ([Math]::Min($PackageLimits.MaxZipEntryBytes,33554432)) -MaxTotalBytes ([Math]::Min($PackageLimits.MaxZipTotalBytes,67108864)) -MaxXmlBytes ([Math]::Min($PackageLimits.MaxXmlBytes,8388608)) -MaxXmlCharacters ([Math]::Min($PackageLimits.MaxXmlCharacters,8388608)) -MaxXmlNodes ([Math]::Min($PackageLimits.MaxXmlNodes,100000)) -MaxHistoryRecords ([Math]::Min($PackageLimits.MaxHistoryRecords,20000)) -MaxLines $previewLines -MaxCells $MaxCells -MaxResultRows ([Math]::Min($PackageLimits.MaxPackageRows,50000)) -MaxNestedZipDepth ([Math]::Min($PackageLimits.MaxNestedZipDepth,3)) -CancellationToken $CancellationToken -StageTimings $stageTimings -ScanScope $zipScope
+                    $zipLimits=@{MaxEntries=[Math]::Min($PackageLimits.MaxZipEntries,2000);MaxEntryBytes=[Math]::Min($PackageLimits.MaxZipEntryBytes,33554432);MaxTotalBytes=[Math]::Min($PackageLimits.MaxZipTotalBytes,67108864);MaxXmlBytes=[Math]::Min($PackageLimits.MaxXmlBytes,8388608);MaxXmlCharacters=[Math]::Min($PackageLimits.MaxXmlCharacters,8388608);MaxXmlNodes=[Math]::Min($PackageLimits.MaxXmlNodes,100000);MaxHistoryRecords=[Math]::Min($PackageLimits.MaxHistoryRecords,20000);MaxLines=$previewLines;MaxResultRows=[Math]::Min($PackageLimits.MaxPackageRows,50000);MaxNestedZipDepth=[Math]::Min($PackageLimits.MaxNestedZipDepth,3)}
+                    if($null -ne $zipScope){
+                        $zipLimits=@{MaxEntries=$PackageLimits.MaxZipEntries;MaxEntryBytes=$PackageLimits.MaxZipEntryBytes;MaxTotalBytes=$PackageLimits.MaxZipTotalBytes;MaxXmlBytes=$PackageLimits.MaxXmlBytes;MaxXmlCharacters=$PackageLimits.MaxXmlCharacters;MaxXmlNodes=$PackageLimits.MaxXmlNodes;MaxHistoryRecords=$PackageLimits.MaxHistoryRecords;MaxHistoryXmlCharacters=$PackageLimits.MaxHistoryXmlCharacters;MaxLines=$MaxLines;MaxResultRows=$PackageLimits.MaxPackageRows;MaxNestedZipDepth=$PackageLimits.MaxNestedZipDepth}
+                    }
+                    $zipPreview=Compare-BcCapturedPackage -Captured $capture -ExclusiveSide $side -MaxCaptureBytes $previewBytes -MaxCells $MaxCells -CancellationToken $CancellationToken -StageTimings $stageTimings -ScanScope $zipScope @zipLimits
                     $exclusive|Add-Member -NotePropertyName packagePreview -NotePropertyValue $zipPreview
                 }else{
                     $exclusive|Add-Member -NotePropertyName preview -NotePropertyValue ([pscustomobject]@{status='Unavailable';side=$side;diagnostic=('ZIP preview capture limit exceeded. Observed={0}; Limit={1}.' -f $read.Size,$previewBytes)})

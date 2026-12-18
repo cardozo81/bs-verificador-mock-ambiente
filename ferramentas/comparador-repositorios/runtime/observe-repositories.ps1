@@ -26,7 +26,7 @@ function Invoke-BcRepositoryObservation {
         else{
             # Intermediate internal integration: reject criteria not yet wired
             # to the package/evidence path rather than silently ignoring them.
-            $formatNeutral=$scopeEffective.Clone();$formatNeutral.FormatOperator='All';$formatNeutral.FormatKeys=@();$formatNeutral.ExtraExtensions=@()
+            $formatNeutral=$scopeEffective.Clone();$formatNeutral.FormatOperator='All';$formatNeutral.FormatKeys=@();$formatNeutral.ExtraExtensions=@();$formatNeutral.ComponentOperator='All';$formatNeutral.ComponentKeys=@()
             if(-not (Test-BcScanScopeComplete $formatNeutral)){throw 'Definition investigation/component criteria are not yet integrated.'}
         }
     }
@@ -63,7 +63,7 @@ function Invoke-BcRepositoryObservation {
     $summary=[CentralBC.Comparator.Pairing]::Summarize($ia,$ib,$plan)
     if($null -ne $scopeEffective){
         $scopeSelection=Select-BcScanEarlyPlan $plan $scopeEffective $CancellationToken
-        if($scopeSelection.pendingZipClassification -gt 0){$packageScope=$scopeEffective}
+        if($scopeSelection.pendingZipClassification -gt 0 -or $scopeEffective.ComponentOperator -ne 'All'){$packageScope=$scopeEffective}
         $plan=$scopeSelection.plan
     }
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
@@ -79,7 +79,7 @@ function Invoke-BcRepositoryObservation {
     }
     $initial=[pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();memoryAtStart=[CentralBC.Comparator.WorkerCapacity]::SampleMemory();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;isolationMode=$IsolationMode;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalWeightedAdmissionWithPhysicalAndCommitHeadroom';outstandingLimit=$outstandingLimit;complexTaskMemoryBasisBytes=$memoryBasis;serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
     if($null -ne $scopeSelection){
-        $initial|Add-Member -NotePropertyName scanScope -NotePropertyValue ([pscustomobject]@{effective=$scopeEffective;summary=(Get-BcScanScopeSummary $scopeEffective);coverage='SelectedFormats';candidatePairCount=$plan.Length;pendingZipClassification=$scopeSelection.pendingZipClassification;selectedCommonPairs=($summary.commonPairs-$scopeSelection.excludedCommonPairs);originalPairCount=$scopeSelection.originalCount;excludedPairs=$scopeSelection.excludedPairs;excludedCommonPairs=$scopeSelection.excludedCommonPairs;excludedFilesA=$scopeSelection.excludedFilesA;excludedFilesB=$scopeSelection.excludedFilesB;excludedBytesA=$scopeSelection.excludedBytesA;excludedBytesB=$scopeSelection.excludedBytesB})
+        $initial|Add-Member -NotePropertyName scanScope -NotePropertyValue ([pscustomobject]@{effective=$scopeEffective;summary=(Get-BcScanScopeSummary $scopeEffective);coverage=$(if($scopeEffective.ComponentOperator -ne 'All'){'SelectedComponents'}else{'SelectedFormats'});candidatePairCount=$plan.Length;pendingZipClassification=$scopeSelection.pendingZipClassification;selectedCommonPairs=($summary.commonPairs-$scopeSelection.excludedCommonPairs);originalPairCount=$scopeSelection.originalCount;excludedPairs=$scopeSelection.excludedPairs;excludedCommonPairs=$scopeSelection.excludedCommonPairs;excludedFilesA=$scopeSelection.excludedFilesA;excludedFilesB=$scopeSelection.excludedFilesB;excludedBytesA=$scopeSelection.excludedBytesA;excludedBytesB=$scopeSelection.excludedBytesB})
     }
     $initial
     $spoolContext=$null
@@ -148,6 +148,7 @@ function Invoke-BcRepositoryObservation {
                         # Reuse deterministic reservation across polls, not the RAM reading.
                         if($lastEstimatedOrdinal -ne $next){
                             $nextEstimate=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$next],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis)
+                            if($null -ne $packageScope){$nextEstimate=Get-BcScanScopedReservation $plan[$next] $packageScope $nextEstimate $memoryBasis}
                             $lastEstimatedOrdinal=$next
                         }
                         # Prepare at most one next ordinal package, within a
@@ -202,7 +203,9 @@ function Invoke-BcRepositoryObservation {
                 foreach($key in $result.stageTimings.Keys){$stageTimings[$key]+=$result.stageTimings[$key]}
             }else{
                 $peakInFlight=1
-                $peakReservedBytes=[Math]::Max($peakReservedBytes,[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$index],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis))
+                $estimate=[CentralBC.Comparator.WorkerCapacity]::EstimatePairBytes($plan[$index],$MaxCaptureBytes,$MaxLines,$MaxCells,$memoryBasis)
+                if($null -ne $packageScope){$estimate=Get-BcScanScopedReservation $plan[$index] $packageScope $estimate $memoryBasis}
+                $peakReservedBytes=[Math]::Max($peakReservedBytes,$estimate)
                 $activity.Enter()
                 try{$result=Get-BcPlanItemObservation $ia $ib $plan[$index] $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $stageTimings $PackageLimits ([bool]$SerializePairs) $null $spoolContext ([bool]$RecoverMemoryDiagnostic) $isolateZip $retryZip $packageScope}finally{$activity.Exit()}
                 if($CancellationToken.IsCancellationRequested){break}
@@ -335,7 +338,7 @@ function Invoke-BcRepositoryObservation {
     }
     if($null -ne $scopeSelection){
         $coverage=[pscustomobject]@{
-            effective=$scopeEffective;summary=(Get-BcScanScopeSummary $scopeEffective);coverage='SelectedFormats'
+            effective=$scopeEffective;summary=(Get-BcScanScopeSummary $scopeEffective);coverage=$(if($scopeEffective.ComponentOperator -ne 'All'){'SelectedComponents'}else{'SelectedFormats'})
             originalPairCount=$scopeSelection.originalCount;candidatePairCount=$plan.Length;selectedPairCount=($plan.Length-$scopeExcluded)
             selectedCommonPairs=($summary.commonPairs-$scopeSelection.excludedCommonPairs-$scopeExcludedCommon)
             excludedPairs=($scopeSelection.excludedPairs+$scopeExcluded);excludedCommonPairs=($scopeSelection.excludedCommonPairs+$scopeExcludedCommon)
