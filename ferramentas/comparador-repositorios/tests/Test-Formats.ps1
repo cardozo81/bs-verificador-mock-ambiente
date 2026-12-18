@@ -34,13 +34,14 @@ try{
         }
     }
     # Standalone text/SVG review: binary difference always remains Different.
+    # Final terminator presence is substantive under the strict EOL contract.
     $utf8=[Text.UTF8Encoding]::new($false)
     $bom=[Text.UTF8Encoding]::new($true)
     $fixtures=@(
         @{name='eol.txt';a="one`r`ntwo`r`n";b="one`ntwo`n";priority='ReviewIdeal'},
         @{name='eol.svg';a="<svg>`r`n<g/>`r`n</svg>";b="<svg>`n<g/>`n</svg>";priority='ReviewIdeal'},
-        @{name='mixed.txt';a="a`rb`r`nc";b="a`nb`nc`n";priority='ReviewIdeal'},
-        @{name='final.txt';a='a';b="a`n";priority='ReviewIdeal'},
+        @{name='mixed.txt';a="a`rb`r`nc";b="a`nb`nc`n";priority='ReviewHigh'},
+        @{name='final.txt';a='a';b="a`n";priority='ReviewHigh'},
         @{name='repeat.txt';a="a`r`na`n";b="a`na`r`n";priority='ReviewIdeal'},
         @{name='content.txt';a="one`r`n";b="two`n";priority='ReviewHigh'},
         @{name='space.txt';a="one `r`n";b="one`n";priority='ReviewHigh'},

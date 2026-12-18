@@ -7,6 +7,7 @@ Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '
 . (Join-Path $runtime 'comparison-session.ps1')
 . (Join-Path $runtime 'presentation.ps1')
 . (Join-Path $runtime 'bundle-export.ps1')
+. (Join-Path $runtime 'scan-investigation.ps1')
 function Read-BcScopeBundleEntry($Archive,[string]$Name){
     $entry=$Archive.GetEntry($Name)
     if(!$entry){throw ('Missing bundle entry: '+$Name)}

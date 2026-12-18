@@ -121,8 +121,8 @@ $row.property='OtherAttribute'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'A proven mismatch dominates uncertain fields.'
 Assert-BcScope ((Get-BcScanCriterionDecision 'Except' $null 'João') -eq 'Indeterminate') 'Missing evidence cannot establish exclusion.'
 Assert-BcScope ((Get-BcScanCriterionDecision 'Except' 'Maria' 'João') -eq 'Match') 'Literal exclusion.'
-$a=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';metadata=@{skyeEditorVersion='1'}}
-$b=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';metadata=@{skyeEditorVersion='2'}}
+$a=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='1'}}
+$b=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='2'}}
 Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Changed') 'Version from structural metadata.'
 try{
     $da=[xml]'<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="1"><Item/></Product>'
