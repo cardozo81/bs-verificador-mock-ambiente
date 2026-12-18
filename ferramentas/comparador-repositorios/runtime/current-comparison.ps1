@@ -19,14 +19,14 @@ function Invoke-BcCurrentComparison {
         [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess',[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
-        [switch]$RetainDiagnosticPartial
+        [switch]$RetainDiagnosticPartial,[Collections.IDictionary]$ScanScope
     )
     if($Controller.disposed -or $Controller.busy){throw 'Controller unavailable or already running.'}
     if($null -ne $Controller.diagnosticSession){throw 'Close the diagnostic view before another comparison.'}
     $Controller.busy=$true
     try{
         $params=@{A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;SerializationMode=$SerializationMode;IsolationMode=$IsolationMode;PackageLimits=$PackageLimits;CancellationToken=$CancellationToken;ShowProgress=[bool]$ShowProgress;RetainDiagnosticPartial=[bool]$RetainDiagnosticPartial}
-        foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
+        foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes','ScanScope')){
             if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
         }
         # Do not let retained temporary files enter a new source tree.
@@ -46,7 +46,7 @@ function Invoke-BcCurrentComparison {
         if($block){
             $candidate=[pscustomobject]@{id=[guid]::NewGuid().ToString('N');status='Inconclusive';store=$null;diagnostic=$block}
         }else{$candidate=New-BcComparisonSession @params}
-        $Controller.lastAttempt=[pscustomobject]@{id=$candidate.id;status=$candidate.status;diagnostic=$candidate.diagnostic;failureKind=$candidate.failureKind;failurePath=$candidate.failurePath;failurePhase=$candidate.failurePhase;failureMemoryBefore=$candidate.failureMemoryBefore;failureMemoryAfter=$candidate.failureMemoryAfter;parameters=$candidate.initial.parameters;incompleteCount=$candidate.incompleteCount;incompleteDiagnostics=$candidate.incompleteDiagnostics;diagnosticsTruncated=$candidate.diagnosticsTruncated;final=$candidate.final;observedCount=$candidate.observedCount;plannedCount=$candidate.initial.pairCount;payloadBytes=$candidate.payloadBytes;logicalPayloadBytes=$candidate.logicalPayloadBytes;maxEvidenceBytes=$candidate.maxEvidenceBytes;storageMode=$candidate.storageMode}
+        $Controller.lastAttempt=[pscustomobject]@{id=$candidate.id;status=$candidate.status;diagnostic=$candidate.diagnostic;failureKind=$candidate.failureKind;failurePath=$candidate.failurePath;failurePhase=$candidate.failurePhase;failureMemoryBefore=$candidate.failureMemoryBefore;failureMemoryAfter=$candidate.failureMemoryAfter;parameters=$candidate.initial.parameters;scanScope=$candidate.initial.scanScope;incompleteCount=$candidate.incompleteCount;incompleteDiagnostics=$candidate.incompleteDiagnostics;diagnosticsTruncated=$candidate.diagnosticsTruncated;final=$candidate.final;observedCount=$candidate.observedCount;plannedCount=$candidate.initial.pairCount;payloadBytes=$candidate.payloadBytes;logicalPayloadBytes=$candidate.logicalPayloadBytes;maxEvidenceBytes=$candidate.maxEvidenceBytes;storageMode=$candidate.storageMode}
         if($candidate.status -ceq 'ObservedStable' -and $null -ne $candidate.store -and $candidate.store.IsSealed -and -not $CancellationToken.IsCancellationRequested){
             $previous=$Controller.current
             $Controller.current=$candidate

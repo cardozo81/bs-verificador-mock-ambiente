@@ -53,6 +53,7 @@ try{
             if($failure.failurePath){[void]$diagnostic.AppendLine('Arquivo: '+$failure.failurePath)}
             if($failure.failureMemoryBefore){[void]$diagnostic.AppendLine('Memória do processo antes da serialização (amostra em bytes): '+(ConvertTo-Json $failure.failureMemoryBefore -Compress -Depth 3))}
             if($failure.failureMemoryAfter){[void]$diagnostic.AppendLine('Memória do processo após falha (amostra em bytes): '+(ConvertTo-Json $failure.failureMemoryAfter -Compress -Depth 3))}
+            if($failure.scanScope){[void]$diagnostic.AppendLine('Escopo executado: '+$failure.scanScope.summary)}
             if($failure.parameters){[void]$diagnostic.AppendLine('Limites efetivos: '+(ConvertTo-Json $failure.parameters -Compress -Depth 5))}
             if($null -ne $failure.plannedCount){[void]$diagnostic.AppendLine(('Itens armazenados: {0}/{1}' -f $failure.observedCount,$failure.plannedCount))}
             if($null -ne $failure.maxEvidenceBytes){

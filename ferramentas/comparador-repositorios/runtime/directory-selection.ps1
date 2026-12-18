@@ -84,6 +84,7 @@ function Show-BcDirectorySelection {
     <TextBox Name="PathB" AutomationProperties.Name="Caminho do repositório B" ToolTip="Digite ou cole o caminho absoluto"/>
     <Button Name="BrowseB" Grid.Column="1" Content="Procurar..." AutomationProperties.Name="Procurar repositório B" Tag="PathB"/>
    </Grid>
+   <DockPanel Margin="0,0,0,12"><Button Name="ConfigureScan" DockPanel.Dock="Right" Content="Configurações de varredura" AutomationProperties.Name="Configurações de varredura"/><TextBlock Name="ScanSummary" Text="Comparação completa" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/></DockPanel>
    <TextBlock Text="Armazenamento das evidências" FontWeight="SemiBold" Margin="0,4,0,6"/>
    <WrapPanel Margin="0,0,0,12"><RadioButton Name="Disk" GroupName="Storage" Content="Arquivo temporário" IsChecked="True" Margin="0,0,24,0"/><RadioButton Name="Ram" GroupName="Storage" Content="RAM"/></WrapPanel>
    <TextBlock Name="StorageNote" TextWrapping="Wrap" Foreground="#57606a" Margin="0,0,0,8"/>
@@ -109,13 +110,28 @@ function Show-BcDirectorySelection {
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     if($null -ne $Owner){$window.Owner=$Owner;$window.WindowStartupLocation='CenterOwner'}
     $controls=@{}
-    foreach($name in @('Heading','Intro','Sources','PathA','PathB','BrowseA','BrowseB','Disk','Ram','StorageNote','Swap','Quota','DiskSpace','Destination','DestinationLabel','PathDestination','BrowseDestination','DestinationNote','Validation','Accept','Cancel')){
+    foreach($name in @('Heading','Intro','Sources','PathA','PathB','BrowseA','BrowseB','Disk','Ram','StorageNote','Swap','Quota','DiskSpace','Destination','DestinationLabel','PathDestination','BrowseDestination','DestinationNote','Validation','Accept','Cancel','ConfigureScan','ScanSummary')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw ('Controle de seleção ausente: '+$name)}
     }
     $window.MaxHeight=[Windows.SystemParameters]::WorkArea.Height
-    $state=[pscustomobject]@{selection=$null;storageMode='Disk';ramText='';diskText=''}
+    $state=[pscustomobject]@{selection=$null;storageMode='Disk';ramText='';diskText='';scanDraft=$null;scanScope=$null}
     if($Mode -ceq 'Compare'){
+        . (Join-Path $PSScriptRoot 'scan-scope-window.ps1')
+        if($PreviousSelection -and $PreviousSelection.ContainsKey('ScanScope')){
+            $state.scanDraft=$PreviousSelection.ScanScope.Clone()
+            $state.scanScope=Resolve-BcScanScope $state.scanDraft
+            $controls.ScanSummary.Text=Get-BcScanScopeSummary $state.scanScope
+        }
+        $controls.ConfigureScan.Add_Click({
+            try{
+                $choice=Show-BcScanScopeWindow -Owner $window -PreviousDraft $state.scanDraft
+                if($null -ne $choice){
+                    $state.scanDraft=$choice.Draft;$state.scanScope=$choice.Effective
+                    $controls.ScanSummary.Text=Get-BcScanScopeSummary $state.scanScope
+                }
+            }catch{$controls.Validation.Text=$_.Exception.Message}
+        })
         $window.Title='Central BC - Nova comparação'
         $controls.Heading.Text='Nova comparação A/B'
         $controls.Intro.Text='Digite, cole ou arraste uma pasta do Explorer para cada campo, ou use Procurar. Os repositórios serão acessados somente para leitura.'
@@ -222,6 +238,7 @@ function Show-BcDirectorySelection {
                     if($check.Status -cne 'ObservedDisjoint'){throw ('Pasta temporária recusada: '+$check.Diagnostic)}
                     $state.selection=@{A=$a;B=$b;WorkspaceDirectory=$dest;MaxEvidenceBytes=$quota}
                 }
+                if($null -ne $state.scanScope -and -not (Test-BcScanScopeComplete $state.scanScope)){$state.selection['ScanScope']=$state.scanScope.Clone()}
             }else{
                 $field=$controls.PathDestination;$dest=Resolve-BcSelectedFolder $field.Text 'Pasta do resultado'
                 $check=[CentralBC.Comparator.DestinationPolicy]::Observe($RootA,$RootB,$dest)

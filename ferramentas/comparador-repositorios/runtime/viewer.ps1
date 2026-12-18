@@ -90,6 +90,10 @@ function Show-BcComparisonViewer {
     $presentationMetrics=[pscustomobject]@{selections=0;selectionTotalMs=0.0;selectionMaxMs=0.0;storeReadMs=0.0;jsonParseMs=0.0;projectionMs=0.0;remainingUiMs=0.0;largestRawUtf16Chars=0;selectionAttempts=0;selectionFailures=0;lastSelectionFailurePhase='';lastSelectionFailureType='';lastSelectionRecordLogicalBytes=0L;lastSelectionProjectedBytes=0L;largestProjectedBytes=0L;rawTabReads=0;rawTabTotalMs=0.0;xmlTabLoads=0;xmlTabTotalMs=0.0;uuidTabLoads=0;uuidTabTotalMs=0.0;diffPagedReads=0;diffPagedTotalMs=0.0;diffPagedMaxMs=0.0}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
+    if($Session.initial.scanScope){
+        $controls.Roots.Text+=[Environment]::NewLine+('Escopo executado: '+$Session.initial.scanScope.summary)
+        $controls.Summary.Text+=' | Fora do escopo (itens): '+$Session.initial.scanScope.excludedPairs+' | Contagens somente dos itens analisados'
+    }
     if($diagnosticOnly){
         $window.Title='Central BC - DIAGNÓSTICO PARCIAL - não homologado'
         $controls.SessionNotice.Text='DIAGNÓSTICO PARCIAL: evidências observadas, comparação incompleta; não substitui a sessão válida. Exportação ZIP e cópia de conteúdo desabilitadas; cópia de caminhos observados disponível. TXT somente de registros completos, marcado como diagnóstico.'

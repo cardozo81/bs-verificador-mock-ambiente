@@ -14,7 +14,7 @@ function New-BcComparisonSession {
         [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess',[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
         [switch]$ShowProgress,
-        [switch]$RetainDiagnosticPartial
+        [switch]$RetainDiagnosticPartial,[Collections.IDictionary]$ScanScope
     )
     $ErrorActionPreference='Stop'
     $id=[guid]::NewGuid().ToString('N')
@@ -41,7 +41,7 @@ function New-BcComparisonSession {
         }
         $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($backing,$MaxEvidenceBytes,1000000,($storageMode -ceq 'TemporaryFile'))
         $backing=$null
-        Invoke-BcRepositoryObservation -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs:($SerializationMode -ceq 'Workers') -SpoolDirectory $workspacePath -IsolationMode $IsolationMode -RecoverMemoryDiagnostic:($RetainDiagnosticPartial -and $storageMode -ceq 'TemporaryFile') | ForEach-Object {
+        Invoke-BcRepositoryObservation -ScanScope $ScanScope -A $A -B $B -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxWorkers $MaxWorkers -PackageLimits $PackageLimits -CancellationToken $CancellationToken -ShowProgress:$ShowProgress -SerializePairs:($SerializationMode -ceq 'Workers') -SpoolDirectory $workspacePath -IsolationMode $IsolationMode -RecoverMemoryDiagnostic:($RetainDiagnosticPartial -and $storageMode -ceq 'TemporaryFile') | ForEach-Object {
             # switch sets $_ to the selector; preserve the pipeline object explicitly.
             $observationEvent=$_
             switch -CaseSensitive ($observationEvent.event){
