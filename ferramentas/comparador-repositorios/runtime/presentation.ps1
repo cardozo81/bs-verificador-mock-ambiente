@@ -729,7 +729,7 @@ function Get-BcEvidenceOverview {
         $lines.Add('B bytes: '+$file.SizeB+' | SHA-256: '+$file.Sha256B)
         if($Detail.scanReview){$lines.Add('Relevância configurada: '+(Get-BcPresentationLabel $Detail.scanReview.priority)+' | Evidência física preservada.')}
         if($file.FileReview){
-            $lines.Add('Prioridade de revisão: '+(Get-BcPresentationLabel $file.FileReview))
+            $lines.Add($(if($Detail.scanReview){'Prioridade física original: '}else{'Prioridade de revisão: '})+(Get-BcPresentationLabel $file.FileReview))
             if($file.FileReview -ceq 'ReviewIdeal'){$lines.Add('Somente EOL: conteúdo, codificação e BOM preservados.')}
             else{$lines.Add('Diferença não comprovada como exclusivamente EOL.')}
         }
@@ -782,9 +782,13 @@ function Get-BcEvidenceOverview {
             foreach($side in $package.scanHistory.sides){$lines.Add('  '+$side.side+' | '+$side.state+' | Registros avaliados: '+$side.considered+' | Correspondências: '+@($side.matchedIndexes).Count+' | Indeterminados: '+$side.indeterminateRecords)}
         }
         if($package.scanVersion){$lines.Add('Investigação de versão: A='+$package.scanVersion.versionA+' | B='+$package.scanVersion.versionB+' | '+$package.scanVersion.change+' | Exclusividade: '+$package.scanVersion.exclusive+' | Critério: '+$package.scanVersion.decision+' | '+$package.scanVersion.reason)}
-        if($package.scanReview){$lines.Add('Relevância configurada: '+(Get-BcPresentationLabel $package.scanReview.priority)+' | Evidência física preservada.')}
+        if($package.scanReview){
+            $lines.Add('Relevância configurada: '+(Get-BcPresentationLabel $package.scanReview.priority)+' | Evidência física preservada.')
+            foreach($member in $package.scanReview.cosmeticMembers){$lines.Add('  Cosmético comprovado: '+$member.path+' | Versão: '+$member.version+' | EOL: '+$member.eol)}
+            foreach($member in $package.scanReview.remainingMembers){$lines.Add('  Divergência restante: '+$member.path+' | '+(Get-BcPresentationLabel $member.condition))}
+        }
         if($package.definitionReview){
-            $lines.Add('Revisão da Definition: '+(Get-BcPresentationLabel $package.definitionReview.priority))
+            $lines.Add($(if($package.scanReview){'Revisão física original da Definition: '}else{'Revisão da Definition: '})+(Get-BcPresentationLabel $package.definitionReview.priority))
             foreach($trigger in @($package.definitionReview.triggers|Where-Object {$null -ne $_})){
                 $lines.Add('Gatilho: '+$trigger.path+' | '+(Get-BcPresentationLabel $trigger.condition))
             }
@@ -1392,7 +1396,7 @@ function Get-BcIncompleteSummary {
 
 # Explicit technical log for a stable or retained diagnostic session, never a certified comparison or full source payload.
 function Export-BcIncompleteDiagnosticLog {
-    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory,$PresentationMetrics)
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory,$PresentationMetrics,[hashtable]$AppliedFilter)
     Assert-BcReadablePresentationSession $Session
     $summary=Get-BcIncompleteSummary $Session
     $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
@@ -1409,6 +1413,7 @@ function Export-BcIncompleteDiagnosticLog {
         $writer.WriteLine('Itens analisados: '+$Session.observedCount+' | pares revalidados: '+$Session.final.revalidatedPairs+' | arquivos revalidados: '+$Session.final.revalidatedFiles)
         $writer.WriteLine('Contagens: '+(ConvertTo-Json -InputObject $Session.counts -Compress -Depth 4))
         if($Session.initial.scanScope){$writer.WriteLine('Escopo executado e cobertura: '+(ConvertTo-Json -InputObject $Session.initial.scanScope -Compress -Depth 10))}
+        if($null -ne $AppliedFilter){$writer.WriteLine('Filtro posterior aplicado: '+(ConvertTo-Json -InputObject $AppliedFilter -Compress -Depth 5))}
         $writer.WriteLine('Limites efetivos: '+(ConvertTo-Json -InputObject $Session.initial.parameters -Compress -Depth 10))
         $writer.WriteLine('Armazenamento: '+$Session.storageMode+' | bytes físicos: '+$Session.payloadBytes+' | bytes lógicos: '+$Session.logicalPayloadBytes+' | quota: '+$Session.maxEvidenceBytes)
         $writer.WriteLine('Workers iniciais: '+$Session.initial.initialWorkerLimit+' | serialização em worker: '+$Session.initial.serializationInWorker)

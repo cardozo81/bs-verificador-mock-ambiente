@@ -234,32 +234,53 @@ function Get-BcScanHistorySummary {
 }
 
 # Project review relevance only after verified physical observations.
+# Keep the physical triggers immutable; a recommendation requires every changed
+# member to be proven cosmetic. Otherwise use the highest remaining ranked
+# trigger, or retain the physical priority if unranked evidence is substantive.
 function Get-BcScanCosmeticPackageReview {
     param($Package,$Scope)
     if($null -eq $Scope -or ($Scope.ReviewVersion -cne 'Disregard' -and $Scope.ReviewEol -cne 'Disregard')){return}
     if($Package.status -cne 'ObservedInternalBytes' -or $Package.memberCoverage -cne 'VerifiedAllMembers' -or
        $Package.scanDetailCoverage -ceq 'SelectedComponents' -or @($Package.pathConflicts).Count -gt 0 -or
        $Package.definitionReview.priority -ceq 'ReviewUndetermined'){return}
-    $version=$false;$eol=$false;$changed=0
+    $version=$false;$eol=$false;$changed=0;$unknownRank=$false;$remainingRank=0
+    $ranks=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    foreach($trigger in @($Package.definitionReview.triggers)){if($null -ne $trigger){$ranks[$trigger.path]=[int]$trigger.rank}}
+    $cosmetic=[Collections.Generic.List[object]]::new()
+    $remaining=[Collections.Generic.List[object]]::new()
     foreach($entry in $Package.entries){
         if($entry.condition -ceq 'Equal'){continue}
-        if($entry.condition -cne 'Different'){return}
-        $changed++
-        if($Scope.ReviewVersion -ceq 'Disregard' -and $entry.path -ceq $Package.definitionA.entry -and
-           $entry.path -ceq $Package.definitionB.entry -and $Package.scanReviewVersion.change -ceq 'Changed'){
-            if($Package.scanReviewVersion.exclusive -ceq 'Proven'){$version=$true;continue}
-            if($Scope.ReviewEol -ceq 'Disregard' -and $Package.scanReviewVersion.versionAndEol){$version=$true;$eol=$true;continue}
-        }
-        if($Scope.ReviewEol -ceq 'Disregard' -and $entry.scanEolOnly -eq $true){$eol=$true;continue}
-        if($entry.nestedPackage.scanReview){
+        if($entry.condition -cnotin @('Different','OnlyA','OnlyB')){return}
+        $changed++;$memberVersion=$false;$memberEol=$false
+        if($entry.condition -ceq 'Different'){
+            if($Scope.ReviewVersion -ceq 'Disregard' -and $entry.path -ceq $Package.definitionA.entry -and
+               $entry.path -ceq $Package.definitionB.entry -and $Package.scanReviewVersion.change -ceq 'Changed'){
+                if($Package.scanReviewVersion.exclusive -ceq 'Proven'){$memberVersion=$true}
+                elseif($Scope.ReviewEol -ceq 'Disregard' -and $Package.scanReviewVersion.versionAndEol){$memberVersion=$true;$memberEol=$true}
+            }
+            if($Scope.ReviewEol -ceq 'Disregard' -and $entry.scanEolOnly -eq $true){$memberEol=$true}
             $nested=$entry.nestedPackage.scanReview
-            if(($nested.version -and $Scope.ReviewVersion -cne 'Disregard') -or ($nested.eol -and $Scope.ReviewEol -cne 'Disregard')){return}
-            $version=$version -or $nested.version;$eol=$eol -or $nested.eol
-            continue
+            if($nested -and $nested.priority -cin @('ReviewRecommendedVersion','ReviewRecommendedEol','ReviewRecommendedVersionEol')){
+                if((!$nested.version -or $Scope.ReviewVersion -ceq 'Disregard') -and (!$nested.eol -or $Scope.ReviewEol -ceq 'Disregard')){
+                    $memberVersion=$memberVersion -or $nested.version;$memberEol=$memberEol -or $nested.eol
+                }
+            }
         }
-        return
+        if($memberVersion -or $memberEol){
+            $version=$version -or $memberVersion;$eol=$eol -or $memberEol
+            $cosmetic.Add([pscustomobject]@{path=$entry.path;version=$memberVersion;eol=$memberEol})
+        }else{
+            $rank=0
+            if(!$ranks.TryGetValue([string]$entry.path,[ref]$rank)){$unknownRank=$true}
+            $remainingRank=[Math]::Max($remainingRank,$rank)
+            $remaining.Add([pscustomobject]@{path=$entry.path;condition=$entry.condition;rank=$rank})
+        }
     }
-    if($changed -eq 0){return}
-    $priority=if($version -and $eol){'ReviewRecommendedVersionEol'}elseif($version){'ReviewRecommendedVersion'}elseif($eol){'ReviewRecommendedEol'}else{return}
-    [pscustomobject]@{priority=$priority;version=$version;eol=$eol;changedMembers=$changed;originalPriority=$Package.definitionReview.priority}
+    if($changed -eq 0 -or (!$version -and !$eol)){return}
+    if($remaining.Count -eq 0){
+        $priority=if($version -and $eol){'ReviewRecommendedVersionEol'}elseif($version){'ReviewRecommendedVersion'}else{'ReviewRecommendedEol'}
+    }elseif($unknownRank){$priority=$Package.definitionReview.priority;if(!$priority){return}}
+    else{$priority=switch($remainingRank){3{'ReviewHigh'} 2{'ReviewIdeal'} 1{'ReviewPoint'} default{$Package.definitionReview.priority}}}
+    [pscustomobject]@{priority=$priority;version=$version;eol=$eol;changedMembers=$changed;originalPriority=$Package.definitionReview.priority;
+        cosmeticMembers=$cosmetic.ToArray();remainingMembers=$remaining.ToArray();allChangesCosmetic=($remaining.Count -eq 0)}
 }

@@ -14,7 +14,7 @@ Na seleção dos ambientes A/B, abra **Configurações de varredura**. Sem confi
 
 ## Relevância de revisão configurável
 
-Na aba Geral, as opções de versão do editor e EOL são independentes e desabilitadas por padrão. A relevância recomendada é projetada somente sobre diferenças comprovadamente cosméticas; hashes, condição binária, conteúdo e diff original permanecem disponíveis. Alterações relevantes, conflitos, cobertura parcial e evidência insuficiente impedem o rebaixamento de prioridade. A política EOL não ignora espaços, BOM, codificação nem presença de quebra final.
+Na aba Geral, as opções de versão do editor e EOL são independentes e desabilitadas por padrão. A relevância recomendada é projetada somente sobre diferenças comprovadamente cosméticas; hashes, condição binária, conteúdo e diff original permanecem disponíveis. Uma alteração substantiva do XML principal conserva a prioridade alta; histórico ou comentário substantivo conserva a prioridade correspondente quando a única diferença do XML é comprovadamente cosmética. Alterações sem prioridade conhecida, conflitos, cobertura parcial e evidência insuficiente impedem redução não comprovada. A recomendação cosmética exige comprovação para todos os membros divergentes; a prioridade física e os gatilhos originais são preservados. A política EOL não ignora espaços, BOM, codificação nem presença de quebra final.
 
 ## Resultado e exportação
 

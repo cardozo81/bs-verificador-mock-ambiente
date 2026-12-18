@@ -708,7 +708,7 @@ function Show-BcComparisonViewer {
     $controls.Query.Add_KeyDown({param($sender,$e) if($e.Key -eq [Windows.Input.Key]::Enter){try{$state.offset=0;Update-BcViewerList;$e.Handled=$true}catch{$controls.Status.Text=$_.Exception.Message}}})
     $controls.IncompleteDiagnostics.Add_Click({
         try{
-            $path=Show-BcIncompleteDiagnostics $Session $window -PresentationMetrics $presentationMetrics
+            $path=Show-BcIncompleteDiagnostics $Session $window -PresentationMetrics $presentationMetrics -AppliedFilter $state.appliedFilter
             if($path){
                 $state.resettingFilters=$true
                 try{
@@ -1137,7 +1137,7 @@ function Show-BcComparisonViewer {
 
 # Local read-only modal. Cause selection filters the modal's paths; main navigation remains explicit.
 function Show-BcIncompleteDiagnostics {
-    param($Session,$Owner,[scriptblock]$EngineeringInteractionTest,$PresentationMetrics)
+    param($Session,$Owner,[scriptblock]$EngineeringInteractionTest,$PresentationMetrics,[hashtable]$AppliedFilter)
     $summary=Get-BcIncompleteSummary $Session
     $diagnosticXaml=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Central BC - Diagnóstico de incompletudes" Width="1100" Height="680" MinWidth="780" MinHeight="480" WindowStartupLocation="CenterOwner" Background="#ffffff" FontFamily="Segoe UI" FontSize="13">
@@ -1202,7 +1202,7 @@ function Show-BcIncompleteDiagnostics {
                 if(-not $choice){return}
                 $dest=$choice.Directory
             }
-            $result=Export-BcIncompleteDiagnosticLog $Session $dest -PresentationMetrics $PresentationMetrics
+            $result=Export-BcIncompleteDiagnosticLog $Session $dest -PresentationMetrics $PresentationMetrics -AppliedFilter $AppliedFilter
             [void][Windows.MessageBox]::Show($dialog,('Log técnico salvo em:'+[Environment]::NewLine+$result.Path),'Central BC','OK','Information')
         }catch{[void][Windows.MessageBox]::Show($dialog,$_.Exception.Message,'Falha ao exportar diagnóstico','OK','Error')}
     })

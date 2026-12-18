@@ -133,6 +133,14 @@ try{
     $packB['Definition_Synthetic.xml']=$xml2.Replace('<Item>',"`n<Item>")
     New-BcScopeZip (Join-Path $va 'combined.zip') $packA
     New-BcScopeZip (Join-Path $vb 'combined.zip') $packB
+    $packA['Definition_Synthetic.xml']=$xml1
+    $packB['Definition_Synthetic.xml']=$xml2.Replace('>same<','>changed<')
+    New-BcScopeZip (Join-Path $va 'substantive.zip') $packA
+    New-BcScopeZip (Join-Path $vb 'substantive.zip') $packB
+    $packB['Definition_Synthetic.xml']=$xml2
+    $packB['Editor/History.log']=$history.Replace('User="Ana"','User="Bia"')
+    New-BcScopeZip (Join-Path $va 'history-change.zip') $packA
+    New-BcScopeZip (Join-Path $vb 'history-change.zip') $packB
     $reviewScope=@{ReviewVersion='Disregard';ReviewEol='Disregard'}
     $session=New-BcComparisonSession -A $va -B $vb -ScanScope $reviewScope
     try{
@@ -146,7 +154,12 @@ try{
         Assert-BcEarly ($combinedPage.total -eq 1 -and $combinedPage.rows[0].Path -ceq 'combined.zip') 'Combined proof indexed.'
         $detail=Get-BcPresentationDetail $session $combinedPage.rows[0].Id -OmitRawJson -LazySupplementary
         Assert-BcEarly ($detail.detail.package.definitionReview.priority -ceq 'ReviewHigh' -and $detail.detail.package.scanReview.priority -ceq 'ReviewRecommendedVersionEol') 'Original physical priority and configured priority are both retained.'
-        Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewHigh -Query 'other.zip').total -eq 1) 'Substantive comment prevents cosmetic downgrade.'
+        Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewPoint -Query 'other.zip').total -eq 1) 'Substantive comment retains point priority, not a cosmetic recommendation.'
+        Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewIdeal -Query 'history-change.zip').total -eq 1) 'Substantive history retains ideal priority.'
+        Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewHigh -Query 'substantive.zip').total -eq 1) 'Substantive main XML remains high priority.'
+        $other=Get-BcPresentationPage $session -ReviewPriority ReviewPoint -Query 'other.zip'
+        $otherDetail=Get-BcPresentationDetail $session $other.rows[0].Id -OmitRawJson -LazySupplementary
+        Assert-BcEarly ($otherDetail.detail.package.definitionReview.priority -ceq 'ReviewHigh' -and !$otherDetail.detail.package.scanReview.allChangesCosmetic -and @($otherDetail.detail.package.scanReview.remainingMembers).Count -eq 1) 'Physical triggers and relevant member trace both preserved.'
     }finally{if($session.store){$session.store.Dispose()}}
 
 }finally{
