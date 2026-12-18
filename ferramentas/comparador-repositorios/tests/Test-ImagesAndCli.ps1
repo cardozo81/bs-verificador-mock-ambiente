@@ -49,6 +49,8 @@ try{
     Assert-True ($result.counts['Different'] -eq ($extensions.Count+1) -and $result.counts['Equal'] -eq 1 -and $result.counts['OnlyB'] -eq 1) 'Counts independent of filters'
     $detail=& $cli -A $a -B $b -DetailId $result.rows[0].Id -NoProgress
     Assert-True ($detail.code -eq 0 -and $detail.detail.file.ContentKind -ceq 'BinaryImage' -and $detail.id -cne $result.id) 'Fresh comparison and explicit detail'
+    $scoped=& $cli -A $a -B $b -ScanScope @{FormatOperator='Only';FormatKeys=@('png')} -NoProgress
+    Assert-True ($scoped.code -eq 0 -and $scoped.initial.scanScope.coverage -ceq 'SelectedFormats' -and $scoped.initial.scanScope.effective.FormatKeys -contains 'png') 'CLI forwards and validates the session scan scope'
     Assert-True (@(Get-ChildItem -LiteralPath $dest -Force).Count -eq 0) 'CLI closes its workspace'
     $limited=& $cli -A $a -B $b -MaxEvidenceBytes 1 -NoProgress
     Assert-True ($limited.code -eq 2 -and $limited.rows.Count -eq 0) 'Incomplete not exposed as stable'
