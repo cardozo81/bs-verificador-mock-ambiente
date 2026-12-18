@@ -464,6 +464,8 @@ function Export-BcChangedFileList {
             $writer.WriteLine('[VARREDURA PERSONALIZADA - lista restrita aos arquivos analisados; nao representa comparacao integral]')
             $writer.WriteLine('[Escopo: '+$Session.initial.scanScope.summary+']')
             $writer.WriteLine('[Itens fora do escopo: '+$Session.initial.scanScope.excludedPairs+']')
+            $writer.WriteLine('[Cobertura: '+(ConvertTo-Json -InputObject $Session.initial.scanScope -Compress -Depth 10)+']')
+            $writer.WriteLine('[Filtro posterior: '+(ConvertTo-Json -InputObject $Filter -Compress -Depth 5)+']')
         }
         $total=0
         foreach($target in @('Different','OnlyA','OnlyB')){

@@ -136,4 +136,10 @@ Assert-BcScope ($history.decision -eq 'NoMatch') 'Byte-identical history has no 
 
 $b.metadata.skyeEditorVersion=$null
 Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Indeterminate') 'Absent version is indeterminate.'
+$skyeScope=Resolve-BcScanScope @{FormatOperator='Only';FormatKeys=@('skye');VersionMode='Changed'}
+Assert-BcScope ($skyeScope.VersionMode -eq 'Changed') 'SKYE selection retains Definition criteria.'
+$exceptZip=Resolve-BcScanScope @{FormatOperator='Except';FormatKeys=@('zip-definition');VersionMode='Changed'}
+Assert-BcScope ($exceptZip.VersionMode -eq 'Changed') 'SKYE still eligible when Definition ZIP is excluded.'
+$exceptBoth=Resolve-BcScanScope @{FormatOperator='Except';FormatKeys=@('zip-definition','skye');VersionMode='Changed'}
+Assert-BcScope ($exceptBoth.VersionMode -eq 'All') 'Excluding both Definition formats disables criteria.'
 'Scan scope and investigation policy fixtures passed.'

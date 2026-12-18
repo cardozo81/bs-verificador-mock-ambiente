@@ -5,6 +5,7 @@ $runtime=Join-Path $PSScriptRoot '../runtime'
 $compilerOptions=Get-BcRuntimeCompilerOptions
 Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
 . (Join-Path $runtime 'comparison-session.ps1')
+. (Join-Path $runtime 'presentation.ps1')
 function Assert-BcEarly($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-scope-'+[guid]::NewGuid().ToString('N'))
 try{
@@ -76,6 +77,41 @@ try{
     $events=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition');ComponentOperator='Only';ComponentKeys=@('Main')})
     Assert-BcEarly ($events[-1].scanScope.selectedPairCount -eq 4 -and $events[-1].scanScope.indeterminateZipPairs -eq 0) 'Component selection preserves classified pairs.'
 
+    # Independent fixtures for strict literal version proof and indexed investigation.
+    $va=Join-Path $root 'VersionA';$vb=Join-Path $root 'VersionB'
+    foreach($dir in @($va,$vb)){[void][IO.Directory]::CreateDirectory($dir)}
+    $xml1='<Product name="Synthetic" modelType="api" skyeEditorVersion="1.2"><Item>same</Item></Product>'
+    $xml2=$xml1.Replace('skyeEditorVersion="1.2"','skyeEditorVersion="1.2.0"')
+    $history='<History><Entry Prop="DefaultValue" User="Ana" Timestamp="2026-12-18T12:00:00Z" NewStr="cliente"><Node Name="Field" Type="Attribute"><Parent Name="Synthetic"/></Node></Entry></History>'
+    $packA=[ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/Comment.txt'='Cliente';'Editor/History.log'=$history}
+    $packB=[ordered]@{'Definition_Synthetic.xml'=$xml2;'Editor/Comment.txt'='Cliente';'Editor/History.log'=$history}
+    New-BcScopeZip (Join-Path $va 'version.skye') $packA
+    New-BcScopeZip (Join-Path $vb 'version.skye') $packB
+    New-BcScopeZip (Join-Path $va 'other.skye') $packA
+    $packB['Editor/Comment.txt']='Outro'
+    New-BcScopeZip (Join-Path $vb 'other.skye') $packB
+    New-BcScopeZip (Join-Path $va 'equal.skye') $packA
+    [IO.File]::Copy((Join-Path $va 'equal.skye'),(Join-Path $vb 'equal.skye'))
+    $scope=@{FormatOperator='Only';FormatKeys=@('skye');VersionMode='OnlyVersion'}
+    $session=New-BcComparisonSession -A $va -B $vb -ScanScope $scope
+    try{
+        Assert-BcEarly ($session.status -ceq 'ObservedStable') 'Version investigation sealed.'
+        $page=Get-BcPresentationPage $session -ScanInvestigation Match
+        Assert-BcEarly ($page.total -eq 1 -and $page.rows[0].Path -ceq 'version.skye') 'Only literal version change matches; concurrent comment change does not.'
+        $view=Get-BcPresentationDetail $session $page.rows[0].Id -OmitRawJson -LazySupplementary
+        Assert-BcEarly ($view.detail.package.scanVersion.exclusive -ceq 'Proven') 'Verified exclusive change.'
+        Assert-BcEarly ($view.detail.package.scanVersion.versionA -ceq '1.2' -and $view.detail.package.scanVersion.versionB -ceq '1.2.0') 'No numeric normalization.'
+        Assert-BcEarly ($view.detail.package.definitionReview.priority -ceq 'ReviewHigh') 'Investigation must not alter revision priority.'
+    }finally{if($session.store){$session.store.Dispose()}}
+    $scope.VersionMode='ExceptOnlyVersion'
+    $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
+    Assert-BcEarly ($events[-1].scanScope.investigationExcludedPairs -eq 1 -and $events[-1].scanScope.investigationMatchedPairs -eq 2) 'Except exclusive version keeps equal and other-change cases.'
+    $scope=@{FormatOperator='Only';FormatKeys=@('skye');UserOperator='Only';UserText='ANA';AttributeOperator='Only';AttributeText='DefaultValue';PeriodOperator='Only';DateFrom='18/12/2026';DateTo='18/12/2026'}
+    $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
+    Assert-BcEarly ($events[-1].scanScope.investigationMatchedPairs -eq 3) 'Equal ZIP/history also investigated.'
+    $scope.HistoryRecords='Different'
+    $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
+    Assert-BcEarly ($events[-1].scanScope.investigationMatchedPairs -eq 0 -and $events[-1].scanScope.investigationExcludedPairs -eq 3) 'Identical history yields no divergent records.'
 }finally{
     if([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)}
 }

@@ -1,0 +1,23 @@
+# Varredura personalizada — Comparador de Repositórios
+
+Na seleção dos ambientes A/B, abra **Configurações de varredura**. Sem configuração ativa, a comparação completa continua sendo o padrão. A configuração é da sessão, não altera `config.psd1` e não modifica as fontes.
+
+## Cobertura e critérios
+
+- Geral: Tudo, Apenas ou Exceto, por grupo/extensão, incluindo extensões extras literais. O pareamento nominal original precede a seleção. Ausência em A/B não significa exclusão por escopo.
+- ZIP Definition: arquivo `Definition_*.xml` na raiz e diretório `Editor` na raiz, inclusive implícito. O reconhecimento do leitor existente continua distinto da classificação de escopo. SKYE é um formato Business Canvas separado. Falhas de integridade e limites não comprovam a classificação genérica.
+- Componentes: XML principal, comentários, histórico e demais. Membros fora do detalhamento podem conservar a condição por SHA-256/CRC; não se declara que seu diff detalhado foi observado.
+- Versão: atributo XML `Product/@skyeEditorVersion`, sem conversão numérica, busca textual arbitrária ou interpretação cronológica. Comparar somente Definitions reconhecidas, com o mesmo caminho interno e ambos os valores presentes. Valores distintos por comparação ordinal representam mudança, mesmo 1.2 versus 1.2.0. Ausência ou evidência não reconhecida é indeterminada.
+- Alteração exclusiva da versão: exige integridade dos membros, ausência de outras mudanças internas, mesma codificação/BOM e prova literal de que apenas o valor do atributo mudou no XML principal. Alterações de comentários, histórico, outros membros, espaços, EOL ou outros atributos não são mudança exclusiva. Empacotamento ZIP, como ordem ou timestamps, não é mudança de conteúdo interno. Se a prova não puder ser feita, não presumir exclusividade.
+- Comentários: pesquisa literal sem distinção de caixa nos aliases existentes de Editor; pode selecionar A, B ou ambos. Ausente, vazio e inconclusivo são distintos.
+- Histórico: critérios de usuário, atributo, texto e intervalo inclusivo devem coincidir no mesmo registro. A data é a registrada, não a data de modificação do arquivo. Em divergentes, usa-se a diferença de multiconjuntos dos campos literais projetados, sem deduzir cronologia; histórico binariamente igual não gera registros divergentes.
+
+## Resultado e exportação
+
+O escopo efetivo e as contagens de cobertura são somente leitura. Filtros da listagem atuam sobre evidência selada; investigação permite separar correspondência comprovada, sem correspondência retida por segurança, indeterminado e não aplicável. Para mudar critérios de captura, execute uma nova varredura. As condições binárias e a prioridade de revisão XML > histórico > comentários permanecem independentes da investigação.
+
+Os resultados de investigação ficam no JSON da evidência. A entrada de histórico exibe até 100 registros correspondentes por lado, com os índices completos preservados. ZIP exportado e log técnico incluem cobertura solicitada/efetiva; TXT personalizado inclui a configuração e filtros posteriores. A lista TXT mantém a política de incluir somente arquivos divergentes/exclusivos completos.
+
+## Certificação pendente
+
+Executar os testes de política, observação, sessão, exportação e interação WPF em Windows PowerShell 5.1 e PowerShell 7; medir a comparação padrão contra a baseline e a restrita contra a completa, registrando tempo, memória, volume verificado, membros e evidência. Usar os limites locais existentes. Nenhum resultado de desempenho ou homologação deve ser inferido da implementação sem execução.
