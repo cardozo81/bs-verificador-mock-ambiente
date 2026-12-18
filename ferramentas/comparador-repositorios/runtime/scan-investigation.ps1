@@ -14,6 +14,8 @@ function Get-BcScanHistoryDate {
     # date, not the local machine date or last-write timestamp. Unknown formats
     # stay indeterminate until supported by evidence.
     param([AllowNull()][string]$Literal)
+    $date=[DateTime]::MinValue
+    if([DateTime]::TryParseExact($Literal,'dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)){return $date.Date}
     if($Literal -notmatch '^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?)?$'){return}
     $date=[DateTime]::MinValue
     if(-not [DateTime]::TryParseExact($Literal.Substring(0,10),'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)){return}
@@ -103,6 +105,54 @@ function Get-BcScanVersionFilterDecision {
     }
 }
 
+# Restrict literal proof to the structurally recognized root Product opening
+# tag. No comment, text node or nested element may masquerade as this attribute.
+function Get-BcScanRootVersionLiteral($Definition,[string]$Text,[Threading.CancellationToken]$Token){
+    if($null -eq $Definition.document -or $null -eq $Definition.document.DocumentElement){return}
+    $root=$Definition.document.DocumentElement
+    if($root.LocalName -cne 'Product'){return}
+    $attribute=$null
+    foreach($candidate in $root.Attributes){
+        if($candidate.Name -ceq 'skyeEditorVersion' -and [string]::IsNullOrEmpty([string]$candidate.NamespaceURI)){$attribute=$candidate;break}
+    }
+    if($null -eq $attribute){return}
+    $i=0
+    while($i -lt $Text.Length){
+        $Token.ThrowIfCancellationRequested()
+        $open=$Text.IndexOf('<',$i)
+        if($open -lt 0){return}
+        $quote=$null;$close=-1
+        for($j=$open+1;$j -lt $Text.Length;$j++){
+            if($quote -ne $null){
+                if($Text[$j] -ceq $quote){$quote=$null}
+            }elseif($Text[$j] -in @([char]34,[char]39)){$quote=$Text[$j]}
+            elseif($Text[$j] -ceq '>'){$close=$j;break}
+        }
+        if($close -lt 0){return}
+        $tag=$Text.Substring($open,$close-$open+1)
+        $probe=$tag.TrimStart().Substring(1)
+        if($probe.Length -gt 0 -and $probe[0] -ne '?' -and $probe[0] -ne '/' -and $probe[0] -ne '!'){
+            $nameEnd=$probe.Length
+            foreach($separator in @([char]' ',[char]"`t",[char]"`r",[char]"`n",[char]'>')){
+                $position=$probe.IndexOf([string]$separator)
+                if($position -ge 0 -and $position -lt $nameEnd){$nameEnd=$position}
+            }
+            $name=$probe.Substring(0,$nameEnd)
+            if($name.Contains(':')){$name=$name.Substring($name.LastIndexOf(':')+1)}
+            if($name -ceq 'Product'){
+                $rx=[regex]::new('(?:^|\s)skyeEditorVersion\s*=\s*(?:"(?<d>[^"]*)"|''(?<s>[^'']*)'')',[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
+                $matches=$rx.Matches($tag)
+                if($matches.Count -ne 1){return}
+                $match=$matches[0]
+                $group=if($match.Groups['d'].Success){$match.Groups['d']}else{$match.Groups['s']}
+                [pscustomobject]@{value=$group.Value;Index=$open+$group.Index;Length=$group.Length}
+                return
+            }
+        }
+        $i=$close+1
+    }
+}
+
 # Exclusivity is proved only from independently verified members and strict
 # round-trip text. Structural metadata identifies the root attribute; a unique
 # literal attribute replacement establishes that no other bytes have changed.
@@ -123,11 +173,12 @@ function Get-BcScanVersionEvidence {
                 if($a.EncodingName -cne $b.EncodingName -or $a.HasBom -ne $b.HasBom){
                     $exclusive='Disproven';$reason='Codificação ou BOM também alterado.'
                 }else{
-                    $pattern='\bskyeEditorVersion\s*=\s*(?:"(?<v>[^"]*)"|''(?<v>[^'']*)'')'
-                    $rx=[regex]::new($pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
-                    $ma=$rx.Matches($a.Text);$mb=$rx.Matches($b.Text)
-                    if($ma.Count -eq 1 -and $mb.Count -eq 1 -and $ma[0].Groups['v'].Value -ceq $DefinitionA.metadata.skyeEditorVersion -and $mb[0].Groups['v'].Value -ceq $DefinitionB.metadata.skyeEditorVersion){
-                        $va=$ma[0].Groups['v'];$vb=$mb[0].Groups['v']
+                    $ma=Get-BcScanRootVersionLiteral $DefinitionA $a.Text $Token
+                    $mb=Get-BcScanRootVersionLiteral $DefinitionB $b.Text $Token
+                    if($null -eq $ma -or $null -eq $mb){
+                        $reason='Versão não comprovada no atributo estrutural da raiz.'
+                    }elseif($ma.value -ceq $DefinitionA.metadata.skyeEditorVersion -and $mb.value -ceq $DefinitionB.metadata.skyeEditorVersion){
+                        $va=$ma;$vb=$mb
                         $endA=$va.Index+$va.Length;$endB=$vb.Index+$vb.Length
                         $tailA=$a.Text.Length-$endA;$tailB=$b.Text.Length-$endB
                         if($va.Index -eq $vb.Index -and $tailA -eq $tailB -and [string]::CompareOrdinal($a.Text,0,$b.Text,0,$va.Index) -eq 0 -and [string]::CompareOrdinal($a.Text,$endA,$b.Text,$endB,$tailA) -eq 0){

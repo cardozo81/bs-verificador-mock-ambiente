@@ -103,6 +103,8 @@ $row=[pscustomobject]@{status='RecognizedFields';user='João';property='DefaultV
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Case-insensitive same-record match, inclusive end date.'
 $row.timestampLiteral='2026-12-01T00:00:00Z'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Inclusive start date.'
+$row.timestampLiteral='18/12/2026'
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Recorded dd/MM/yyyy literal remains inclusive.'
 $row.timestampLiteral='2026-11-30T23:59:59Z'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'Out of interval.'
 $row.timestampLiteral='unknown'
@@ -114,6 +116,16 @@ Assert-BcScope ((Get-BcScanCriterionDecision 'Except' 'Maria' 'João') -eq 'Matc
 $a=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';metadata=@{skyeEditorVersion='1'}}
 $b=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';metadata=@{skyeEditorVersion='2'}}
 Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Changed') 'Version from structural metadata.'
+try{
+    $da=[xml]'<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="1"><Item/></Product>'
+    $db=[xml]'<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="2"><Item/></Product>'
+    $a.document=$da;$b.document=$db
+    $literalA=Get-BcScanRootVersionLiteral $a '<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="1"><Item/></Product>' ([Threading.CancellationToken]::None)
+    $literalB=Get-BcScanRootVersionLiteral $b '<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="2"><Item/></Product>' ([Threading.CancellationToken]::None)
+    Assert-BcScope ($literalA.value -ceq '1' -and $literalB.value -ceq '2') 'Only the structural root attribute supplies version literals.'
+    $a.document=$null
+    Assert-BcScope ($null -eq (Get-BcScanRootVersionLiteral $a '<Product skyeEditorVersion="1"/>' ([Threading.CancellationToken]::None))) 'Streaming or unavailable structure cannot prove a literal root replacement.'
+}catch{throw}
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'Changed' 'Changed') -eq 'Match') 'Changed filter.'
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'OnlyVersion' 'Changed') -eq 'Indeterminate') 'Do not infer exclusivity.'
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'ExceptOnlyVersion' 'Changed' 'Disproven') -eq 'Match') 'Keep known additional changes.'

@@ -182,6 +182,8 @@ Assert-True ($eol.Rows.Count -eq 8 -and @($eol.Rows|Where-Object {$_.EolOnly}).C
 for($i=0;$i -lt $eol.Rows.Count;$i+=2){Assert-True ($eol.Rows[$i].Kind -ceq 'Remove' -and $eol.Rows[$i+1].Kind -ceq 'Add' -and $eol.Rows[$i].AlignedLine -eq $eol.Rows[$i+1].LineB) 'EOL adjacent reciprocal pair'}
 Assert-True ([CentralBC.Comparator.ExactText]::OnlyEolConventionDiffers("one`r`ntwo`rthree`n","one`ntwo`r`nthree`r",[Threading.CancellationToken]::None)) 'Mixed CR, LF and CRLF are convention-only with matching final terminator presence'
 Assert-True (-not [CentralBC.Comparator.ExactText]::OnlyEolConventionDiffers("one`n","one",[Threading.CancellationToken]::None)) 'Final terminator presence remains substantive'
+Assert-True (-not [CentralBC.Comparator.ExactText]::OnlyLineEndingsDiffer("one`r`ntwo`r`n","one`r`ntwo`r`n",[Threading.CancellationToken]::None)) 'Physically identical CRLF text is not EOL-only divergence'
+Assert-True (-not [CentralBC.Comparator.ExactText]::OnlyLineEndingsDiffer("one`ntwo","one`ntwo",[Threading.CancellationToken]::None)) 'Physically identical LF text is not EOL-only divergence'
 $mixedA="one`r`ntwo`rthree";$mixedB="one`ntwo`r`nthree"
 Assert-True ([CentralBC.Comparator.ExactText]::EqualWithNormalizedLineEndings($mixedA,0,$mixedA.Length,$mixedB,0,$mixedB.Length,[Threading.CancellationToken]::None)) 'Sliced XML comparison normalizes CR, LF and CRLF'
 

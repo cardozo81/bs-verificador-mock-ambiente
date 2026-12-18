@@ -11,7 +11,7 @@ param(
     [ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
     [ValidateRange(1,1000000)][int]$MaxLines=250000,
     [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess',[hashtable]$PackageLimits=@{},
-    [ValidateSet('Equal','Different','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive')][string]$Category,
+    [ValidateSet('Equal','ExceptEqual','Different','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive')][string]$Category,
     [ValidateSet('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified')][string]$ContentKind,
     [string]$Query,
     [ValidateSet('PackagingOnly','InternalContentDifferent','NotEstablished')][string]$PackageCondition,
