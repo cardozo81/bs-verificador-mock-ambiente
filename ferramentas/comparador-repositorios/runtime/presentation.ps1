@@ -167,6 +167,49 @@ function Get-BcDisplaySegments {
         [pscustomobject]@{text=$Original.Substring($position,$BodyLength-$position);changed=$false;tone='Equal'}
     }
 }
+# Split visual segments only, preserving the exact original text and diff tone.
+# A positive comment criterion authorizes literal matches in this member/side.
+function Get-BcFilterHighlightSegments {
+    param([AllowEmptyCollection()][object[]]$Segments,[string]$Query)
+    if(-not $Query -or -not $Segments.Count){return $Segments}
+    $body=($Segments|ForEach-Object {[string]$_.text}) -join ''
+    $ranges=[Collections.Generic.List[object]]::new();$offset=0
+    while($offset -lt $body.Length -and $ranges.Count -lt 256){
+        $hit=$body.IndexOf($Query,$offset,[StringComparison]::OrdinalIgnoreCase)
+        if($hit -lt 0){break}
+        $ranges.Add(@{start=$hit;end=$hit+$Query.Length});$offset=$hit+$Query.Length
+    }
+    if($ranges.Count -eq 0){return $Segments}
+    $position=0;$rangeIndex=0
+    foreach($segment in $Segments){
+        $text=[string]$segment.text;$end=$position+$text.Length;$cursor=$position
+        while($cursor -lt $end){
+            while($rangeIndex -lt $ranges.Count -and $ranges[$rangeIndex].end -le $cursor){$rangeIndex++}
+            $range=if($rangeIndex -lt $ranges.Count){$ranges[$rangeIndex]}else{$null}
+            $matched=$null -ne $range -and $range.start -le $cursor
+            $next=if($null -eq $range){$end}elseif($matched){[Math]::Min($end,$range.end)}else{[Math]::Min($end,$range.start)}
+            [pscustomobject]@{text=$text.Substring($cursor-$position,$next-$cursor);tone=$segment.tone;changed=$segment.changed;filterHit=[bool]$matched}
+            $cursor=$next
+        }
+        $position=$end
+    }
+}
+function Set-BcConfirmedCommentHighlights {
+    param($Page,$Section,$Package,$Scope,[bool]$Split)
+    if($Package.scanInvestigationDecision -cne 'Match' -or $Package.scanComment.decision -cne 'Match' -or $Scope.CommentOperator -cne 'Only' -or -not $Section.memberPath){return}
+    $sides=@($Package.scanComment.members|Where-Object {$_.found -and $_.path -ceq $Section.memberPath}|ForEach-Object {$_.side})
+    if(-not $sides.Count){return}
+    foreach($row in $Page.rows){
+        if($Split){
+            foreach($side in $sides){
+                $name='segments'+$side
+                if($row.$name){$row.$name=@(Get-BcFilterHighlightSegments $row.$name $Scope.CommentText)}
+            }
+        }elseif($row.segments -and (('A' -in $sides -and $row.kind -cnotin @('Add','LiteralB')) -or ('B' -in $sides -and $row.kind -cnotin @('Remove','LiteralA')))){
+            $row.segments=@(Get-BcFilterHighlightSegments $row.segments $Scope.CommentText)
+        }
+    }
+}
 function ConvertTo-BcDiffDisplayRow($Row,[int]$Index){
     $value=[string]$row.Text
     $ending='None';$length=$value.Length
@@ -565,6 +608,7 @@ function Get-BcPresentationDetail {
     $entryNumber=0
     foreach($entry in $entries){
         $entryNumber++
+        $sectionStart=$sections.Count
         if($entry.literalPreview){foreach($section in @(Get-BcLiteralPreviewSections $entry.literalPreview $entryNumber $entry.path)){$sections.Add($section)}}
         elseif($null -ne $entry.diff){
             $deferred=if($LazyMemberDiff -and $entry.evidenceSegmentKey){$Session.store.GetDiffSegment($Id,($entry.evidenceSegmentKey+'/diff/rows'))}else{$null}
@@ -577,6 +621,7 @@ function Get-BcPresentationDetail {
             $p=$entry.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
             $sections.Add([pscustomobject]@{id=$entryNumber;label=($entry.path+' — somente '+$p.side+'; '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
         }
+        for($j=$sectionStart;$j -lt $sections.Count;$j++){$sections[$j]|Add-Member -NotePropertyName memberPath -NotePropertyValue $entry.path}
     }
     $overview=Get-BcEvidenceOverview $detail -ProjectedEntries $entries
     $view=[pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;imageSections=@(Get-BcImagePreviewSections $detail $overview.entries);noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}

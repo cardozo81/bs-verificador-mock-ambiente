@@ -134,6 +134,41 @@ try{
     $scope.HistoryRecords='Different'
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationMatchedPairs -eq 0 -and $events[-1].scanScope.investigationExcludedPairs -eq 3) 'Identical history yields no divergent records.'
+    # Homologation reproducer: exact history user, unrelated fields and comments.
+    $ha=Join-Path $root 'HistoryA';$hb=Join-Path $root 'HistoryB'
+    foreach($dir in @($ha,$hb)){[void][IO.Directory]::CreateDirectory($dir)}
+    $record='<History><Entry Prop="DefaultValue" User="jrcardozo" Timestamp="2026-12-18T12:00:00Z" NewStr="cliente"><Node Name="Field" Type="Attribute"><Parent Name="Synthetic"/></Node></Entry></History>'
+    $wrong=$record.Replace('User="jrcardozo"','User="other"').Replace('Prop="DefaultValue"','Prop="jrcardozo"').Replace('<History>','<History><!-- jrcardozo -->')
+    $fixture=@(
+        @{name='positive-a.zip';a=$record;b=$wrong},
+        @{name='positive-b.zip';a=$wrong;b=$record.Replace('jrcardozo','JRCARDOZO')},
+        @{name='prefix.zip';a=$record.Replace('jrcardozo','ajrcardozo');b=$wrong},
+        @{name='suffix.zip';a=$wrong;b=$record.Replace('jrcardozo','jrcardozo2')},
+        @{name='wrong-field.zip';a=$wrong;b=$wrong}
+    )
+    foreach($item in $fixture){
+        New-BcScopeZip (Join-Path $ha $item.name) ([ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/Comment.txt'='cliente';'Editor/History.log'=$item.a})
+        New-BcScopeZip (Join-Path $hb $item.name) ([ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/Comment.txt'='cliente';'Editor/History.log'=$item.b})
+    }
+    foreach($mode in @('Coordinator','Workers')){
+        $exactSession=New-BcComparisonSession -A $ha -B $hb -MaxWorkers 2 -SerializationMode $mode -ScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition');UserOperator='Only';UserText='jrcardozo'}
+        try{
+            Assert-BcEarly ($exactSession.status -ceq 'ObservedStable') ('Exact-user session '+$mode)
+            $exactPage=Get-BcPresentationPage $exactSession -ScanInvestigation Match
+            Assert-BcEarly ($exactPage.total -eq 2) ('Only two exact user matches: '+$mode)
+            foreach($side in @('A','B')){
+                $hit=@($exactPage.rows|Where-Object {$_.Path -ceq ('positive-'+$side.ToLowerInvariant()+'.zip')})[0]
+                Assert-BcEarly ($hit.ScanCorrespondence -match ('· '+$side+' · 1 registro')) ('Indexed side and count '+$mode+' '+$side)
+                $hitView=Get-BcPresentationDetail $exactSession $hit.Id -OmitRawJson -LazySupplementary
+                $matches=@(Get-BcConfirmedMatchRows $hitView $exactSession)
+                Assert-BcEarly ($matches.Count -eq 1 -and $matches[0].side -ceq $side -and $matches[0].value -ieq 'jrcardozo' -and $matches[0].highlight) 'Structured evidence uses actual matching record only.'
+            }
+        }finally{if($exactSession.store){$exactSession.store.Dispose()}}
+    }
+    $segments=@([pscustomobject]@{text='cli';tone='Remove';changed=$true},[pscustomobject]@{text='ente demais';tone='Equal';changed=$false})
+    $painted=@(Get-BcFilterHighlightSegments $segments 'CLIENTE')
+    Assert-BcEarly ((($painted|ForEach-Object {$_.text}) -join '') -ceq 'cliente demais') 'Filter highlight preserves literal text.'
+    Assert-BcEarly ((($painted|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '') -ceq 'cliente' -and $painted[0].tone -ceq 'Remove') 'Match crosses segments without rewriting diff tones.'
     # SKYE externo is an existing literal text format, not a ZIP alias.
     $sa=Join-Path $root 'SkyeA';$sb=Join-Path $root 'SkyeB'
     foreach($dir in @($sa,$sb)){[void][IO.Directory]::CreateDirectory($dir)}

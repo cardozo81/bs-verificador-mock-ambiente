@@ -516,6 +516,9 @@ function Compare-BcCapturedPackage {
                 try{
                     $historyA=Get-BcCapturedHistory -Bytes $(if($null -ne $x){,$x.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxHistoryXmlCharacters -MaxDomCharacters $MaxXmlCharacters -CancellationToken $CancellationToken
                     $historyB=if($condition -ceq 'Equal'){$historyA}else{Get-BcCapturedHistory -Bytes $(if($null -ne $y){,$y.bytes}) -MaxRecords $MaxHistoryRecords -MaxBytes $MaxXmlBytes -MaxCharacters $MaxHistoryXmlCharacters -MaxDomCharacters $MaxXmlCharacters -CancellationToken $CancellationToken}
+                    # A verified member with unavailable capture is not an absent history.
+                    if($null -ne $x -and $null -eq $x.bytes){$historyA=[pscustomobject]@{status='Inconclusive';records=@();diagnostic='Verified history member bytes were not captured.'}}
+                    if($null -ne $y -and $null -eq $y.bytes){$historyB=[pscustomobject]@{status='Inconclusive';records=@();diagnostic='Verified history member bytes were not captured.'}}
                 }finally{$StageTimings['zipHistoryMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
                 # PartialKnownFields is a limitation of semantic projection, not of verified bytes.
                 # Preserve the complete literal XML on unknown shapes; a decoding failure
