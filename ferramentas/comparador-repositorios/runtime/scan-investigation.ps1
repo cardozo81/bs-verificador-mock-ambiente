@@ -102,3 +102,45 @@ function Get-BcScanVersionFilterDecision {
         default{throw 'Critério de versão inválido.'}
     }
 }
+
+# Exclusivity is proved only from independently verified members and strict
+# round-trip text. Structural metadata identifies the root attribute; a unique
+# literal attribute replacement establishes that no other bytes have changed.
+function Get-BcScanVersionEvidence {
+    param($DefinitionA,$DefinitionB,$Entries,$Conflicts,[byte[]]$BytesA,[byte[]]$BytesB,[int]$MaxBytes,[Threading.CancellationToken]$Token)
+    $change=Get-BcScanVersionChangeDecision $DefinitionA $DefinitionB
+    $exclusive='Indeterminate';$reason='Evidência insuficiente para exclusividade.'
+    if($change -eq 'Unchanged'){$exclusive='Disproven';$reason='Versão inalterada.'}
+    elseif($change -eq 'Changed'){
+        $other=@($Entries|Where-Object {$_.path -cne $DefinitionA.entry -and $_.condition -cne 'Equal'})
+        if($other.Count -gt 0 -or @($Conflicts).Count -gt 0){$exclusive='Disproven';$reason='Outros membros ou conflitos estruturais comprovados.'}
+        elseif($null -ne $BytesA -and $null -ne $BytesB){
+            try{
+                $Token.ThrowIfCancellationRequested()
+                $a=[CentralBC.Comparator.ExactText]::Decode($BytesA,$MaxBytes,$Token)
+                $b=[CentralBC.Comparator.ExactText]::Decode($BytesB,$MaxBytes,$Token)
+                if($a.EncodingName -cne $b.EncodingName -or $a.HasBom -ne $b.HasBom){
+                    $exclusive='Disproven';$reason='Codificação ou BOM também alterado.'
+                }else{
+                    $pattern='\bskyeEditorVersion\s*=\s*(?:"(?<v>[^"]*)"|''(?<v>[^'']*)'')'
+                    $rx=[regex]::new($pattern,[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
+                    $ma=$rx.Matches($a.Text);$mb=$rx.Matches($b.Text)
+                    if($ma.Count -eq 1 -and $mb.Count -eq 1 -and $ma[0].Groups['v'].Value -ceq $DefinitionA.metadata.skyeEditorVersion -and $mb[0].Groups['v'].Value -ceq $DefinitionB.metadata.skyeEditorVersion){
+                        $va=$ma[0].Groups['v'];$vb=$mb[0].Groups['v']
+                        $endA=$va.Index+$va.Length;$endB=$vb.Index+$vb.Length
+                        $tailA=$a.Text.Length-$endA;$tailB=$b.Text.Length-$endB
+                        if($va.Index -eq $vb.Index -and $tailA -eq $tailB -and [string]::CompareOrdinal($a.Text,0,$b.Text,0,$va.Index) -eq 0 -and [string]::CompareOrdinal($a.Text,$endA,$b.Text,$endB,$tailA) -eq 0){
+                            $exclusive='Proven';$reason='Todos os membros verificados; somente o valor literal do atributo raiz mudou.'
+                        }else{$exclusive='Disproven';$reason='Há outras diferenças literais no XML principal.'}
+                    }
+                }
+            }catch{
+                $Token.ThrowIfCancellationRequested()
+                $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
+                if($cause -is [OutOfMemoryException]){throw}
+                $reason='Não foi possível comprovar exclusividade literal: '+$cause.Message
+            }
+        }
+    }
+    [pscustomobject]@{change=$change;exclusive=$exclusive;reason=$reason;versionA=$DefinitionA.metadata.skyeEditorVersion;versionB=$DefinitionB.metadata.skyeEditorVersion}
+}
