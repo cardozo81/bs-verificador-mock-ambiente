@@ -123,9 +123,9 @@ function Get-BcScanRootVersionLiteral($Definition,[string]$Text,[Threading.Cance
     $Token.ThrowIfCancellationRequested()
     if($null -eq $Definition.document -or $null -eq $Definition.document.DocumentElement){return}
     $root=$Definition.document.DocumentElement
-    if($root.LocalName -cne 'Product'){return}
+    if($root.PSBase.LocalName -cne 'Product'){return}
     $attribute=$null
-    foreach($candidate in $root.Attributes){
+    foreach($candidate in $root.PSBase.Attributes){
         if($candidate.Name -ceq 'skyeEditorVersion' -and [string]::IsNullOrEmpty([string]$candidate.NamespaceURI)){$attribute=$candidate;break}
     }
     if($null -eq $attribute){return}
@@ -169,7 +169,7 @@ function Get-BcScanRootVersionLiteral($Definition,[string]$Text,[Threading.Cance
                 $nameEnd++
             }
             $nameLength=$nameEnd-$nameStart
-            if($nameLength -ne $root.Name.Length -or [string]::CompareOrdinal($Text,$nameStart,$root.Name,0,$nameLength) -ne 0){return}
+            if($nameLength -ne $root.PSBase.Name.Length -or [string]::CompareOrdinal($Text,$nameStart,$root.PSBase.Name,0,$nameLength) -ne 0){return}
             $quote=$null;$tagEnd=-1
             for($i=$nameEnd;$i -lt $Text.Length;$i++){
                 if((($i-$nameEnd)-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}

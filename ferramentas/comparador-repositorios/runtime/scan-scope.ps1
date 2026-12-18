@@ -78,7 +78,7 @@ function Test-BcScanDefinitionApplicable($Scope) {
     if($Scope.FormatOperator -eq 'All'){return $true}
     $skye=($Scope.FormatKeys -contains 'skye' -or $Scope.ExtraExtensions -contains 'skye')
     $zip=($Scope.FormatKeys -contains 'zip-definition' -or $Scope.ExtraExtensions -contains 'zip')
-    $compound=@($Scope.ExtraExtensions|Where-Object{$_.EndsWith('.zip',[StringComparison]::OrdinalIgnoreCase) -or $_.EndsWith('.skye',[StringComparison]::OrdinalIgnoreCase)}).Count -gt 0
+    $compound=@($Scope.ExtraExtensions|Where-Object{$null -ne $_ -and ($_.EndsWith('.zip',[StringComparison]::OrdinalIgnoreCase) -or $_.EndsWith('.skye',[StringComparison]::OrdinalIgnoreCase))}).Count -gt 0
     if($Scope.FormatOperator -eq 'Only'){return ($skye -or $zip -or $compound)}
     return (-not $skye -or -not $zip)
 }
@@ -176,7 +176,7 @@ function New-BcScanFormatPolicy($Scope) {
     foreach($key in $Scope.ExtraExtensions){[void]$selected.Add($key)}
     $definition=$selected.Contains('zip') -or 'zip-definition' -in $Scope.FormatKeys
     $generic=$selected.Contains('zip') -or 'zip-generic' -in $Scope.FormatKeys
-    [pscustomobject]@{Operator=$Scope.FormatOperator;Known=$known;Selected=$selected;Definition=$definition;Generic=$generic;Other=('@other' -in $Scope.FormatKeys);None=('@none' -in $Scope.FormatKeys);Compound=@($Scope.ExtraExtensions|Where-Object{$_.Contains('.')})}
+    [pscustomobject]@{Operator=$Scope.FormatOperator;Known=$known;Selected=$selected;Definition=$definition;Generic=$generic;Other=('@other' -in $Scope.FormatKeys);None=('@none' -in $Scope.FormatKeys);Compound=@($Scope.ExtraExtensions|Where-Object{$null -ne $_ -and $_.Contains('.')})}
 }
 function Get-BcScanFileDecision {
     param($Policy,[string]$Path,[ValidateSet('NotInspected','Definition','Generic','Indeterminate')][string]$ZipClass='NotInspected')

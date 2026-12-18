@@ -77,6 +77,8 @@ Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Definition') 'Expli
 $package.index=@{'Definition_123.xml'=@{};'Definition_456.xml'=@{};'Editor/'=@{}}
 $package.paths=@{Editor=@{kind='Directory'};'Definition_123.xml'=@{kind='File'};'Definition_456.xml'=@{kind='File'}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Indeterminate') 'Multiple root Definitions are not a unique structural classification.'
+$zipScope=Resolve-BcScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition')}
+$generic=@{index=@{'readme.txt'=@{}};paths=@{'readme.txt'=@{kind='File'}}}
 $selection=Get-BcScanZipPairSelection $zipScope 'ambiguous.zip' $package $generic ''
 Assert-BcScope ($selection.classA -eq 'Indeterminate' -and $selection.decision -eq 'Indeterminate') 'Ambiguous Definition evidence preserves the pair as indeterminate.'
 $package.paths=@{Editor=@{kind='File'};'Definition_123.xml'=@{kind='File'}}
