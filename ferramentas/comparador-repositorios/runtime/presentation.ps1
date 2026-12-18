@@ -188,7 +188,7 @@ function Get-BcFilterHighlightSegments {
             $range=if($rangeIndex -lt $ranges.Count){$ranges[$rangeIndex]}else{$null}
             $matched=$null -ne $range -and $range.start -le $cursor
             $next=if($null -eq $range){$end}elseif($matched){[Math]::Min($end,$range.end)}else{[Math]::Min($end,$range.start)}
-            [pscustomobject]@{text=$text.Substring($cursor-$position,$next-$cursor);tone=$segment.tone;changed=$segment.changed;filterHit=[bool]$matched}
+            [pscustomobject]@{text=$text.Substring($cursor-$position,$next-$cursor);tone=$segment.tone;changed=$segment.changed;filterHit=[bool]($matched -or $segment.filterHit)}
             $cursor=$next
         }
         $position=$end
@@ -215,16 +215,18 @@ function Set-BcConfirmedCommentHighlights {
 # not assertions that those records meet all structured criteria.
 function Set-BcHistoryTextHighlights {
     param($Page,$Section,$Package,$Scope,[bool]$Split)
-    if($Section.memberPath -cne 'Editor/History.log' -or $Package.scanHistory.decision -cne 'Match' -or $Scope.HistoryTextOperator -cne 'Only'){return}
+    if($Section.memberPath -cne 'Editor/History.log' -or $Package.scanHistory.decision -cne 'Match'){return}
+    $queries=@(foreach($criterion in @(@('HistoryTextOperator','HistoryText'),@('UserOperator','UserText'),@('AttributeOperator','AttributeText'))){if($Scope.($criterion[0]) -ceq 'Only' -and $Scope.($criterion[1])){[string]$Scope.($criterion[1])}})
+    if(-not $queries.Count){return}
     $sides=@($Package.scanHistory.sides|Where-Object {@($_.matchedIndexes).Count -gt 0}|ForEach-Object {$_.side})
     foreach($row in $Page.rows){
         if($Split){
             foreach($side in $sides){
                 $name='segments'+$side
-                if($row.$name){$row.$name=@(Get-BcFilterHighlightSegments $row.$name $Scope.HistoryText)}
+                if($row.$name){foreach($query in $queries){$row.$name=@(Get-BcFilterHighlightSegments $row.$name $query)}}
             }
         }elseif($row.segments -and (('A' -in $sides -and $row.kind -cnotin @('Add','LiteralB')) -or ('B' -in $sides -and $row.kind -cnotin @('Remove','LiteralA')))){
-            $row.segments=@(Get-BcFilterHighlightSegments $row.segments $Scope.HistoryText)
+            foreach($query in $queries){$row.segments=@(Get-BcFilterHighlightSegments $row.segments $query)}
         }
     }
 }

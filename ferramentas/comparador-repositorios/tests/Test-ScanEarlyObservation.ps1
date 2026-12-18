@@ -169,6 +169,17 @@ try{
     $painted=@(Get-BcFilterHighlightSegments $segments 'CLIENTE')
     Assert-BcEarly ((($painted|ForEach-Object {$_.text}) -join '') -ceq 'cliente demais') 'Filter highlight preserves literal text.'
     Assert-BcEarly ((($painted|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '') -ceq 'cliente' -and $painted[0].tone -ceq 'Remove') 'Match crosses segments without rewriting diff tones.'
+    $historyPaintScope=Resolve-BcScanScope @{UserOperator='Only';UserText='ana';AttributeOperator='Only';AttributeText='Synthetic';HistoryTextOperator='Only';HistoryText='cliente'}
+    $historyPaintPackage=[pscustomobject]@{scanHistory=[pscustomobject]@{decision='Match';sides=@([pscustomobject]@{side='A';matchedIndexes=@(1)},[pscustomobject]@{side='B';matchedIndexes=@()})}}
+    $historyPaintSection=[pscustomobject]@{memberPath='Editor/History.log'}
+    $literal='ana Synthetic cliente'
+    $historyPaintPage=[pscustomobject]@{rows=@([pscustomobject]@{segmentsA=@([pscustomobject]@{text=$literal;tone='Remove';changed=$true});segmentsB=@([pscustomobject]@{text=$literal;tone='Add';changed=$true})})}
+    Set-BcHistoryTextHighlights $historyPaintPage $historyPaintSection $historyPaintPackage $historyPaintScope $true
+    Assert-BcEarly ((($historyPaintPage.rows[0].segmentsA|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '|') -ceq 'ana|Synthetic|cliente') 'All positive history terms remain highlighted.'
+    Assert-BcEarly (-not @($historyPaintPage.rows[0].segmentsB|Where-Object {$_.filterHit}).Count) 'Unmatched side remains unpainted.'
+    $historyPaintPage=[pscustomobject]@{rows=@([pscustomobject]@{kind='Remove';segments=@([pscustomobject]@{text=$literal;tone='Remove';changed=$true})})}
+    Set-BcHistoryTextHighlights $historyPaintPage $historyPaintSection $historyPaintPackage $historyPaintScope $false
+    Assert-BcEarly ((($historyPaintPage.rows[0].segments|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '|') -ceq 'ana|Synthetic|cliente') 'Unified history highlight.'
     # SKYE externo is an existing literal text format, not a ZIP alias.
     $sa=Join-Path $root 'SkyeA';$sb=Join-Path $root 'SkyeB'
     foreach($dir in @($sa,$sb)){[void][IO.Directory]::CreateDirectory($dir)}
