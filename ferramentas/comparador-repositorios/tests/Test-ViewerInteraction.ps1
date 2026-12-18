@@ -361,8 +361,16 @@ try{
     $gifB=[Convert]::FromBase64String('R0lGODlhAQABAIAAAAD/AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
     [IO.File]::WriteAllBytes((Join-Path $imageA 'paired.gif'),$gifA)
     [IO.File]::WriteAllBytes((Join-Path $imageB 'paired.gif'),$gifB)
+    # Valid raster bytes under a misleading extension and unrelated cwd.
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'mismatch.jpg'),$png)
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'mismatch.jpg'),$gifB)
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'invalid.png'),[byte[]]@(1,2,3))
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'invalid.png'),[byte[]]@(4,5,6))
     $imageSession=New-BcComparisonSession -A $imageA -B $imageB
+    $previousLocation=Get-Location;$previousCwd=[Environment]::CurrentDirectory
     try{
+        Set-Location -LiteralPath $workspace
+        [Environment]::CurrentDirectory=$workspace
         Show-BcComparisonViewer $imageSession -EngineeringInteractionTest {
             param($window,$controls,$viewerState)
             $controls.Query.Text='paired.gif'
@@ -372,8 +380,17 @@ try{
             [IO.File]::WriteAllBytes((Join-Path $imageA 'paired.gif'),$gifB)
             $controls.Files.SelectedIndex=-1;$controls.Files.SelectedIndex=0
             Assert-True ($null -eq $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('indisponível')) 'Changed source image not presented as session evidence'
+            $controls.Query.Text='mismatch.jpg'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($null -ne $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('PNG') -and $controls.ImageLabelB.Text.Contains('GIF')) ('Signature dispatch and absolute preview read independent of both working directories: '+$controls.ImageNotice.Text)
+            Assert-True ($controls.Files.SelectedItem.Path -ceq 'mismatch.jpg' -and $controls.Selected.Text -ceq 'mismatch.jpg') 'Preview absolute path never replaces relative identity'
+            $controls.Query.Text='invalid.png'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageNotice.Text.Contains('Unknown')) 'Unrecognized content is not rendered from its extension'
         }
-    }finally{if($imageSession.store){$imageSession.store.Dispose()}}
+    }finally{Set-Location -LiteralPath $previousLocation.Path;[Environment]::CurrentDirectory=$previousCwd;if($imageSession.store){$imageSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
     $excelSession=$null
     try{

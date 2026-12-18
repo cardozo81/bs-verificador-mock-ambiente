@@ -16,6 +16,39 @@ namespace CentralBC.Comparator {
         public static bool IsCandidate(string path) {
             return String.Equals(Path.GetExtension(path),".png",StringComparison.OrdinalIgnoreCase);
         }
+        // Recognition by signature only; decoding still validates content.
+        private static bool Magic(byte[] bytes,int offset,params byte[] prefix){
+            if(bytes==null||offset<0||offset>bytes.Length-prefix.Length)return false;
+            for(int i=0;i<prefix.Length;i++)if(bytes[offset+i]!=prefix[i])return false;
+            return true;
+        }
+        private static bool Tag(byte[] bytes,int offset,string tag){
+            if(bytes==null||offset<0||offset>bytes.Length-tag.Length)return false;
+            for(int i=0;i<tag.Length;i++)if(bytes[offset+i]!=(byte)tag[i])return false;
+            return true;
+        }
+        public static string DetectFormat(byte[] bytes){
+            if(Magic(bytes,0,137,80,78,71,13,10,26,10))return "PNG";
+            if(Magic(bytes,0,255,216,255))return "JPEG";
+            if(Tag(bytes,0,"GIF87a")||Tag(bytes,0,"GIF89a"))return "GIF";
+            if(Tag(bytes,0,"BM"))return "BMP";
+            if(Magic(bytes,0,73,73,42,0)||Magic(bytes,0,77,77,0,42))return "TIFF";
+            if(Magic(bytes,0,0,0,1,0))return "ICO";
+            if(Tag(bytes,0,"RIFF")&&Tag(bytes,8,"WEBP"))return "WebP";
+            if(Magic(bytes,0,255,10)||Magic(bytes,0,0,0,0,12,74,88,76,32,13,10,135,10))return "JPEG XL";
+            if(Tag(bytes,4,"ftyp")&&bytes.Length>=16){
+                long end=Math.Min((long)bytes.Length,Math.Min(4096L,(long)Be(bytes,0)));
+                bool heif=false;
+                for(int i=8;i+4<=end;i+=4){
+                    if(i==12)continue;
+                    if(Tag(bytes,i,"avif")||Tag(bytes,i,"avis"))return "AVIF";
+                    if(Tag(bytes,i,"heic")||Tag(bytes,i,"heix")||Tag(bytes,i,"hevc")||Tag(bytes,i,"hevx")||Tag(bytes,i,"mif1")||Tag(bytes,i,"msf1"))heif=true;
+                }
+                if(heif)return "HEIF";
+            }
+            if(Magic(bytes,0,31,139))return "GZip";
+            return "Unknown";
+        }
         private static void Need(bool ok,string message) {if(!ok)throw new InvalidDataException(message);}
         private static uint Be(byte[] b,int i) {
             return ((uint)b[i]<<24)|((uint)b[i+1]<<16)|((uint)b[i+2]<<8)|b[i+3];

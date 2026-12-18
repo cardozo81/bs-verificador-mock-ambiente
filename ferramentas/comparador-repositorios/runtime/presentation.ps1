@@ -352,12 +352,17 @@ function Get-BcVerifiedLocalImageBytes($Session,$Source,[string]$Side){
     Assert-BcReadablePresentationSession $Session
     if($Side -cnotin @('A','B') -or $null -eq $Source -or $Source.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
        -not [CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate([string]$Source.path)){throw 'Referência de imagem não verificada.'}
-    $ext=[IO.Path]::GetExtension([string]$Source.path)
-    if($ext -inotmatch '^\.(png|jpg|jpeg|jpe|jfif|gif|bmp|tif|tiff|ico)$'){throw 'Formato não suportado pela prévia gráfica local.'}
     if($null -eq $Source.size -or [long]$Source.size -lt 1 -or [long]$Source.size -gt 16777216L){throw 'Imagem fora do limite de 16 MiB da prévia local.'}
-    if([IO.Path]::IsPathRooted([string]$Source.path)){throw 'Caminho relativo de imagem inválido.'}
-    $root=[string]$Session.initial.('root'+$Side);$identity=[string]$Session.initial.('rootIdentity'+$Side)
-    $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($root,[string]$Source.path),16777216,$true,$root,$identity,[Threading.CancellationToken]::None)
+    $relative=[string]$Source.path
+    if([IO.Path]::IsPathRooted($relative) -or $relative.Contains(':') -or @($relative -split '[\\/]' | Where-Object {$_ -in @('','.','..')}).Count){throw 'Caminho relativo de imagem inválido.'}
+    # Absolute physical path exists only in this preview read. Do not modify
+    # the inventory, identity, labels, canonical JSON or export paths.
+    $root=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath([string]$Session.initial.('root'+$Side))
+    $identity=[string]$Session.initial.('rootIdentity'+$Side)
+    $full=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath([IO.Path]::Combine($root,$relative))
+    $prefix=$root.TrimEnd([char]92)+[char]92
+    if(-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Imagem fora da raiz do repositório.'}
+    $read=[CentralBC.Comparator.ReadOnlyFiles]::Read($full,16777216,$true,$root,$identity,[Threading.CancellationToken]::None)
     if($read.Status -cne 'Observed' -or $read.CaptureStatus -cne 'Captured' -or $read.Size -ne $Source.size -or $read.Sha256 -cne $Source.sha256){throw 'Imagem indisponível ou alterada desde a comparação; prévia recusada.'}
     return ,$read.Bytes
 }

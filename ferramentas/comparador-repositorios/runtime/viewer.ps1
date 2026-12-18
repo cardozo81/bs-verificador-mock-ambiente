@@ -712,32 +712,91 @@ function Show-BcComparisonViewer {
     })
     $controls.Previous.Add_Click({try{$state.offset=[Math]::Max(0,$state.offset-$state.limit);Update-BcViewerList -UseAppliedFilter}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Next.Add_Click({try{if(($state.offset+$state.limit) -lt $state.total){$state.offset+=$state.limit;Update-BcViewerList -UseAppliedFilter}}catch{$controls.Status.Text=$_.Exception.Message}})
-    function Get-BcLocalImageFrame($Source,[string]$Side){
-        $bytes=Get-BcVerifiedLocalImageBytes $Session $Source $Side
-        $stream=[IO.MemoryStream]::new($bytes,$false)
+    function Assert-BcImageDimensions([int]$Width,[int]$Height){
+        if($Width -lt 1 -or $Height -lt 1 -or $Width -gt 4096 -or $Height -gt 4096 -or ([long]$Width*$Height) -gt 16777216L){
+            throw [ArgumentOutOfRangeException]::new('dimensions','Dimensões acima do limite seguro de prévia.')
+        }
+    }
+    function Convert-BcWicImageFrame([byte[]]$Bytes){
+        $stream=[IO.MemoryStream]::new($Bytes,$false)
         try{
-            $opts=[Windows.Media.Imaging.BitmapCreateOptions]::DelayCreation -bor [Windows.Media.Imaging.BitmapCreateOptions]::IgnoreColorProfile
-            $cache=[Windows.Media.Imaging.BitmapCacheOption]::OnDemand
-            $decoder=switch ([IO.Path]::GetExtension([string]$Source.path).ToLowerInvariant()){
-                '.png' {[Windows.Media.Imaging.PngBitmapDecoder]::new($stream,$opts,$cache)}
-                {$_ -in @('.jpg','.jpeg','.jpe','.jfif')} {[Windows.Media.Imaging.JpegBitmapDecoder]::new($stream,$opts,$cache)}
-                '.gif' {[Windows.Media.Imaging.GifBitmapDecoder]::new($stream,$opts,$cache)}
-                '.bmp' {[Windows.Media.Imaging.BmpBitmapDecoder]::new($stream,$opts,$cache)}
-                {$_ -in @('.tif','.tiff')} {[Windows.Media.Imaging.TiffBitmapDecoder]::new($stream,$opts,$cache)}
-                '.ico' {[Windows.Media.Imaging.IconBitmapDecoder]::new($stream,$opts,$cache)}
-                default{throw 'Formato gráfico sem decodificador permitido.'}
-            }
-            if($decoder.Frames.Count -lt 1 -or $decoder.Frames.Count -gt 256){throw 'Quantidade de quadros fora do limite de prévia.'}
+            $opts=[Windows.Media.Imaging.BitmapCreateOptions]::IgnoreColorProfile
+            $decoder=[Windows.Media.Imaging.BitmapDecoder]::Create($stream,$opts,[Windows.Media.Imaging.BitmapCacheOption]::OnDemand)
+            if($decoder.Frames.Count -lt 1 -or $decoder.Frames.Count -gt 256){throw [ArgumentOutOfRangeException]::new('frames','Quantidade de quadros fora do limite de prévia.')}
             $frame=$decoder.Frames[0]
-            if($frame.PixelWidth -lt 1 -or $frame.PixelHeight -lt 1 -or $frame.PixelWidth -gt 4096 -or $frame.PixelHeight -gt 4096 -or
-               ([long]$frame.PixelWidth*$frame.PixelHeight) -gt 16777216L){throw 'Dimensões acima do limite seguro de prévia.'}
-            # Copy a single bounded frame into a detached bitmap before closing the stream.
-            $converted=[Windows.Media.Imaging.FormatConvertedBitmap]::new($frame,[Windows.Media.PixelFormats]::Bgra32,$null,0)
-            $stride=4*$frame.PixelWidth;$pixels=[byte[]]::new($stride*$frame.PixelHeight)
-            $converted.CopyPixels($pixels,$stride,0)
-            $image=[Windows.Media.Imaging.BitmapSource]::Create($frame.PixelWidth,$frame.PixelHeight,96,96,[Windows.Media.PixelFormats]::Bgra32,$null,$pixels,$stride)
+            Assert-BcImageDimensions $frame.PixelWidth $frame.PixelHeight
+            # Preserve native pixel format (including indexed PNG palettes).
+            $native=$frame.Format
+            $stride=[int][Math]::Ceiling(([long]$frame.PixelWidth*$native.BitsPerPixel)/8.0)
+            if($stride -lt 1 -or ([long]$stride*$frame.PixelHeight) -gt 134217728L){throw [ArgumentOutOfRangeException]::new('pixels','Formato de pixel fora do limite de prévia.')}
+            $pixels=[byte[]]::new($stride*$frame.PixelHeight)
+            $frame.CopyPixels($pixels,$stride,0)
+            $image=[Windows.Media.Imaging.BitmapSource]::Create($frame.PixelWidth,$frame.PixelHeight,96,96,$native,$frame.Palette,$pixels,$stride)
             $image.Freeze();return $image
         }finally{$stream.Dispose()}
+    }
+    # Alternative local decoder for traditional rasters. No external
+    # processes, codec installation, source writes or unverified bytes.
+    function Convert-BcDrawingImageFrame([byte[]]$Bytes){
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $stream=[IO.MemoryStream]::new($Bytes,$false)
+        $original=$null;$bitmap=$null;$graphics=$null;$locked=$null
+        try{
+            $original=[Drawing.Image]::FromStream($stream,$false,$false)
+            Assert-BcImageDimensions $original.Width $original.Height
+            foreach($dimension in $original.FrameDimensionsList){
+                if($original.GetFrameCount([Drawing.Imaging.FrameDimension]::new($dimension)) -gt 256){throw [ArgumentOutOfRangeException]::new('frames','Quantidade de quadros fora do limite de prévia.')}
+            }
+            $format=[Drawing.Imaging.PixelFormat]::Format32bppArgb
+            $bitmap=[Drawing.Bitmap]::new($original.Width,$original.Height,$format)
+            $graphics=[Drawing.Graphics]::FromImage($bitmap)
+            $graphics.CompositingMode=[Drawing.Drawing2D.CompositingMode]::SourceCopy
+            $graphics.DrawImage($original,0,0,$original.Width,$original.Height)
+            $graphics.Dispose();$graphics=$null
+            $rect=[Drawing.Rectangle]::new(0,0,$bitmap.Width,$bitmap.Height)
+            $locked=$bitmap.LockBits($rect,[Drawing.Imaging.ImageLockMode]::ReadOnly,$format)
+            $stride=4*$bitmap.Width;$pixels=[byte[]]::new($stride*$bitmap.Height)
+            if([Math]::Abs([long]$locked.Stride) -lt $stride){throw 'Passo de pixel inválido.'}
+            for($y=0;$y -lt $bitmap.Height;$y++){
+                $row=[IntPtr]::Add($locked.Scan0,$y*$locked.Stride)
+                [Runtime.InteropServices.Marshal]::Copy($row,$pixels,$y*$stride,$stride)
+            }
+            $image=[Windows.Media.Imaging.BitmapSource]::Create($bitmap.Width,$bitmap.Height,96,96,[Windows.Media.PixelFormats]::Bgra32,$null,$pixels,$stride)
+            $image.Freeze();return $image
+        }finally{
+            if($locked -and $bitmap){$bitmap.UnlockBits($locked)}
+            if($graphics){$graphics.Dispose()}
+            if($bitmap){$bitmap.Dispose()}
+            if($original){$original.Dispose()}
+            $stream.Dispose()
+        }
+    }
+    function Get-BcImageDecodeFailure($ErrorRecord){
+        $cause=$ErrorRecord.Exception
+        while($cause.InnerException){$cause=$cause.InnerException}
+        [pscustomobject]@{message=$cause.Message;code=('0x{0:X8}' -f $cause.HResult);policy=($cause -is [ArgumentOutOfRangeException] -or $cause -is [OutOfMemoryException])}
+    }
+    function Get-BcLocalImageFrame($Source,[string]$Side){
+        $bytes=Get-BcVerifiedLocalImageBytes $Session $Source $Side
+        $format=[CentralBC.Comparator.RasterPreview]::DetectFormat($bytes)
+        if($format -cin @('Unknown','GZip')){throw ('Formato binário não reconhecido ou não renderizável como raster: '+$format)}
+        try{
+            $image=Convert-BcWicImageFrame $bytes
+            return [pscustomobject]@{frame=$image;format=$format;decoder='WIC'}
+        }catch{
+            $first=Get-BcImageDecodeFailure $_
+            if($first.policy){throw}
+            if($format -cin @('PNG','JPEG','GIF','BMP','TIFF','ICO')){
+                try{
+                    $image=Convert-BcDrawingImageFrame $bytes
+                    return [pscustomobject]@{frame=$image;format=$format;decoder='GDI+'}
+                }catch{
+                    $second=Get-BcImageDecodeFailure $_
+                    throw ('Falha de decodificação '+$format+' | WIC '+$first.code+' ('+$first.message+') | GDI+ '+$second.code+' ('+$second.message+')')
+                }
+            }
+            throw ('Formato '+$format+' reconhecido, mas não decodificado pelo WIC deste Windows. Codec ausente ou conteúdo inválido. '+$first.code+' ('+$first.message+')')
+        }
     }
     $controls.ImageSource.Add_SelectionChanged({
         $controls.ImageA.Source=$null;$controls.ImageB.Source=$null
@@ -751,9 +810,10 @@ function Show-BcComparisonViewer {
                 $source=$section.localSources[$side]
                 if($null -eq $source){$label.Text=$side+' — arquivo inexistente';continue}
                 try{
-                    $frame=Get-BcLocalImageFrame $source $side
+                    $decoded=Get-BcLocalImageFrame $source $side
+                    $frame=$decoded.frame
                     $controls[('Image'+$side)].Source=$frame
-                    $label.Text=('{0} — imagem verificada ({1} × {2} px)' -f $side,$frame.PixelWidth,$frame.PixelHeight)
+                    $label.Text=('{0} — {1} ({2} × {3} px) | {4}' -f $side,$decoded.format,$frame.PixelWidth,$frame.PixelHeight,$decoded.decoder)
                 }catch{
                     $label.Text=$side+' — prévia indisponível'
                     $notices.Add($side+': '+$_.Exception.Message)
