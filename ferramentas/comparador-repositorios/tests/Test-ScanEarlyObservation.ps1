@@ -1,10 +1,10 @@
-﻿# Internal integration fixtures: scope is not yet exposed as a published session.
+﻿# Integration fixtures for the early plan and sealed session.
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
 . (Join-Path $runtime 'compiler-options.ps1')
 $compilerOptions=Get-BcRuntimeCompilerOptions
 Add-Type @compilerOptions -Path @((Get-ChildItem -LiteralPath $runtime -Filter '*.cs' -File | Sort-Object Name).FullName)
-. (Join-Path $runtime 'observe-repositories.ps1')
+. (Join-Path $runtime 'comparison-session.ps1')
 function Assert-BcEarly($condition,[string]$message){if(-not $condition){throw $message}}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-scope-'+[guid]::NewGuid().ToString('N'))
 try{
@@ -29,6 +29,12 @@ try{
     Assert-BcEarly (@($pairs|Where-Object {$_.identity.Condition -eq 'OnlyB'}).Count -eq 1) 'Only B retained.'
     $events=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='Except';FormatKeys=@('js');ExtraExtensions=@('zip')})
     Assert-BcEarly ($events[0].scanScope.excludedPairs -eq 2 -and $events[-1].status -eq 'ObservedStable') 'Except formats work.'
+    $session=New-BcComparisonSession -A $a -B $b -ScanScope @{FormatOperator='Only';FormatKeys=@('css')}
+    try{
+        Assert-BcEarly ($session.status -eq 'ObservedStable' -and $session.store.IsSealed) 'Selected scope seals a stable session.'
+        Assert-BcEarly ($session.observedCount -eq 3 -and $session.initial.scanScope.selectedCommonPairs -eq 1) 'Selected counts preserved.'
+        Assert-BcEarly ($session.initial.scanScope.excludedPairs -eq 2 -and $session.final.revalidatedFiles -eq 4) 'Coverage and revalidation recorded.'
+    }finally{if($session.store){$session.store.Dispose()}}
     $ordinary=@(Invoke-BcRepositoryObservation $a $b)
     $explicit=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='All'})
     Assert-BcEarly ($null -eq $ordinary[0].scanScope -and $null -eq $explicit[0].scanScope) 'Complete contract remains unchanged.'

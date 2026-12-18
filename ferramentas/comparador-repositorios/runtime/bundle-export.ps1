@@ -136,6 +136,9 @@ function Export-BcComparisonBundleToStream {
         $newlineBytes=$state.encoding.GetByteCount([Environment]::NewLine)
         [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém uma cópia integral dos repositórios; pode incluir evidências originais capturadas nos limites de prévia.</p>')
         [void]$index.Append('<p>A: '+(ConvertTo-BcHtmlText $Session.initial.rootA)+'</p><p>B: '+(ConvertTo-BcHtmlText $Session.initial.rootB)+'</p>')
+        if($Session.initial.scanScope){
+            [void]$index.Append('<p class="note">Escopo executado: '+(ConvertTo-BcHtmlText $Session.initial.scanScope.summary)+' | Itens fora do escopo: '+$Session.initial.scanScope.excludedPairs+'. O relatório não representa comparação integral.</p>')
+        }
         [void]$index.Append('<p>Sessão: '+(ConvertTo-BcHtmlText $Session.id)+' | '+$total+' registros</p><p><a href="manifest.json">Manifesto</a> · <a href="inventory.csv">Inventário CSV</a></p><ul>')
         [void]$index.Append('<li>'+(ConvertTo-BcHtmlText (Get-BcExportFilterSummary $(if($filtered){$criteria}) $total))+'</li>')
         for($offset=0;$offset -lt $total;$offset+=$PageSize){
@@ -457,6 +460,11 @@ function Export-BcChangedFileList {
     try{
         $writer=[IO.StreamWriter]::new($staging,[Text.UTF8Encoding]::new($true,$true),65536,$true)
         if($Session.status -ceq 'Partial'){$writer.WriteLine('[DIAGNOSTICO PARCIAL - apenas registros completos observados; nao representa comparacao integral]')}
+        if($Session.initial.scanScope){
+            $writer.WriteLine('[VARREDURA PERSONALIZADA - lista restrita aos arquivos analisados; nao representa comparacao integral]')
+            $writer.WriteLine('[Escopo: '+$Session.initial.scanScope.summary+']')
+            $writer.WriteLine('[Itens fora do escopo: '+$Session.initial.scanScope.excludedPairs+']')
+        }
         $total=0
         foreach($target in @('Different','OnlyA','OnlyB')){
             $CancellationToken.ThrowIfCancellationRequested()

@@ -1368,6 +1368,7 @@ function Export-BcIncompleteDiagnosticLog {
         $writer.WriteLine('CPU lógica: '+$Session.initial.processorCount+' | memória física disponível no início (bytes; -1 indisponível): '+$Session.initial.availablePhysicalBytes)
         $writer.WriteLine('Itens analisados: '+$Session.observedCount+' | pares revalidados: '+$Session.final.revalidatedPairs+' | arquivos revalidados: '+$Session.final.revalidatedFiles)
         $writer.WriteLine('Contagens: '+(ConvertTo-Json -InputObject $Session.counts -Compress -Depth 4))
+        if($Session.initial.scanScope){$writer.WriteLine('Escopo executado e cobertura: '+(ConvertTo-Json -InputObject $Session.initial.scanScope -Compress -Depth 10))}
         $writer.WriteLine('Limites efetivos: '+(ConvertTo-Json -InputObject $Session.initial.parameters -Compress -Depth 10))
         $writer.WriteLine('Armazenamento: '+$Session.storageMode+' | bytes físicos: '+$Session.payloadBytes+' | bytes lógicos: '+$Session.logicalPayloadBytes+' | quota: '+$Session.maxEvidenceBytes)
         $writer.WriteLine('Workers iniciais: '+$Session.initial.initialWorkerLimit+' | serialização em worker: '+$Session.initial.serializationInWorker)

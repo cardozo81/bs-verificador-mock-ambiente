@@ -9,7 +9,7 @@ function Select-BcScanEarlyPlan {
     }
     $policy=New-BcScanFormatPolicy $Scope
     $selected=[Collections.Generic.List[CentralBC.Comparator.PairItem]]::new()
-    $excluded=0;$excludedA=0;$excludedB=0;[long]$bytesA=0;[long]$bytesB=0;$pending=0
+    $excluded=0;$excludedA=0;$excludedB=0;$excludedCommon=0;[long]$bytesA=0;[long]$bytesB=0;$pending=0
     foreach($item in $Plan){
         $CancellationToken.ThrowIfCancellationRequested()
         # Keep nominal structural context and safety/coverage diagnostics.
@@ -23,6 +23,7 @@ function Select-BcScanEarlyPlan {
         $decision=Get-BcScanPairDecision $decisions
         if($decision -eq 'Excluded'){
             $excluded++
+            if($item.Condition -ceq 'PairedFile'){$excludedCommon++}
             foreach($entry in $item.A){$excludedA++;$bytesA+=[long]$entry.Size}
             foreach($entry in $item.B){$excludedB++;$bytesB+=[long]$entry.Size}
         }else{
@@ -30,5 +31,5 @@ function Select-BcScanEarlyPlan {
             $selected.Add($item)
         }
     }
-    [pscustomobject]@{plan=$selected.ToArray();originalCount=$Plan.Length;excludedPairs=$excluded;excludedFilesA=$excludedA;excludedFilesB=$excludedB;excludedBytesA=$bytesA;excludedBytesB=$bytesB;pendingZipClassification=$pending}
+    [pscustomobject]@{plan=$selected.ToArray();originalCount=$Plan.Length;excludedPairs=$excluded;excludedCommonPairs=$excludedCommon;excludedFilesA=$excludedA;excludedFilesB=$excludedB;excludedBytesA=$bytesA;excludedBytesB=$bytesB;pendingZipClassification=$pending}
 }

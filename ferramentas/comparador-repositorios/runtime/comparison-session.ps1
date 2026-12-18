@@ -147,7 +147,8 @@ function New-BcComparisonSession {
                         }
                         $warning=if($store.PayloadBytes -ge ($MaxEvidenceBytes*0.8)){' | atenção: 80% ou mais da quota'}else{''}
                         Write-Progress -Id 5 -Activity 'Evidências armazenadas' -Status ('{0}/{1} itens | {2}/{3} MiB | incompletos {4}{5}{6}' -f $state.count,$state.initial.pairCount,$used,$limit,$state.incomplete,$freeText,$warning) -PercentComplete $percent
-                        Write-Progress -Id 7 -Activity 'Pares físicos' -Status ('{0}/{1} pares processados | restantes {2} | iguais {3} | diferentes {4}' -f $state.pairsProcessed,$state.initial.inventorySummary.commonPairs,($state.initial.inventorySummary.commonPairs-$state.pairsProcessed),$state.equal,$state.different) -PercentComplete -1
+                        $commonCount=if($state.initial.scanScope){$state.initial.scanScope.selectedCommonPairs}else{$state.initial.inventorySummary.commonPairs}
+                        Write-Progress -Id 7 -Activity 'Pares físicos' -Status ('{0}/{1} pares processados | restantes {2} | iguais {3} | diferentes {4}' -f $state.pairsProcessed,$commonCount,($commonCount-$state.pairsProcessed),$state.equal,$state.different) -PercentComplete -1
                         $state.lastProgressMs=$clock.ElapsedMilliseconds
                     }
                 }
