@@ -869,7 +869,7 @@ function Show-BcComparisonViewer {
             $controls.Status.Text=$message
             if($null -ne $row){$controls.Selected.Text=$row.Path}
             if($null -eq $state.selectedView){
-                $controls.Overview.Text=$message+'`r`nA classificação na lista não confirma que a evidência foi carregada. Não interpretar esta falha como igualdade.'
+                $controls.Overview.Text=$message+"`r`n"+'A classificação na lista não confirma que a evidência foi carregada. Não interpretar esta falha como igualdade.'
                 $controls.EvidenceTabs.SelectedItem=$controls.OverviewTab
                 $controls.NoDiff.Text=$message;$controls.NoDiff.Visibility='Visible'
                 $controls.Split.ItemsSource=$null;$controls.Unified.ItemsSource=$null

@@ -355,6 +355,25 @@ try{
             Assert-True ($null -eq $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('inexistente')) 'Switch to B clears previous A image'
         }
     }finally{if($imageSession.store){$imageSession.store.Dispose()}}
+    # Two different valid raster bytes; normal binary comparison does not
+    # embed them, WPF verifies the current disk bytes on demand.
+    $gifA=[Convert]::FromBase64String('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+    $gifB=[Convert]::FromBase64String('R0lGODlhAQABAIAAAAD/AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'paired.gif'),$gifA)
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'paired.gif'),$gifB)
+    $imageSession=New-BcComparisonSession -A $imageA -B $imageB
+    try{
+        Show-BcComparisonViewer $imageSession -EngineeringInteractionTest {
+            param($window,$controls,$viewerState)
+            $controls.Query.Text='paired.gif'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.ImageTab -and $null -ne $controls.ImageA.Source -and $null -ne $controls.ImageB.Source) ('Paired binary previews: '+$controls.ImageNotice.Text+' '+$controls.Status.Text)
+            [IO.File]::WriteAllBytes((Join-Path $imageA 'paired.gif'),$gifB)
+            $controls.Files.SelectedIndex=-1;$controls.Files.SelectedIndex=0
+            Assert-True ($null -eq $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('indisponível')) 'Changed source image not presented as session evidence'
+        }
+    }finally{if($imageSession.store){$imageSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
     $excelSession=$null
     try{
