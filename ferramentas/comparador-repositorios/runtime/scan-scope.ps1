@@ -246,13 +246,14 @@ function Get-BcScanDefinitionZipClass {
     param($Package,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     $CancellationToken.ThrowIfCancellationRequested()
     if($null -eq $Package -or $null -eq $Package.index -or $null -eq $Package.paths){return 'Indeterminate'}
-    $main=$false
+    $mainCount=0
     foreach($name in $Package.index.Keys){
         $CancellationToken.ThrowIfCancellationRequested()
-        if($name -match '^Definition_[^/\\]+\.xml$' -and $Package.paths.ContainsKey($name) -and $Package.paths[$name].kind -ceq 'File'){$main=$true;break}
+        if($name -match '^Definition_[^/\\]+\.xml$' -and $Package.paths.ContainsKey($name) -and $Package.paths[$name].kind -ceq 'File'){$mainCount++}
     }
+    if($mainCount -gt 1){return 'Indeterminate'}
     $editor=$Package.paths.ContainsKey('Editor') -and $Package.paths['Editor'].kind -ceq 'Directory'
-    if($main -and $editor){'Definition'}else{'Generic'}
+    if($mainCount -eq 1 -and $editor){'Definition'}else{'Generic'}
 }
 function Get-BcScanZipPairSelection {
     param($Scope,[string]$Path,$Left,$Right,[string]$ExclusiveSide,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)

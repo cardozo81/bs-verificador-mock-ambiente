@@ -74,7 +74,13 @@ $package=@{index=@{'Definition_123.xml'=@{};'Editor/History.log'=@{}};paths=@{Ed
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Definition') 'Implicit Editor directory.'
 $package.index=@{'Definition_123.xml'=@{};'Editor/'=@{}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Definition') 'Explicit Editor directory.'
+$package.index=@{'Definition_123.xml'=@{};'Definition_456.xml'=@{};'Editor/'=@{}}
+$package.paths=@{Editor=@{kind='Directory'};'Definition_123.xml'=@{kind='File'};'Definition_456.xml'=@{kind='File'}}
+Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Indeterminate') 'Multiple root Definitions are not a unique structural classification.'
+$selection=Get-BcScanZipPairSelection $zipScope 'ambiguous.zip' $package $generic ''
+Assert-BcScope ($selection.classA -eq 'Indeterminate' -and $selection.decision -eq 'Indeterminate') 'Ambiguous Definition evidence preserves the pair as indeterminate.'
 $package.paths=@{Editor=@{kind='File'};'Definition_123.xml'=@{kind='File'}}
+$package.index=@{'Definition_123.xml'=@{};'Editor/'=@{}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Generic') 'Editor file is not directory.'
 $package.paths=@{Editor=@{kind='Directory'}};$package.index=@{'nested/Definition_123.xml'=@{};'Editor/'=@{}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Generic') 'Nested XML is not root XML.'
