@@ -1,6 +1,6 @@
 # Explicit heavy synthetic regression. No original repository files or exports.
 [CmdletBinding()]
-param([ValidateRange(1,8)][int]$MaxWorkers=4,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Workers')
+param([ValidateRange(1,8)][int]$MaxWorkers=4,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Workers',[switch]$IncludeViewer)
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
 & (Join-Path $runtime 'initialize-comparator.ps1')|Out-Null
@@ -58,7 +58,12 @@ try{
     # Changes at both ends of the 1.224M-line interior: equal context
     # cannot be rescued merely by trimming common prefix/suffix.
     $entry='<Entry Prop="Value" User="fixture" NewStr="old"><Node Name="Item" Type="Attribute"/></Entry>'
-    $historyA="<History>`n"+$entry+"`n"+("`n"*1224120)+$entry+"`n</History>"
+    # Match the actual pressure source: many large literal history attributes
+    # duplicated in the structured record, not just millions of blank lines.
+    $richEntry='<Entry Prop="Value" User="fixture" NewStr="'+('x'*32768)+'"><Node Name="Item" Type="Attribute"/></Entry>'+"`n"
+    $richHistory=$richEntry*4096
+    $historyA="<History>`n"+$entry+"`n"+$richHistory+("`n"*1224120)+$entry+"`n</History>"
+    $richHistory=$null;$richEntry=$null
     $historyB=$historyA.Replace('NewStr="old"','NewStr="new"')
     Write-Zip (Join-Path $a '04-combined.zip') ([ordered]@{'Definition_Combined.xml'=$xmlA;'Editor/History.log'=$historyA})
     Write-Zip (Join-Path $b '04-combined.zip') ([ordered]@{'Definition_Combined.xml'=$xmlB;'Editor/History.log'=$historyB})
@@ -102,7 +107,47 @@ try{
     $combined=ConvertFrom-Json -InputObject ($session.store.ReadDetailProjection(4,$true,$token))
     $budget=$combined.package.nestedBudget
     Assert-True ($combined.package.xmlStructure.status -ceq 'Different' -and $budget.retainedMainXmlRows -gt 0 -and $budget.remainingRegularRows -gt 0 -and $budget.retainedCompactContextRows -eq 1000000) 'Independent aggregate structural and context budgets'
-    $result=[pscustomobject]@{status='SyntheticCapacityObserved';host=$PSVersionTable.PSVersion.ToString();workers=$MaxWorkers;serializationMode=$SerializationMode;elapsedMs=$clock.Elapsed.TotalMilliseconds;physicalBytes=$session.payloadBytes;logicalBytes=$session.logicalPayloadBytes;evidence=$evidence;timings=$session.final.timings;memory=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}
+    . (Join-Path $runtime 'presentation.ps1')
+    $navigationEvidence=@(foreach($id in 1..4){
+        $view=Get-BcPresentationDetail $session $id -OmitRawJson -LazySupplementary
+        $projectedBytes=$session.store.DetailProjectionLogicalBytes($id,$true)
+        Assert-True ($view.overview.entries.Count -gt 0 -and $view.diffSections.Count -gt 0 -and $projectedBytes -lt 1MB) ('Bounded full detail for large record '+$id+'; projectedBytes='+$projectedBytes)
+        foreach($section in $view.diffSections){
+            if(-not $section.lazyKey){continue}
+            $layout=$session.store.GetDiffNavigationLayout($id,$section.lazyKey,$true,$true,3,$token)
+            Assert-True ($layout -and $layout.OriginalTotal -eq $section.rowCount) ('Large member must have compact navigation index: '+$id)
+            $page=Get-BcDeferredProjectedDiffPage $session $id $section $layout -Split -Limit 100
+            Assert-True ($page.rows.Count -gt 0 -and $page.total -eq $layout.Count) ('Large member first split page '+$id)
+        }
+        [pscustomobject]@{id=$id;logicalBytes=$session.store.RecordLogicalBytes($id);projectedBytes=$projectedBytes;sections=$view.diffSections.Count}
+    })
+    Assert-True ($session.store.RecordLogicalBytes(4) -gt [CentralBC.Comparator.IndexedEvidenceStore]::MaxMaterializedEvidenceBytes) 'Combined history exceeds monolithic materialization limit'
+    foreach($side in @('A','B')){
+        $key='/package/entries/1/history'+$side+'/records'
+        $records=$session.store.GetArraySegment(4,$key)
+        Assert-True ($records -and $records.RowCount -eq 4098) 'Large structured history is independently paged'
+    }
+    if($IncludeViewer){
+        . (Join-Path $runtime 'viewer.ps1')
+        Show-BcComparisonViewer $session -EngineeringInteractionTest {
+            param($window,$controls,$viewerState)
+            Assert-True ($controls.Files.Items.Count -eq 4 -and $controls.Mode.SelectedIndex -eq 0) 'All four capacity ZIPs and split default'
+            for($i=0;$i -lt 4;$i++){
+                $controls.Files.SelectedIndex=$i
+                Assert-True ($viewerState.selectedView -and $viewerState.selectedView.id -eq $controls.Files.SelectedItem.Id -and $controls.Selected.Text -ceq $controls.Files.SelectedItem.Path -and $controls.Overview.Text.Length -gt 0 -and $controls.MembersTab.Visibility -eq 'Visible' -and $controls.Sections.Items.Count -gt 0 -and @($controls.Split.ItemsSource).Count -gt 0) ('Actual WPF selection of capacity ZIP '+$i+': '+$controls.Status.Text)
+                $controls.EvidenceTabs.SelectedItem=$controls.MembersTab
+                $controls.Members.SelectedIndex=0
+                Assert-True ($controls.MemberEvidence.Text.Length -gt 0) 'Member evidence loads'
+                $controls.EvidenceTabs.SelectedItem=$controls.StructureTab
+                Assert-True ($controls.Structure.Text.Length -gt 0) 'XML structure loads'
+            }
+            $controls.EvidenceTabs.SelectedItem=$controls.RawTab
+            Assert-True ($controls.Raw.Text.Contains('limite de visualização')) 'Oversized raw tab explains authenticated alternatives'
+            $controls.Mode.SelectedIndex=1;$controls.Files.SelectedIndex=0
+            Assert-True ($controls.Mode.SelectedIndex -eq 1 -and @($controls.Unified.ItemsSource).Count -gt 0) 'User mode persists across heavy ZIPs'
+        }
+    }
+    $result=[pscustomobject]@{status='SyntheticCapacityObserved';host=$PSVersionTable.PSVersion.ToString();workers=$MaxWorkers;serializationMode=$SerializationMode;elapsedMs=$clock.Elapsed.TotalMilliseconds;physicalBytes=$session.payloadBytes;logicalBytes=$session.logicalPayloadBytes;evidence=$evidence;navigation=$navigationEvidence;viewerExercised=[bool]$IncludeViewer;timings=$session.final.timings;memory=[CentralBC.Comparator.WorkerCapacity]::SampleMemory()}
     $session.store.Dispose();$session=$null
     Assert-True (@(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0) 'Capacity workspace not discarded'
     $result|ConvertTo-Json -Depth 12

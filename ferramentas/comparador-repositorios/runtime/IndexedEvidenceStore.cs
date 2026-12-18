@@ -727,21 +727,35 @@ namespace CentralBC.Comparator {
             }
         }
         public string ReadMemberDiffProjection(int id,CancellationToken token){return ReadDetailProjection(id,false,token);}
+        // Same omission plan for diagnostics and authenticated projection.
+        private List<EvidenceRange> DetailOmissions(EvidenceIndexRow row,bool supplementary,out long visible){
+            var omissions=new List<EvidenceRange>();
+            if(row.Segments!=null)foreach(var range in row.Segments.Values)
+                if(range.DiffRows>0||(supplementary&&range.Supplementary&&range.ArrayRows>0))omissions.Add(range);
+            omissions.Sort(delegate(EvidenceRange a,EvidenceRange b){return a.Offset.CompareTo(b.Offset);});
+            visible=row.LogicalLength;long previousEnd=0;
+            foreach(var range in omissions){
+                if(range.Offset<previousEnd||range.Length<1||range.Offset>row.LogicalLength-range.Length){
+                    faulted=true;throw new IOException("Overlapping or invalid projection range.");
+                }
+                previousEnd=range.Offset+range.Length;visible=checked(visible-range.Length+2);
+            }
+            return omissions;
+        }
+        public long DetailProjectionLogicalBytes(int id,bool supplementary){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                long visible;DetailOmissions(rows[id-1],supplementary,out visible);return visible;
+            }
+        }
         public string ReadDetailProjection(int id,bool supplementary,CancellationToken token){
             lock(gate){
                 Check(true);
                 if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
-                var row=rows[id-1];var omissions=new List<EvidenceRange>();
-                if(row.Segments!=null)foreach(var range in row.Segments.Values)if(range.DiffRows>0||(supplementary&&range.Supplementary&&range.ArrayRows>0))omissions.Add(range);
+                var row=rows[id-1];long visible;
+                var omissions=DetailOmissions(row,supplementary,out visible);
                 if(omissions.Count==0)return Read(id,token);
-                omissions.Sort(delegate(EvidenceRange a,EvidenceRange b){return a.Offset.CompareTo(b.Offset);});
-                long visible=row.LogicalLength,previousEnd=0;
-                foreach(var range in omissions){
-                    if(range.Offset<previousEnd||range.Length<1||range.Offset>row.LogicalLength-range.Length){
-                        faulted=true;throw new IOException("Overlapping or invalid projection range.");
-                    }
-                    previousEnd=range.Offset+range.Length;visible=checked(visible-range.Length+2);
-                }
                 RequireMaterializable(visible);
                 try{
                     VerifyLength();token.ThrowIfCancellationRequested();

@@ -796,7 +796,11 @@ function Format-BcEntryEvidence {
         $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$recordCount)
         if($history.diagnostic){$lines.Add([string]$history.diagnostic)}
         foreach($record in @($records|Select-Object -First 100)){
-            $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$record.newValue))
+            $literal=[string]$record.newValue
+            # A summary must not allocate/render megabytes of attribute values.
+            # The canonical history and full literal diff remain available.
+            if($Session -and $literal.Length -gt 2048){$literal=$literal.Substring(0,2048)+' … [resumo de '+$literal.Length+' unidades UTF-16; conteúdo integral no diff/exportação]'}
+            $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$literal))
         }
         if($recordCount -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
     }

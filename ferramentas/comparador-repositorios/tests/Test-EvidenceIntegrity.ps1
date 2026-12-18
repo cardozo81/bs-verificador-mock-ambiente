@@ -1,6 +1,6 @@
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
-Add-Type -Path @((Join-Path $runtime 'IndexedEvidenceStore.cs'),(Join-Path $runtime 'ZipIntegrity.cs'))
+Add-Type -Path @((Join-Path $runtime 'ExactText.cs'),(Join-Path $runtime 'IndexedEvidenceStore.cs'),(Join-Path $runtime 'ZipIntegrity.cs'))
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
 $memory=[IO.MemoryStream]::new()
 $store=[CentralBC.Comparator.IndexedEvidenceStore]::new($memory,1024,3)
@@ -318,7 +318,7 @@ $pipe=[IO.MemoryStream]::new()
 try{
     $spool.Write('{"x":1}');$spool.Complete();$spool.WriteTransport($pipe,'{}',$token)
     $wire=$pipe.ToArray()
-    Assert-True ([BitConverter]::ToInt32($wire,4) -eq 0x32435042) '64-bit isolated protocol version'
+    Assert-True ([BitConverter]::ToInt32($wire,4) -eq 0x33435042) '64-bit isolated protocol version with navigation'
     Assert-True ([BitConverter]::ToInt64($wire,8) -eq $spool.LogicalBytes) '64-bit logical length'
     [Array]::Copy([BitConverter]::GetBytes(2147483648L),0,$wire,8,8)
     $input=[IO.MemoryStream]::new($wire);$target=[IO.MemoryStream]::new();$rejected=$false
@@ -326,3 +326,25 @@ try{
         Assert-True ($rejected -and -not $target.CanRead) 'Truncated large logical transfer rejected'
     }finally{$input.Dispose();$target.Dispose()}
 }finally{$pipe.Dispose();$spool.Dispose()}
+
+# Navigation metadata crosses the authenticated process boundary without
+# replacing the canonical JSON. Pair at a page boundary is tested elsewhere.
+$navSource=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),$token)
+$navPipe=[IO.MemoryStream]::new();$navStore=$null;$navReceived=$null
+try{
+    $literal=[CentralBC.Comparator.ExactText]::Compare("same`nold`n","same`nnew`n",100,10000,$token)
+    $builder=[CentralBC.Comparator.DiffNavigationBuilder]::new($literal.Rows.Length)
+    $builder.AddPage($literal.Rows,$token)
+    $navSource.Write('{"rows":');$start=$navSource.BeginSegment()
+    $json=ConvertTo-Json -InputObject $literal.Rows -Depth 20 -Compress
+    $navSource.Write($json)
+    $navSource.StageDiffNavigation('/rows',$builder.Finish())
+    $navSource.EndSegment('/rows',$start);$navSource.SetDiffSegmentInfo('/rows',$literal.Rows.Length,$true)
+    $navSource.Write('}');$navSource.Complete();$navSource.WriteTransport($navPipe,'{}',$token);$navPipe.Position=0
+    $navReceived=[CentralBC.Comparator.EvidenceJsonSpool]::ReadTransport($navPipe,[IO.MemoryStream]::new(),1MB,$token)
+    $navStore=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),1MB,1)
+    $navStore.AppendSpool('fixture.txt',$null,'Different','DeclaredText',$false,$navReceived.Spool,$null,$null,$false,$null,$null,$token);$navStore.Seal(1)
+    $layout=$navStore.GetDiffNavigationLayout(1,'/rows',$false,$true,3,$token)
+    Assert-True ($layout -and $layout.OriginalTotal -eq 3 -and $layout.Count -eq 2 -and $layout.Get(1).kind -ceq 'Aligned') 'Authenticated navigation transported with exact split alignment'
+    Assert-True ($navStore.ReadSegment(1,'/rows',$token) -ceq $json) 'Navigation does not replace canonical literals'
+}finally{if($navStore){$navStore.Dispose()};if($navReceived){$navReceived.Dispose()};$navPipe.Dispose();$navSource.Dispose()}

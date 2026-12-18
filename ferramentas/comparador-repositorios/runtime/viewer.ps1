@@ -30,7 +30,7 @@ function Show-BcComparisonViewer {
   <StackPanel DockPanel.Dock="Top">
    <DockPanel LastChildFill="True"><StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Name="ToggleSidebar" Content="Recolher arquivos" ToolTip="Ocultar ou restaurar a navegação"/><Button Name="ToggleFocus" Content="Expandir visualização" ToolTip="F11: alternar modo foco; Esc: restaurar"/></StackPanel><TextBlock FontSize="20" FontWeight="SemiBold" Text="Comparador de Repositórios" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
    <StackPanel Name="HeaderDetails"><Expander Header="Ambientes e sessão" IsExpanded="False"><TextBlock Name="Roots" TextWrapping="Wrap" Margin="0,4"/></Expander><TextBlock Name="Summary" TextWrapping="Wrap"/></StackPanel>
-   <TextBlock Name="SessionNotice" Text="Experimental - sessão atual, sem nova leitura das fontes." Foreground="#57606a" Margin="0,4"/>
+   <TextBlock Name="SessionNotice" Text="Experimental - evidência da sessão; prévias locais verificam o SHA-256." Foreground="#57606a" Margin="0,4"/>
    <StackPanel Name="FilterBar"><TextBlock Name="FilterInfo" Margin="0,2" Foreground="#57606a" TextWrapping="Wrap" AutomationProperties.Name="Situação dos filtros aplicados"/>
    <WrapPanel Name="GlobalFilters" Margin="0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="Condição" VerticalAlignment="Center"/><ComboBox Name="Category" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Condição dos arquivos" Width="300" ToolTip="Todas as divergências e pendências: inclui arquivos diferentes, exclusivos A/B, conflito de tipo e inconclusivos; exclui iguais e diretórios comuns. Arquivos diferentes: somente pares A/B com diferença binária comprovada." Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Tipo" VerticalAlignment="Center"/><ComboBox Name="ContentKind" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Tipo de conteúdo" Width="200" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="ZIP" VerticalAlignment="Center"/><ComboBox Name="PackageFilter" DisplayMemberPath="Label" SelectedValuePath="Key" Width="165" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Revisão" VerticalAlignment="Center"/><ComboBox Name="ReviewFilter" DisplayMemberPath="Label" SelectedValuePath="Key" AutomationProperties.Name="Prioridade de revisão" Width="220" Margin="6,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBlock Text="Pesquisar" VerticalAlignment="Center"/><ComboBox Name="SearchField" Width="125" Margin="4,0"/><ComboBox Name="SearchMode" Width="115" Margin="4,0"/></StackPanel><StackPanel Orientation="Horizontal"><TextBox Name="Query" AutomationProperties.Name="Pesquisar arquivo" Width="200" Margin="6,0"/><Button Name="Apply" Content="Filtrar"/></StackPanel><StackPanel Orientation="Horizontal"><CheckBox Name="CaseSensitive" Content="Distinguir caixa" VerticalAlignment="Center" Margin="4,0"/><CheckBox Name="IncompleteOnly" Content="Somente análises incompletas" VerticalAlignment="Center" Margin="6,0"/><Button Name="ClearFilters" Content="Limpar filtros"/><Button Name="IncompleteDiagnostics" Content="Diagnóstico de incompletudes" IsEnabled="False" ToolTip="Consolidar causas dos arquivos incompletos da sessão atual"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="Export" Content="Exportar ZIP"/><Button Name="ExportList" Content="Exportar lista TXT"/><Button Name="OpenExport" Content="Abrir pasta exportada" IsEnabled="False"/></StackPanel></WrapPanel></StackPanel>
   </StackPanel>
@@ -84,7 +84,7 @@ function Show-BcComparisonViewer {
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
     $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';workbookSearchMode='Auto';workbookRefreshing=$false;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;loadingRecord=$false;selectedView=$null;loadedDiffSection=$null;pagedDiffReady=$false;switchingDiffMode=$false;rawLoaded=$false;structureLoaded=$false;uuidLoaded=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
-    $presentationMetrics=[pscustomobject]@{selections=0;selectionTotalMs=0.0;selectionMaxMs=0.0;storeReadMs=0.0;jsonParseMs=0.0;projectionMs=0.0;remainingUiMs=0.0;largestRawUtf16Chars=0;selectionAttempts=0;selectionFailures=0;lastSelectionFailurePhase='';lastSelectionFailureType='';rawTabReads=0;rawTabTotalMs=0.0;xmlTabLoads=0;xmlTabTotalMs=0.0;uuidTabLoads=0;uuidTabTotalMs=0.0;diffPagedReads=0;diffPagedTotalMs=0.0;diffPagedMaxMs=0.0}
+    $presentationMetrics=[pscustomobject]@{selections=0;selectionTotalMs=0.0;selectionMaxMs=0.0;storeReadMs=0.0;jsonParseMs=0.0;projectionMs=0.0;remainingUiMs=0.0;largestRawUtf16Chars=0;selectionAttempts=0;selectionFailures=0;lastSelectionFailurePhase='';lastSelectionFailureType='';lastSelectionRecordLogicalBytes=0L;lastSelectionProjectedBytes=0L;largestProjectedBytes=0L;rawTabReads=0;rawTabTotalMs=0.0;xmlTabLoads=0;xmlTabTotalMs=0.0;uuidTabLoads=0;uuidTabTotalMs=0.0;diffPagedReads=0;diffPagedTotalMs=0.0;diffPagedMaxMs=0.0}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -717,10 +717,16 @@ function Show-BcComparisonViewer {
         $stream=[IO.MemoryStream]::new($bytes,$false)
         try{
             $opts=[Windows.Media.Imaging.BitmapCreateOptions]::DelayCreation -bor [Windows.Media.Imaging.BitmapCreateOptions]::IgnoreColorProfile
-            $decoder=[Windows.Media.Imaging.BitmapDecoder]::Create($stream,$opts,[Windows.Media.Imaging.BitmapCacheOption]::OnDemand)
-            if($decoder -isnot [Windows.Media.Imaging.PngBitmapDecoder] -and $decoder -isnot [Windows.Media.Imaging.JpegBitmapDecoder] -and
-               $decoder -isnot [Windows.Media.Imaging.GifBitmapDecoder] -and $decoder -isnot [Windows.Media.Imaging.BmpBitmapDecoder] -and
-               $decoder -isnot [Windows.Media.Imaging.TiffBitmapDecoder] -and $decoder -isnot [Windows.Media.Imaging.IconBitmapDecoder]){throw 'Formato gráfico sem decodificador permitido.'}
+            $cache=[Windows.Media.Imaging.BitmapCacheOption]::OnDemand
+            $decoder=switch ([IO.Path]::GetExtension([string]$Source.path).ToLowerInvariant()){
+                '.png' {[Windows.Media.Imaging.PngBitmapDecoder]::new($stream,$opts,$cache)}
+                {$_ -in @('.jpg','.jpeg','.jpe','.jfif')} {[Windows.Media.Imaging.JpegBitmapDecoder]::new($stream,$opts,$cache)}
+                '.gif' {[Windows.Media.Imaging.GifBitmapDecoder]::new($stream,$opts,$cache)}
+                '.bmp' {[Windows.Media.Imaging.BmpBitmapDecoder]::new($stream,$opts,$cache)}
+                {$_ -in @('.tif','.tiff')} {[Windows.Media.Imaging.TiffBitmapDecoder]::new($stream,$opts,$cache)}
+                '.ico' {[Windows.Media.Imaging.IconBitmapDecoder]::new($stream,$opts,$cache)}
+                default{throw 'Formato gráfico sem decodificador permitido.'}
+            }
             if($decoder.Frames.Count -lt 1 -or $decoder.Frames.Count -gt 256){throw 'Quantidade de quadros fora do limite de prévia.'}
             $frame=$decoder.Frames[0]
             if($frame.PixelWidth -lt 1 -or $frame.PixelHeight -lt 1 -or $frame.PixelWidth -gt 4096 -or $frame.PixelHeight -gt 4096 -or
@@ -815,6 +821,9 @@ function Show-BcComparisonViewer {
                 $controls.Files.IsEnabled=$false
                 $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Render)
                 $phase='DetailProjection'
+                $presentationMetrics.lastSelectionRecordLogicalBytes=$Session.store.RecordLogicalBytes([int]$row.Id)
+                $presentationMetrics.lastSelectionProjectedBytes=$Session.store.DetailProjectionLogicalBytes([int]$row.Id,$true)
+                $presentationMetrics.largestProjectedBytes=[Math]::Max($presentationMetrics.largestProjectedBytes,$presentationMetrics.lastSelectionProjectedBytes)
                 $view=Get-BcPresentationDetail $Session $row.Id -OmitRawJson -LazySupplementary
                 $phase='DetailBinding'
                 $state.selectedView=$view;$controls.Selected.Text=$row.Path

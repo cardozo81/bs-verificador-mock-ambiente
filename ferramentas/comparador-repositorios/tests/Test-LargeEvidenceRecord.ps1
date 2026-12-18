@@ -4,7 +4,7 @@
 param([string]$Directory=[IO.Path]::GetTempPath(),[switch]$IncludeTransport)
 $ErrorActionPreference='Stop'
 $runtime=Join-Path $PSScriptRoot '../runtime'
-Add-Type -Path @((Join-Path $runtime 'IndexedEvidenceStore.cs'),(Join-Path $runtime 'ZipIntegrity.cs'))
+Add-Type -Path @((Join-Path $runtime 'ExactText.cs'),(Join-Path $runtime 'IndexedEvidenceStore.cs'),(Join-Path $runtime 'ZipIntegrity.cs'))
 $token=[Threading.CancellationToken]::None
 $root=Join-Path $Directory ('bc-large-record-'+[guid]::NewGuid().ToString('N'))
 $drive=[IO.DriveInfo]::new([IO.Path]::GetPathRoot([IO.Path]::GetFullPath($root)))

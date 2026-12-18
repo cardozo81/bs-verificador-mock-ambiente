@@ -103,3 +103,7 @@ O modo padrão não mantém cache ou arquivos de sessão entre processos. A reto
 6. Somente após confirmação explícita da homologação real, avaliar integração. Não executar merge automaticamente.
 
 Não há garantia de que toda combinação arbitrária de tamanho e cardinalidade seja processável. Os limites de segurança permanecem ativos e a evidência de incompletude não é substituída por alinhamento aproximado.
+
+### Consulta após recuperação dos limites
+
+A ausência de incompletudes no motor não certifica, por si só, a consulta WPF. Selecionar os quatro ZIPs anteriormente incompletos, confirmar progresso visível, resumo, ZIP, diff inicial lado a lado, histórico e estrutura; alternar entre os itens e confirmar que a preferência Unificado/Lado a lado não é sobrescrita. No registro acima do limite de materialização, a aba JSON informa a restrição sem bloquear abas paginadas. Selecionar uma imagem externa diferente e conferir A/B; modificar apenas uma cópia sintética após a sessão para validar que o lado alterado não é mostrado como evidência. O gate de capacidade gera valores longos no histórico, exige projeções pequenas e exercita os eventos WPF dos quatro ZIPs. A homologação visual no Windows real continua necessária.
