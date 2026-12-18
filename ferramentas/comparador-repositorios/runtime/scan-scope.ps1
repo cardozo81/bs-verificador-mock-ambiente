@@ -274,3 +274,9 @@ function Test-BcScanHistoryActive($Scope){
 function Test-BcScanInvestigationActive($Scope){
     return ($null -ne $Scope -and ($Scope.VersionMode -ne 'All' -or $Scope.CommentOperator -ne 'All' -or (Test-BcScanHistoryActive $Scope)))
 }
+
+function Get-BcScanCoverageKind($Scope){
+    if(Test-BcScanInvestigationActive $Scope){return 'SelectedInvestigation'}
+    if($Scope.ComponentOperator -ne 'All'){return 'SelectedComponents'}
+    'SelectedFormats'
+}

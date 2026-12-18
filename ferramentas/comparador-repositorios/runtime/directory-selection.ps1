@@ -238,7 +238,7 @@ function Show-BcDirectorySelection {
                     if($check.Status -cne 'ObservedDisjoint'){throw ('Pasta temporária recusada: '+$check.Diagnostic)}
                     $state.selection=@{A=$a;B=$b;WorkspaceDirectory=$dest;MaxEvidenceBytes=$quota}
                 }
-                if($null -ne $state.scanScope -and -not (Test-BcScanScopeComplete $state.scanScope)){$state.selection['ScanScope']=$state.scanScope.Clone()}
+                if($null -ne $state.scanScope -and -not (Test-BcScanScopeComplete $state.scanScope)){$state.selection['ScanScope']=$state.scanDraft.Clone()}
             }else{
                 $field=$controls.PathDestination;$dest=Resolve-BcSelectedFolder $field.Text 'Pasta do resultado'
                 $check=[CentralBC.Comparator.DestinationPolicy]::Observe($RootA,$RootB,$dest)

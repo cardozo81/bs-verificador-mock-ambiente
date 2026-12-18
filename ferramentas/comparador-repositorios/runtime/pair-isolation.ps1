@@ -38,7 +38,7 @@ function Invoke-BcIsolatedPairChild($Request){
         }
         $observed=@(foreach($row in $result.observed){[pscustomobject]@{side=$row.side;sha256=$row.sha256}})
         $envelope=[pscustomobject]@{version=1;nonce=$Request.nonce;assemblySha256=$runtime.assemblySha256;index=$pair.index;condition=$pair.condition;
-            packageCondition=$pair.packageCondition;scanSelection=$result.scanSelection;issue=$pair.issue;supplementary=$pair.supplementary;observed=$observed;
+            packageCondition=$pair.packageCondition;scanSelection=$result.scanSelection;scanInvestigationDecision=$result.scanInvestigationDecision;issue=$pair.issue;supplementary=$pair.supplementary;observed=$observed;
             inconclusive=$result.inconclusive;pairedObserved=$result.pairedObserved;stageTimings=[pscustomobject]$result.stageTimings;
             serializationMs=$pair.serializationMs;projectionMs=$pair.projectionMs;serializationMemoryBefore=$pair.serializationMemoryBefore;serializationMemoryAfter=$pair.serializationMemoryAfter}
         $wire=ConvertTo-Json -InputObject $envelope -Depth 32 -Compress -WarningAction Stop
@@ -90,7 +90,7 @@ try{
         if($data.version -ne 1 -or $data.nonce -cne $request.nonce -or $data.assemblySha256 -cne $runtime.assemblySha256 -or
            $data.condition -cne 'PairedFile' -or $index.path -cne $relative -or $index.contentKind -cne 'Zip' -or
            $index.category -cnotin @('Equal','Different','Inconclusive') -or
-           [bool]$index.incomplete -ne ([int]$data.inconclusive -eq 1) -or ($null -ne $data.scanSelection -and $data.scanSelection -cnotin @('Included','Excluded','ExcludedByInvestigation','IncludedForConflict','Indeterminate')) -or $data.inconclusive -notin @(0,1) -or $data.pairedObserved -notin @(0,1)){
+           [bool]$index.incomplete -ne ([int]$data.inconclusive -eq 1) -or ($null -ne $data.scanSelection -and $data.scanSelection -cnotin @('Included','Excluded','ExcludedByInvestigation','IncludedForConflict','Indeterminate')) -or ($null -ne $data.scanInvestigationDecision -and $data.scanInvestigationDecision -cnotin @('Match','NoMatch','Indeterminate')) -or $data.inconclusive -notin @(0,1) -or $data.pairedObserved -notin @(0,1)){
             throw 'Isolated evidence envelope identity mismatch.'
         }
         $observed=@()
@@ -114,7 +114,7 @@ try{
             issue=$data.issue;supplementary=$data.supplementary;serializationMs=$data.serializationMs;projectionMs=$data.projectionMs;
             serializationMemoryBefore=$data.serializationMemoryBefore;serializationMemoryAfter=$data.serializationMemoryAfter;nativeFragments=0;nativeChars=0;nativeOutcome='IsolatedSpool'}
         $keep=$true
-        [pscustomobject]@{pair=$pair;scanSelection=$data.scanSelection;observed=$observed;inconclusive=[int]$data.inconclusive;pairedObserved=[int]$data.pairedObserved;exclusiveObserved=0;conflictObserved=0;stageTimings=$StageTimings;elapsedItemMs=$clock.Elapsed.TotalMilliseconds}
+        [pscustomobject]@{pair=$pair;scanSelection=$data.scanSelection;scanInvestigationDecision=$data.scanInvestigationDecision;observed=$observed;inconclusive=[int]$data.inconclusive;pairedObserved=[int]$data.pairedObserved;exclusiveObserved=0;conflictObserved=0;stageTimings=$StageTimings;elapsedItemMs=$clock.Elapsed.TotalMilliseconds}
     }finally{
         if(-not $keep -and $received){$received.Dispose()}
         if($backing){$backing.Dispose()}

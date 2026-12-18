@@ -117,6 +117,23 @@ Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Changed') 'Version 
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'Changed' 'Changed') -eq 'Match') 'Changed filter.'
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'OnlyVersion' 'Changed') -eq 'Indeterminate') 'Do not infer exclusivity.'
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'ExceptOnlyVersion' 'Changed' 'Disproven') -eq 'Match') 'Keep known additional changes.'
+$commentScope=Resolve-BcScanScope @{CommentOperator='Only';CommentText='CLIENTE';CommentSide='Both'}
+$comment=Get-BcScanCommentSummary $commentScope @([pscustomobject]@{side='A';state='Observed';found=$true},[pscustomobject]@{side='B';state='Inconclusive';found=$false})
+Assert-BcScope ($comment.decision -eq 'Match') 'Positive literal evidence survives uncertainty on the other side.'
+$commentScope.CommentOperator='Except'
+$comment=Get-BcScanCommentSummary $commentScope @([pscustomobject]@{side='A';state='Empty';found=$false},[pscustomobject]@{side='B';state='Inconclusive';found=$false})
+Assert-BcScope ($comment.decision -eq 'Indeterminate') 'Except cannot establish absence on an unobserved side.'
+$historyScope=Resolve-BcScanScope @{UserOperator='Only';UserText='ana';AttributeOperator='Only';AttributeText='valor'}
+$entry=[pscustomobject]@{condition='Different';historyA=[pscustomobject]@{status='ObservedKnownFields';records=@([pscustomobject]@{index=1;status='RecognizedFields';user='ana';property='outro'},[pscustomobject]@{index=2;status='RecognizedFields';user='bia';property='valor'})};historyB=[pscustomobject]@{status='Absent';records=@()}}
+$history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
+Assert-BcScope ($history.decision -eq 'NoMatch') 'Criteria must match the same record, not two different records.'
+$entry.historyA.records[1].user='ANA'
+$history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
+Assert-BcScope ($history.decision -eq 'Match' -and $history.sides[0].matchedIndexes[0] -eq 2) 'Matched record indexes are retained.'
+$historyScope.HistoryRecords='Different';$entry.condition='Equal'
+$history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
+Assert-BcScope ($history.decision -eq 'NoMatch') 'Byte-identical history has no divergent records.'
+
 $b.metadata.skyeEditorVersion=$null
 Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Indeterminate') 'Absent version is indeterminate.'
 'Scan scope and investigation policy fixtures passed.'

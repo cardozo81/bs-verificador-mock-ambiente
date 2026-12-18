@@ -93,6 +93,7 @@ function Show-BcComparisonViewer {
     if($Session.initial.scanScope){
         $controls.Roots.Text+=[Environment]::NewLine+('Escopo executado: '+$Session.initial.scanScope.summary)
         $controls.Summary.Text+=' | Fora do escopo (itens): '+$Session.initial.scanScope.excludedPairs+' | Contagens somente dos itens analisados'
+        if($Session.initial.scanScope.coverage -ceq 'SelectedInvestigation'){$controls.Summary.Text+=' | Correspondências: '+$Session.initial.scanScope.investigationMatchedPairs+' | Indeterminados: '+$Session.initial.scanScope.investigationIndeterminatePairs+' | Exclusões por critério: '+$Session.initial.scanScope.investigationExcludedPairs}
     }
     if($diagnosticOnly){
         $window.Title='Central BC - DIAGNÓSTICO PARCIAL - não homologado'

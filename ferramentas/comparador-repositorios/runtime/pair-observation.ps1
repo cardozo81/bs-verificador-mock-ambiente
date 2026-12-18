@@ -200,7 +200,7 @@ function Get-BcPlanItemObservationCore {
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $inconclusive=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null;$workbook=$null
-    $zipScope=$null;$scanSelection=$null;$scanDiagnostic=$null
+    $zipScope=$null;$scanSelection=$null;$scanDiagnostic=$null;$scanInvestigationDecision=$null
     if($null -ne $ScanScope -and $item.Condition -cin @('PairedFile','OnlyA','OnlyB')){
         . (Join-Path $PSScriptRoot 'scan-scope.ps1')
         $scopeEntry=if($item.A.Length){$item.A[0]}else{$item.B[0]}
@@ -322,6 +322,7 @@ function Get-BcPlanItemObservationCore {
     $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict;workbook=$workbook}
     if($null -ne $zipScope){
         $packageEvidence=if($internal){$internal}else{$exclusive.packagePreview}
+        $scanInvestigationDecision=$packageEvidence.scanInvestigationDecision
         $scanSelection=if($packageEvidence.scanSelection){$packageEvidence.scanSelection}else{'Indeterminate'}
         if($scanSelection -ceq 'Indeterminate'){
             $scanDiagnostic=if($packageEvidence.diagnostic){$packageEvidence.diagnostic}else{'Structural ZIP classification unavailable within capture or integrity limits.'}
@@ -334,7 +335,7 @@ function Get-BcPlanItemObservationCore {
         if($CancellationToken.IsCancellationRequested){return}
         try{$event=ConvertTo-BcSerializedPair $event $CancellationToken $null $SpoolContext}catch{if($CancellationToken.IsCancellationRequested){return};throw}
     }
-    [pscustomobject]@{pair=$event;scanSelection=$scanSelection;observed=$observed.ToArray();inconclusive=$inconclusive;
+    [pscustomobject]@{pair=$event;scanSelection=$scanSelection;scanInvestigationDecision=$scanInvestigationDecision;observed=$observed.ToArray();inconclusive=$inconclusive;
         pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings;elapsedItemMs=($clock.Elapsed.TotalMilliseconds+$preparedElapsed)}
 }
 
