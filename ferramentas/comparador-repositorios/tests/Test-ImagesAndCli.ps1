@@ -51,6 +51,8 @@ try{
     Assert-True ($detail.code -eq 0 -and $detail.detail.file.ContentKind -ceq 'BinaryImage' -and $detail.id -cne $result.id) 'Fresh comparison and explicit detail'
     $scoped=& $cli -A $a -B $b -ScanScope @{FormatOperator='Only';FormatKeys=@('png')} -NoProgress
     Assert-True ($scoped.code -eq 0 -and $scoped.initial.scanScope.coverage -ceq 'SelectedFormats' -and $scoped.initial.scanScope.effective.FormatKeys -contains 'png') 'CLI forwards and validates the session scan scope'
+    $exact=& $cli -A $a -B $b -ContentKind SvgXml -SearchMode Exact -Query 'icon.svg' -NoProgress
+    Assert-True ($exact.code -eq 0 -and $exact.rows.Count -eq 1 -and $exact.rows[0].Path -ceq 'icon.svg') 'CLI posterior exact search and SVG filter use sealed evidence'
     Assert-True (@(Get-ChildItem -LiteralPath $dest -Force).Count -eq 0) 'CLI closes its workspace'
     $limited=& $cli -A $a -B $b -MaxEvidenceBytes 1 -NoProgress
     Assert-True ($limited.code -eq 2 -and $limited.rows.Count -eq 0) 'Incomplete not exposed as stable'
