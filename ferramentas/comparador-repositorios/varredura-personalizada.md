@@ -29,3 +29,5 @@ Executar os testes de política, observação, sessão, exportação e interaç�
 ### Certificação de capacidade na branch de implementação
 
 Os jobs opcionais de referência, ZIP563, recuperação de limites, ZIP denso e capacidade residual aceitam a branch de varredura personalizada, mantendo seus requisitos e comandos existentes. Podem ser acionados por marcadores de commit já previstos no workflow. A fixture de escopo também registra `BC_SCAN_SCOPE_BENCHMARK` com tempo, bytes lidos, arquivos revalidados, evidência e amostras de memória para a mesma entrada completa/restrita. A redução de trabalho é verificada; tempo e memória são observações do ambiente, não garantia de desempenho no equipamento de homologação.
+
+A cobertura separa exclusões por extensão, classificação estrutural e critérios de investigação; registros retidos não equivalem necessariamente a todos os candidatos observados. O CSV e HTML personalizados distinguem a prioridade física original da relevância projetada, com cobertura interna quando aplicável. O diagnóstico inclui o filtro posterior aplicado e a contagem de registros correspondente.

@@ -133,17 +133,15 @@ function Export-BcComparisonBundleToStream {
         $index=[Text.StringBuilder]::new();$csv=[Text.StringBuilder]::new()
         $scopedExport=$null -ne $Session.initial.scanScope
         $csvHeader='"id","path","alternatePath","category","contentKind","sizeA","sizeB","sha256A","sha256B"'
-        if($scopedExport){$csvHeader+=',"packageCondition","reviewPriority","scanInvestigation","incomplete"'}
+        if($scopedExport){$csvHeader+=',"packageCondition","reviewPriority","scanInvestigation","incomplete","originalReviewPriority","memberCoverage","detailCoverage"'}
         [void]$csv.AppendLine($csvHeader)
         $csvBytes=[long]$state.encoding.GetByteCount($csv.ToString())
         $newlineBytes=$state.encoding.GetByteCount([Environment]::NewLine)
         [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém uma cópia integral dos repositórios; pode incluir evidências originais capturadas nos limites de prévia.</p>')
         [void]$index.Append('<p>A: '+(ConvertTo-BcHtmlText $Session.initial.rootA)+'</p><p>B: '+(ConvertTo-BcHtmlText $Session.initial.rootB)+'</p>')
         if($Session.initial.scanScope){
-            $coverageNote=if($Session.initial.scanScope.coverage -ceq 'FullWithReviewPolicy'){'Escopo integral; política de relevância sem exclusão de arquivos.'}else{'O relatório não representa comparação integral.'}
             $scope=$Session.initial.scanScope
-            [void]$index.Append('<p class="note">Escopo executado: '+(ConvertTo-BcHtmlText $scope.summary)+' | Registros retidos: '+$scope.selectedPairCount+'/'+$scope.originalPairCount+' | Itens fora do escopo: '+$scope.excludedPairs+'. '+$coverageNote+'</p>')
-            if($scope.coverage -ceq 'SelectedInvestigation'){[void]$index.Append('<p>Correspondências: '+$scope.investigationMatchedPairs+' | Indeterminados: '+$scope.investigationIndeterminatePairs+' | Exclusões por critério: '+$scope.investigationExcludedPairs+'</p>')}
+            [void]$index.Append('<p class="note">Escopo executado: '+(ConvertTo-BcHtmlText $scope.summary)+' | '+(ConvertTo-BcHtmlText (Get-BcExecutedScanCoverageText $Session))+'</p>')
             [void]$index.Append('<details><summary>Parâmetros solicitados e efetivos, cobertura e limites</summary><pre>'+(ConvertTo-BcHtmlText (ConvertTo-Json -InputObject $scope -Depth 10))+'</pre><pre>'+(ConvertTo-BcHtmlText (ConvertTo-Json -InputObject $Session.initial.parameters -Depth 10))+'</pre></details>')
         }
         [void]$index.Append('<p>Sessão: '+(ConvertTo-BcHtmlText $Session.id)+' | '+$total+' registros</p><p><a href="manifest.json">Manifesto</a> · <a href="inventory.csv">Inventário CSV</a></p><ul>')
@@ -154,7 +152,7 @@ function Export-BcComparisonBundleToStream {
             $pageNumber=[int]($offset/$PageSize)+1
             [void]$index.Append('<li><a href="list-'+$pageNumber+'.html">Registros '+($offset+1)+'–'+($offset+$page.rows.Count)+'</a></li>')
             $list=[Text.StringBuilder]::new()
-            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th><th>Prioridade de revisão</th>'+$(if($scopedExport){'<th>Investigação</th><th>Análise incompleta</th>'})+'</tr></thead><tbody>')
+            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th><th>Prioridade de revisão</th>'+$(if($scopedExport){'<th>Investigação</th><th>Análise incompleta</th><th>Prioridade original</th><th>Cobertura interna</th>'})+'</tr></thead><tbody>')
             foreach($row in $page.rows){
                 $CancellationToken.ThrowIfCancellationRequested()
                 $id=$row.Id;$recordIds.Add([int]$id);$selectedCounts[$row.Category]=1+[int]$selectedCounts[$row.Category]
@@ -170,13 +168,19 @@ function Export-BcComparisonBundleToStream {
                     else{$sizeB=$record.conflictFile.size;$hashB=$record.conflictFile.sha256}
                 }
                 $fields=@($id,$row.Path,$row.AlternatePath,$row.Category,$row.ContentKind,$sizeA,$sizeB,$hashA,$hashB)
-                if($scopedExport){$fields+=@($row.PackageCondition,$row.ReviewPriority,$row.ScanInvestigation,$row.Incomplete)}
+                if($scopedExport){
+                    $package=if($record.package){$record.package}else{$record.exclusiveFile.packagePreview}
+                    $originalReview=if($package.definitionReview){$package.definitionReview.priority}else{$record.file.FileReview}
+                    $memberCoverage=$package.memberCoverage
+                    $detailCoverage=$package.scanDetailCoverage
+                    $fields+=@($row.PackageCondition,$row.ReviewPriority,$row.ScanInvestigation,$row.Incomplete,$originalReview,$memberCoverage,$detailCoverage)
+                }
                 $csvLine=(@(foreach($field in $fields){ConvertTo-BcCsvField $field}) -join ',')
                 $nextCsvBytes=[long]$state.encoding.GetByteCount($csvLine)+$newlineBytes
                 if(($csvBytes+$nextCsvBytes) -gt ($state.maxBytes-$state.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry=inventory.csv.' -f ($state.bytes+$csvBytes),$nextCsvBytes,$state.maxBytes)}
                 $csvBytes+=$nextCsvBytes
                 [void]$csv.AppendLine($csvLine)
-                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ReviewPriority))+'</td>'+$(if($scopedExport){'<td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ScanInvestigation))+'</td><td>'+(ConvertTo-BcHtmlText $(if($row.Incomplete){'Sim'}else{'Não'}))+'</td>'})+'</tr>')
+                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ReviewPriority))+'</td>'+$(if($scopedExport){'<td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ScanInvestigation))+'</td><td>'+(ConvertTo-BcHtmlText $(if($row.Incomplete){'Sim'}else{'Não'}))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $originalReview))+'</td><td>'+(ConvertTo-BcHtmlText (($memberCoverage,$detailCoverage|Where-Object {$_}) -join ' / '))+'</td>'})+'</tr>')
                 Add-BcBundleEvidenceEntry $archive $state $Session $id ('pair-'+$id+'.json')
                 $body=[Text.StringBuilder]::new()
                 [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+' · '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</p>')
@@ -471,7 +475,7 @@ function Export-BcChangedFileList {
         if($Session.initial.scanScope){
             if($Session.initial.scanScope.coverage -ceq 'FullWithReviewPolicy'){$writer.WriteLine('[VARREDURA INTEGRAL - politica de relevancia configurada]')}else{$writer.WriteLine('[VARREDURA PERSONALIZADA - lista restrita aos arquivos analisados; nao representa comparacao integral]')}
             $writer.WriteLine('[Escopo: '+$Session.initial.scanScope.summary+']')
-            $writer.WriteLine('[Itens fora do escopo: '+$Session.initial.scanScope.excludedPairs+']')
+            $writer.WriteLine('['+(Get-BcExecutedScanCoverageText $Session)+']')
             $writer.WriteLine('[Cobertura: '+(ConvertTo-Json -InputObject $Session.initial.scanScope -Compress -Depth 10)+']')
             $writer.WriteLine('[Filtro posterior: '+(ConvertTo-Json -InputObject $Filter -Compress -Depth 5)+']')
         }

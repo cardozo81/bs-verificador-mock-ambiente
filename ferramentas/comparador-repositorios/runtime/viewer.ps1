@@ -92,13 +92,7 @@ function Show-BcComparisonViewer {
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($Session.initial.scanScope){
         $controls.Roots.Text+=[Environment]::NewLine+('Escopo executado: '+$Session.initial.scanScope.summary)
-        $coverage=$Session.initial.scanScope
-        if($coverage.coverage -ceq 'FullWithReviewPolicy'){
-            $controls.Summary.Text+=' | Cobertura integral: relevância configurada, evidência física preservada'
-        }else{
-            $controls.Summary.Text+=' | Registros retidos: '+$coverage.selectedPairCount+'/'+$coverage.originalPairCount+' | Fora do escopo: '+$coverage.excludedPairs+' | Para ampliar a cobertura, execute nova varredura'
-        }
-        if($Session.initial.scanScope.coverage -ceq 'SelectedInvestigation'){$controls.Summary.Text+=' | Correspondências: '+$Session.initial.scanScope.investigationMatchedPairs+' | Indeterminados: '+$Session.initial.scanScope.investigationIndeterminatePairs+' | Exclusões por critério: '+$Session.initial.scanScope.investigationExcludedPairs}
+        $controls.Summary.Text+=' | '+(Get-BcExecutedScanCoverageText $Session)
     }
     if($diagnosticOnly){
         $window.Title='Central BC - DIAGNÓSTICO PARCIAL - não homologado'

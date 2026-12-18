@@ -344,7 +344,7 @@ function Invoke-BcRepositoryObservation {
             excludedPairs=($scopeSelection.excludedPairs+$scopeExcluded);excludedCommonPairs=($scopeSelection.excludedCommonPairs+$scopeExcludedCommon)
             excludedFilesA=($scopeSelection.excludedFilesA+$scopeExcludedA);excludedFilesB=($scopeSelection.excludedFilesB+$scopeExcludedB)
             excludedBytesA=($scopeSelection.excludedBytesA+$scopeExcludedBytesA);excludedBytesB=($scopeSelection.excludedBytesB+$scopeExcludedBytesB)
-            pendingZipClassification=0;structurallyExcludedPairs=($scopeExcluded-$scopeInvestigationExcluded);investigationExcludedPairs=$scopeInvestigationExcluded;investigationMatchedPairs=$scopeInvestigationMatched;investigationIndeterminatePairs=$scopeInvestigationUnknown;investigationNoMatchRetainedPairs=$scopeInvestigationNoMatchRetained;indeterminateZipPairs=$scopeIndeterminate
+            earlyExcludedPairs=$scopeSelection.excludedPairs;observedCandidatePairs=$processed;retainedPairs=($plan.Length-$scopeExcluded);pendingZipClassification=0;structurallyExcludedPairs=($scopeExcluded-$scopeInvestigationExcluded);investigationExcludedPairs=$scopeInvestigationExcluded;investigationMatchedPairs=$scopeInvestigationMatched;investigationIndeterminatePairs=$scopeInvestigationUnknown;investigationNoMatchRetainedPairs=$scopeInvestigationNoMatchRetained;indeterminateZipPairs=$scopeIndeterminate
         }
         $final|Add-Member -NotePropertyName scanScope -NotePropertyValue $coverage
     }

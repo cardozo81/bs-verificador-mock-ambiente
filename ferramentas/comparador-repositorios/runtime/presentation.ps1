@@ -114,6 +114,24 @@ function Get-BcPresentationPage {
     [pscustomobject]@{sessionId=$Session.id;total=$total;offset=$Offset;limit=$Limit;
         rows=@($Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$Offset,$Limit,$ReviewPriority,$ScanInvestigation))}
 }
+# Shared coverage label; never imply that complete scope means a successful full analysis.
+function Get-BcExecutedScanCoverageText($Session){
+    $scope=$Session.initial.scanScope
+    if(!$scope){return}
+    $parts=[Collections.Generic.List[string]]::new()
+    if($scope.coverage -ceq 'FullWithReviewPolicy'){
+        $parts.Add($(if($Session.status -ceq 'ObservedStable'){'Cobertura integral; política de relevância configurada'}else{'Escopo integral solicitado; análise incompleta'}))
+    }else{$parts.Add('Cobertura limitada; para ampliar, execute nova varredura')}
+    $parts.Add('Registros retidos: '+$scope.selectedPairCount+'/'+$scope.originalPairCount)
+    $parts.Add('Fora do resultado: '+$scope.excludedPairs)
+    if($null -ne $scope.earlyExcludedPairs){
+        $parts.Add('Exclusões por formato: '+$scope.earlyExcludedPairs+'; por estrutura ZIP: '+$scope.structurallyExcludedPairs+'; por investigação: '+$scope.investigationExcludedPairs)
+    }
+    if($scope.coverage -ceq 'SelectedInvestigation'){
+        $parts.Add('Correspondências: '+$scope.investigationMatchedPairs+'; indeterminados: '+$scope.investigationIndeterminatePairs+'; sem correspondência retidos: '+$scope.investigationNoMatchRetainedPairs)
+    }
+    $parts -join ' | '
+}
 function Get-BcExportFilterSummary([hashtable]$Filter,[int]$Total){
     if($null -eq $Filter){return "Sessão completa: $Total registros."}
     $category=if($Filter.Category){Get-BcFileConditionLabel $Filter.Category}else{'Todos'}
@@ -1413,7 +1431,11 @@ function Export-BcIncompleteDiagnosticLog {
         $writer.WriteLine('Itens analisados: '+$Session.observedCount+' | pares revalidados: '+$Session.final.revalidatedPairs+' | arquivos revalidados: '+$Session.final.revalidatedFiles)
         $writer.WriteLine('Contagens: '+(ConvertTo-Json -InputObject $Session.counts -Compress -Depth 4))
         if($Session.initial.scanScope){$writer.WriteLine('Escopo executado e cobertura: '+(ConvertTo-Json -InputObject $Session.initial.scanScope -Compress -Depth 10))}
-        if($null -ne $AppliedFilter){$writer.WriteLine('Filtro posterior aplicado: '+(ConvertTo-Json -InputObject $AppliedFilter -Compress -Depth 5))}
+        if($null -ne $AppliedFilter){
+            $writer.WriteLine('Filtro posterior aplicado: '+(ConvertTo-Json -InputObject $AppliedFilter -Compress -Depth 5))
+            $filteredCount=(Get-BcPresentationPage $Session @AppliedFilter -Limit 1).total
+            $writer.WriteLine('Registros do filtro posterior: '+$filteredCount)
+        }
         $writer.WriteLine('Limites efetivos: '+(ConvertTo-Json -InputObject $Session.initial.parameters -Compress -Depth 10))
         $writer.WriteLine('Armazenamento: '+$Session.storageMode+' | bytes físicos: '+$Session.payloadBytes+' | bytes lógicos: '+$Session.logicalPayloadBytes+' | quota: '+$Session.maxEvidenceBytes)
         $writer.WriteLine('Workers iniciais: '+$Session.initial.initialWorkerLimit+' | serialização em worker: '+$Session.initial.serializationInWorker)

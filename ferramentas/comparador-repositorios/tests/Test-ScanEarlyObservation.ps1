@@ -42,6 +42,7 @@ try{
         Assert-BcEarly ($session.status -eq 'ObservedStable' -and $session.store.IsSealed) 'Selected scope seals a stable session.'
         Assert-BcEarly ($session.observedCount -eq 3 -and $session.initial.scanScope.selectedCommonPairs -eq 1) 'Selected counts preserved.'
         Assert-BcEarly ($session.initial.scanScope.excludedPairs -eq 2 -and $session.final.revalidatedFiles -eq 4) 'Coverage and revalidation recorded.'
+        Assert-BcEarly ($session.initial.scanScope.earlyExcludedPairs -eq 2 -and $session.initial.scanScope.retainedPairs -eq 3 -and $session.initial.scanScope.observedCandidatePairs -eq 3) 'Early exclusion, observation and retention separated.'
     }finally{if($session.store){$session.store.Dispose()}}
     $ordinary=@(Invoke-BcRepositoryObservation $a $b)
     $explicit=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='All'})
@@ -188,10 +189,10 @@ try{
             try{
                 $manifest=Read-BcScopeBundleEntry $archive 'manifest.json'|ConvertFrom-Json
                 $csv=@(Read-BcScopeBundleEntry $archive 'inventory.csv'|ConvertFrom-Csv)
-                $html=Read-BcScopeBundleEntry $archive 'list-1.html'
+                $html=[System.Net.WebUtility]::HtmlDecode((Read-BcScopeBundleEntry $archive 'list-1.html'))
                 $json=Read-BcScopeBundleEntry $archive ('pair-'+$other.rows[0].Id+'.json')|ConvertFrom-Json
                 Assert-BcEarly ($manifest.initial.scanScope.coverage -ceq 'FullWithReviewPolicy' -and $manifest.filter.ReviewPriority -ceq 'ReviewPoint') 'Manifest retains executed scope and later filter.'
-                Assert-BcEarly ($csv.Count -eq 1 -and $csv[0].category -ceq 'Different' -and $csv[0].reviewPriority -ceq 'ReviewPoint' -and $csv[0].sha256A -cne $csv[0].sha256B) 'CSV retains both physical identity and projected review.'
+                Assert-BcEarly ($csv.Count -eq 1 -and $csv[0].category -ceq 'Different' -and $csv[0].reviewPriority -ceq 'ReviewPoint' -and $csv[0].originalReviewPriority -ceq 'ReviewHigh' -and $csv[0].memberCoverage -ceq 'VerifiedAllMembers' -and $csv[0].sha256A -cne $csv[0].sha256B) 'CSV retains both physical identity and projected review.'
                 Assert-BcEarly ($html.Contains('Revisão pontual') -and $html.Contains('Investigação')) 'HTML projects the same scoped classification.'
                 Assert-BcEarly ($json.package.definitionReview.priority -ceq 'ReviewHigh' -and $json.package.scanReview.priority -ceq 'ReviewPoint') 'JSON preserves original and projected review.'
             }finally{$archive.Dispose()}
