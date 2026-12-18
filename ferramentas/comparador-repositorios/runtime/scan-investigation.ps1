@@ -144,3 +144,85 @@ function Get-BcScanVersionEvidence {
     }
     [pscustomobject]@{change=$change;exclusive=$exclusive;reason=$reason;versionA=$DefinitionA.metadata.skyeEditorVersion;versionB=$DefinitionB.metadata.skyeEditorVersion}
 }
+
+function Get-BcScanCommentEvidence {
+    param($Scope,[string]$Path,[string]$Side,$Verified,[bool]$Selected,[int]$MaxBytes,[Threading.CancellationToken]$Token)
+    $state='Absent';$found=$false;$diagnostic=$null
+    if(-not $Selected){$state='OutsideScope'}
+    elseif($null -ne $Verified){
+        if($null -eq $Verified.bytes){$state='Inconclusive';$diagnostic='Verified comment bytes were not captured.'}
+        else{
+            try{
+                $decoded=[CentralBC.Comparator.ExactText]::Decode($Verified.bytes,$MaxBytes,$Token)
+                $state=if($decoded.Text.Length -eq 0){'Empty'}else{'Observed'}
+                $found=$decoded.Text.IndexOf($Scope.CommentText,[StringComparison]::OrdinalIgnoreCase) -ge 0
+            }catch{
+                $Token.ThrowIfCancellationRequested()
+                $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
+                if($cause -is [OutOfMemoryException]){throw}
+                $state='Inconclusive';$diagnostic=$cause.Message
+            }
+        }
+    }
+    [pscustomobject]@{path=$Path;side=$Side;state=$state;found=$found;diagnostic=$diagnostic}
+}
+function Get-BcScanCommentSummary {
+    param($Scope,$Evidence)
+    $selected=@($Evidence|Where-Object {$Scope.CommentSide -eq 'Both' -or $_.side -eq $Scope.CommentSide})
+    $hit=@($selected|Where-Object {$_.found}).Count -gt 0
+    $uncertain=@($selected|Where-Object {$_.state -in @('Inconclusive','OutsideScope')}).Count -gt 0
+    $decision=if($hit){if($Scope.CommentOperator -eq 'Only'){'Match'}else{'NoMatch'}}elseif($uncertain){'Indeterminate'}elseif(Test-BcScanOperatorMatch $Scope.CommentOperator $false){'Match'}else{'NoMatch'}
+    [pscustomobject]@{decision=$decision;members=$selected;side=$Scope.CommentSide;operator=$Scope.CommentOperator;state=$(if($selected.Count -eq 0 -or @($selected|Where-Object {$_.state -ne 'Absent'}).Count -eq 0){'Absent'}elseif($uncertain){'Incomplete'}else{'Observed'})}
+}
+# Divergence is a multiset difference of the existing literal record
+# projections, not a guess at record chronology or latest-record semantics.
+function Get-BcScanHistoryRecordKey {
+    param($Record,[Security.Cryptography.HashAlgorithm]$Hash)
+    $projection=[ordered]@{}
+    foreach($key in @('status','property','user','timestampLiteral','newValue','nodeName','nodeType','parentName','attributes','nodeAttributes','parentAttributes')){$projection[$key]=$Record[$key]}
+    $literal=ConvertTo-Json -InputObject $projection -Depth 12 -Compress
+    [Convert]::ToBase64String($Hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($literal)))
+}
+function Get-BcScanHistorySummary {
+    param($Scope,$Entry,[Threading.CancellationToken]$Token)
+    $results=[Collections.Generic.List[object]]::new()
+    $uncertain=$false;$matched=$false
+    $hash=$null
+    try{
+        if($Scope.HistoryRecords -eq 'Different' -and $Entry.condition -eq 'Different'){$hash=[Security.Cryptography.SHA256]::Create()}
+        foreach($side in @('A','B')){
+            if($Scope.HistorySide -ne 'Both' -and $Scope.HistorySide -ne $side){continue}
+            $other=if($side -eq 'A'){'B'}else{'A'}
+            $history=$Entry.('history'+$side);$opposite=$Entry.('history'+$other)
+            $state=if($null -eq $Entry){'Absent'}elseif($Entry.scanDetailCoverage -eq 'OutsideScope'){'OutsideScope'}elseif($null -eq $history){'Inconclusive'}else{$history.status}
+            $hits=[Collections.Generic.List[int]]::new();$unknown=0;$considered=0
+            if($state -in @('OutsideScope','Inconclusive','PartialKnownFields')){$uncertain=$true}
+            $counts=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+            $canCompare=$null -ne $hash -and $state -eq 'ObservedKnownFields' -and $opposite.status -eq 'ObservedKnownFields'
+            if($canCompare){
+                foreach($record in $opposite.records){
+                    $Token.ThrowIfCancellationRequested()
+                    $key=Get-BcScanHistoryRecordKey $record $hash
+                    if($counts.ContainsKey($key)){$counts[$key]++}else{$counts.Add($key,1)}
+                }
+            }
+            foreach($record in $history.records){
+                $Token.ThrowIfCancellationRequested()
+                if($Scope.HistoryRecords -eq 'Different'){
+                    if($Entry.condition -eq 'Equal'){continue}
+                    if($Entry.condition -eq 'Different'){
+                        if(-not $canCompare){$unknown++;$uncertain=$true;continue}
+                        $key=Get-BcScanHistoryRecordKey $record $hash
+                        if($counts.ContainsKey($key) -and $counts[$key] -gt 0){$counts[$key]--;continue}
+                    }
+                }
+                $considered++
+                $decision=Get-BcScanHistoryRecordDecision $Scope $record
+                if($decision -eq 'Match'){$hits.Add([int]$record.index);$matched=$true}
+                elseif($decision -eq 'Indeterminate'){$unknown++;$uncertain=$true}
+            }
+            $results.Add([pscustomobject]@{side=$side;state=$state;considered=$considered;matchedIndexes=$hits.ToArray();indeterminateRecords=$unknown})
+        }
+    }finally{if($null -ne $hash){$hash.Dispose()}}
+    [pscustomobject]@{decision=$(if($matched){'Match'}elseif($uncertain){'Indeterminate'}else{'NoMatch'});path='Editor/History.log';recordsMode=$Scope.HistoryRecords;sides=$results.ToArray();comparisonBasis='LiteralProjectedRecordMultiset'}
+}
