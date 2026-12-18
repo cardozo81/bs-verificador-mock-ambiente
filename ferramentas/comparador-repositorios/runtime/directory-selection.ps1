@@ -26,9 +26,11 @@ function Read-BcComparatorPreferences {
         if($null -eq $data -or $data.schemaVersion -notin @(0,1) -or $data.A -isnot [string] -or $data.B -isnot [string]){throw 'Esquema de preferências inválido ou não suportado.'}
         . (Join-Path $PSScriptRoot 'scan-scope.ps1')
         $draft=New-BcScanScopeDraft
-        foreach($key in @($draft.Keys)){
-            $property=$data.scanScope.PSObject.Properties[$key]
-            if($null -ne $property){$draft[$key]=$property.Value}
+        if($null -ne $data.scanScope){
+            foreach($key in @($draft.Keys)){
+                $property=$data.scanScope.PSObject.Properties[$key]
+                if($null -ne $property){$draft[$key]=$property.Value}
+            }
         }
         # Validate with the same normalizer used by the comparison. A stale draft
         # must not prevent the paths or the initial window from being restored.
