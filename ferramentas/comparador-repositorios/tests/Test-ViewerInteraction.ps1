@@ -182,6 +182,8 @@ try{
         $controls.FoldContext.IsChecked=$true
         $controls.FoldContext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True (@($controls.Unified.ItemsSource|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Refold context event'
+        $controls.Files.SelectedIndex=-1;$controls.Files.SelectedIndex=0
+        Assert-True ($controls.Mode.SelectedIndex -eq 1 -and $controls.Unified.ItemsSource.Count -gt 0) 'User diff mode survives reselection'
     }
     [IO.File]::WriteAllText((Join-Path $a 'invalid.skye'),'valid')
     [IO.File]::WriteAllBytes((Join-Path $b 'invalid.skye'),[byte[]]@(255))

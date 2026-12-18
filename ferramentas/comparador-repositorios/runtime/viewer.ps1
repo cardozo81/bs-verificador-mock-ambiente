@@ -1,4 +1,4 @@
-﻿# Native WPF candidate. Read-only, same-process sealed session, no source reads.
+﻿# Native WPF candidate. Sealed evidence; only explicit raster previews may reread hash-verified local sources.
 . (Join-Path $PSScriptRoot 'presentation.ps1')
 . (Join-Path $PSScriptRoot 'bundle-export.ps1')
 . (Join-Path $PSScriptRoot 'comparison-worker.ps1')
@@ -84,7 +84,7 @@ function Show-BcComparisonViewer {
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
     $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';workbookSearchMode='Auto';workbookRefreshing=$false;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;loadingRecord=$false;selectedView=$null;loadedDiffSection=$null;pagedDiffReady=$false;switchingDiffMode=$false;rawLoaded=$false;structureLoaded=$false;uuidLoaded=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
-    $presentationMetrics=[pscustomobject]@{selections=0;selectionTotalMs=0.0;selectionMaxMs=0.0;storeReadMs=0.0;jsonParseMs=0.0;projectionMs=0.0;remainingUiMs=0.0;largestRawUtf16Chars=0;rawTabReads=0;rawTabTotalMs=0.0;xmlTabLoads=0;xmlTabTotalMs=0.0;uuidTabLoads=0;uuidTabTotalMs=0.0;diffPagedReads=0;diffPagedTotalMs=0.0;diffPagedMaxMs=0.0}
+    $presentationMetrics=[pscustomobject]@{selections=0;selectionTotalMs=0.0;selectionMaxMs=0.0;storeReadMs=0.0;jsonParseMs=0.0;projectionMs=0.0;remainingUiMs=0.0;largestRawUtf16Chars=0;selectionAttempts=0;selectionFailures=0;lastSelectionFailurePhase='';lastSelectionFailureType='';rawTabReads=0;rawTabTotalMs=0.0;xmlTabLoads=0;xmlTabTotalMs=0.0;uuidTabLoads=0;uuidTabTotalMs=0.0;diffPagedReads=0;diffPagedTotalMs=0.0;diffPagedMaxMs=0.0}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
     if($diagnosticOnly){
@@ -367,16 +367,6 @@ function Show-BcComparisonViewer {
     function Test-BcViewerPagedDiff($section){
         return ($null -ne $section -and $section.lazyKey -and
             $null -ne (Get-BcDeferredDiffIndexInfo $Session ([int]$state.reviewRecordId) $section))
-    }
-    function Set-BcDenseDiffDefault {
-        $section=$controls.Sections.SelectedItem
-        if($null -eq $section -or -not $section.lazyKey -or $section.rowCount -lt 20000){return}
-        if($null -eq (Get-BcDeferredDiffIndexInfo $Session ([int]$state.reviewRecordId) $section)){return}
-        $state.switchingDiffMode=$true
-        try{
-            $controls.FoldContext.IsChecked=$false
-            $controls.Mode.SelectedIndex=1
-        }finally{$state.switchingDiffMode=$false}
     }
     function Get-BcActiveDiffIndex($section){
         if(Test-BcViewerPagedDiff $section){
@@ -722,11 +712,50 @@ function Show-BcComparisonViewer {
     })
     $controls.Previous.Add_Click({try{$state.offset=[Math]::Max(0,$state.offset-$state.limit);Update-BcViewerList -UseAppliedFilter}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Next.Add_Click({try{if(($state.offset+$state.limit) -lt $state.total){$state.offset+=$state.limit;Update-BcViewerList -UseAppliedFilter}}catch{$controls.Status.Text=$_.Exception.Message}})
+    function Get-BcLocalImageFrame($Source,[string]$Side){
+        $bytes=Get-BcVerifiedLocalImageBytes $Session $Source $Side
+        $stream=[IO.MemoryStream]::new($bytes,$false)
+        try{
+            $opts=[Windows.Media.Imaging.BitmapCreateOptions]::DelayCreation -bor [Windows.Media.Imaging.BitmapCreateOptions]::IgnoreColorProfile
+            $decoder=[Windows.Media.Imaging.BitmapDecoder]::Create($stream,$opts,[Windows.Media.Imaging.BitmapCacheOption]::OnDemand)
+            if($decoder -isnot [Windows.Media.Imaging.PngBitmapDecoder] -and $decoder -isnot [Windows.Media.Imaging.JpegBitmapDecoder] -and
+               $decoder -isnot [Windows.Media.Imaging.GifBitmapDecoder] -and $decoder -isnot [Windows.Media.Imaging.BmpBitmapDecoder] -and
+               $decoder -isnot [Windows.Media.Imaging.TiffBitmapDecoder] -and $decoder -isnot [Windows.Media.Imaging.IconBitmapDecoder]){throw 'Formato gráfico sem decodificador permitido.'}
+            if($decoder.Frames.Count -lt 1 -or $decoder.Frames.Count -gt 256){throw 'Quantidade de quadros fora do limite de prévia.'}
+            $frame=$decoder.Frames[0]
+            if($frame.PixelWidth -lt 1 -or $frame.PixelHeight -lt 1 -or $frame.PixelWidth -gt 4096 -or $frame.PixelHeight -gt 4096 -or
+               ([long]$frame.PixelWidth*$frame.PixelHeight) -gt 16777216L){throw 'Dimensões acima do limite seguro de prévia.'}
+            # Copy a single bounded frame into a detached bitmap before closing the stream.
+            $converted=[Windows.Media.Imaging.FormatConvertedBitmap]::new($frame,[Windows.Media.PixelFormats]::Bgra32,$null,0)
+            $stride=4*$frame.PixelWidth;$pixels=[byte[]]::new($stride*$frame.PixelHeight)
+            $converted.CopyPixels($pixels,$stride,0)
+            $image=[Windows.Media.Imaging.BitmapSource]::Create($frame.PixelWidth,$frame.PixelHeight,96,96,[Windows.Media.PixelFormats]::Bgra32,$null,$pixels,$stride)
+            $image.Freeze();return $image
+        }finally{$stream.Dispose()}
+    }
     $controls.ImageSource.Add_SelectionChanged({
         $controls.ImageA.Source=$null;$controls.ImageB.Source=$null
         $controls.ImageLabelA.Text='';$controls.ImageLabelB.Text='';$controls.ImageNotice.Text=''
         $section=$controls.ImageSource.SelectedItem
         if($null -eq $section){return}
+        if($section.localSources){
+            $notices=[Collections.Generic.List[string]]::new()
+            foreach($side in @('A','B')){
+                $label=$controls[('ImageLabel'+$side)]
+                $source=$section.localSources[$side]
+                if($null -eq $source){$label.Text=$side+' — arquivo inexistente';continue}
+                try{
+                    $frame=Get-BcLocalImageFrame $source $side
+                    $controls[('Image'+$side)].Source=$frame
+                    $label.Text=('{0} — imagem verificada ({1} × {2} px)' -f $side,$frame.PixelWidth,$frame.PixelHeight)
+                }catch{
+                    $label.Text=$side+' — prévia indisponível'
+                    $notices.Add($side+': '+$_.Exception.Message)
+                }
+            }
+            $controls.ImageNotice.Text='Prévia local somente leitura, SHA-256 e tamanho conferidos com a sessão; primeiro quadro, sem comparação de pixels. '+($notices -join ' | ')
+            return
+        }
         $image=$section.preview
         try{
             $bytes=[CentralBC.Comparator.RasterPreview]::Open($image.base64,$section.sha256,[int]$image.maxBytes,[Threading.CancellationToken]::None)
@@ -761,8 +790,11 @@ function Show-BcComparisonViewer {
         try{Update-BcDeferredEvidence}catch{$controls.Status.Text=$_.Exception.Message}
     })
     $controls.Files.Add_SelectionChanged({
+        if($state.loadingRecord){return}
         $selectionClock=[Diagnostics.Stopwatch]::StartNew()
-        $state.loadingRecord=$true
+        $state.loadingRecord=$true;$phase='Reset'
+        $row=$controls.Files.SelectedItem
+        if($null -ne $row){$presentationMetrics.selectionAttempts++}
         try{
             if($state.loadedDiffSection){$state.loadedDiffSection.rows=$null}
             $state.selectedView=$null;$state.loadedDiffSection=$null;$state.rawLoaded=$false;$state.structureLoaded=$false;$state.uuidLoaded=$false
@@ -774,11 +806,22 @@ function Show-BcComparisonViewer {
             $controls.ImageSource.ItemsSource=$null;$controls.ImageA.Source=$null;$controls.ImageB.Source=$null;$controls.ImageTab.Visibility='Collapsed';$controls.ImageNotice.Text='';$controls.ImageLabelA.Text='';$controls.ImageLabelB.Text=''
             $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$state.memberEntries=@();$controls.MemberQuery.Clear();$controls.MemberCondition.SelectedIndex=0;Apply-BcMemberFilter;$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
+                $controls.Selected.Text=$row.Path
+                $controls.Overview.Text=('Carregando evidência autenticada: '+$row.Path)
+                $controls.NoDiff.Text='Carregando evidência do arquivo selecionado...';$controls.NoDiff.Visibility='Visible'
+                $controls.Split.ItemsSource=$null;$controls.Unified.ItemsSource=$null
+                $controls.DiffInfo.Text='Carregando...';$controls.Status.Text='Carregando detalhes e índices de evidência...'
+                $controls.EvidenceTabs.SelectedItem=$controls.OverviewTab
+                $controls.Files.IsEnabled=$false
+                $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Render)
+                $phase='DetailProjection'
                 $view=Get-BcPresentationDetail $Session $row.Id -OmitRawJson -LazySupplementary
+                $phase='DetailBinding'
                 $state.selectedView=$view;$controls.Selected.Text=$row.Path
                 $controls.Overview.Text=$view.overview.summary
-                $controls.ImageSource.ItemsSource=@($view.imageSections)
-                if($view.imageSections.Count){
+                $images=@(Get-BcViewerImageSections $view)
+                $controls.ImageSource.ItemsSource=$images
+                if($images.Count){
                     $controls.ImageTab.Visibility='Visible';$controls.ImageSource.SelectedIndex=0
                 }
                 $state.noTextDiffMessage=$view.noTextDiffMessage
@@ -801,9 +844,15 @@ function Show-BcComparisonViewer {
                 elseif($controls.ImageTab.Visibility -eq 'Visible'){$controls.EvidenceTabs.SelectedItem=$controls.ImageTab}
                 else{$controls.EvidenceTabs.SelectedItem=$controls.OverviewTab}
             }
-            Set-BcDenseDiffDefault
+            $phase='DiffPage'
             $state.loadingRecord=$false
-            Update-BcViewerDiff;Update-BcReviewNotice;Update-BcDeferredEvidence
+            if($null -ne $row -and $controls.Sections.SelectedItem){
+                $controls.DiffInfo.Text='Carregando página de diferenças...'
+                $window.Dispatcher.Invoke([Action]{},[Windows.Threading.DispatcherPriority]::Render)
+            }
+            Update-BcViewerDiff;Update-BcReviewNotice
+            $phase='SupplementaryTab';Update-BcDeferredEvidence
+            if($null -ne $row){$controls.Status.Text='Evidência do arquivo selecionado carregada.'}
             if($null -ne $state.selectedView){
                 $ms=$selectionClock.Elapsed.TotalMilliseconds;$phases=$state.selectedView.timings
                 $presentationMetrics.selections++;$presentationMetrics.selectionTotalMs+=$ms;$presentationMetrics.selectionMaxMs=[Math]::Max($presentationMetrics.selectionMaxMs,$ms)
@@ -811,8 +860,23 @@ function Show-BcComparisonViewer {
                 $presentationMetrics.remainingUiMs+=[Math]::Max(0,$ms-$phases.storeReadMs-$phases.jsonParseMs-$phases.projectionMs)
                 $presentationMetrics.largestRawUtf16Chars=[Math]::Max($presentationMetrics.largestRawUtf16Chars,$phases.rawUtf16Chars)
             }
-        }catch{$controls.Status.Text=$_.Exception.Message}
-        finally{$state.loadingRecord=$false}
+        }catch{
+            $presentationMetrics.selectionFailures++
+            $presentationMetrics.lastSelectionFailurePhase=$phase
+            $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
+            $presentationMetrics.lastSelectionFailureType=$cause.GetType().Name
+            $message=('Falha na consulta da evidência ({0}): {1}' -f $phase,$cause.Message)
+            $controls.Status.Text=$message
+            if($null -ne $row){$controls.Selected.Text=$row.Path}
+            if($null -eq $state.selectedView){
+                $controls.Overview.Text=$message+'`r`nA classificação na lista não confirma que a evidência foi carregada. Não interpretar esta falha como igualdade.'
+                $controls.EvidenceTabs.SelectedItem=$controls.OverviewTab
+                $controls.NoDiff.Text=$message;$controls.NoDiff.Visibility='Visible'
+                $controls.Split.ItemsSource=$null;$controls.Unified.ItemsSource=$null
+                $controls.MarkReviewed.IsEnabled=$false
+            }
+        }
+        finally{$state.loadingRecord=$false;$controls.Files.IsEnabled=$true}
     })
     $controls.Members.Add_SelectionChanged({
         try{
@@ -820,7 +884,7 @@ function Show-BcComparisonViewer {
             if($null -ne $entry){$controls.MemberEvidence.Text=Format-BcEntryEvidence $entry -Session $Session -Id ([int]$state.reviewRecordId)}
         }catch{$controls.Status.Text=$_.Exception.Message}
     })
-    $controls.Sections.Add_SelectionChanged({if($state.reviewRefresh -or $state.loadingRecord){return};try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null;Set-BcDenseDiffDefault;Update-BcViewerDiff;Update-BcReviewNotice}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.Sections.Add_SelectionChanged({if($state.reviewRefresh -or $state.loadingRecord){return};try{$state.diffOffset=0;$state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null;Update-BcViewerDiff;Update-BcReviewNotice}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffPrev.Add_Click({try{$state.diffOffset=[Math]::Max(0,$state.diffOffset-$state.limit);Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffNext.Add_Click({try{if(($state.diffOffset+$state.limit) -lt $state.diffTotal){$state.diffOffset+=$state.limit;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Mode.Add_SelectionChanged({
