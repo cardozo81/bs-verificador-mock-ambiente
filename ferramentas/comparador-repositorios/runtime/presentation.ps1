@@ -327,6 +327,51 @@ function Get-BcImagePreviewSections($Detail,[object[]]$Entries){
 }
 # Viewer-only source references. Offline export continues using captured
 # PNG sections exclusively and never rereads source files.
+# Explicit path-copy action. Resolve from sealed inventory identities, not
+# from the current directory, a file extension, or a decoded diff.
+function Resolve-BcCopyAbsolutePath([string]$Root,[string]$Relative){
+    if($Root -notmatch '^[A-Za-z]:[\\/]' -or [string]::IsNullOrEmpty($Relative) -or
+       [IO.Path]::IsPathRooted($Relative) -or $Relative.Contains(':') -or
+       @($Relative -split '[\\/]' | Where-Object {$_ -in @('','.','..')}).Count){throw 'Caminho do item inválido.'}
+    $base=[IO.Path]::GetFullPath($Root)
+    $full=[IO.Path]::GetFullPath([IO.Path]::Combine($base,$Relative))
+    $prefix=$base.TrimEnd([char]92)+[char]92
+    if(-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Caminho fora da raiz do repositório.'}
+    return $full
+}
+function Get-BcFilePathCopyOptions($Session,$Row){
+    Assert-BcReadablePresentationSession $Session
+    if($null -eq $Row -or [int]$Row.Id -lt 1){throw 'Selecione um item da listagem.'}
+    $relativeA=$null;$relativeB=$null
+    # The nominal planner certifies a single identical relative path for
+    # paired categories. OnlyA/OnlyB identify exactly one observed side.
+    # Never guess which paths belong to an ambiguous/inconclusive row.
+    switch -CaseSensitive ([string]$Row.Category){
+        'OnlyA' {$relativeA=[string]$Row.Path}
+        'OnlyB' {$relativeB=[string]$Row.Path}
+        {$_ -cin @('Equal','Different','Directory','TypeConflict')} {
+            if(-not $Row.AlternatePath){$relativeA=[string]$Row.Path;$relativeB=[string]$Row.Path}
+        }
+        default {}
+    }
+    if($Row.Category -ceq 'Inconclusive' -or $Row.AlternatePath){
+        # Inconclusive entries normally contain metadata only. Do not
+        # materialize a dense record to copy its path; disable uncertain sides.
+        $identity=$null
+        if($Session.store.RecordLogicalBytes([int]$Row.Id) -le 4MB){
+            $identity=(ConvertFrom-Json -InputObject ($Session.store.Read([int]$Row.Id)) -ErrorAction Stop).identity
+        }
+        if($identity){
+            $entriesA=@($identity.A|Where-Object {$_})
+            $entriesB=@($identity.B|Where-Object {$_})
+            if($entriesA.Count -eq 1){$relativeA=[string]$entriesA[0].RelativePath}
+            if($entriesB.Count -eq 1){$relativeB=[string]$entriesB[0].RelativePath}
+        }
+    }
+    $a=if($relativeA){Resolve-BcCopyAbsolutePath ([string]$Session.initial.rootA) $relativeA}else{$null}
+    $b=if($relativeB){Resolve-BcCopyAbsolutePath ([string]$Session.initial.rootB) $relativeB}else{$null}
+    [pscustomobject]@{A=$a;B=$b;Both=$(if($a -and $b){$a+[Environment]::NewLine+$b}else{$null});Relative=[string]$Row.Path}
+}
 function Get-BcViewerImageSections($View){
     foreach($section in @($View.imageSections)){if($null -ne $section){$section}}
     $d=$View.detail;$f=$d.file

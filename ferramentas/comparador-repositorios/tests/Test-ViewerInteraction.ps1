@@ -185,6 +185,51 @@ try{
         $controls.Files.SelectedIndex=-1;$controls.Files.SelectedIndex=0
         Assert-True ($controls.Mode.SelectedIndex -eq 1 -and $controls.Unified.ItemsSource.Count -gt 0) 'User diff mode survives reselection'
     }
+    # Isolated metadata and actual context-menu actions, without touching
+    # the runner clipboard. A right-click target is intentionally not selected.
+    $copyA=Join-Path $root 'copy-A';$copyB=Join-Path $root 'copy-B'
+    foreach($dir in @($copyA,$copyB)){
+        [void][IO.Directory]::CreateDirectory((Join-Path $dir 'nested'))
+    }
+    [IO.File]::WriteAllBytes((Join-Path $copyA 'nested\pair.bin'),[byte[]]@(1,2,3))
+    [IO.File]::WriteAllBytes((Join-Path $copyB 'nested\pair.bin'),[byte[]]@(4,5,6))
+    [IO.File]::WriteAllText((Join-Path $copyA 'only-a.txt'),'A')
+    [IO.File]::WriteAllBytes((Join-Path $copyB 'only-b.png'),[byte[]]@(7,8,9))
+    $copySession=New-BcComparisonSession -A $copyA -B $copyB
+    $copied=[Collections.Generic.List[string]]::new()
+    try{
+        Assert-True ($copySession.status -ceq 'ObservedStable') 'Path-copy fixture stable'
+        Show-BcComparisonViewer $copySession -EngineeringClipboard {param($value) $copied.Add($value)} -EngineeringInteractionTest {
+            param($window,$controls,$viewerState)
+            $menu=$controls.FilePathMenu
+            $rowStyleMenu=@($controls.Files.RowStyle.Setters|Where-Object {$_.Property -eq [Windows.FrameworkElement]::ContextMenuProperty})
+            Assert-True ($rowStyleMenu.Count -eq 1 -and [object]::ReferenceEquals($rowStyleMenu[0].Value,$menu)) 'File row context menu wired'
+            $controls.Files.SelectedItem=@($controls.Files.Items|Where-Object {$_.Path -ceq 'only-a.txt'})[0]
+            $selected=$controls.Files.SelectedItem
+            $target=[Windows.Controls.DataGridRow]::new()
+            $target.DataContext=@($controls.Files.Items|Where-Object {$_.Path -ceq 'nested\pair.bin'})[0]
+            Assert-True ($null -ne $target.DataContext) 'Nested pair visible'
+            $menu.PlacementTarget=$target
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True ($menu.Items[0].IsEnabled -and $menu.Items[1].IsEnabled -and $menu.Items[2].IsEnabled -and $menu.Items[4].IsEnabled) 'Paired path actions enabled'
+            foreach($index in @(0,1,2,4)){
+                $menu.Items[$index].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.MenuItem]::ClickEvent))
+            }
+            $expectedA=Join-Path $copyA 'nested\pair.bin'
+            $expectedB=Join-Path $copyB 'nested\pair.bin'
+            Assert-True ($copied.Count -eq 4 -and $copied[0] -ceq $expectedA -and $copied[1] -ceq $expectedB -and $copied[2] -ceq ($expectedA+[Environment]::NewLine+$expectedB) -and $copied[3] -ceq 'nested\pair.bin') 'Exact absolute A/B, both and relative clipboard payloads'
+            Assert-True ([object]::ReferenceEquals($controls.Files.SelectedItem,$selected)) 'Context menu does not force detail selection'
+            $target.DataContext=$selected
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True ($menu.Items[0].IsEnabled -and -not $menu.Items[1].IsEnabled -and -not $menu.Items[2].IsEnabled -and $null -eq $menu.Items[1].Tag) 'Only A cannot copy nonexistent B'
+            $target.DataContext=@($controls.Files.Items|Where-Object {$_.Path -ceq 'only-b.png'})[0]
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True (-not $menu.Items[0].IsEnabled -and $menu.Items[1].IsEnabled -and -not $menu.Items[2].IsEnabled -and $menu.Items[1].Tag -ceq (Join-Path $copyB 'only-b.png')) 'Only B binary image path without decoding'
+            $target.DataContext=$null
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True (-not $menu.Items[0].IsEnabled -and -not $menu.Items[1].IsEnabled -and -not $menu.Items[4].IsEnabled) 'No stale clipboard target'
+        }
+    }finally{if($copySession.store){$copySession.store.Dispose()}}
     [IO.File]::WriteAllText((Join-Path $a 'invalid.skye'),'valid')
     [IO.File]::WriteAllBytes((Join-Path $b 'invalid.skye'),[byte[]]@(255))
     $diagnostic=New-BcComparisonSession -A $a -B $b -RetainDiagnosticPartial
