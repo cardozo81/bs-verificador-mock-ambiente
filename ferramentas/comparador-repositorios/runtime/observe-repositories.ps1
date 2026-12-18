@@ -14,9 +14,22 @@ function Invoke-BcRepositoryObservation {
         [ValidateRange(1,32000000)][long]$MaxCells=8000000,
         [ValidateRange(1,8)][int]$MaxWorkers=1,[hashtable]$PackageLimits=@{},
         [System.Threading.CancellationToken]$CancellationToken=[System.Threading.CancellationToken]::None,
-        [switch]$ShowProgress,[switch]$SerializePairs,[string]$SpoolDirectory,[switch]$RecoverMemoryDiagnostic,[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess'
+        [switch]$ShowProgress,[switch]$SerializePairs,[string]$SpoolDirectory,[switch]$RecoverMemoryDiagnostic,[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess',
+        [Collections.IDictionary]$ScanScope
     )
     $ErrorActionPreference='Stop'
+    $scopeEffective=$null;$scopeSelection=$null
+    if($null -ne $ScanScope){
+        . (Join-Path $PSScriptRoot 'scan-plan.ps1')
+        $scopeEffective=Resolve-BcScanScope $ScanScope
+        if(Test-BcScanScopeComplete $scopeEffective){$scopeEffective=$null}
+        else{
+            # Intermediate internal integration: reject criteria not yet wired
+            # to the package/evidence path rather than silently ignoring them.
+            $formatNeutral=$scopeEffective.Clone();$formatNeutral.FormatOperator='All';$formatNeutral.FormatKeys=@();$formatNeutral.ExtraExtensions=@()
+            if(-not (Test-BcScanScopeComplete $formatNeutral)){throw 'Definition investigation/component criteria are not yet integrated.'}
+        }
+    }
     $PackageLimits=Resolve-BcPackageLimits $PackageLimits
     $isolateZip=$IsolationMode -ceq 'IsolatedZip'
     $retryZip=$IsolationMode -ceq 'RetryZip'
@@ -48,6 +61,11 @@ function Invoke-BcRepositoryObservation {
     $inventoryMs=$clock.Elapsed.TotalMilliseconds
     $plan=[CentralBC.Comparator.Pairing]::Plan($ia,$ib)
     $summary=[CentralBC.Comparator.Pairing]::Summarize($ia,$ib,$plan)
+    if($null -ne $scopeEffective){
+        $scopeSelection=Select-BcScanEarlyPlan $plan $scopeEffective $CancellationToken
+        if($scopeSelection.pendingZipClassification -gt 0){throw 'Structural ZIP selection is not yet integrated with verified archive observation.'}
+        $plan=$scopeSelection.plan
+    }
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
     $workerLimit=[Math]::Min([Math]::Max(1,$plan.Length),[CentralBC.Comparator.WorkerCapacity]::Recommend($MaxWorkers,1)) # Light-task ceiling; actual admission is weighted.
     $outstandingLimit=[Math]::Min([Math]::Max(1,$plan.Length),2*$workerLimit)
@@ -59,7 +77,11 @@ function Invoke-BcRepositoryObservation {
         $runtimeIdentity|Add-Member -NotePropertyName assemblySha256 -NotePropertyValue $pinned[1]
         $runtimeIdentity.identityPolicy='PinnedAssemblyBytesObservedNotSignature'
     }
-    [pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();memoryAtStart=[CentralBC.Comparator.WorkerCapacity]::SampleMemory();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;isolationMode=$IsolationMode;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalWeightedAdmissionWithPhysicalAndCommitHeadroom';outstandingLimit=$outstandingLimit;complexTaskMemoryBasisBytes=$memoryBasis;serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    $initial=[pscustomobject]@{contractVersion=1;event='Initial';rootA=$ia.Root;rootB=$ib.Root;rootIdentityA=$ia.RootIdentity;rootIdentityB=$ib.RootIdentity;startedUtc=$start;policyVersion=2;runtimeIdentity=$runtimeIdentity;hostVersion=$PSVersionTable.PSVersion.ToString();processorCount=[Environment]::ProcessorCount;availablePhysicalBytes=[CentralBC.Comparator.WorkerCapacity]::AvailablePhysicalBytes();memoryAtStart=[CentralBC.Comparator.WorkerCapacity]::SampleMemory();parameters=[pscustomobject]@{maxEntries=$MaxEntries;maxCaptureBytes=$MaxCaptureBytes;maxLines=$MaxLines;maxCells=$MaxCells;maxWorkers=$MaxWorkers;isolationMode=$IsolationMode;packageLimits=[pscustomobject]$PackageLimits;workerMemoryBasisBytes=$memoryBasis};initialWorkerLimit=$workerLimit;workerPolicy='BoundedOrdinalWeightedAdmissionWithPhysicalAndCommitHeadroom';outstandingLimit=$outstandingLimit;complexTaskMemoryBasisBytes=$memoryBasis;serializationInWorker=[bool]$SerializePairs;inventorySummary=$summary;coverageA=$ia.Status;coverageB=$ib.Status;diagnosticsA=$ia.Diagnostics;diagnosticsB=$ib.Diagnostics;pairCount=$plan.Length}
+    if($null -ne $scopeSelection){
+        $initial|Add-Member -NotePropertyName scanScope -NotePropertyValue ([pscustomobject]@{effective=$scopeEffective;summary=(Get-BcScanScopeSummary $scopeEffective);coverage='SelectedFormats';originalPairCount=$scopeSelection.originalCount;excludedPairs=$scopeSelection.excludedPairs;excludedFilesA=$scopeSelection.excludedFilesA;excludedFilesB=$scopeSelection.excludedFilesB;excludedBytesA=$scopeSelection.excludedBytesA;excludedBytesB=$scopeSelection.excludedBytesB})
+    }
+    $initial
     $spoolContext=$null
     if($SpoolDirectory){$spoolContext=[pscustomobject]@{A=$ia.Root;B=$ib.Root;Directory=$SpoolDirectory;IdentityA=$ia.RootIdentity;IdentityB=$ib.RootIdentity}}
     $inconclusive=0
