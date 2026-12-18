@@ -792,7 +792,12 @@ function Get-BcConfirmedMatchRows {
     if($package.scanComment.decision -ceq 'Match'){
         foreach($member in $package.scanComment.members){
             if($member.found -and $package.scanComment.operator -ceq 'Only'){
-                [pscustomobject]@{side=$member.side;path=$member.path;record='Offset '+$member.firstOffset;field='Comentário';value=$member.matchedText;highlight=$true}
+                if($SkipPerSide -eq 0){
+                    $hits=@($member.occurrences|Where-Object {$null -ne $_})
+                    if(-not $hits.Count){$hits=@([pscustomobject]@{offset=$member.firstOffset;text=$member.matchedText})}
+                    foreach($hit in $hits){[pscustomobject]@{side=$member.side;path=$member.path;record='Offset '+$hit.offset;field='Comentário';value=$hit.text;highlight=$true}}
+                    if($member.occurrencesTruncated){[pscustomobject]@{side=$member.side;path=$member.path;record='—';field='Limite de apresentação';value='256 ocorrências indexadas; demais disponíveis no diff literal.';highlight=$false}}
+                }
             }elseif($package.scanComment.operator -ceq 'Except'){
                 [pscustomobject]@{side=$member.side;path=$member.path;record='—';field='Exclusão de comentário';value=$member.state;highlight=$false}
             }

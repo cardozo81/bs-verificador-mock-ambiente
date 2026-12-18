@@ -1011,7 +1011,7 @@ function Show-BcComparisonViewer {
         elseif($null -eq $state.selectedView){return}
         elseif($tab -eq $controls.ConfirmedMatchesTab -and $null -eq $controls.ConfirmedMatches.ItemsSource){
             Update-BcConfirmedMatchesPage
-            $controls.ConfirmedMatchesNotice.Text='Campos de registros confirmados (50 registros por lado por página; comentários: primeira ocorrência por membro). Âmbar identifica valores positivos; exclusões não são ocorrências textuais. O histórico integral e seus índices permanecem na evidência JSON.'
+            $controls.ConfirmedMatchesNotice.Text='Campos de registros confirmados (50 registros por lado por página; comentários: até 256 ocorrências por membro na primeira página). Âmbar identifica valores positivos; exclusões não são ocorrências textuais. O histórico integral e seus índices permanecem na evidência JSON.'
         }
         elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail -Session $Session -Id ([int]$state.reviewRecordId);$state.structureLoaded=$true;$presentationMetrics.xmlTabLoads++;$presentationMetrics.xmlTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
         elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true;$presentationMetrics.uuidTabLoads++;$presentationMetrics.uuidTabTotalMs+=$clock.Elapsed.TotalMilliseconds}

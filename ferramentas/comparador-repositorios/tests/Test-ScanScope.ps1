@@ -131,6 +131,30 @@ foreach($literal in @('jrcardozo','JRCARDOZO','jrcardozo2','ajrcardozo')){
     $userScope.UserOperator='Only'
 }
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $userScope ([pscustomobject]@{status='Partial';user=$null;property='jrcardozo'})) -eq 'Indeterminate') 'Unrelated fields cannot establish user identity.'
+# Exhaustive truth table for combined history criteria, including exclusions.
+foreach($u in @('All','Only','Except')){
+    foreach($aop in @('All','Only','Except')){
+        foreach($t in @('All','Only','Except')){
+            foreach($d in @('All','Only','Except')){
+                $matrix=Resolve-BcScanScope @{UserOperator=$u;UserText='ana';AttributeOperator=$aop;AttributeText='valor';HistoryTextOperator=$t;HistoryText='cliente';PeriodOperator=$d;DateFrom='01/12/2026';DateTo='18/12/2026'}
+                foreach($mask in 0..15){
+                    $truth=@([bool]($mask -band 1),[bool]($mask -band 2),[bool]($mask -band 4),[bool]($mask -band 8))
+                    $record=[pscustomobject]@{status='RecognizedFields';user=$(if($truth[0]){'ANA'}else{'bia'});property=$(if($truth[1]){'valor'}else{'outro'});newValue=$(if($truth[2]){'Cliente'}else{'produto'});timestampLiteral=$(if($truth[3]){'2026-12-18'}else{'2026-11-30'})}
+                    $expected='Match';$ops=@($u,$aop,$t,$d)
+                    for($i=0;$i -lt 4;$i++){if(($ops[$i] -eq 'Only' -and -not $truth[$i]) -or ($ops[$i] -eq 'Except' -and $truth[$i])){$expected='NoMatch'}}
+                    Assert-BcScope ((Get-BcScanHistoryRecordDecision $matrix $record) -ceq $expected) ('History matrix '+($ops -join '/')+' mask '+$mask)
+                }
+            }
+        }
+    }
+}
+$literalRecord=[pscustomobject]@{status='RecognizedFields';user='ana';property='valor';newValue='prefix CLIENTE suffix';nodeAttributes=@([pscustomobject]@{name='label';value='cliente'})}
+$fields=@(Get-BcScanHistoryTextFields $literalRecord 'cliente')
+Assert-BcScope ($fields.Count -eq 2 -and $fields[0].field -ceq 'newValue' -and $fields[0].offset -eq 7 -and $fields[1].field -ceq 'nodeAttributes.label.value') 'Actual field and literal offset.'
+Assert-BcScope (-not (Get-BcScanHistoryTextFields $literalRecord 'anavalor' -ExistsOnly)) 'No fabricated cross-field match.'
+$partialScope=Resolve-BcScanScope @{HistoryTextOperator='Except';HistoryText='missing'}
+$literalRecord.status='PartialKnownFields'
+Assert-BcScope ((Get-BcScanHistoryFreeTextDecision $partialScope $literalRecord) -ceq 'Indeterminate') 'Partial history cannot prove free-text exclusion.'
 $a=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='1'}}
 $b=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='2'}}
 Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Changed') 'Version from structural metadata.'

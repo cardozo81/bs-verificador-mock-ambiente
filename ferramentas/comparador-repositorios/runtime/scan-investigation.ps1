@@ -35,19 +35,19 @@ function Get-BcScanHistoryPeriodDecision {
     if(Test-BcScanOperatorMatch $Scope.PeriodOperator ($date -ge $from -and $date -le $to)){'Match'}else{'NoMatch'}
 }
 function Get-BcScanHistoryTextFields {
-    param($Record,[string]$Text)
+    param($Record,[string]$Text,[switch]$ExistsOnly)
     if(-not $Text){return}
     foreach($name in @('property','user','timestampLiteral','newValue','nodeName','nodeType','parentName')){
         $value=[string]$Record.$name
         $offset=$value.IndexOf($Text,[StringComparison]::OrdinalIgnoreCase)
-        if($offset -ge 0){[pscustomobject]@{field=$name;value=$value;offset=$offset}}
+        if($offset -ge 0){if($ExistsOnly){return $true};[pscustomobject]@{field=$name;value=$value;offset=$offset}}
     }
     foreach($name in @('attributes','nodeAttributes','parentAttributes')){
         foreach($attribute in $Record.$name){
             foreach($part in @('name','value')){
                 $value=[string]$attribute.$part
                 $offset=$value.IndexOf($Text,[StringComparison]::OrdinalIgnoreCase)
-                if($offset -ge 0){[pscustomobject]@{field=($name+'.'+$attribute.name+'.'+$part);value=$value;offset=$offset}}
+                if($offset -ge 0){if($ExistsOnly){return $true};[pscustomobject]@{field=($name+'.'+$attribute.name+'.'+$part);value=$value;offset=$offset}}
             }
         }
     }
@@ -57,7 +57,7 @@ function Get-BcScanHistoryFreeTextDecision {
     if($Scope.HistoryTextOperator -eq 'All'){return 'Match'}
     if($null -eq $Record){return 'Indeterminate'}
     $text=$Scope.HistoryText
-    $found=$null -ne (Get-BcScanHistoryTextFields $Record $text | Select-Object -First 1)
+    $found=[bool](Get-BcScanHistoryTextFields $Record $text -ExistsOnly)
     if(-not $found -and $Record.status -cne 'RecognizedFields'){return 'Indeterminate'}
     if(Test-BcScanOperatorMatch $Scope.HistoryTextOperator $found){'Match'}else{'NoMatch'}
 }
@@ -278,7 +278,7 @@ function Get-BcScanVersionEvidence {
 
 function Get-BcScanCommentEvidence {
     param($Scope,[string]$Path,[string]$Side,$Verified,[bool]$Selected,[int]$MaxBytes,[Threading.CancellationToken]$Token)
-    $state='Absent';$found=$false;$diagnostic=$null;$firstOffset=$null;$matchedText=$null
+    $state='Absent';$found=$false;$diagnostic=$null;$firstOffset=$null;$matchedText=$null;$occurrences=[Collections.Generic.List[object]]::new();$occurrencesTruncated=$false
     if(-not $Selected){$state='OutsideScope'}
     elseif($null -ne $Verified){
         if($null -eq $Verified.bytes){$state='Inconclusive';$diagnostic='Verified comment bytes were not captured.'}
@@ -288,7 +288,18 @@ function Get-BcScanCommentEvidence {
                 $state=if($decoded.Text.Length -eq 0){'Empty'}else{'Observed'}
                 $offset=$decoded.Text.IndexOf($Scope.CommentText,[StringComparison]::OrdinalIgnoreCase)
                 $found=$offset -ge 0
-                if($found){$firstOffset=$offset;$matchedText=$decoded.Text.Substring($offset,[Math]::Min(256,$Scope.CommentText.Length))}
+                if($found){
+                    $firstOffset=$offset;$matchedText=$decoded.Text.Substring($offset,[Math]::Min(256,$Scope.CommentText.Length))
+                    if($Scope.CommentOperator -eq 'Only'){
+                        while($offset -ge 0){
+                            $Token.ThrowIfCancellationRequested()
+                            if($occurrences.Count -ge 256){$occurrencesTruncated=$true;break}
+                            $occurrences.Add([pscustomobject]@{offset=$offset;text=$decoded.Text.Substring($offset,[Math]::Min(256,$Scope.CommentText.Length))})
+                            $next=$offset+[Math]::Max(1,$Scope.CommentText.Length)
+                            $offset=if($next -lt $decoded.Text.Length){$decoded.Text.IndexOf($Scope.CommentText,$next,[StringComparison]::OrdinalIgnoreCase)}else{-1}
+                        }
+                    }
+                }
             }catch{
                 $Token.ThrowIfCancellationRequested()
                 $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
@@ -297,7 +308,7 @@ function Get-BcScanCommentEvidence {
             }
         }
     }
-    [pscustomobject]@{path=$Path;side=$Side;state=$state;found=$found;diagnostic=$diagnostic;firstOffset=$firstOffset;matchedText=$matchedText}
+    [pscustomobject]@{path=$Path;side=$Side;state=$state;found=$found;diagnostic=$diagnostic;firstOffset=$firstOffset;matchedText=$matchedText;occurrences=$occurrences.ToArray();occurrencesTruncated=$occurrencesTruncated}
 }
 function Get-BcScanCommentSummary {
     param($Scope,$Evidence)
