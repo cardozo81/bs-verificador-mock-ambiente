@@ -232,7 +232,7 @@ function Compare-BcCapturedPackage {
         [System.Collections.IDictionary]$StageTimings,
         [ValidateSet('','A','B')][string]$ExclusiveSide='',
         [ValidateRange(0,268435456)][int]$MaxHistoryXmlCharacters=0,
-        [switch]$CompactSpool
+        [switch]$CompactSpool,[Collections.IDictionary]$ScanScope
     )
     $ErrorActionPreference='Stop'
     if($MaxHistoryXmlCharacters -eq 0){$MaxHistoryXmlCharacters=$MaxXmlCharacters}
@@ -269,11 +269,13 @@ function Compare-BcCapturedPackage {
     }
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
+    $structuralSelection=$null
+    if($null -ne $ScanScope){. (Join-Path $PSScriptRoot 'scan-scope.ps1')}
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@();definitionReview=$null}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
         if($Depth -gt $MaxNestedZipDepth){throw 'MaxNestedZipDepth: nested ZIP depth limit exceeded.'}
-        if((-not $ExclusiveSide -and $Captured.Evidence.BinaryStatus -ne 'Different') -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
+        if((-not $ExclusiveSide -and $Captured.Evidence.BinaryStatus -ne 'Different' -and -not ($null -ne $ScanScope -and $Captured.Evidence.BinaryStatus -ceq 'Equal')) -or -not [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($Captured.Evidence.RelativePath)){
             throw 'An observed divergent ZIP pair or explicit exclusive ZIP side is required.'
         }
         if(($ExclusiveSide -cne 'B' -and $null -eq $Captured.Left.Bytes) -or ($ExclusiveSide -cne 'A' -and $null -eq $Captured.Right.Bytes)){
@@ -295,6 +297,32 @@ function Compare-BcCapturedPackage {
                     $conflicts.Add([pscustomobject]@{path=$key;condition='TypeConflict';kindA=$left.paths[$key].kind;kindB=$right.paths[$key].kind})
                 }
             }
+        }
+        if($null -ne $ScanScope){
+            $structuralSelection=Get-BcScanZipPairSelection $ScanScope $Captured.Evidence.RelativePath $left $right $ExclusiveSide $CancellationToken
+            $result['scanZipClassA']=$structuralSelection.classA;$result['scanZipClassB']=$structuralSelection.classB
+            # Provisional exclusion until all members pass length/CRC/SHA.
+            if($structuralSelection.decision -ceq 'Excluded' -and $conflicts.Count -eq 0){
+                $mark=$stageClock.Elapsed.TotalMilliseconds
+                try{
+                    foreach($package in @($left,$right)){
+                        foreach($member in $package.index.Values){
+                            $CancellationToken.ThrowIfCancellationRequested()
+                            $verified=Read-BcVerifiedPackageEntry $member $MaxEntryBytes $CancellationToken $false
+                            $StageTimings['zipReadAndDecompressMs']+=$verified.readAndDecompressMs
+                            $StageTimings['zipCrcMs']+=$verified.crcMs
+                            $StageTimings['zipShaMs']+=$verified.shaMs
+                            $StageTimings['zipVerifiedMemberBytes']+=$verified.size
+                            $StageTimings['zipStreamOnlyBytes']+=$verified.size
+                        }
+                    }
+                }finally{$StageTimings['zipMemberReadCrcShaMs']+=$stageClock.Elapsed.TotalMilliseconds-$mark}
+                $result.status='ObservedInternalBytes';$result.memberCoverage='VerifiedAllMembers'
+                $result['scanSelection']='Excluded';$result['scanDetailCoverage']='NotRequested'
+                return [pscustomobject]$result
+            }
+            $result['scanSelection']=if($structuralSelection.decision -ceq 'Excluded'){'IncludedForConflict'}else{$structuralSelection.decision}
+            $result['scanDetailCoverage']='AllMembers'
         }
         $keys=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
         $keys.UnionWith($left.index.Keys);$keys.UnionWith($right.index.Keys)
@@ -542,7 +570,7 @@ function Compare-BcCapturedPackage {
         $x=$null;$y=$null;$verified=$null;$single=$null;$comparison=$null;$child=$null
         $result.entries=$rows.ToArray();$rows=$null
         $result.pathConflicts=$conflicts.ToArray();$result.memberCoverage='VerifiedAllMembers'
-        $result.packageCondition=if($different){'InternalContentDifferent'}else{'PackagingOnly'}
+        $result.packageCondition=if($different){'InternalContentDifferent'}elseif($Captured.Evidence.BinaryStatus -ceq 'Equal'){'IdenticalBytes'}else{'PackagingOnly'}
         $mark=$stageClock.Elapsed.TotalMilliseconds
         try{
             $absentDefinition=[pscustomobject]@{status='Absent';metadata=$null;document=$null;entry=$null;diagnostic=$null}
@@ -705,6 +733,7 @@ function Compare-BcCapturedPackage {
             $cause=$cause.InnerException
         }
         $result.status=if($CancellationToken.IsCancellationRequested){'Cancelled'}else{'Inconclusive'};$result.packageCondition='NotEstablished';$result.diagnostic=$_.Exception.Message
+        if($null -ne $ScanScope){$result['scanSelection']='Indeterminate';$result['scanDetailCoverage']='NotEstablished';$result['scanZipClassA']=if($ExclusiveSide -ceq 'B'){'Absent'}else{'Indeterminate'};$result['scanZipClassB']=if($ExclusiveSide -ceq 'A'){'Absent'}else{'Indeterminate'}}
         $result.memberCoverage='NotEstablished';$result.packageKindA='NotEstablished';$result.packageKindB='NotEstablished';$result.diffCoverage='NotEstablished';$result.entries=@();$result.pathConflicts=@();$result.definitionA=$null;$result.definitionB=$null;$result.xmlStructure=$null;$result.nodeInventoryPolicy=$null;$result.definitionReview=$null
     }finally{
         if($null -ne $left.archive){$left.archive.Dispose()}
