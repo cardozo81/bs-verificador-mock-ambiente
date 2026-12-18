@@ -148,6 +148,26 @@ try{
         $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
     }
     Assert-True ($rememberedScope.ScanScope.ReviewEol -eq 'Disregard') 'Session selection preserves policy'
+    # Persistence exercises only a synthetic file, never the user's real preferences.
+    $preferencePath=Join-Path $output 'preferences-test.json'
+    try{
+        Assert-True ($null -eq (Read-BcComparatorPreferences -Path $preferencePath)) 'First launch without preferences'
+        $persisted=$configured.Clone();$persisted.WorkspaceDirectory=$workspace
+        Save-BcComparatorPreferences $persisted -Path $preferencePath
+        $loaded=Read-BcComparatorPreferences -Path $preferencePath
+        Assert-True ($loaded.A -eq $a -and $loaded.B -eq $b -and $loaded.WorkspaceDirectory -eq $workspace -and $loaded.ScanScope.ReviewEol -eq 'Disregard') 'Preference round trip'
+        $persisted.A=$b;Save-BcComparatorPreferences $persisted -Path $preferencePath
+        Assert-True ((Read-BcComparatorPreferences -Path $preferencePath).A -eq $b) 'Atomic replacement'
+        $raw=ConvertFrom-Json ([IO.File]::ReadAllText($preferencePath))
+        Assert-True ($raw.schemaVersion -eq 1 -and $raw.lastStartedUtc -and -not $raw.PSObject.Properties['MaxEvidenceBytes']) 'Versioned preferences exclude technical limits'
+        $raw.scanScope|Add-Member -NotePropertyName UnknownFutureField -NotePropertyValue 'ignored'
+        [IO.File]::WriteAllText($preferencePath,(ConvertTo-Json $raw -Depth 8))
+        Assert-True (-not (Read-BcComparatorPreferences -Path $preferencePath).ScanScope.ContainsKey('UnknownFutureField')) 'Unknown field ignored'
+        [IO.File]::WriteAllText($preferencePath,'{broken')
+        Assert-True ($null -eq (Read-BcComparatorPreferences -Path $preferencePath)) 'Corrupt preferences recover defaults'
+        Clear-BcComparatorPreferences -Path $preferencePath
+        Assert-True (-not [IO.File]::Exists($preferencePath)) 'Explicit clear'
+    }finally{Clear-BcComparatorPreferences -Path $preferencePath}
     $scopeController=New-BcCurrentComparisonController
     $scopeWorker=$null
     try{

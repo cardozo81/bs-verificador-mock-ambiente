@@ -1,5 +1,68 @@
 ﻿# Native WPF input shared by comparison setup and voluntary ZIP export.
-# No path creation, source content reads, clipboard polling or persistent preferences.
+# No source content reads or clipboard polling. Preferences are written only by the launcher.
+# Preferences are user-local, independent of technical limits and comparison evidence.
+function Get-BcComparatorPreferencesPath {
+    $local=[Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    if([string]::IsNullOrWhiteSpace($local)){throw 'LocalAppData indisponível.'}
+    Join-Path (Join-Path $local 'CentralBC') 'comparador-preferencias.json'
+}
+function Invoke-BcPreferencesLock {
+    param([scriptblock]$Action)
+    $mutex=[Threading.Mutex]::new($false,'Local\CentralBC.ComparatorPreferences.v1')
+    $held=$false
+    try{
+        try{$held=$mutex.WaitOne(2000)}catch [Threading.AbandonedMutexException]{$held=$true}
+        if(-not $held){throw 'Preferências em uso por outra instância.'}
+        & $Action
+    }finally{if($held){$mutex.ReleaseMutex()};$mutex.Dispose()}
+}
+function Read-BcComparatorPreferences {
+    param([string]$Path)
+    try{
+        if(-not $Path){$Path=Get-BcComparatorPreferencesPath}
+        if(-not [IO.File]::Exists($Path)){return}
+        if([IO.FileInfo]::new($Path).Length -gt 1MB){throw 'Arquivo de preferências excede o limite.'}
+        $data=ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($Path,[Text.Encoding]::UTF8)) -ErrorAction Stop
+        if($null -eq $data -or $data.schemaVersion -notin @(0,1) -or $data.A -isnot [string] -or $data.B -isnot [string]){throw 'Esquema de preferências inválido ou não suportado.'}
+        . (Join-Path $PSScriptRoot 'scan-scope.ps1')
+        $draft=New-BcScanScopeDraft
+        foreach($key in @($draft.Keys)){
+            $property=$data.scanScope.PSObject.Properties[$key]
+            if($null -ne $property){$draft[$key]=$property.Value}
+        }
+        # Validate with the same normalizer used by the comparison. A stale draft
+        # must not prevent the paths or the initial window from being restored.
+        try{Resolve-BcScanScope $draft|Out-Null}catch{$draft=New-BcScanScopeDraft;Write-Warning 'Escopo salvo inválido; restaurada a configuração padrão.'}
+        $selection=@{A=$data.A;B=$data.B;ScanScope=$draft}
+        if($data.WorkspaceDirectory -is [string] -and -not [string]::IsNullOrWhiteSpace($data.WorkspaceDirectory)){$selection.WorkspaceDirectory=$data.WorkspaceDirectory}
+        return $selection
+    }catch{Write-Warning ('Preferências não restauradas: '+$_.Exception.Message)}
+}
+function Save-BcComparatorPreferences {
+    param([Parameter(Mandatory)][hashtable]$Selection,[string]$Path)
+    if(-not $Path){$Path=Get-BcComparatorPreferencesPath}
+    . (Join-Path $PSScriptRoot 'scan-scope.ps1')
+    $draft=New-BcScanScopeDraft
+    if($Selection.ScanScope){foreach($key in @($draft.Keys)){if($Selection.ScanScope.Contains($key)){$draft[$key]=$Selection.ScanScope[$key]}}}
+    Resolve-BcScanScope $draft|Out-Null
+    $data=[ordered]@{schemaVersion=1;lastStartedUtc=[DateTime]::UtcNow.ToString('o');A=[string]$Selection.A;B=[string]$Selection.B;WorkspaceDirectory=[string]$Selection.WorkspaceDirectory;scanScope=$draft}
+    $json=ConvertTo-Json -InputObject $data -Depth 8
+    Invoke-BcPreferencesLock {
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path))
+        $temp=$Path+'.'+[Guid]::NewGuid().ToString('N')+'.tmp'
+        try{
+            [IO.File]::WriteAllText($temp,$json,[Text.UTF8Encoding]::new($false))
+            if([IO.File]::Exists($Path)){[IO.File]::Replace($temp,$Path,[NullString]::Value)}
+            else{[IO.File]::Move($temp,$Path)}
+        }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+    }
+}
+function Clear-BcComparatorPreferences {
+    param([string]$Path)
+    if(-not $Path){$Path=Get-BcComparatorPreferencesPath}
+    Invoke-BcPreferencesLock {if([IO.File]::Exists($Path)){[IO.File]::Delete($Path)}}
+}
+
 function Resolve-BcSelectedFolder {
     param([AllowEmptyString()][string]$Text,[string]$Label)
     if([string]::IsNullOrWhiteSpace($Text)){throw ('Informe '+$Label+'.')}
@@ -77,6 +140,7 @@ function Show-BcDirectorySelection {
     <Button Name="ConfigureScan" Content="_Configurações de varredura" AutomationProperties.Name="Configurações de varredura" ToolTip="Escolha os formatos, componentes e critérios antes de comparar" HorizontalAlignment="Stretch" Margin="0" Background="#ddf4ff" BorderBrush="#0969da" Foreground="#0550ae" FontWeight="SemiBold"/>
     <ScrollViewer MaxHeight="56" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,5,0,0"><TextBlock Name="ScanSummary" Text="Comparação completa" TextWrapping="Wrap" AutomationProperties.Name="Escopo de varredura selecionado"/></ScrollViewer>
     <TextBlock Name="ScanError" Foreground="#a40e26" TextWrapping="Wrap"/>
+    <Button Name="ClearPreferences" Content="Limpar preferências locais" HorizontalAlignment="Right" Margin="0,5,0,0" ToolTip="Apaga a última configuração salva e restaura os campos desta janela."/>
    </StackPanel>
   </StackPanel>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="24,0,24,24">
@@ -118,7 +182,7 @@ function Show-BcDirectorySelection {
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     if($null -ne $Owner){$window.Owner=$Owner;$window.WindowStartupLocation='CenterOwner'}
     $controls=@{}
-    foreach($name in @('Heading','Intro','Sources','PathA','PathB','BrowseA','BrowseB','Disk','Ram','StorageNote','Swap','Quota','DiskSpace','Destination','DestinationLabel','PathDestination','BrowseDestination','DestinationNote','Validation','Accept','Cancel','ScanSetup','ConfigureScan','ScanSummary','ScanError')){
+    foreach($name in @('Heading','Intro','Sources','PathA','PathB','BrowseA','BrowseB','Disk','Ram','StorageNote','Swap','Quota','DiskSpace','Destination','DestinationLabel','PathDestination','BrowseDestination','DestinationNote','Validation','Accept','Cancel','ScanSetup','ConfigureScan','ScanSummary','ScanError','ClearPreferences')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw ('Controle de seleção ausente: '+$name)}
     }
@@ -181,6 +245,21 @@ function Show-BcDirectorySelection {
             $state.storageMode='Disk';$controls.Quota.Text=$state.diskText
             $controls.Destination.IsEnabled=$true;$controls.Validation.Text=''
         })
+        $controls.ClearPreferences.Add_Click({
+            try{
+                if($null -ne $EngineeringInteractionTest){throw 'Limpeza de preferências reais indisponível em teste de engenharia.'}
+                Clear-BcComparatorPreferences
+                $controls.PathA.Text='';$controls.PathB.Text='';$controls.PathDestination.Text=''
+                $controls.Disk.IsChecked=$true
+                $state.scanDraft=$null;$state.scanScope=$null
+                $controls.ScanSummary.Text='Comparação completa';$controls.ScanError.Text=''
+                $controls.Accept.IsEnabled=$true;$controls.Validation.Text='Preferências locais removidas.'
+            }catch{$controls.Validation.Text=$_.Exception.Message}
+        })
+        if($PreviousSelection){
+            $missing=@(foreach($field in @($controls.PathA,$controls.PathB,$controls.PathDestination)){if($field.Text -and -not [IO.Directory]::Exists($field.Text)){$field.Text}})
+            if($missing.Count){$controls.Validation.Text='Há caminhos salvos indisponíveis. Revise os campos antes de comparar.'}
+        }
         $controls.Swap.Add_Click({
             $first=$controls.PathA.Text;$controls.PathA.Text=$controls.PathB.Text;$controls.PathB.Text=$first;$controls.Validation.Text=''
         })
