@@ -181,6 +181,11 @@ try{
         $versionPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersion
         $eolPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedEol
         $combinedPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersionEol
+        $disregarded=Get-BcPresentationPage $session -ReviewPriority ReviewDisregarded
+        $relevant=Get-BcPresentationPage $session -ReviewPriority ReviewRelevant
+        $allReviews=Get-BcPresentationPage $session
+        Assert-BcEarly ($disregarded.total -eq ($versionPage.total+$eolPage.total+$combinedPage.total)) 'Disregarded filter covers all proven cosmetic priorities in fixture.'
+        Assert-BcEarly (($relevant.total+$disregarded.total) -eq $allReviews.total) 'Review filters partition evidence without dropping physical rows.'
         Assert-BcEarly ($versionPage.total -eq 1 -and $versionPage.rows[0].Path -ceq 'version.zip') 'Version-only review indexed.'
         Assert-BcEarly ($eolPage.total -eq 2 -and @($eolPage.rows|Where-Object {$_.Path -cin @('eol.txt','mixed-eol.txt')}).Count -eq 2) 'Mixed EOL is eligible; BOM, encoding, spaces, blank lines and terminal changes are not.'
         foreach($row in $eolPage.rows){Assert-BcEarly ($row.Category -ceq 'Different') 'EOL policy does not rewrite binary condition.'}

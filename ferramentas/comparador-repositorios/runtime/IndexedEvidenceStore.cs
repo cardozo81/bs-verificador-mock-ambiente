@@ -1070,7 +1070,10 @@ namespace CentralBC.Comparator {
         private static bool QueryMatches(EvidenceIndexRow row,string category,string query,string contentKind,bool incompleteOnly,
             string packageCondition,bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,string reviewPriority,string scanInvestigation) {
             if(!String.IsNullOrEmpty(scanInvestigation)&&!String.Equals(row.ScanInvestigation,scanInvestigation,StringComparison.Ordinal))return false;
-            if(!String.IsNullOrEmpty(reviewPriority)&&!String.Equals(row.ReviewPriority,reviewPriority,StringComparison.Ordinal))return false;
+            bool disregarded = row.Category=="Different" && !row.Incomplete && (row.ReviewPriority=="ReviewRecommendedVersion" || row.ReviewPriority=="ReviewRecommendedEol" || row.ReviewPriority=="ReviewRecommendedVersionEol");
+            if(reviewPriority=="ReviewRelevant") { if(disregarded)return false; }
+            else if(reviewPriority=="ReviewDisregarded") { if(!disregarded)return false; }
+            else if(!String.IsNullOrEmpty(reviewPriority)&&!String.Equals(row.ReviewPriority,reviewPriority,StringComparison.Ordinal))return false;
             if(!Matches(row,category,null,contentKind,incompleteOnly))return false;
             if(!String.IsNullOrEmpty(packageCondition)&&!String.Equals(row.PackageCondition,packageCondition,StringComparison.Ordinal))return false;
             if(folderOnly&&!DirectChild(row.Path,directory))return false;

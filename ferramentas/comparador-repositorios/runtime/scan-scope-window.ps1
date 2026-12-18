@@ -131,7 +131,8 @@ function Show-BcScanScopeWindow {
     Add-BcScopeChoices $controls.VersionMode $versions
     Add-BcScopeCriterion $controls.CommentFields 'CommentOperator' 'CommentText' 'Texto do comentário'
     Add-BcScopeCombo $controls.CommentFields 'CommentSide' 'Pesquisar comentários em' $sides
-    Add-BcScopeCriterion $controls.HistoryFields 'UserOperator' 'UserText' 'Usuário'
+    Add-BcScopeCombo $controls.HistoryFields 'UserOperator' 'Usuário — operador' ([ordered]@{All='Tudo';Only='Igual a';Except='Diferente de'})
+    Add-BcScopeText $controls.HistoryFields 'UserText' 'Usuário (identificador completo)'
     Add-BcScopeCriterion $controls.HistoryFields 'AttributeOperator' 'AttributeText' 'Atributo'
     Add-BcScopeCriterion $controls.HistoryFields 'HistoryTextOperator' 'HistoryText' 'Texto livre'
     Add-BcScopeCombo $controls.HistoryFields 'PeriodOperator' 'Período — operador' $operators

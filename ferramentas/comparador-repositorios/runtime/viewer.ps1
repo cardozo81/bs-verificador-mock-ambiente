@@ -245,12 +245,14 @@ function Show-BcComparisonViewer {
     $controls.ContentKind.ItemsSource=@(New-BcViewerChoices @('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified'))
     $controls.PackageFilter.ItemsSource=@(New-BcViewerChoices @('PackagingOnly','InternalContentDifferent','NotEstablished'))
     $controls.PackageFilter.SelectedIndex=0
-    $controls.ReviewFilter.ItemsSource=@(New-BcViewerChoices @('ReviewHigh','ReviewIdeal','ReviewPoint','ReviewRecommendedVersion','ReviewRecommendedEol','ReviewRecommendedVersionEol','ReviewUndetermined','NoReviewTrigger'))
+    $controls.ReviewFilter.ItemsSource=@(New-BcViewerChoices @('ReviewRelevant','ReviewDisregarded','ReviewHigh','ReviewIdeal','ReviewPoint','ReviewRecommendedVersion','ReviewRecommendedEol','ReviewRecommendedVersionEol','ReviewUndetermined','NoReviewTrigger'))
     $controls.ReviewFilter.SelectedIndex=0
+    if($Session.initial.scanScope.effective.ReviewEol -ceq 'Disregard' -or $Session.initial.scanScope.effective.ReviewVersion -ceq 'Disregard'){$controls.ReviewFilter.SelectedValue='ReviewRelevant'}
     $controls.InvestigationFilter.ItemsSource=@(New-BcViewerChoices @('Match','NoMatch','Indeterminate','NotApplicable'))
     $controls.InvestigationFilter.SelectedIndex=0
     if($Session.initial.scanScope.coverage -ceq 'SelectedInvestigation'){
         $controls.InvestigationFilterPanel.Visibility='Visible'
+        $controls.InvestigationFilter.SelectedValue='Match'
         foreach($column in $controls.Files.Columns){if($column.Header -ceq 'Investigação'){$column.Visibility='Visible'}}
     }
     $controls.SearchField.ItemsSource=@('Caminho','Nome do arquivo');$controls.SearchField.SelectedIndex=0

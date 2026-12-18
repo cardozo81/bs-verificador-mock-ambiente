@@ -1,10 +1,10 @@
 ﻿# Investigation predicates over existing evidence. No source reads or new parsers.
 . (Join-Path $PSScriptRoot 'scan-scope.ps1')
 function Get-BcScanCriterionDecision {
-    param([string]$Operator,[AllowNull()][object]$Value,[string]$Text,[bool]$EvidenceComplete=$true)
+    param([string]$Operator,[AllowNull()][object]$Value,[string]$Text,[bool]$EvidenceComplete=$true,[switch]$Exact)
     if($Operator -eq 'All'){return 'Match'}
     if($null -eq $Value){return 'Indeterminate'}
-    $found=([string]$Value).IndexOf($Text,[StringComparison]::OrdinalIgnoreCase) -ge 0
+    $found=if($Exact){[string]::Equals([string]$Value,$Text,[StringComparison]::OrdinalIgnoreCase)}else{([string]$Value).IndexOf($Text,[StringComparison]::OrdinalIgnoreCase) -ge 0}
     if(-not $found -and -not $EvidenceComplete){return 'Indeterminate'}
     if(Test-BcScanOperatorMatch $Operator $found){'Match'}else{'NoMatch'}
 }
@@ -65,7 +65,7 @@ function Get-BcScanHistoryRecordDecision {
     if($null -eq $Record){return 'Indeterminate'}
     # All active conditions apply to this single record, not unrelated records.
     $decisions=@(
-        Get-BcScanCriterionDecision $Scope.UserOperator $Record.user $Scope.UserText
+        Get-BcScanCriterionDecision $Scope.UserOperator $Record.user $Scope.UserText -Exact
         Get-BcScanCriterionDecision $Scope.AttributeOperator $Record.property $Scope.AttributeText
         Get-BcScanHistoryFreeTextDecision $Scope $Record
         Get-BcScanHistoryPeriodDecision $Scope $Record.timestampLiteral
@@ -384,7 +384,7 @@ function Get-BcScanCosmeticPackageReview {
             }
             if($Scope.ReviewEol -ceq 'Disregard' -and $entry.scanEolOnly -eq $true){$memberEol=$true}
             $nested=$entry.nestedPackage.scanReview
-            if($nested -and $nested.priority -cin @('ReviewRecommendedVersion','ReviewRecommendedEol','ReviewRecommendedVersionEol')){
+            if($nested -and $nested.allChangesCosmetic -eq $true -and $nested.priority -cin @('ReviewRecommendedVersion','ReviewRecommendedEol','ReviewRecommendedVersionEol')){
                 if((!$nested.version -or $Scope.ReviewVersion -ceq 'Disregard') -and (!$nested.eol -or $Scope.ReviewEol -ceq 'Disregard')){
                     $memberVersion=$memberVersion -or $nested.version;$memberEol=$memberEol -or $nested.eol
                 }

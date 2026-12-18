@@ -14,6 +14,8 @@ function Get-BcPresentationLabel {
         'NotEstablished' {'Não estabelecido'}
         'GenericZip' {'ZIP genérico (sem Definition reconhecida)'}
         'DefinitionZip' {'ZIP de Definition'}
+        'ReviewRelevant' {'Ocultar divergências desconsideradas'}
+        'ReviewDisregarded' {'Divergências desconsideradas'}
         'ReviewRecommendedVersion' {'Revisão recomendada — versão do editor'}
         'ReviewRecommendedEol' {'Revisão recomendada — EOL'}
         'ReviewRecommendedVersionEol' {'Revisão recomendada — versão do editor e EOL'}

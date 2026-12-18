@@ -121,6 +121,16 @@ $row.property='OtherAttribute'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'A proven mismatch dominates uncertain fields.'
 Assert-BcScope ((Get-BcScanCriterionDecision 'Except' $null 'João') -eq 'Indeterminate') 'Missing evidence cannot establish exclusion.'
 Assert-BcScope ((Get-BcScanCriterionDecision 'Except' 'Maria' 'João') -eq 'Match') 'Literal exclusion.'
+$userScope=Resolve-BcScanScope @{UserOperator='Only';UserText='jrcardozo'}
+foreach($literal in @('jrcardozo','JRCARDOZO','jrcardozo2','ajrcardozo')){
+    $userRecord=[pscustomobject]@{status='RecognizedFields';user=$literal;property='jrcardozo';newValue='jrcardozo'}
+    $expected=if($literal -in @('jrcardozo','JRCARDOZO')){'Match'}else{'NoMatch'}
+    Assert-BcScope ((Get-BcScanHistoryRecordDecision $userScope $userRecord) -eq $expected) ('Exact history user: '+$literal)
+    $userScope.UserOperator='Except'
+    Assert-BcScope ((Get-BcScanHistoryRecordDecision $userScope $userRecord) -ne $expected) ('Exact history exclusion: '+$literal)
+    $userScope.UserOperator='Only'
+}
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $userScope ([pscustomobject]@{status='Partial';user=$null;property='jrcardozo'})) -eq 'Indeterminate') 'Unrelated fields cannot establish user identity.'
 $a=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='1'}}
 $b=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='2'}}
 Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Changed') 'Version from structural metadata.'
