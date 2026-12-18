@@ -409,6 +409,14 @@ try{
     # Valid raster bytes under a misleading extension and unrelated cwd.
     [IO.File]::WriteAllBytes((Join-Path $imageA 'mismatch.jpg'),$png)
     [IO.File]::WriteAllBytes((Join-Path $imageB 'mismatch.jpg'),$gifB)
+    # Synthetic SVG matching the required feature families, not client content.
+    $svgA='<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80.5" viewBox="0 0 120 80.5"><defs><clipPath id="clip"><rect width="120" height="80.5" rx="5" fill="none" stroke="#000"/></clipPath></defs><g transform="translate(-2 -3)"><g transform="translate(2 3)" clip-path="url(#clip)" opacity="0.8"><path fill="#f00" d="M0,0H120V80.5H0Z"/><path fill="none" stroke="#123456" stroke-width="2" d="M1,2C20,40 30,10 40,20A5,5,0,0,1,50,30"/></g></g></svg>'
+    $svgB=$svgA.Replace('#f00','#0f0')
+    [IO.File]::WriteAllText((Join-Path $imageA 'vector.png'),$svgA)
+    [IO.File]::WriteAllText((Join-Path $imageB 'vector.png'),$svgB)
+    $unsafe='<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><script>ignored</script></svg>'
+    [IO.File]::WriteAllText((Join-Path $imageA 'unsafe.svg'),$unsafe)
+    [IO.File]::WriteAllText((Join-Path $imageB 'unsafe.svg'),$unsafe.Replace('ignored','blocked'))
     [IO.File]::WriteAllBytes((Join-Path $imageA 'invalid.png'),[byte[]]@(1,2,3))
     [IO.File]::WriteAllBytes((Join-Path $imageB 'invalid.png'),[byte[]]@(4,5,6))
     $imageSession=New-BcComparisonSession -A $imageA -B $imageB
@@ -434,6 +442,17 @@ try{
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
             Assert-True ($null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageNotice.Text.Contains('Unknown')) 'Unrecognized content is not rendered from its extension'
+            $controls.Query.Text='vector.png'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.Files.SelectedItem.ContentKind -ceq 'SvgXml' -and $viewerState.selectedView.detail.file.TextPolicy -ceq 'DetectedSvgContent' -and $viewerState.selectedView.detail.xmlStructure.status -ceq 'Different' -and $controls.Sections.Items.Count -gt 0) 'Detected SVG uses original text and structure engines'
+            Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.ImageTab -and $controls.ImageA.Source -is [Windows.Media.DrawingImage] -and $controls.ImageB.Source -is [Windows.Media.DrawingImage]) ('SVG vector preview: '+$controls.ImageNotice.Text)
+            Assert-True ([Math]::Abs($controls.ImageA.Source.Width-120) -lt 0.01 -and [Math]::Abs($controls.ImageA.Source.Height-80.5) -lt 0.01 -and $controls.ImageA.StretchDirection -eq 'DownOnly' -and $controls.ImageB.StretchDirection -eq 'DownOnly') 'Original viewport dimensions and proportional downscale only'
+            Assert-True ($controls.ImagePropertiesA.Text.Contains('SVG') -and $controls.ImagePropertiesA.Text.Contains('.png') -and $controls.ImagePropertiesB.Text.Contains('SVG') -and $controls.ImagePropertiesA.ToolTip -match 'SHA-256: [a-f0-9]{64}') 'Separate image properties'
+            $controls.Query.Text='unsafe.svg'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.ImageTab.Visibility -eq 'Visible' -and $null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageNotice.Text.Contains('script')) 'Active SVG unsupported; no partial rendering'
         }
     }finally{Set-Location -LiteralPath $previousLocation.Path;[Environment]::CurrentDirectory=$previousCwd;if($imageSession.store){$imageSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')

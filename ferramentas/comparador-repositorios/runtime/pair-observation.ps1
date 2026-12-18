@@ -229,7 +229,7 @@ function Get-BcPlanItemObservationCore {
             try{$internal=Compare-BcCapturedPackage -Captured $captured -MaxCaptureBytes $MaxCaptureBytes -MaxEntries $PackageLimits.MaxZipEntries -MaxNestedZipDepth $PackageLimits.MaxNestedZipDepth -MaxEntryBytes $PackageLimits.MaxZipEntryBytes -MaxTotalBytes $PackageLimits.MaxZipTotalBytes -MaxXmlBytes $PackageLimits.MaxXmlBytes -MaxXmlCharacters $PackageLimits.MaxXmlCharacters -MaxXmlNodes $PackageLimits.MaxXmlNodes -MaxHistoryRecords $PackageLimits.MaxHistoryRecords -MaxHistoryXmlCharacters $PackageLimits.MaxHistoryXmlCharacters -MaxResultRows $PackageLimits.MaxPackageRows -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -StageTimings $stageTimings -CompactSpool:($null -ne $SpoolContext)}
             finally{$stageTimings['packageTotalMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
         }
-        if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath)){
+        if($evidence.BinaryStatus -ceq 'Different' -and ($evidence.ContentKind -ceq 'SvgXml' -or [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath))){
             $mark=$clock.Elapsed.TotalMilliseconds
             try{
                 $xml=Compare-BcCapturedXml -A $captured.Left.Bytes -B $captured.Right.Bytes -RelativePath $evidence.RelativePath -MaxCharacters $PackageLimits.MaxXmlCharacters -MaxBytes $PackageLimits.MaxXmlBytes -MaxNodes $PackageLimits.MaxXmlNodes -CancellationToken $CancellationToken -BoundedSpool:($null -ne $SpoolContext)

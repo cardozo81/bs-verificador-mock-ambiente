@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.IO.Compression;
 using System.Threading;
+using System.Xml;
 namespace CentralBC.Comparator {
     public sealed class RasterPreview {
         public string status {get;private set;}
@@ -47,7 +48,29 @@ namespace CentralBC.Comparator {
                 if(heif)return "HEIF";
             }
             if(Magic(bytes,0,31,139))return "GZip";
-            return "Unknown";
+            return IsSvgContent(bytes)?"SVG":"Unknown";
+        }
+        // Bound format recognition; no DTD, resolver, script or external reads.
+        // Only a namespace-qualified SVG document element qualifies.
+        public const int MaxSvgProbeBytes=1048576;
+        public static bool IsSvgContent(byte[] bytes){
+            if(bytes==null||bytes.Length==0||bytes.Length>MaxSvgProbeBytes)return false;
+            int i=0;
+            if(Magic(bytes,0,239,187,191))i=3;
+            while(i<bytes.Length&&(bytes[i]==9||bytes[i]==10||bytes[i]==13||bytes[i]==32))i++;
+            if(i==bytes.Length)return false;
+            if(bytes[i]!=60&&!Magic(bytes,0,255,254)&&!Magic(bytes,0,254,255)&&
+               !Magic(bytes,0,0,60)&&!Magic(bytes,0,60,0))return false;
+            try{
+                var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,
+                    MaxCharactersInDocument=MaxSvgProbeBytes,MaxCharactersFromEntities=1024};
+                using(var stream=new MemoryStream(bytes,false))
+                using(var reader=XmlReader.Create(stream,settings)){
+                    return reader.MoveToContent()==XmlNodeType.Element&&reader.LocalName=="svg"&&
+                        reader.NamespaceURI=="http://www.w3.org/2000/svg";
+                }
+            }catch(XmlException){return false;}
+            catch(ArgumentException){return false;}
         }
         private static void Need(bool ok,string message) {if(!ok)throw new InvalidDataException(message);}
         private static uint Be(byte[] b,int i) {

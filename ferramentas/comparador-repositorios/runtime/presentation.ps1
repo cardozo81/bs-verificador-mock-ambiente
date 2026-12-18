@@ -375,7 +375,7 @@ function Get-BcFilePathCopyOptions($Session,$Row){
 function Get-BcViewerImageSections($View){
     foreach($section in @($View.imageSections)){if($null -ne $section){$section}}
     $d=$View.detail;$f=$d.file
-    if($null -ne $f -and $f.ContentKind -ceq 'BinaryImage' -and $f.BinaryStatus -cin @('Equal','Different')){
+    if($null -ne $f -and $f.ContentKind -cin @('BinaryImage','SvgXml') -and $f.BinaryStatus -cin @('Equal','Different')){
         $sources=@{}
         foreach($side in @('A','B')){
             $entries=@($d.identity.$side)
@@ -385,7 +385,7 @@ function Get-BcViewerImageSections($View){
         }
         if($sources.Count -eq 2){[pscustomobject]@{label=$f.RelativePath;localSources=$sources}}
     }elseif($d.exclusiveFile -and $d.exclusiveFile.imagePreview.status -cne 'Captured' -and
-        [CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate($d.exclusiveFile.path) -and $d.exclusiveFile.sha256){
+        ([CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate($d.exclusiveFile.path) -or [CentralBC.Comparator.ContentPolicy]::IsSvgCandidate($d.exclusiveFile.path)) -and $d.exclusiveFile.sha256){
         $f=$d.exclusiveFile
         if($f.side -cin @('A','B')){
             $sources=@{};$sources[[string]$f.side]=[pscustomobject]@{path=$f.path;size=$f.size;sha256=$f.sha256}
@@ -396,7 +396,7 @@ function Get-BcViewerImageSections($View){
 function Get-BcVerifiedLocalImageBytes($Session,$Source,[string]$Side){
     Assert-BcReadablePresentationSession $Session
     if($Side -cnotin @('A','B') -or $null -eq $Source -or $Source.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
-       -not [CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate([string]$Source.path)){throw 'Referência de imagem não verificada.'}
+       -not ([CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate([string]$Source.path) -or [CentralBC.Comparator.ContentPolicy]::IsSvgCandidate([string]$Source.path))){throw 'Referência de imagem não verificada.'}
     if($null -eq $Source.size -or [long]$Source.size -lt 1 -or [long]$Source.size -gt 16777216L){throw 'Imagem fora do limite de 16 MiB da prévia local.'}
     $relative=[string]$Source.path
     if([IO.Path]::IsPathRooted($relative) -or $relative.Contains(':') -or @($relative -split '[\\/]' | Where-Object {$_ -in @('','.','..')}).Count){throw 'Caminho relativo de imagem inválido.'}
@@ -404,9 +404,7 @@ function Get-BcVerifiedLocalImageBytes($Session,$Source,[string]$Side){
     # the inventory, identity, labels, canonical JSON or export paths.
     $root=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath([string]$Session.initial.('root'+$Side))
     $identity=[string]$Session.initial.('rootIdentity'+$Side)
-    $full=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath([IO.Path]::Combine($root,$relative))
-    $prefix=$root.TrimEnd([char]92)+[char]92
-    if(-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Imagem fora da raiz do repositório.'}
+    $full=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath((Resolve-BcCopyAbsolutePath $root $relative))
     $read=[CentralBC.Comparator.ReadOnlyFiles]::Read($full,16777216,$true,$root,$identity,[Threading.CancellationToken]::None)
     if($read.Status -cne 'Observed' -or $read.CaptureStatus -cne 'Captured' -or $read.Size -ne $Source.size -or $read.Sha256 -cne $Source.sha256){throw 'Imagem indisponível ou alterada desde a comparação; prévia recusada.'}
     return ,$read.Bytes

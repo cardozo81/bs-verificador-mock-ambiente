@@ -71,8 +71,12 @@ namespace CentralBC.Comparator {
             bool text=ContentPolicy.IsTextCandidate(relative)||ContentPolicy.IsExtensionlessCandidate(relative);
             bool zip=ContentPolicy.IsZipCandidate(relative);
             bool workbook=String.Equals(Path.GetExtension(relative),".xlsx",StringComparison.OrdinalIgnoreCase)||String.Equals(Path.GetExtension(relative),".xls",StringComparison.OrdinalIgnoreCase);
-            FileEvidence left=ReadOnlyFiles.Read(pathA,maxBytes,capture&&(text||zip||workbook),a.Root,a.RootIdentity,token);
-            FileEvidence right=ReadOnlyFiles.Read(pathB,maxBytes,capture&&(text||zip||workbook),b.Root,b.RootIdentity,token);
+            bool image=ContentPolicy.IsBinaryImageCandidate(relative);
+            // Only small raster candidates receive a bounded probe capture.
+            // The same hashed read is reused; no extra filesystem pass.
+            int captureLimit=image?Math.Min(maxBytes,RasterPreview.MaxSvgProbeBytes):maxBytes;
+            FileEvidence left=ReadOnlyFiles.Read(pathA,captureLimit,capture&&(text||zip||workbook||image),a.Root,a.RootIdentity,token);
+            FileEvidence right=ReadOnlyFiles.Read(pathB,captureLimit,capture&&(text||zip||workbook||image),b.Root,b.RootIdentity,token);
             var result=new PairEvidence{RelativePath=relative,ContentKind=ContentPolicy.Kind(relative),Sha256A=left.Sha256,Sha256B=right.Sha256,
                 SizeA=left.Size,SizeB=right.Size,BinaryStatus="Inconclusive",TextStatus="NotEvaluated"};
             var captured=new CapturedPair{Evidence=result,Left=left,Right=right};
@@ -103,8 +107,17 @@ namespace CentralBC.Comparator {
             FileEvidence left=captured.Left,right=captured.Right;
             string relative=result.RelativePath;
             bool zip=ContentPolicy.IsZipCandidate(relative),text=ContentPolicy.IsTextCandidate(relative)||ContentPolicy.IsExtensionlessCandidate(relative);
+            bool detectedSvg=ContentPolicy.IsBinaryImageCandidate(relative)&&
+                RasterPreview.IsSvgContent(left.Bytes)&&RasterPreview.IsSvgContent(right.Bytes);
+            if(detectedSvg){
+                result.ContentKind="SvgXml";
+                result.TextPolicy="DetectedSvgContent";
+                text=true;
+            }
             if(result.BinaryStatus=="Equal") {
-                result.TextStatus="NotEvaluatedIdenticalBytes"; return result;
+                result.TextStatus="NotEvaluatedIdenticalBytes";
+                if(detectedSvg)result.Diagnostic="SVG content recognized despite raster extension.";
+                return result;
             }
             if(zip) {
                 result.Diagnostic="ZIP internal evidence delegated to the specialized package engine.";
@@ -119,7 +132,7 @@ namespace CentralBC.Comparator {
                     "Text nature not established; binary evidence only.";
                 return result;
             }
-            result.TextPolicy=ContentPolicy.IsExtensionlessCandidate(relative)?"ExtensionlessStrictDecodeCandidate":"DeclaredTextExtension";
+            if(!detectedSvg)result.TextPolicy=ContentPolicy.IsExtensionlessCandidate(relative)?"ExtensionlessStrictDecodeCandidate":"DeclaredTextExtension";
             var compared=spool?TextComparison.CompareForSpool(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,maxLines,
                 maxLines==1000000?1000000:0,token):TextComparison.Compare(left.Bytes,right.Bytes,maxBytes,maxLines,maxCells,token);
             result.TextStatus=compared.Status; result.Diagnostic=compared.Diagnostic; result.Diff=compared.Diff;
@@ -142,6 +155,8 @@ namespace CentralBC.Comparator {
             }
             if(compared.A!=null){result.EncodingA=compared.A.EncodingName;result.BomA=compared.A.HasBom;}
             if(compared.B!=null){result.EncodingB=compared.B.EncodingName;result.BomB=compared.B.HasBom;}
+            if(detectedSvg)result.Diagnostic="SVG content recognized despite raster extension."+
+                (String.IsNullOrEmpty(result.Diagnostic)?"":" "+result.Diagnostic);
             return result;
         }
     }

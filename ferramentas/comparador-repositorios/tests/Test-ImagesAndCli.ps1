@@ -36,6 +36,8 @@ try{
     }
     $svg=@($events|Where-Object {$_.file.RelativePath -ceq 'icon.svg'})[0]
     Assert-True ($svg.file.ContentKind -ceq 'SvgXml' -and $svg.file.TextStatus -ceq 'Different' -and $svg.xmlStructure.status -ceq 'Different') 'SVG literal and structure'
+    Assert-True ([CentralBC.Comparator.RasterPreview]::DetectFormat([Text.Encoding]::UTF8.GetBytes($svgA)) -ceq 'SVG') 'SVG signature recognized independently of name'
+    Assert-True ([CentralBC.Comparator.RasterPreview]::DetectFormat([Text.Encoding]::UTF8.GetBytes('<svg/>')) -ceq 'Unknown') 'Unqualified XML is not inferred as SVG'
     $only=@($events|Where-Object {$_.exclusiveFile.path -ceq 'only.png'})[0]
     Assert-True ($only.exclusiveFile.contentKind -ceq 'BinaryImage' -and $only.exclusiveFile.status -ceq 'Observed' -and $only.exclusiveFile.imagePreview.status -ceq 'Unavailable') 'Exclusive image evidence; invalid optional preview does not change presence'
     $equal=@($events|Where-Object {$_.file.RelativePath -ceq 'equal.webp'})[0]
