@@ -348,3 +348,31 @@ try{
     Assert-True ($layout -and $layout.OriginalTotal -eq 3 -and $layout.Count -eq 2 -and $layout.Get(1).kind -ceq 'Aligned') 'Authenticated navigation transported with exact split alignment'
     Assert-True ($navStore.ReadSegment(1,'/rows',$token) -ceq $json) 'Navigation does not replace canonical literals'
 }finally{if($navStore){$navStore.Dispose()};if($navReceived){$navReceived.Dispose()};$navPipe.Dispose();$navSource.Dispose()}
+
+# Exact UTF-8 page boundaries (including a surrogate pair crossing 64 KiB).
+$literalSpool=[CentralBC.Comparator.EvidenceJsonSpool]::new([IO.MemoryStream]::new(),$token)
+$literalStore=$null
+try{
+    $prefix='{"package":{"entries":[{"historyA":{"status":"PartialKnownFields","literalText":'
+    $literal='"'+('x'*(65535-$prefix.Length-1))+[char]::ConvertFromUtf32(0x1F600)+('y'*65536)+'"'
+    $suffix='}}]}}'
+    $literalSpool.Write($prefix);$start=$literalSpool.BeginSegment()
+    $literalSpool.Write($literal);$literalSpool.EndSegment('/package/entries/0/historyA/literalText',$start)
+    $literalSpool.Write($suffix);$literalSpool.Complete()
+    $literalStore=[CentralBC.Comparator.IndexedEvidenceStore]::new([IO.MemoryStream]::new(),1MB,1)
+    $literalStore.AppendSpool('literal.zip',$null,'Different','Zip',$false,$literalSpool,$null,$null,$false,$null,$null,$token);$literalStore.Seal(1)
+    $expected=$prefix+'null'+$suffix
+    Assert-True ($literalStore.ReadDetailProjection(1,$true,$token) -ceq $expected -and $literalStore.DetailProjectionLogicalBytes(1,$true) -eq $expected.Length) 'Deferred history scalar projection exact size'
+    Assert-True ($literalStore.ReadDetailProjection(1,$false,$token) -ceq ($prefix+$literal+$suffix)) 'Member-only projection preserves history literal'
+    foreach($key in @('','/package/entries/0/historyA/literalText')){
+        $first=$literalStore.ReadEvidenceTextPage(1,$key,0,$token)
+        $builder=[Text.StringBuilder]::new();[long]$previous=0
+        for($i=0;$i -lt $first.PageCount;$i++){
+            $page=$literalStore.ReadEvidenceTextPage(1,$key,$i,$token)
+            Assert-True ($page.StartByte -eq $previous -and $page.EndByte -gt $page.StartByte) 'Paged literal byte continuity'
+            [void]$builder.Append($page.Text);$previous=$page.EndByte
+        }
+        $reference=if($key){$literal}else{$prefix+$literal+$suffix}
+        Assert-True ($builder.ToString() -ceq $reference -and $previous -eq [Text.Encoding]::UTF8.GetByteCount($reference)) 'Paged JSON reconstructs exact Unicode'
+    }
+}finally{if($literalStore){$literalStore.Dispose()};$literalSpool.Dispose()}

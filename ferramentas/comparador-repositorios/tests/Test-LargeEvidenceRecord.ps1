@@ -70,6 +70,10 @@ try{
     $store.Seal(1)
     if($store.RecordLogicalBytes(1) -ne $spool.LogicalBytes){throw '64-bit record length mismatch'}
     if($store.ReadSegment(1,'/tail',$token) -cne '"after-2gib"'){throw '64-bit offset mismatch'}
+    $textPage=$store.ReadEvidenceTextPage(1,'',32768,$token)
+    if($textPage.StartByte -ne 2147483648L -or $textPage.Text.Length -eq 0){throw '64-bit canonical JSON text page mismatch'}
+    $tailPage=$store.ReadEvidenceTextPage(1,'/tail',0,$token)
+    if($tailPage.Text -cne '"after-2gib"' -or $tailPage.PageCount -ne 1){throw '64-bit indexed text page mismatch'}
     $info=$store.GetArraySegment(1,'/rows')
     if($info.RowCount -ne 8193 -or $info.ChunkCount -ne 33){throw 'Large array metadata mismatch'}
     if($store.ReadArrayChunk(1,'/rows',32,$token) -cne '["after-2gib-page"]'){throw 'Authenticated page beyond 2 GiB mismatch'}

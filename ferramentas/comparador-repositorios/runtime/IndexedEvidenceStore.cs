@@ -46,6 +46,14 @@ namespace CentralBC.Comparator {
         internal bool Reviewable;
         internal byte[] Navigation;
     }
+    public sealed class EvidenceTextPage {
+        public string Text {get;internal set;}
+        public int PageIndex {get;internal set;}
+        public int PageCount {get;internal set;}
+        public long StartByte {get;internal set;}
+        public long EndByte {get;internal set;}
+        public long TotalBytes {get;internal set;}
+    }
     public sealed class EvidenceArraySegment {
         public string Key {get;internal set;}
         public int RowCount {get;internal set;}
@@ -727,18 +735,52 @@ namespace CentralBC.Comparator {
             }
         }
         public string ReadMemberDiffProjection(int id,CancellationToken token){return ReadDetailProjection(id,false,token);}
+        // Large partial-history literal strings are independently indexed.
+        // Preserve the exact canonical JSON, omit only from the UI projection.
+        private static bool IsDeferredHistoryLiteral(string key,EvidenceRange range){
+            return range.Length>65536L&&
+                (key.EndsWith("/historyA/literalText",StringComparison.Ordinal)||
+                 key.EndsWith("/historyB/literalText",StringComparison.Ordinal));
+        }
+        public string[] DeferredHistoryLiteralKeys(int id){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var keys=new List<string>();var segments=rows[id-1].Segments;
+                if(segments!=null)foreach(var kv in segments)if(IsDeferredHistoryLiteral(kv.Key,kv.Value))keys.Add(kv.Key);
+                keys.Sort(StringComparer.Ordinal);return keys.ToArray();
+            }
+        }
+        public long SegmentLogicalBytes(int id,string key){
+            lock(gate){
+                Check(true);
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                EvidenceRange range;var segments=rows[id-1].Segments;
+                if(key==null||segments==null||!segments.TryGetValue(key,out range))throw new ArgumentException("Evidence segment not indexed.");
+                return range.Length;
+            }
+        }
+        private sealed class DetailOmission {
+            internal EvidenceRange Range;
+            internal string Replacement;
+        }
         // Same omission plan for diagnostics and authenticated projection.
-        private List<EvidenceRange> DetailOmissions(EvidenceIndexRow row,bool supplementary,out long visible){
-            var omissions=new List<EvidenceRange>();
-            if(row.Segments!=null)foreach(var range in row.Segments.Values)
-                if(range.DiffRows>0||(supplementary&&range.Supplementary&&range.ArrayRows>0))omissions.Add(range);
-            omissions.Sort(delegate(EvidenceRange a,EvidenceRange b){return a.Offset.CompareTo(b.Offset);});
+        private List<DetailOmission> DetailOmissions(EvidenceIndexRow row,bool supplementary,out long visible){
+            var omissions=new List<DetailOmission>();
+            if(row.Segments!=null)foreach(var kv in row.Segments){
+                var range=kv.Value;
+                string replacement=range.DiffRows>0||(supplementary&&range.Supplementary&&range.ArrayRows>0)?"[]":
+                    supplementary&&IsDeferredHistoryLiteral(kv.Key,range)?"null":null;
+                if(replacement!=null)omissions.Add(new DetailOmission{Range=range,Replacement=replacement});
+            }
+            omissions.Sort(delegate(DetailOmission a,DetailOmission b){return a.Range.Offset.CompareTo(b.Range.Offset);});
             visible=row.LogicalLength;long previousEnd=0;
-            foreach(var range in omissions){
+            foreach(var omission in omissions){
+                var range=omission.Range;
                 if(range.Offset<previousEnd||range.Length<1||range.Offset>row.LogicalLength-range.Length){
                     faulted=true;throw new IOException("Overlapping or invalid projection range.");
                 }
-                previousEnd=range.Offset+range.Length;visible=checked(visible-range.Length+2);
+                previousEnd=range.Offset+range.Length;visible=checked(visible-range.Length+omission.Replacement.Length);
             }
             return omissions;
         }
@@ -763,14 +805,63 @@ namespace CentralBC.Comparator {
                     var text=new StringBuilder();var cursor=new ProjectionCursor(capacity);
                     char[] chars=new char[Utf8.GetMaxCharCount(capacity)];
                     long pos=0;
-                    foreach(var range in omissions){
+                    foreach(var omission in omissions){
+                        var range=omission.Range;
                         if(range.Offset<pos||range.Length<1||range.Offset>row.LogicalLength-range.Length)
                             throw new IOException("Overlapping or invalid projection range.");
                         AppendVisible(row,pos,range.Offset,text,cursor,chars,token);
-                        text.Append("[]");pos=range.Offset+range.Length;
+                        text.Append(omission.Replacement);pos=range.Offset+range.Length;
                     }
                     AppendVisible(row,pos,row.LogicalLength,text,cursor,chars,token);
                     token.ThrowIfCancellationRequested();return text.ToString();
+                }catch(OperationCanceledException){if(!token.IsCancellationRequested)faulted=true;throw;}
+                catch{faulted=true;throw;}
+            }
+        }
+        // Byte-aligned windows in the original JSON, not independently valid
+        // JSON documents. Round shared boundaries back to the UTF-8 lead byte
+        // so concatenating adjacent pages reproduces the exact text.
+        public const int EvidenceTextPageBytes=65536;
+        private long TextBoundary(EvidenceIndexRow row,long position,long floor,long ceiling,ProjectionCursor cursor,CancellationToken token){
+            if(position==floor||position==ceiling)return position;
+            int moved=0;
+            while(position>floor){
+                token.ThrowIfCancellationRequested();
+                int index=checked((int)(position/FrameBytes));
+                var frame=row.Frames[index];
+                if(cursor.Index!=index){cursor.Raw=ReadFrame(frame,cursor.Buffers,token);cursor.Index=index;}
+                int relative=checked((int)(position-frame.LogicalOffset));
+                if(relative<0||relative>=frame.LogicalLength)throw new IOException("Evidence text boundary outside frame.");
+                if((cursor.Raw[relative]&0xc0)!=0x80)return position;
+                position--;if(++moved>3)throw new IOException("Invalid UTF-8 evidence boundary.");
+            }
+            return position;
+        }
+        public EvidenceTextPage ReadEvidenceTextPage(int id,string key,int pageIndex,CancellationToken token){
+            lock(gate){
+                Check(true);token.ThrowIfCancellationRequested();
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                var row=rows[id-1];long offset=0,length=row.LogicalLength;
+                if(!String.IsNullOrEmpty(key)){
+                    EvidenceRange range;
+                    if(row.Segments==null||!row.Segments.TryGetValue(key,out range))throw new ArgumentException("Evidence segment not indexed.");
+                    offset=range.Offset;length=range.Length;
+                }
+                int pages=checked((int)((length+EvidenceTextPageBytes-1)/EvidenceTextPageBytes));
+                if(pageIndex<0||pageIndex>=pages)throw new ArgumentOutOfRangeException("pageIndex");
+                if(row.Frames==null)throw new InvalidOperationException("Paged text requires framed evidence.");
+                try{
+                    VerifyLength();
+                    int capacity=(int)Math.Min(FrameBytes,row.LogicalLength);
+                    var cursor=new ProjectionCursor(capacity);
+                    long limit=offset+length;
+                    long start=TextBoundary(row,offset+(long)pageIndex*EvidenceTextPageBytes,offset,limit,cursor,token);
+                    long end=TextBoundary(row,Math.Min(limit,offset+(long)(pageIndex+1)*EvidenceTextPageBytes),offset,limit,cursor,token);
+                    if(end<=start)throw new IOException("Invalid evidence text page.");
+                    var text=new StringBuilder(EvidenceTextPageBytes);
+                    AppendVisible(row,start,end,text,cursor,new char[Utf8.GetMaxCharCount(capacity)],token);
+                    token.ThrowIfCancellationRequested();
+                    return new EvidenceTextPage{Text=text.ToString(),PageIndex=pageIndex,PageCount=pages,StartByte=start-offset,EndByte=end-offset,TotalBytes=length};
                 }catch(OperationCanceledException){if(!token.IsCancellationRequested)faulted=true;throw;}
                 catch{faulted=true;throw;}
             }

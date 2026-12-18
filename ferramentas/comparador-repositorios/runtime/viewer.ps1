@@ -69,7 +69,7 @@ function Show-BcComparisonViewer {
        <WrapPanel DockPanel.Dock="Top" Margin="0,4"><StackPanel Orientation="Horizontal"><TextBlock Text="Valor, campo ou posição" VerticalAlignment="Center"/><TextBox Name="UuidQuery" Width="175" Margin="4" AutomationProperties.Name="Pesquisar UUID"/></StackPanel><StackPanel Orientation="Horizontal"><ComboBox Name="UuidSide" Width="85" DisplayMemberPath="Label" SelectedValuePath="Key" Margin="4" AutomationProperties.Name="Lado UUID"/><ComboBox Name="UuidResolution" Width="160" DisplayMemberPath="Label" SelectedValuePath="Key" Margin="4" AutomationProperties.Name="Resolução candidata"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="UuidApply" Content="Filtrar"/><Button Name="UuidPrev" Content="Anterior"/><Button Name="UuidNext" Content="Próxima"/><TextBlock Name="UuidInfo" VerticalAlignment="Center"/></StackPanel></WrapPanel>
        <TextBlock DockPanel.Dock="Top" Text="Ocorrências literais candidatas; não são erros nem pareamento de arquivos." TextWrapping="Wrap" Margin="4"/>
        <DataGrid Name="UuidRows" AutomationProperties.Name="Inventário de UUIDs" IsReadOnly="True" AutoGenerateColumns="False" EnableRowVirtualization="True"><DataGrid.Columns><DataGridTextColumn Header="Lado" Binding="{Binding side}" Width="48"/><DataGridTextColumn Header="Campo" Binding="{Binding name}" Width="110"/><DataGridTextColumn Header="Valor" Binding="{Binding value}" Width="*"/><DataGridTextColumn Header="Posição" Binding="{Binding position}" Width="125"/><DataGridTextColumn Header="Contexto" Binding="{Binding ownerPosition}" Width="125"/><DataGridTextColumn Header="Resolução" Binding="{Binding resolutionLabel}" Width="95"/><DataGridTextColumn Header="Declarações" Binding="{Binding declarationCount}" Width="85"/><DataGridTextColumn Header="Declaração única" Binding="{Binding uniqueDeclarationPosition}" Width="125"/></DataGrid.Columns></DataGrid>
-     </DockPanel></TabItem><TabItem Name="RawTab" Header="Evidência JSON"><TextBox Name="Raw" AutomationProperties.Name="Evidência JSON integral" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
+     </DockPanel></TabItem><TabItem Name="RawTab" Header="Evidência JSON"><DockPanel><StackPanel DockPanel.Dock="Top" Margin="4"><WrapPanel><ComboBox Name="RawSource" DisplayMemberPath="label" Width="360" Margin="4" AutomationProperties.Name="Origem da evidência JSON"/><Button Name="RawPrev" Content="Anterior" IsEnabled="False"/><Button Name="RawNext" Content="Próxima" IsEnabled="False"/><TextBox Name="RawPage" Width="75" Margin="4" AutomationProperties.Name="Número da página JSON"/><Button Name="RawGo" Content="Ir à página" IsEnabled="False"/></WrapPanel><TextBlock Name="RawInfo" TextWrapping="Wrap" Margin="4"/></StackPanel><TextBox Name="Raw" AutomationProperties.Name="Evidência JSON integral" IsReadOnly="True" TextWrapping="NoWrap" FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AcceptsReturn="True"/></DockPanel></TabItem>
     </TabControl>
    </DockPanel>
   </Grid>
@@ -79,11 +79,11 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','RawTab','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','IncompleteDiagnostics','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed','ImageTab','ImageSource','ImageNotice','ImageLabelA','ImageLabelB','ImageA','ImageB')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','RawTab','RawSource','RawPrev','RawNext','RawPage','RawGo','RawInfo','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','IncompleteDiagnostics','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed','ImageTab','ImageSource','ImageNotice','ImageLabelA','ImageLabelB','ImageA','ImageB')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
-    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';workbookSearchMode='Auto';workbookRefreshing=$false;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;loadingRecord=$false;selectedView=$null;loadedDiffSection=$null;pagedDiffReady=$false;switchingDiffMode=$false;rawLoaded=$false;structureLoaded=$false;uuidLoaded=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
+    $state=[pscustomobject]@{offset=0;diffOffset=0;limit=100;total=0;diffTotal=0;directory='';changeIndex=-1;contextIndex=$null;splitFolded=$null;splitFull=$null;noTextDiffMessage='Selecione um arquivo para consultar a evidência.';package=$null;uuidOffset=0;uuidTotal=0;lastExportDirectory=$null;workbookOffset=0;workbookTotal=0;workbookQuery='';workbookSearchMode='Auto';workbookRefreshing=$false;appliedFilter=$null;memberEntries=@();memberOffset=0;memberTotal=0;memberQuery='';memberCondition='';sidebarHidden=$false;focusMode=$false;navigationWidth=[Windows.GridLength]::new(1,[Windows.GridUnitType]::Star);evidenceWidth=[Windows.GridLength]::new(3,[Windows.GridUnitType]::Star);evidenceFont=13.0;reviewRecordId=0;reviewed=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal);reviewRefresh=$false;loadingRecord=$false;selectedView=$null;loadedDiffSection=$null;pagedDiffReady=$false;switchingDiffMode=$false;rawLoaded=$false;rawUpdating=$false;rawPageIndex=0;rawPageCount=0;structureLoaded=$false;uuidLoaded=$false;reviewableCount=0;memberPendingCount=0;memberWithoutText=0;exportListBusy=$false;resettingFilters=$false}
     $presentationMetrics=[pscustomobject]@{selections=0;selectionTotalMs=0.0;selectionMaxMs=0.0;storeReadMs=0.0;jsonParseMs=0.0;projectionMs=0.0;remainingUiMs=0.0;largestRawUtf16Chars=0;selectionAttempts=0;selectionFailures=0;lastSelectionFailurePhase='';lastSelectionFailureType='';lastSelectionRecordLogicalBytes=0L;lastSelectionProjectedBytes=0L;largestProjectedBytes=0L;rawTabReads=0;rawTabTotalMs=0.0;xmlTabLoads=0;xmlTabTotalMs=0.0;uuidTabLoads=0;uuidTabTotalMs=0.0;diffPagedReads=0;diffPagedTotalMs=0.0;diffPagedMaxMs=0.0}
     $controls.Roots.Text="A: $($Session.initial.rootA)"+[Environment]::NewLine+"B: $($Session.initial.rootB)"+[Environment]::NewLine+"Sessão: $($Session.id)"
     $controls.Summary.Text=(@($Session.counts.Keys|Sort-Object|ForEach-Object {"$(Get-BcFileConditionLabel $_): $($Session.counts[$_])"}) -join ' | ')
@@ -778,16 +778,64 @@ function Show-BcComparisonViewer {
             }finally{$stream.Dispose()}
         }catch{$controls.ImageNotice.Text='Prévia gráfica indisponível neste host. Evidência binária preservada.'}
     })
+    function Update-BcRawPage {
+        if($state.rawUpdating -or $state.reviewRecordId -lt 1){return}
+        $state.rawUpdating=$true
+        try{
+            $id=[int]$state.reviewRecordId
+            if($null -eq $controls.RawSource.SelectedItem){
+                $sources=[Collections.Generic.List[object]]::new()
+                $sources.Add([pscustomobject]@{label='JSON integral';key=''})
+                foreach($key in $Session.store.DeferredHistoryLiteralKeys($id)){$sources.Add([pscustomobject]@{label=$key;key=$key})}
+                $controls.RawSource.ItemsSource=$sources.ToArray();$controls.RawSource.SelectedIndex=0
+            }
+            $key=[string]$controls.RawSource.SelectedItem.key
+            $bytes=if($key){$Session.store.SegmentLogicalBytes($id,$key)}else{$Session.store.RecordLogicalBytes($id)}
+            if(-not $key -and $bytes -le 4MB){
+                $controls.Raw.Text=$Session.store.Read($id)
+                $state.rawPageIndex=0;$state.rawPageCount=1
+                $controls.RawInfo.Text=('JSON integral autenticado: {0:N0} bytes.' -f $bytes)
+            }else{
+                $page=$Session.store.ReadEvidenceTextPage($id,$key,[int]$state.rawPageIndex,[Threading.CancellationToken]::None)
+                $controls.Raw.Text=$page.Text
+                $state.rawPageCount=$page.PageCount
+                $controls.RawInfo.Text=('JSON original em páginas autenticadas. Página {0:N0}/{1:N0} | bytes {2:N0}–{3:N0} de {4:N0}. Fragmentos consecutivos formam a evidência integral; não são documentos JSON isolados.' -f ($page.PageIndex+1),$page.PageCount,($page.StartByte+1),$page.EndByte,$page.TotalBytes)
+            }
+            $controls.RawPage.Text=[string]($state.rawPageIndex+1)
+            $controls.RawPrev.IsEnabled=$state.rawPageIndex -gt 0
+            $controls.RawNext.IsEnabled=$state.rawPageIndex+1 -lt $state.rawPageCount
+            $controls.RawGo.IsEnabled=$state.rawPageCount -gt 1
+            $state.rawLoaded=$true
+        }catch{
+            $state.rawLoaded=$false
+            $controls.Raw.Text='Falha na leitura autenticada do JSON: '+$_.Exception.Message
+            $controls.RawInfo.Text='Consulta não concluída; não interpretar como evidência vazia.'
+            $controls.RawPrev.IsEnabled=$false;$controls.RawNext.IsEnabled=$false;$controls.RawGo.IsEnabled=$false
+            $controls.Status.Text=$controls.Raw.Text
+            throw
+        }finally{$state.rawUpdating=$false}
+    }
+    $controls.RawSource.Add_SelectionChanged({
+        if($state.loadingRecord -or $state.rawUpdating){return}
+        $state.rawPageIndex=0;try{Update-BcRawPage}catch{}
+    })
+    $controls.RawPrev.Add_Click({if($state.rawPageIndex -gt 0){$state.rawPageIndex--;try{Update-BcRawPage}catch{}}})
+    $controls.RawNext.Add_Click({if($state.rawPageIndex+1 -lt $state.rawPageCount){$state.rawPageIndex++;try{Update-BcRawPage}catch{}}})
+    $controls.RawGo.Add_Click({
+        [int]$number=0
+        if([int]::TryParse($controls.RawPage.Text,[ref]$number) -and $number -ge 1 -and $number -le $state.rawPageCount){
+            $state.rawPageIndex=$number-1;try{Update-BcRawPage}catch{}
+        }else{$controls.RawInfo.Text='Informe uma página entre 1 e '+$state.rawPageCount+'.'}
+    })
     function Update-BcDeferredEvidence {
-        if($state.loadingRecord -or $null -eq $state.selectedView){return}
+        if($state.loadingRecord){return}
         $tab=$controls.EvidenceTabs.SelectedItem
         $clock=[Diagnostics.Stopwatch]::StartNew()
-        if($tab -eq $controls.RawTab -and -not $state.rawLoaded){
-            $rawId=[int]$state.selectedView.id
-            $controls.Raw.Text=if($Session.store.RecordLogicalBytes($rawId) -gt [CentralBC.Comparator.IndexedEvidenceStore]::MaxMaterializedEvidenceBytes){
-                'Evidência integral preservada. O JSON bruto excede o limite de visualização em memória; utilize as abas paginadas ou a exportação de evidências.'
-            }else{$Session.store.Read($rawId)}
-            $state.rawLoaded=$true;$presentationMetrics.rawTabReads++;$presentationMetrics.rawTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
+        if($tab -eq $controls.RawTab -and -not $state.rawLoaded -and $state.reviewRecordId -gt 0){
+            Update-BcRawPage
+            $presentationMetrics.rawTabReads++;$presentationMetrics.rawTabTotalMs+=$clock.Elapsed.TotalMilliseconds
+        }
+        elseif($null -eq $state.selectedView){return}
         elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail -Session $Session -Id ([int]$state.reviewRecordId);$state.structureLoaded=$true;$presentationMetrics.xmlTabLoads++;$presentationMetrics.xmlTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
         elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true;$presentationMetrics.uuidTabLoads++;$presentationMetrics.uuidTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
     }
@@ -803,7 +851,7 @@ function Show-BcComparisonViewer {
         if($null -ne $row){$presentationMetrics.selectionAttempts++}
         try{
             if($state.loadedDiffSection){$state.loadedDiffSection.rows=$null}
-            $state.selectedView=$null;$state.loadedDiffSection=$null;$state.rawLoaded=$false;$state.structureLoaded=$false;$state.uuidLoaded=$false
+            $state.selectedView=$null;$state.loadedDiffSection=$null;$state.rawLoaded=$false;$state.rawPageIndex=0;$state.rawPageCount=0;$controls.RawSource.ItemsSource=$null;$controls.RawInfo.Text='';$controls.RawPage.Text='';$controls.RawPrev.IsEnabled=$false;$controls.RawNext.IsEnabled=$false;$controls.RawGo.IsEnabled=$false;$state.structureLoaded=$false;$state.uuidLoaded=$false
             $state.changeIndex=-1;$state.contextIndex=$null;$state.splitFolded=$null;$state.splitFull=$null
             $row=$controls.Files.SelectedItem
             $state.reviewRecordId=if($null -ne $row){[int]$row.Id}else{0}
@@ -881,6 +929,8 @@ function Show-BcComparisonViewer {
                 $controls.Overview.Text=$message+"`r`n"+'A classificação na lista não confirma que a evidência foi carregada. Não interpretar esta falha como igualdade.'
                 $controls.EvidenceTabs.SelectedItem=$controls.OverviewTab
                 $controls.NoDiff.Text=$message;$controls.NoDiff.Visibility='Visible'
+                $controls.DiffInfo.Text='Consulta de detalhes não concluída; Evidência JSON disponível independentemente.'
+                $controls.Raw.Text='Selecione esta aba para consultar o JSON original em páginas autenticadas.'
                 $controls.Split.ItemsSource=$null;$controls.Unified.ItemsSource=$null
                 $controls.MarkReviewed.IsEnabled=$false
             }

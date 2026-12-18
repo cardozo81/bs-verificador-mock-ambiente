@@ -57,10 +57,12 @@ try{
     $xmlB=$xmlA.Replace('CombinedA','CombinedB')
     # Changes at both ends of the 1.224M-line interior: equal context
     # cannot be rescued merely by trimming common prefix/suffix.
-    $entry='<Entry Prop="Value" User="fixture" NewStr="old"><Node Name="Item" Type="Attribute"/></Entry>'
+    # A missing Prop is deliberately a valid, partially recognized record.
+    # Production preserves literalText on both sides in this situation.
+    $entry='<Entry User="fixture" NewStr="old"><Node Name="Item" Type="Attribute"/></Entry>'
     # Match the actual pressure source: many large literal history attributes
     # duplicated in the structured record, not just millions of blank lines.
-    $richEntry='<Entry Prop="Value" User="fixture" NewStr="'+('x'*32768)+'"><Node Name="Item" Type="Attribute"/></Entry>'+"`n"
+    $richEntry='<Entry Prop="Value" User="fixture" NewStr="'+('\'*32768)+'"><Node Name="Item" Type="Attribute"/></Entry>'+"`n"
     $richHistory=$richEntry*4096
     $historyA="<History>`n"+$entry+"`n"+$richHistory+("`n"*1224120)+$entry+"`n</History>"
     $richHistory=$null;$richEntry=$null
@@ -126,7 +128,16 @@ try{
         $key='/package/entries/1/history'+$side+'/records'
         $records=$session.store.GetArraySegment(4,$key)
         Assert-True ($records -and $records.RowCount -eq 4098) 'Large structured history is independently paged'
+        $literalKey='/package/entries/1/history'+$side+'/literalText'
+        Assert-True ($session.store.HasSegment(4,$literalKey) -and $session.store.SegmentLogicalBytes(4,$literalKey) -gt 256MB) 'Large partially recognized history literal independently indexed'
+        $firstLiteral=$session.store.ReadEvidenceTextPage(4,$literalKey,0,$token)
+        Assert-True ($firstLiteral.Text.StartsWith('"<History>') -and $firstLiteral.PageCount -gt 1) 'Literal history paged directly'
+        $lastLiteral=$session.store.ReadEvidenceTextPage(4,$literalKey,$firstLiteral.PageCount-1,$token)
+        Assert-True ($lastLiteral.Text.EndsWith('</History>"') -and $lastLiteral.EndByte -eq $firstLiteral.TotalBytes) 'Literal history tail authenticated'
     }
+    $deferredLiteralBytes=[long]0
+    foreach($key in $session.store.DeferredHistoryLiteralKeys(4)){$deferredLiteralBytes+=$session.store.SegmentLogicalBytes(4,$key)}
+    Assert-True ($deferredLiteralBytes -gt [CentralBC.Comparator.IndexedEvidenceStore]::MaxMaterializedEvidenceBytes) 'The two literal strings alone reproduce the former projection failure'
     if($IncludeViewer){
         . (Join-Path $runtime 'viewer.ps1')
         Show-BcComparisonViewer $session -EngineeringInteractionTest {
@@ -143,7 +154,14 @@ try{
             }
             Assert-True ($viewerState.selectedView.id -eq 4 -and $session.store.RecordLogicalBytes([int]$viewerState.selectedView.id) -gt [CentralBC.Comparator.IndexedEvidenceStore]::MaxMaterializedEvidenceBytes) 'Oversized record remains selected'
             $controls.EvidenceTabs.SelectedItem=$controls.RawTab
-            Assert-True ($viewerState.rawLoaded -and $controls.Raw.Text.Contains('limite de visualização')) ('Oversized raw tab explains authenticated alternatives; loaded='+$viewerState.rawLoaded+'; status='+$controls.Status.Text)
+            Assert-True ($viewerState.rawLoaded -and $controls.Raw.Text.StartsWith('{') -and $viewerState.rawPageCount -gt 1 -and $controls.RawSource.Items.Count -eq 3) ('Oversized raw tab exposes canonical JSON and both literal segments; status='+$controls.Status.Text)
+            $controls.RawSource.SelectedIndex=1
+            Assert-True ($controls.Raw.Text.StartsWith('"<History>') -and $viewerState.rawPageCount -gt 1) 'History A literal can be opened directly'
+            $controls.RawPage.Text=[string]$viewerState.rawPageCount
+            $controls.RawGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.Raw.Text.EndsWith('</History>"')) 'History literal can jump to last page'
+            $controls.RawSource.SelectedIndex=2
+            Assert-True ($controls.Raw.Text.StartsWith('"<History>') -and $viewerState.rawPageIndex -eq 0) 'History B resets page and retains literal'
             $controls.Mode.SelectedIndex=1;$controls.Files.SelectedIndex=0
             Assert-True ($controls.Mode.SelectedIndex -eq 1 -and @($controls.Unified.ItemsSource).Count -gt 0) 'User mode persists across heavy ZIPs'
         }

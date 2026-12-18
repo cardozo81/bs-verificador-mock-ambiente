@@ -375,10 +375,13 @@ function Get-BcPresentationEvidenceSegment {
 # Presentation-only annotations on omitted arrays. The canonical record and
 # the export projection never receive these properties.
 function Add-BcSupplementaryArrayIndex($Session,[int]$Id,$Detail){
+    $literalKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($key in $Session.store.DeferredHistoryLiteralKeys($Id)){[void]$literalKeys.Add($key)}
     foreach($key in $Session.store.SegmentKeys($Id)){
-        if($key -cnotmatch '/(?:independentNodes|inventory/uuidDeclarations|inventory/uuidReferences|xmlStructure/differences|xmlComments/[AB]|history[AB]/records)$'){continue}
-        $info=$Session.store.GetArraySegment($Id,$key)
-        if($null -eq $info -or $info.RowCount -eq 0){continue}
+        $literal=$literalKeys.Contains($key)
+        if(-not $literal -and $key -cnotmatch '/(?:independentNodes|inventory/uuidDeclarations|inventory/uuidReferences|xmlStructure/differences|xmlComments/[AB]|history[AB]/records)$'){continue}
+        $info=if($literal){$null}else{$Session.store.GetArraySegment($Id,$key)}
+        if(-not $literal -and ($null -eq $info -or $info.RowCount -eq 0)){continue}
         $parts=$key.TrimStart('/').Split('/')
         $owner=$Detail
         for($i=0;$i -lt $parts.Length-1;$i++){
@@ -388,6 +391,11 @@ function Add-BcSupplementaryArrayIndex($Session,[int]$Id,$Detail){
         }
         if($null -eq $owner){throw 'Indexed supplementary evidence parent missing.'}
         $name=$parts[$parts.Length-1]
+        if($literal){
+            if($null -eq $owner.PSObject.Properties[$name] -or $null -ne $owner.$name){throw 'Supplementary projection did not omit indexed literal.'}
+            $owner|Add-Member -NotePropertyName bcLiteralSegment -NotePropertyValue ([pscustomobject]@{key=$key;jsonBytes=$Session.store.SegmentLogicalBytes($Id,$key)}) -Force
+            continue
+        }
         if($null -eq $owner.PSObject.Properties[$name] -or @($owner.$name).Count -ne 0){throw 'Supplementary projection did not omit indexed array.'}
         if($null -eq $owner.PSObject.Properties['bcArraySegments']){$owner|Add-Member -NotePropertyName bcArraySegments -NotePropertyValue @{}}
         $owner.bcArraySegments[$name]=$info
@@ -793,6 +801,7 @@ function Format-BcEntryEvidence {
         $recordCount=Get-BcEvidenceArrayCount $history 'records' -NonNull
         $records=@(Get-BcEvidenceArrayItems $history 'records' $Session $Id -Limit 100 | Where-Object {$null -ne $_})
         if($history.status -ceq 'PartialKnownFields'){$lines.Add('Projeção semântica parcial; XML literal integral preservado no JSON, sem inferência de significado.')}
+        if($history.bcLiteralSegment){$lines.Add(('Texto literal integral preservado ({0} bytes JSON). Consulte Evidência JSON e selecione {1}.' -f $history.bcLiteralSegment.jsonBytes,$history.bcLiteralSegment.key))}
         $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$recordCount)
         if($history.diagnostic){$lines.Add([string]$history.diagnostic)}
         foreach($record in @($records|Select-Object -First 100)){
