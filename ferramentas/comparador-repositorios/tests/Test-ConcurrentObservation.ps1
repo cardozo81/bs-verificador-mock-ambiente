@@ -213,6 +213,19 @@ try{
                     foreach($split in @($false,$true)){
                         if(-not $fold -and -not $split){continue}
                         $layout=New-BcDeferredDiffLayout $parallel $id $section -Fold:$fold -Split:$split
+                        $native=$parallel.store.GetDiffNavigationLayout($id,$info.Key,$fold,$split,3,[Threading.CancellationToken]::None)
+                        if($native){
+                            # Build the reference directly from the authenticated
+                            # rows, not through the same acceleration.
+                            $oracleBuilder=[CentralBC.Comparator.DiffLayoutBuilder]::new($loaded.Count,$fold,$split,3)
+                            foreach($literal in $loaded){$oracleBuilder.Add([string]$literal.Kind,[int]$literal.LineA,[int]$literal.LineB,[int]$literal.AlignedLine,($literal.InlineStatus -ceq 'Complete'))}
+                            $oracleLayout=$oracleBuilder.Finish()
+                            Assert-True ($native.Count -eq $oracleLayout.Count -and $native.OriginalTotal -eq $oracleLayout.OriginalTotal) 'Producer navigation metadata cardinality'
+                            for($k=0;$k -lt $native.Count;$k++){
+                                $entry=$native.Get($k);$reference=$oracleLayout.Get($k)
+                                Assert-True ($entry.kind -ceq $reference.kind -and $entry.start -eq $reference.start -and $entry.count -eq $reference.count) 'Native navigation metadata ordinal coverage'
+                            }
+                        }
                         $context=if($fold){,@(Get-BcDiffContextIndex -Rows $loaded)}else{$null}
                         $index=if($split){if($fold){,@(Get-BcSplitIndex -Rows $loaded -ContextIndex $context)}else{,@(Get-BcSplitIndex -Rows $loaded)}}else{,$context}
                         Assert-True ($layout.Count -eq $index.Count -and $layout.OriginalTotal -eq $loaded.Count) 'Compact layout totals'

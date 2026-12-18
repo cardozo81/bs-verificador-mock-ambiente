@@ -44,6 +44,7 @@ namespace CentralBC.Comparator {
         internal int ArrayRows=-1,ArrayChunks;
         internal bool Supplementary;
         internal bool Reviewable;
+        internal byte[] Navigation;
     }
     public sealed class EvidenceArraySegment {
         public string Key {get;internal set;}
@@ -64,6 +65,7 @@ namespace CentralBC.Comparator {
         private readonly CancellationToken token;
         private bool completed,disposed;
         private readonly Dictionary<string,EvidenceRange> segments=new Dictionary<string,EvidenceRange>(StringComparer.Ordinal);
+        private readonly Dictionary<string,byte[]> pendingNavigation=new Dictionary<string,byte[]>(StringComparer.Ordinal);
         // Independent per-record logical safety ceiling, not a physical store quota.
         public const long MaxLogicalRecordBytes=8589934592L;
         public long Characters {get;private set;}
@@ -72,7 +74,7 @@ namespace CentralBC.Comparator {
         public long EstimateIndexRetentionBytes(){
             if(!completed||disposed)throw new InvalidOperationException("Spool unavailable.");
             long bytes=0;
-            foreach(var key in segments.Keys)bytes+=512L+4L*key.Length;
+            foreach(var kv in segments)bytes+=512L+4L*kv.Key.Length+(kv.Value.Navigation==null?0:kv.Value.Navigation.LongLength);
             return bytes;
         }
         public long HostBatchCount {get;private set;}
@@ -147,12 +149,22 @@ namespace CentralBC.Comparator {
             long end=BeginSegment();
             if(String.IsNullOrEmpty(key)||start<0||start>=end||end>MaxLogicalRecordBytes||segments.ContainsKey(key))
                 throw new IOException("Invalid evidence segment.");
-            segments.Add(key,new EvidenceRange{Offset=start,Length=end-start});
+            byte[] navigation;
+            pendingNavigation.TryGetValue(key,out navigation);pendingNavigation.Remove(key);
+            segments.Add(key,new EvidenceRange{Offset=start,Length=end-start,Navigation=navigation});
+        }
+        public void StageDiffNavigation(string key,byte[] navigation){
+            if(completed||disposed||String.IsNullOrEmpty(key)||segments.ContainsKey(key)||pendingNavigation.ContainsKey(key))
+                throw new InvalidOperationException("Invalid staged diff navigation.");
+            if(navigation==null)return;
+            DiffNavigationBuilder.Validate(navigation,navigation.Length,token);
+            pendingNavigation.Add(key,navigation);
         }
         public void SetDiffSegmentInfo(string key,int count,bool reviewable){
             EvidenceRange range;
             if(completed||disposed||count<0||!segments.TryGetValue(key,out range)||range.DiffRows>=0)
                 throw new InvalidOperationException("Invalid diff segment metadata.");
+            if(range.Navigation!=null&&range.Navigation.Length!=count)throw new InvalidOperationException("Diff navigation cardinality.");
             range.DiffRows=count;range.Reviewable=reviewable;
         }
         public void SetArraySegmentInfo(string key,int count,int chunks,bool supplementary){
@@ -170,6 +182,7 @@ namespace CentralBC.Comparator {
             if(completed||disposed)throw new InvalidOperationException("Spool closed.");
             token.ThrowIfCancellationRequested();writer.Flush();backing.Flush();
             if(Characters==0||bounded.Written==0)throw new IOException("Empty evidence spool.");
+            if(pendingNavigation.Count!=0)throw new IOException("Unattached diff navigation.");
             if(backing.Length!=bounded.Written)throw new IOException("Evidence spool length mismatch.");
             completed=true;
         }
@@ -182,7 +195,8 @@ namespace CentralBC.Comparator {
         // sent. A receiving spool remains unavailable until the full header,
         // payload, digest and EOF have been verified. No giant JSON string.
         private const int LegacyTransportMagic=0x31435042; // BPC1
-        private const int TransportMagic=0x32435042; // BPC2, 64-bit logical ranges
+        private const int RangeTransportMagic=0x32435042; // BPC2, 64-bit logical ranges
+        private const int TransportMagic=0x33435042; // BPC3, optional compact navigation
         private const int TransportHeaderLimit=32*1024*1024;
         private static readonly UTF8Encoding TransportUtf8=new UTF8Encoding(false,true);
         private static void WriteTransportString(BinaryWriter w,string value,int limit){
@@ -217,6 +231,8 @@ namespace CentralBC.Comparator {
                     WriteTransportString(w,kv.Key,16384);
                     var v=kv.Value;w.Write(v.Offset);w.Write(v.Length);w.Write(v.DiffRows);
                     w.Write(v.ArrayRows);w.Write(v.ArrayChunks);w.Write(v.Supplementary);w.Write(v.Reviewable);
+                    w.Write(v.Navigation==null?0:v.Navigation.Length);
+                    if(v.Navigation!=null)w.Write(v.Navigation);
                     if(mem.Length>TransportHeaderLimit)throw new IOException("Isolated evidence header limit exceeded.");
                 }
                 w.Flush();header=mem.ToArray();
@@ -257,7 +273,7 @@ namespace CentralBC.Comparator {
                     using(var mem=new MemoryStream(header,false))
                     using(var h=new BinaryReader(mem,TransportUtf8,true)){
                         int version=h.ReadInt32();
-                        if(version!=TransportMagic&&version!=LegacyTransportMagic)throw new IOException("Invalid isolated evidence version.");
+                        if(version!=TransportMagic&&version!=RangeTransportMagic&&version!=LegacyTransportMagic)throw new IOException("Invalid isolated evidence version.");
                         bool legacy=version==LegacyTransportMagic;
                         length=legacy?(long)h.ReadInt32():h.ReadInt64();characters=legacy?(long)h.ReadInt32():h.ReadInt64();
                         if(length<1||length>maxLogicalBytes||characters<1||characters>length)throw new IOException("Isolated evidence logical limit exceeded.");
@@ -272,6 +288,15 @@ namespace CentralBC.Comparator {
                                v.ArrayChunks<0||(v.ArrayRows<0?v.ArrayChunks!=0:v.ArrayChunks!=(v.ArrayRows+255L)/256)||
                                (v.DiffRows>=0&&v.ArrayRows>=0&&v.DiffRows!=v.ArrayRows)||
                                spool.segments.ContainsKey(key))throw new IOException("Invalid isolated evidence range.");
+                            if(version==TransportMagic){
+                                int navigationLength=h.ReadInt32();
+                                if(navigationLength<0||navigationLength>2000000||navigationLength>mem.Length-mem.Position||
+                                   (navigationLength>0&&navigationLength!=v.DiffRows))throw new IOException("Invalid isolated diff navigation.");
+                                if(navigationLength>0){
+                                    v.Navigation=ReadTransportBytes(h,navigationLength);
+                                    DiffNavigationBuilder.Validate(v.Navigation,v.DiffRows,cancellation);
+                                }
+                            }
                             spool.segments.Add(key,v);
                         }
                         if(mem.Position!=mem.Length)throw new IOException("Unexpected isolated evidence header data.");
@@ -637,6 +662,16 @@ namespace CentralBC.Comparator {
                 if(sha!=null){sha.TransformFinalBlock(new byte[0],0,0);VerifyHash(sha.Hash,row.LogicalHash,"Evidence record logical hash mismatch.");}
             }
             token.ThrowIfCancellationRequested();return result.ToString();
+        }
+        public DiffLayoutIndex GetDiffNavigationLayout(int id,string key,bool fold,bool split,int context,CancellationToken token){
+            lock(gate){
+                Check(true);token.ThrowIfCancellationRequested();
+                if(id<1||id>rows.Count)throw new ArgumentOutOfRangeException("id");
+                EvidenceRange range;var segments=rows[id-1].Segments;
+                if(key==null||segments==null||!segments.TryGetValue(key,out range)||range.Navigation==null)return null;
+                VerifyLength();
+                return DiffNavigationBuilder.Build(range.Navigation,fold,split,context,token);
+            }
         }
         public EvidenceDiffSegment GetDiffSegment(int id,string key){
             lock(gate){

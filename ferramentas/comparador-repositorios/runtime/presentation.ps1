@@ -552,6 +552,8 @@ function New-BcDeferredDiffLayout {
         [ValidateRange(0,100)][int]$Context=3,[Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
     $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
     if($null -eq $info){throw 'Deferred diff has no paged index.'}
+    $native=$Session.store.GetDiffNavigationLayout($Id,$info.Key,[bool]$Fold,[bool]$Split,$Context,$Token)
+    if($null -ne $native){return $native}
     $builder=[CentralBC.Comparator.DiffLayoutBuilder]::new($info.RowCount,[bool]$Fold,[bool]$Split,$Context)
     for($chunk=0;$chunk -lt $info.ChunkCount;$chunk++){
         $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token

@@ -113,6 +113,12 @@ namespace CentralBC.Comparator {
             for(int i=end-trailing;i<end;i++)Emit(i,0);
             equalStart=-1;
         }
+        internal static bool AdjacentPair(string first,int firstA,int firstB,int firstAligned,bool firstComplete,
+            string next,int nextA,int nextB,int nextAligned,bool nextComplete){
+            return firstComplete&&nextComplete&&firstAligned>0&&nextAligned>0&&
+                ((first=="Remove"&&next=="Add"&&firstAligned==nextB&&nextAligned==firstA)||
+                 (first=="Add"&&next=="Remove"&&firstAligned==nextA&&nextAligned==firstB));
+        }
         public void Add(string kind,int lineA,int lineB,int aligned,bool complete){
             if(finished||total>=expected)throw new InvalidOperationException("Diff projection cardinality.");
             int index=total++;
@@ -124,9 +130,7 @@ namespace CentralBC.Comparator {
             FlushEqual(index,true);
             if(!split){Emit(index,2);return;}
             if(pending>=0){
-                bool pair=pendingComplete&&complete&&pendingAligned>0&&aligned>0&&
-                    ((pendingKind=="Remove"&&kind=="Add"&&pendingAligned==lineB&&aligned==pendingA)||
-                     (pendingKind=="Add"&&kind=="Remove"&&pendingAligned==lineA&&aligned==pendingB));
+                bool pair=AdjacentPair(pendingKind,pendingA,pendingB,pendingAligned,pendingComplete,kind,lineA,lineB,aligned,complete);
                 if(pair){Emit(pending,3);pending=-1;pendingKind=null;return;}
                 FlushPending();
             }
@@ -137,6 +141,67 @@ namespace CentralBC.Comparator {
             FlushPending();FlushEqual(total,false);finished=true;
             if(total>0&&(starts.Count==0||starts[0]!=0))throw new InvalidOperationException("Diff projection coverage.");
             return new DiffLayoutIndex(starts.ToArray(),flags.ToArray(),total);
+        }
+    }
+    // Navigation-only metadata, one byte per canonical row; no literal content.
+    // Unsupported row shapes fall back to the authenticated page reader.
+    public sealed class DiffNavigationBuilder {
+        private readonly byte[] flags;
+        private int index,a,b;
+        private DiffRow previous;
+        private bool valid=true,finished;
+        public DiffNavigationBuilder(int count){
+            if(count<1||count>2000000)throw new ArgumentOutOfRangeException("count");
+            flags=new byte[count];
+        }
+        public void AddPage(DiffRow[] rows,CancellationToken token){
+            if(finished||rows==null||rows.Length>flags.Length-index)throw new InvalidOperationException("Diff navigation cardinality.");
+            foreach(var row in rows){
+                if((index&1023)==0)token.ThrowIfCancellationRequested();
+                if(!valid){index++;continue;}
+                if(row==null){valid=false;index++;continue;}
+                byte kind=row.Kind=="Equal"?(byte)0:row.Kind=="Remove"?(byte)1:row.Kind=="Add"?(byte)2:(byte)255;
+                int la=kind==2?0:++a,lb=kind==1?0:++b;
+                if(kind==255||row.LineA.GetValueOrDefault()!=la||row.LineB.GetValueOrDefault()!=lb){
+                    valid=false;index++;continue;
+                }
+                flags[index]=kind;
+                if(kind!=0&&previous!=null&&DiffLayoutBuilder.AdjacentPair(previous.Kind,
+                    previous.LineA.GetValueOrDefault(),previous.LineB.GetValueOrDefault(),previous.AlignedLine.GetValueOrDefault(),previous.InlineStatus=="Complete",
+                    row.Kind,la,lb,row.AlignedLine.GetValueOrDefault(),row.InlineStatus=="Complete")){
+                    flags[index-1]|=4;flags[index]|=8;previous=null;
+                }else previous=kind==0?null:row;
+                index++;
+            }
+        }
+        public byte[] Finish(){
+            if(finished||index!=flags.Length)throw new InvalidOperationException("Diff navigation cardinality.");
+            finished=true;previous=null;return valid?flags:null;
+        }
+        internal static void Validate(byte[] data,int count,CancellationToken token){
+            if(data==null)return;
+            if(data.Length!=count||count<1||count>2000000)throw new InvalidOperationException("Diff navigation length.");
+            for(int i=0;i<count;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                byte x=data[i];int kind=x&3,mark=x&12;
+                if(kind>2||(x&240)!=0||mark==12||(kind==0&&mark!=0))throw new InvalidOperationException("Diff navigation flag.");
+                if((mark==4&&(i+1>=count||(data[i+1]&12)!=8||(data[i+1]&3)!=3-kind))||
+                   (mark==8&&(i==0||(data[i-1]&12)!=4||(data[i-1]&3)!=3-kind)))
+                    throw new InvalidOperationException("Diff navigation pair.");
+            }
+        }
+        internal static DiffLayoutIndex Build(byte[] data,bool fold,bool split,int context,CancellationToken token){
+            Validate(data,data.Length,token);
+            var builder=new DiffLayoutBuilder(data.Length,fold,split,context);
+            int a=0,b=0;
+            for(int i=0;i<data.Length;i++){
+                if((i&1023)==0)token.ThrowIfCancellationRequested();
+                int kind=data[i]&3,mark=data[i]&12;
+                int la=kind==2?0:++a,lb=kind==1?0:++b;
+                int aligned=mark==0?0:kind==1?b+(mark==4?1:0):a+(mark==4?1:0);
+                builder.Add(kind==0?"Equal":kind==1?"Remove":"Add",la,lb,aligned,mark!=0);
+            }
+            return builder.Finish();
         }
     }
     // Compact alignment candidate: original strings plus line-end offsets

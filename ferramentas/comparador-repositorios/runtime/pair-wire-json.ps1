@@ -364,6 +364,11 @@ function Write-BcPagedArray {
     param($Value,[CentralBC.Comparator.EvidenceJsonSpool]$Writer,[Threading.CancellationToken]$Token,[int]$Depth,[string]$Path)
     $compact=$Value -is [CentralBC.Comparator.CompactTextAlignment] -or $Value -is [CentralBC.Comparator.XmlInventoryPages]
     $length=if($compact){$Value.Count}else{$Value.Length}
+    $navigation=$null
+    if((Test-BcTextDiffArrayPath $Path) -and $length -gt 0 -and $length -le 2000000 -and
+       ($Value -is [CentralBC.Comparator.CompactTextAlignment] -or $Value -is [CentralBC.Comparator.DiffRow[]])){
+        $navigation=[CentralBC.Comparator.DiffNavigationBuilder]::new($length)
+    }
     $Writer.Write('[')
     for($offset=0;$offset -lt $length;$offset+=256){
         $Token.ThrowIfCancellationRequested()
@@ -375,6 +380,7 @@ function Write-BcPagedArray {
             $chunk=[Array]::CreateInstance($Value.GetType().GetElementType(),$count)
             [Array]::Copy($Value,$offset,$chunk,0,$count)
         }
+        if($navigation){$navigation.AddPage($chunk,$Token)}
         if(-not (TryWrite-BcNativeStreamArray $chunk $Writer $Token -ElementsOnly)){
             if([CentralBC.Comparator.LiteralJsonWire]::IsHostBatchShape($chunk)){
                 Write-BcBoundedHostArrayElements $chunk $Writer $Token $Depth
@@ -389,6 +395,7 @@ function Write-BcPagedArray {
         $Writer.EndSegment($key,$start)
     }
     $Writer.Write(']')
+    if($navigation){$Writer.StageDiffNavigation($Path,$navigation.Finish())}
 }
 function Write-BcStreamJsonCore {
     param($Value,[IO.TextWriter]$Writer,[Threading.CancellationToken]$Token,[int]$Depth=0,$SegmentPath)
