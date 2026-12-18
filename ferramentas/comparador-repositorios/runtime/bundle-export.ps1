@@ -131,7 +131,10 @@ function Export-BcComparisonBundleToStream {
         $recordIds=New-Object 'System.Collections.Generic.List[int]'
         $selectedCounts=@{}
         $index=[Text.StringBuilder]::new();$csv=[Text.StringBuilder]::new()
-        [void]$csv.AppendLine('"id","path","alternatePath","category","contentKind","sizeA","sizeB","sha256A","sha256B"')
+        $scopedExport=$null -ne $Session.initial.scanScope
+        $csvHeader='"id","path","alternatePath","category","contentKind","sizeA","sizeB","sha256A","sha256B"'
+        if($scopedExport){$csvHeader+=',"packageCondition","reviewPriority","scanInvestigation","incomplete"'}
+        [void]$csv.AppendLine($csvHeader)
         $csvBytes=[long]$state.encoding.GetByteCount($csv.ToString())
         $newlineBytes=$state.encoding.GetByteCount([Environment]::NewLine)
         [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém uma cópia integral dos repositórios; pode incluir evidências originais capturadas nos limites de prévia.</p>')
@@ -164,6 +167,7 @@ function Export-BcComparisonBundleToStream {
                     else{$sizeB=$record.conflictFile.size;$hashB=$record.conflictFile.sha256}
                 }
                 $fields=@($id,$row.Path,$row.AlternatePath,$row.Category,$row.ContentKind,$sizeA,$sizeB,$hashA,$hashB)
+                if($scopedExport){$fields+=@($row.PackageCondition,$row.ReviewPriority,$row.ScanInvestigation,$row.Incomplete)}
                 $csvLine=(@(foreach($field in $fields){ConvertTo-BcCsvField $field}) -join ',')
                 $nextCsvBytes=[long]$state.encoding.GetByteCount($csvLine)+$newlineBytes
                 if(($csvBytes+$nextCsvBytes) -gt ($state.maxBytes-$state.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry=inventory.csv.' -f ($state.bytes+$csvBytes),$nextCsvBytes,$state.maxBytes)}

@@ -85,19 +85,19 @@ try{
     $history='<History><Entry Prop="DefaultValue" User="Ana" Timestamp="2026-12-18T12:00:00Z" NewStr="cliente"><Node Name="Field" Type="Attribute"><Parent Name="Synthetic"/></Node></Entry></History>'
     $packA=[ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/Comment.txt'='Cliente';'Editor/History.log'=$history}
     $packB=[ordered]@{'Definition_Synthetic.xml'=$xml2;'Editor/Comment.txt'='Cliente';'Editor/History.log'=$history}
-    New-BcScopeZip (Join-Path $va 'version.skye') $packA
-    New-BcScopeZip (Join-Path $vb 'version.skye') $packB
-    New-BcScopeZip (Join-Path $va 'other.skye') $packA
+    New-BcScopeZip (Join-Path $va 'version.zip') $packA
+    New-BcScopeZip (Join-Path $vb 'version.zip') $packB
+    New-BcScopeZip (Join-Path $va 'other.zip') $packA
     $packB['Editor/Comment.txt']='Outro'
-    New-BcScopeZip (Join-Path $vb 'other.skye') $packB
-    New-BcScopeZip (Join-Path $va 'equal.skye') $packA
-    [IO.File]::Copy((Join-Path $va 'equal.skye'),(Join-Path $vb 'equal.skye'))
-    $scope=@{FormatOperator='Only';FormatKeys=@('skye');VersionMode='OnlyVersion'}
+    New-BcScopeZip (Join-Path $vb 'other.zip') $packB
+    New-BcScopeZip (Join-Path $va 'equal.zip') $packA
+    [IO.File]::Copy((Join-Path $va 'equal.zip'),(Join-Path $vb 'equal.zip'))
+    $scope=@{FormatOperator='Only';FormatKeys=@('zip-definition');VersionMode='OnlyVersion'}
     $session=New-BcComparisonSession -A $va -B $vb -ScanScope $scope
     try{
         Assert-BcEarly ($session.status -ceq 'ObservedStable') ('Version investigation sealed. Status={0}; diagnostic={1}; failureKind={2}; phase={3}; final={4}; incomplete={5}' -f $session.status,$session.diagnostic,$session.failureKind,$session.failurePhase,$session.final.status,(ConvertTo-Json -InputObject $session.incompleteDiagnostics -Depth 8 -Compress))
         $page=Get-BcPresentationPage $session -ScanInvestigation Match
-        Assert-BcEarly ($page.total -eq 1 -and $page.rows[0].Path -ceq 'version.skye') 'Only literal version change matches; concurrent comment change does not.'
+        Assert-BcEarly ($page.total -eq 1 -and $page.rows[0].Path -ceq 'version.zip') 'Only literal version change matches; concurrent comment change does not.'
         $view=Get-BcPresentationDetail $session $page.rows[0].Id -OmitRawJson -LazySupplementary
         Assert-BcEarly ($view.detail.package.scanVersion.exclusive -ceq 'Proven') 'Verified exclusive change.'
         Assert-BcEarly ($view.detail.package.scanVersion.versionA -ceq '1.2' -and $view.detail.package.scanVersion.versionB -ceq '1.2.0') 'No numeric normalization.'
@@ -106,12 +106,23 @@ try{
     $scope.VersionMode='ExceptOnlyVersion'
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationExcludedPairs -eq 1 -and $events[-1].scanScope.investigationMatchedPairs -eq 2) 'Except exclusive version keeps equal and other-change cases.'
-    $scope=@{FormatOperator='Only';FormatKeys=@('skye');UserOperator='Only';UserText='ANA';AttributeOperator='Only';AttributeText='DefaultValue';PeriodOperator='Only';DateFrom='18/12/2026';DateTo='18/12/2026'}
+    $scope=@{FormatOperator='Only';FormatKeys=@('zip-definition');UserOperator='Only';UserText='ANA';AttributeOperator='Only';AttributeText='DefaultValue';PeriodOperator='Only';DateFrom='18/12/2026';DateTo='18/12/2026'}
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationMatchedPairs -eq 3) 'Equal ZIP/history also investigated.'
     $scope.HistoryRecords='Different'
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationMatchedPairs -eq 0 -and $events[-1].scanScope.investigationExcludedPairs -eq 3) 'Identical history yields no divergent records.'
+    # SKYE externo is an existing literal text format, not a ZIP alias.
+    $sa=Join-Path $root 'SkyeA';$sb=Join-Path $root 'SkyeB'
+    foreach($dir in @($sa,$sb)){[void][IO.Directory]::CreateDirectory($dir)}
+    [IO.File]::WriteAllText((Join-Path $sa 'literal.skye'),'old')
+    [IO.File]::WriteAllText((Join-Path $sb 'literal.skye'),'new')
+    $skyeSession=New-BcComparisonSession -A $sa -B $sb -ScanScope @{FormatOperator='Only';FormatKeys=@('skye')}
+    try{
+        Assert-BcEarly ($skyeSession.status -ceq 'ObservedStable') 'External SKYE remains a literal text format.'
+        $skyePage=Get-BcPresentationPage $skyeSession
+        Assert-BcEarly ($skyePage.total -eq 1 -and $skyePage.rows[0].Category -ceq 'Different' -and $skyePage.rows[0].ContentKind -ceq 'DeclaredText') 'SKYE text retains existing engine.'
+    }finally{if($skyeSession.store){$skyeSession.store.Dispose()}}
     $utf8=[Text.UTF8Encoding]::new($false)
     [IO.File]::WriteAllText((Join-Path $va 'eol.txt'),"one`r`ntwo`r`n",$utf8)
     [IO.File]::WriteAllText((Join-Path $vb 'eol.txt'),"one`ntwo`n",$utf8)
@@ -120,8 +131,8 @@ try{
     $packB['Editor/Comment.txt']='Cliente'
     $packA['Definition_Synthetic.xml']=$xml1.Replace('<Item>',"`r`n<Item>")
     $packB['Definition_Synthetic.xml']=$xml2.Replace('<Item>',"`n<Item>")
-    New-BcScopeZip (Join-Path $va 'combined.skye') $packA
-    New-BcScopeZip (Join-Path $vb 'combined.skye') $packB
+    New-BcScopeZip (Join-Path $va 'combined.zip') $packA
+    New-BcScopeZip (Join-Path $vb 'combined.zip') $packB
     $reviewScope=@{ReviewVersion='Disregard';ReviewEol='Disregard'}
     $session=New-BcComparisonSession -A $va -B $vb -ScanScope $reviewScope
     try{
@@ -130,12 +141,12 @@ try{
         $versionPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersion
         $eolPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedEol
         $combinedPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersionEol
-        Assert-BcEarly ($versionPage.total -eq 1 -and $versionPage.rows[0].Path -ceq 'version.skye') 'Version-only review indexed.'
+        Assert-BcEarly ($versionPage.total -eq 1 -and $versionPage.rows[0].Path -ceq 'version.zip') 'Version-only review indexed.'
         Assert-BcEarly ($eolPage.total -eq 1 -and $eolPage.rows[0].Path -ceq 'eol.txt') 'Final terminator removal is not EOL convention.'
-        Assert-BcEarly ($combinedPage.total -eq 1 -and $combinedPage.rows[0].Path -ceq 'combined.skye') 'Combined proof indexed.'
+        Assert-BcEarly ($combinedPage.total -eq 1 -and $combinedPage.rows[0].Path -ceq 'combined.zip') 'Combined proof indexed.'
         $detail=Get-BcPresentationDetail $session $combinedPage.rows[0].Id -OmitRawJson -LazySupplementary
         Assert-BcEarly ($detail.detail.package.definitionReview.priority -ceq 'ReviewHigh' -and $detail.detail.package.scanReview.priority -ceq 'ReviewRecommendedVersionEol') 'Original physical priority and configured priority are both retained.'
-        Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewHigh -Query 'other.skye').total -eq 1) 'Substantive comment prevents cosmetic downgrade.'
+        Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewHigh -Query 'other.zip').total -eq 1) 'Substantive comment prevents cosmetic downgrade.'
     }finally{if($session.store){$session.store.Dispose()}}
 
 }finally{
