@@ -1,20 +1,20 @@
 # Only the observation coordinator owns the pool and the ordered bounded queue.
 # Workers receive trusted functions, immutable inventory/plan inputs and the token.
 function Start-BcPlanItemTask {
-    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token,$Activity,$PackageLimits,[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false,[bool]$IsolateZip=$false,[bool]$RetryZip=$false)
+    param($Pool,[string]$Engine,$A,$B,$Item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,[Threading.CancellationToken]$Token,$Activity,$PackageLimits,[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false,[bool]$IsolateZip=$false,[bool]$RetryZip=$false,[Collections.IDictionary]$ScanScope)
     $ps=[PowerShell]::Create()
     try{
         $ps.RunspacePool=$Pool
         $command=@'
-param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity,$packageLimits,$serializePair,$preparedCapture,$spoolContext,$recoverMemoryDiagnostic,$isolateZip,$retryZip)
+param($engine,$a,$b,$item,$maxCaptureBytes,$maxLines,$maxCells,$token,$activity,$packageLimits,$serializePair,$preparedCapture,$spoolContext,$recoverMemoryDiagnostic,$isolateZip,$retryZip,$scanScope)
 $ErrorActionPreference='Stop'
 if(-not (Test-Path Function:\Get-BcPlanItemObservation)){. $engine}
 $activity.Enter()
-try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair $preparedCapture $spoolContext $recoverMemoryDiagnostic $isolateZip $retryZip}
+try{Get-BcPlanItemObservation $a $b $item $maxCaptureBytes $maxLines $maxCells $token $null $packageLimits $serializePair $preparedCapture $spoolContext $recoverMemoryDiagnostic $isolateZip $retryZip $scanScope}
 finally{
     # Reusable runspace scope caches trusted functions, not prior captures.
     $activity.Exit()
-    $preparedCapture=$null;$item=$null;$a=$null;$b=$null;$spoolContext=$null;$packageLimits=$null
+    $preparedCapture=$null;$item=$null;$a=$null;$b=$null;$spoolContext=$null;$packageLimits=$null;$scanScope=$null
 }
 '@
         [void]$ps.AddScript($command,$false)
@@ -24,6 +24,7 @@ finally{
         [void]$ps.AddArgument($RecoverMemoryDiagnostic)
         [void]$ps.AddArgument($IsolateZip)
         [void]$ps.AddArgument($RetryZip)
+        [void]$ps.AddArgument($ScanScope)
         $async=$ps.BeginInvoke()
         [pscustomobject]@{powerShell=$ps;async=$async;received=$false;result=$null}
     }catch{$ps.Dispose();throw}

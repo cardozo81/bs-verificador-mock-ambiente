@@ -5,7 +5,7 @@
 function Select-BcScanEarlyPlan {
     param([CentralBC.Comparator.PairItem[]]$Plan,$Scope,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
     if($Scope.FormatOperator -eq 'All'){
-        return [pscustomobject]@{plan=$Plan;originalCount=$Plan.Length;excludedPairs=0;excludedFilesA=0;excludedFilesB=0;excludedBytesA=0L;excludedBytesB=0L;pendingZipClassification=0}
+        return [pscustomobject]@{plan=$Plan;originalCount=$Plan.Length;excludedPairs=0;excludedCommonPairs=0;excludedFilesA=0;excludedFilesB=0;excludedBytesA=0L;excludedBytesB=0L;pendingZipClassification=0}
     }
     $policy=New-BcScanFormatPolicy $Scope
     $selected=[Collections.Generic.List[CentralBC.Comparator.PairItem]]::new()

@@ -21,7 +21,7 @@ function Get-BcEvidenceIndexRow {
         'InconclusiveCoverage' {'Inconclusive'}
         default {$Pair.identity.Condition}
     }
-    $incomplete=$category -ceq 'Inconclusive' -or
+    $incomplete=$category -ceq 'Inconclusive' -or $Pair.scanSelection -ceq 'Indeterminate' -or
         ($null -ne $Pair.file -and $Pair.file.TextStatus -ceq 'Inconclusive') -or
         ($null -ne $Pair.package -and $Pair.package.status -cne 'ObservedInternalBytes') -or
         ($null -ne $Pair.xmlStructure -and $Pair.xmlStructure.status -ceq 'Inconclusive') -or
@@ -54,7 +54,7 @@ function ConvertTo-BcSerializedPair {
     $projectionClock=[Diagnostics.Stopwatch]::StartNew()
     $index=if($null -ne $PreparedIndex){$PreparedIndex}else{Get-BcEvidenceIndexRow $Pair}
     $issue=$null
-    if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic | Where-Object {$_}) -join '; '}}
+    if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic,$Pair.scanDiagnostic | Where-Object {$_}) -join '; '}}
     if($issue){
         $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
         $memberDiagnostics=@(Get-BcIncompleteMemberDiagnostics $Pair.package $index.path)
@@ -121,7 +121,7 @@ function New-BcMemoryDiagnosticPair($Identity,[CentralBC.Comparator.PairEvidence
 }
 function Get-BcPlanItemObservation {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false,[bool]$IsolateZip=$false,[bool]$RetryZip=$false)
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[bool]$RecoverMemoryDiagnostic=$false,[bool]$IsolateZip=$false,[bool]$RetryZip=$false,[Collections.IDictionary]$ScanScope)
     $clock=[Diagnostics.Stopwatch]::StartNew()
     if($null -eq $StageTimings){$StageTimings=New-BcPairStageTimings}
     $eligibleZip=Test-BcIsolatedZipItem $item
@@ -131,8 +131,8 @@ function Get-BcPlanItemObservation {
     if($RetryZip -and $eligibleZip){$SerializePair=$true}
     try{
         if($IsolateZip -and $eligibleZip){
-            Invoke-BcIsolatedPairObservation $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SpoolContext
-        }else{Get-BcPlanItemObservationCore $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SerializePair $PreparedCapture $SpoolContext}
+            Invoke-BcIsolatedPairObservation $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SpoolContext $ScanScope
+        }else{Get-BcPlanItemObservationCore $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SerializePair $PreparedCapture $SpoolContext $ScanScope}
     }catch{
         $CancellationToken.ThrowIfCancellationRequested()
         # Retry at most once, and only in a fresh pinned child. Never retry
@@ -143,7 +143,7 @@ function Get-BcPlanItemObservation {
             $PreparedCapture=$null
             $StageTimings['isolatedRetryAttempts']++
             try{
-                $retried=Invoke-BcIsolatedPairObservation $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SpoolContext
+                $retried=Invoke-BcIsolatedPairObservation $ia $ib $item $MaxCaptureBytes $MaxLines $MaxCells $CancellationToken $StageTimings $PackageLimits $SpoolContext $ScanScope
                 if($null -eq $retried -or $null -eq $retried.pair){throw 'Missing isolated retry result.'}
                 $StageTimings['isolatedRetryTransported']++
                 if($retried.inconclusive -eq 0){$StageTimings['isolatedRetryComplete']++}
@@ -191,7 +191,7 @@ function Get-BcPlanItemObservation {
 }
 function Get-BcPlanItemObservationCore {
     param($ia,$ib,$item,[int]$MaxCaptureBytes,[int]$MaxLines,[long]$MaxCells,
-          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null)
+          [Threading.CancellationToken]$CancellationToken,[System.Collections.IDictionary]$StageTimings,[hashtable]$PackageLimits=@{},[bool]$SerializePair=$false,$PreparedCapture=$null,$SpoolContext=$null,[Collections.IDictionary]$ScanScope)
     $ErrorActionPreference='Stop'
     if($CancellationToken.IsCancellationRequested){return}
     if($PackageLimits.Count -eq 0){$PackageLimits=Get-BcPackageLimitDefaults}
@@ -200,6 +200,15 @@ function Get-BcPlanItemObservationCore {
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $inconclusive=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null;$workbook=$null
+    $zipScope=$null;$scanSelection=$null;$scanDiagnostic=$null
+    if($null -ne $ScanScope -and $item.Condition -cin @('PairedFile','OnlyA','OnlyB')){
+        . (Join-Path $PSScriptRoot 'scan-scope.ps1')
+        $scopeEntry=if($item.A.Length){$item.A[0]}else{$item.B[0]}
+        if($scopeEntry.Kind -ceq 'File' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($scopeEntry.RelativePath)){
+            $formatPolicy=New-BcScanFormatPolicy $ScanScope
+            if((Get-BcScanFileDecision $formatPolicy $scopeEntry.RelativePath) -ceq 'NeedsClassification'){$zipScope=$ScanScope}
+        }
+    }
     if($item.Condition -ceq 'PairedFile'){
         if($null -ne $PreparedCapture){
             $captured=$PreparedCapture.captured
@@ -224,9 +233,9 @@ function Get-BcPlanItemObservationCore {
             if($CancellationToken.IsCancellationRequested){return}
             throw
         }finally{$stageTimings['fileComparisonMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
-        if($evidence.BinaryStatus -ceq 'Different' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
+        if(($evidence.BinaryStatus -ceq 'Different' -or ($null -ne $zipScope -and $evidence.BinaryStatus -ceq 'Equal')) -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
             $mark=$clock.Elapsed.TotalMilliseconds
-            try{$internal=Compare-BcCapturedPackage -Captured $captured -MaxCaptureBytes $MaxCaptureBytes -MaxEntries $PackageLimits.MaxZipEntries -MaxNestedZipDepth $PackageLimits.MaxNestedZipDepth -MaxEntryBytes $PackageLimits.MaxZipEntryBytes -MaxTotalBytes $PackageLimits.MaxZipTotalBytes -MaxXmlBytes $PackageLimits.MaxXmlBytes -MaxXmlCharacters $PackageLimits.MaxXmlCharacters -MaxXmlNodes $PackageLimits.MaxXmlNodes -MaxHistoryRecords $PackageLimits.MaxHistoryRecords -MaxHistoryXmlCharacters $PackageLimits.MaxHistoryXmlCharacters -MaxResultRows $PackageLimits.MaxPackageRows -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -StageTimings $stageTimings -CompactSpool:($null -ne $SpoolContext)}
+            try{$internal=Compare-BcCapturedPackage -Captured $captured -MaxCaptureBytes $MaxCaptureBytes -MaxEntries $PackageLimits.MaxZipEntries -MaxNestedZipDepth $PackageLimits.MaxNestedZipDepth -MaxEntryBytes $PackageLimits.MaxZipEntryBytes -MaxTotalBytes $PackageLimits.MaxZipTotalBytes -MaxXmlBytes $PackageLimits.MaxXmlBytes -MaxXmlCharacters $PackageLimits.MaxXmlCharacters -MaxXmlNodes $PackageLimits.MaxXmlNodes -MaxHistoryRecords $PackageLimits.MaxHistoryRecords -MaxHistoryXmlCharacters $PackageLimits.MaxHistoryXmlCharacters -MaxResultRows $PackageLimits.MaxPackageRows -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -StageTimings $stageTimings -CompactSpool:($null -ne $SpoolContext) -ScanScope $zipScope}
             finally{$stageTimings['packageTotalMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
         }
         if($evidence.BinaryStatus -ceq 'Different' -and ($evidence.ContentKind -ceq 'SvgXml' -or [CentralBC.Comparator.ContentPolicy]::IsXmlCandidate($evidence.RelativePath))){
@@ -266,6 +275,7 @@ function Get-BcPlanItemObservationCore {
             $workbookPreviewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and [IO.Path]::GetExtension($entry.RelativePath) -iin @('.xls','.xlsx')
             $imagePreviewCandidate=$item.Condition -cin @('OnlyA','OnlyB') -and [CentralBC.Comparator.RasterPreview]::IsCandidate($entry.RelativePath)
             $previewBytes=[Math]::Min($MaxCaptureBytes,8388608)
+            if($null -ne $zipScope){$previewBytes=$MaxCaptureBytes}
             if($imagePreviewCandidate){$previewBytes=[Math]::Min($previewBytes,4194304)}
             $previewLines=[Math]::Min($MaxLines,50000)
             $read=[CentralBC.Comparator.ReadOnlyFiles]::Read([IO.Path]::Combine($inventory.Root,$entry.RelativePath),$previewBytes,($previewCandidate -or $zipPreviewCandidate -or $workbookPreviewCandidate -or $imagePreviewCandidate),$inventory.Root,$inventory.RootIdentity,$CancellationToken)
@@ -285,7 +295,7 @@ function Get-BcPlanItemObservationCore {
             if($ok -and $zipPreviewCandidate){
                 if($read.CaptureStatus -ceq 'Captured'){
                     $capture=[pscustomobject]@{Evidence=[pscustomobject]@{BinaryStatus='Exclusive';RelativePath=$entry.RelativePath};Left=$(if($side -ceq 'A'){$read});Right=$(if($side -ceq 'B'){$read})}
-                    $zipPreview=Compare-BcCapturedPackage -Captured $capture -ExclusiveSide $side -MaxCaptureBytes $previewBytes -MaxEntries ([Math]::Min($PackageLimits.MaxZipEntries,2000)) -MaxEntryBytes ([Math]::Min($PackageLimits.MaxZipEntryBytes,33554432)) -MaxTotalBytes ([Math]::Min($PackageLimits.MaxZipTotalBytes,67108864)) -MaxXmlBytes ([Math]::Min($PackageLimits.MaxXmlBytes,8388608)) -MaxXmlCharacters ([Math]::Min($PackageLimits.MaxXmlCharacters,8388608)) -MaxXmlNodes ([Math]::Min($PackageLimits.MaxXmlNodes,100000)) -MaxHistoryRecords ([Math]::Min($PackageLimits.MaxHistoryRecords,20000)) -MaxLines $previewLines -MaxCells $MaxCells -MaxResultRows ([Math]::Min($PackageLimits.MaxPackageRows,50000)) -MaxNestedZipDepth ([Math]::Min($PackageLimits.MaxNestedZipDepth,3)) -CancellationToken $CancellationToken -StageTimings $stageTimings
+                    $zipPreview=Compare-BcCapturedPackage -Captured $capture -ExclusiveSide $side -MaxCaptureBytes $previewBytes -MaxEntries ([Math]::Min($PackageLimits.MaxZipEntries,2000)) -MaxEntryBytes ([Math]::Min($PackageLimits.MaxZipEntryBytes,33554432)) -MaxTotalBytes ([Math]::Min($PackageLimits.MaxZipTotalBytes,67108864)) -MaxXmlBytes ([Math]::Min($PackageLimits.MaxXmlBytes,8388608)) -MaxXmlCharacters ([Math]::Min($PackageLimits.MaxXmlCharacters,8388608)) -MaxXmlNodes ([Math]::Min($PackageLimits.MaxXmlNodes,100000)) -MaxHistoryRecords ([Math]::Min($PackageLimits.MaxHistoryRecords,20000)) -MaxLines $previewLines -MaxCells $MaxCells -MaxResultRows ([Math]::Min($PackageLimits.MaxPackageRows,50000)) -MaxNestedZipDepth ([Math]::Min($PackageLimits.MaxNestedZipDepth,3)) -CancellationToken $CancellationToken -StageTimings $stageTimings -ScanScope $zipScope
                     $exclusive|Add-Member -NotePropertyName packagePreview -NotePropertyValue $zipPreview
                 }else{
                     $exclusive|Add-Member -NotePropertyName preview -NotePropertyValue ([pscustomobject]@{status='Unavailable';side=$side;diagnostic=('ZIP preview capture limit exceeded. Observed={0}; Limit={1}.' -f $read.Size,$previewBytes)})
@@ -306,11 +316,21 @@ function Get-BcPlanItemObservationCore {
     }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
     if($CancellationToken.IsCancellationRequested){return}
     $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict;workbook=$workbook}
+    if($null -ne $zipScope){
+        $packageEvidence=if($internal){$internal}else{$exclusive.packagePreview}
+        $scanSelection=if($packageEvidence.scanSelection){$packageEvidence.scanSelection}else{'Indeterminate'}
+        if($scanSelection -ceq 'Indeterminate'){
+            $scanDiagnostic=if($packageEvidence.diagnostic){$packageEvidence.diagnostic}else{'Structural ZIP classification unavailable within capture or integrity limits.'}
+            if($inconclusive -eq 0){$inconclusive++}
+        }
+        $event|Add-Member -NotePropertyName scanSelection -NotePropertyValue $scanSelection
+        if($scanDiagnostic){$event|Add-Member -NotePropertyName scanDiagnostic -NotePropertyValue $scanDiagnostic}
+    }
     if($SerializePair){
         if($CancellationToken.IsCancellationRequested){return}
         try{$event=ConvertTo-BcSerializedPair $event $CancellationToken $null $SpoolContext}catch{if($CancellationToken.IsCancellationRequested){return};throw}
     }
-    [pscustomobject]@{pair=$event;observed=$observed.ToArray();inconclusive=$inconclusive;
+    [pscustomobject]@{pair=$event;scanSelection=$scanSelection;observed=$observed.ToArray();inconclusive=$inconclusive;
         pairedObserved=$pairedObserved;exclusiveObserved=$exclusiveObserved;conflictObserved=$conflictObserved;stageTimings=$stageTimings;elapsedItemMs=($clock.Elapsed.TotalMilliseconds+$preparedElapsed)}
 }
 

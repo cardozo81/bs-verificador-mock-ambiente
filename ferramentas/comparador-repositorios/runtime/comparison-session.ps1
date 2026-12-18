@@ -160,6 +160,10 @@ function New-BcComparisonSession {
             }
         }
         if($null -eq $state.final){throw 'Missing Final event.'}
+        if($state.final.scanScope -and $state.initial){
+            $state.initial.scanScope=$state.final.scanScope
+            $state.initial.pairCount=$state.final.scanScope.selectedPairCount
+        }
         if($coordinatorNewIncomplete -gt 0 -and $state.final.status -cin @('ObservedStable','Partial')){
             $state.final.status='Partial'
             $state.final.inconclusivePairs+=$coordinatorNewIncomplete

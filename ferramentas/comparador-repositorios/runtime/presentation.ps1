@@ -9,6 +9,7 @@ function Get-BcPresentationLabel {
         'EolOnly' {'Somente EOL'}
         'Different' {'Diferente'}
         'PackagingOnly' {'Somente empacotamento'}
+        'IdenticalBytes' {'ZIP com bytes idênticos'}
         'InternalContentDifferent' {'Conteúdo interno diferente'}
         'NotEstablished' {'Não estabelecido'}
         'GenericZip' {'ZIP genérico (sem Definition reconhecida)'}
