@@ -45,7 +45,7 @@ try{
     [IO.File]::WriteAllText((Join-Path $b 'terminal.txt'),'same')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $terminal=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'terminal.txt'})[0]
-    Assert-True ($terminal.file.FileReview -ceq 'ReviewHigh' -and $terminal.file.EolConventionOnly -eq $false) 'Final terminator presence is substantive, not EOL-only review'
+    Assert-True ($terminal.file.FileReview -ceq 'ReviewHigh' -and -not $terminal.file.HasEolConventionOnly()) 'Final terminator presence is substantive, not EOL-only review'
     [IO.File]::WriteAllText((Join-Path $b 'data.xml'),'<!DOCTYPE r [<!ENTITY e SYSTEM "file:///C:/not-read">]><r>&e;</r>')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $xml=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'data.xml'})[0]
