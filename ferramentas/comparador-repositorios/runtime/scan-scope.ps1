@@ -132,7 +132,7 @@ function Resolve-BcScanScope {
         if($scope.ComponentOperator -eq 'Except' -and $scope.ComponentKeys.Count -eq $components.Count){throw 'A configuração exclui todos os componentes.'}
     }
     if(-not (Test-BcScanComponentApplicable $scope 'Main')){$scope.VersionMode='All';$scope.ReviewVersion='Consider'}
-    elseif($scope.VersionMode -notin @('All','Changed','OnlyVersion','ExceptChanged','ExceptOnlyVersion')){throw 'Critério de versão inválido.'}
+    elseif($scope.VersionMode -notin @('All','Changed','OnlyVersion','ExceptChanged','ExceptOnlyVersion','NoCounterpart')){throw 'Critério de versão inválido.'}
     if(-not (Test-BcScanComponentApplicable $scope 'Comments')){$scope.CommentOperator='All'}
     if(-not (Test-BcScanComponentApplicable $scope 'History')){
         foreach($key in @('UserOperator','AttributeOperator','HistoryTextOperator','PeriodOperator')){$scope[$key]='All'}
@@ -223,7 +223,7 @@ function Get-BcScanScopeSummary($Scope) {
         $parts.Add('Definitions — '+(Get-BcScanOperatorLabel $Scope.ComponentOperator)+': '+(@($Scope.ComponentKeys|ForEach-Object{$components[$_]}) -join ', '))
     }
     if($Scope.VersionMode -ne 'All'){
-        $versionLabels=@{Changed='Apenas alteração da versão';OnlyVersion='Apenas alteração exclusiva da versão';ExceptChanged='Exceto alteração da versão';ExceptOnlyVersion='Exceto alteração exclusiva da versão'}
+        $versionLabels=@{NoCounterpart='Definitions sem contraparte (versão disponível)';Changed='Apenas alteração da versão';OnlyVersion='Apenas alteração exclusiva da versão';ExceptChanged='Exceto alteração da versão';ExceptOnlyVersion='Exceto alteração exclusiva da versão'}
         $parts.Add($versionLabels[$Scope.VersionMode])
     }
     foreach($criterion in @(@('CommentOperator','CommentText','Comentários'),@('UserOperator','UserText','Usuário'),@('AttributeOperator','AttributeText','Atributo'),@('HistoryTextOperator','HistoryText','Texto do histórico'))){

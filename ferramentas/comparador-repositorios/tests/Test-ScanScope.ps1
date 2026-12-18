@@ -106,7 +106,7 @@ $policy=New-BcScanFormatPolicy $scope
 Assert-BcScope ((Get-BcScanFileDecision $policy 'a.zip-definition') -eq 'Included') 'Custom extension is literal.'
 Assert-BcScope ((Get-BcScanFileDecision $policy 'a.zip') -eq 'Excluded') 'Literal extension cannot select structural ZIP type.'
 . (Join-Path $PSScriptRoot '../runtime/scan-investigation.ps1')
-$scope=Resolve-BcScanScope @{UserOperator='Only';UserText='JOÃO';AttributeOperator='Only';AttributeText='DefaultValue';HistoryTextOperator='Only';HistoryText='cliente';PeriodOperator='Only';DateFrom='01/12/2026';DateTo='18/12/2026'}
+$scope=Resolve-BcScanScope @{UserOperator='Only';UserText='JOÃO';AttributeOperator='Only';AttributeText='Synthetic';HistoryTextOperator='Only';HistoryText='cliente';PeriodOperator='Only';DateFrom='01/12/2026';DateTo='18/12/2026'}
 $row=[pscustomobject]@{status='RecognizedFields';user='João';property='DefaultValue';newValue='Cliente novo';timestampLiteral='2026-12-18T23:59:59-03:00';nodeName='Control';nodeType='Attribute';parentName='Synthetic'}
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Case-insensitive same-record match, inclusive end date.'
 $row.timestampLiteral='2026-12-01T00:00:00Z'
@@ -117,7 +117,7 @@ $row.timestampLiteral='2026-11-30T23:59:59Z'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'Out of interval.'
 $row.timestampLiteral='unknown'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Indeterminate') 'Unknown timestamp.'
-$row.property='OtherAttribute'
+$row.parentName='OtherAttribute'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'A proven mismatch dominates uncertain fields.'
 Assert-BcScope ((Get-BcScanCriterionDecision 'Except' $null 'João') -eq 'Indeterminate') 'Missing evidence cannot establish exclusion.'
 Assert-BcScope ((Get-BcScanCriterionDecision 'Except' 'Maria' 'João') -eq 'Match') 'Literal exclusion.'
@@ -139,7 +139,7 @@ foreach($u in @('All','Only','Except')){
                 $matrix=Resolve-BcScanScope @{UserOperator=$u;UserText='ana';AttributeOperator=$aop;AttributeText='valor';HistoryTextOperator=$t;HistoryText='cliente';PeriodOperator=$d;DateFrom='01/12/2026';DateTo='18/12/2026'}
                 foreach($mask in 0..15){
                     $truth=@([bool]($mask -band 1),[bool]($mask -band 2),[bool]($mask -band 4),[bool]($mask -band 8))
-                    $record=[pscustomobject]@{status='RecognizedFields';user=$(if($truth[0]){'ANA'}else{'bia'});property=$(if($truth[1]){'valor'}else{'outro'});newValue=$(if($truth[2]){'Cliente'}else{'produto'});timestampLiteral=$(if($truth[3]){'2026-12-18'}else{'2026-11-30'})}
+                    $record=[pscustomobject]@{status='RecognizedFields';user=$(if($truth[0]){'ANA'}else{'bia'});property='unrelated';parentName=$(if($truth[1]){'valor'}else{'outro'});newValue=$(if($truth[2]){'Cliente'}else{'produto'});timestampLiteral=$(if($truth[3]){'2026-12-18'}else{'2026-11-30'})}
                     $expected='Match';$ops=@($u,$aop,$t,$d)
                     for($i=0;$i -lt 4;$i++){if(($ops[$i] -eq 'Only' -and -not $truth[$i]) -or ($ops[$i] -eq 'Except' -and $truth[$i])){$expected='NoMatch'}}
                     Assert-BcScope ((Get-BcScanHistoryRecordDecision $matrix $record) -ceq $expected) ('History matrix '+($ops -join '/')+' mask '+$mask)
@@ -158,6 +158,14 @@ Assert-BcScope ((Get-BcScanHistoryFreeTextDecision $partialScope $literalRecord)
 $a=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='1'}}
 $b=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';document=$null;metadata=@{skyeEditorVersion='2'}}
 Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Changed') 'Version from structural metadata.'
+$absent=[pscustomobject]@{status='Absent';metadata=$null;entry=$null}
+foreach($pair in @(@($a,$absent),@($absent,$b))){
+    $change=Get-BcScanVersionChangeDecision $pair[0] $pair[1]
+    Assert-BcScope ($change -ceq 'NoCounterpart') 'Verified unilateral version.'
+    Assert-BcScope ((Get-BcScanVersionFilterDecision 'NoCounterpart' $change) -ceq 'Match') 'Unilateral version filter.'
+    Assert-BcScope ((Get-BcScanVersionFilterDecision 'OnlyVersion' $change) -ceq 'NoMatch') 'Presence is not exclusive version change.'
+    Assert-BcScope ((Get-BcScanVersionFilterDecision 'ExceptOnlyVersion' $change) -ceq 'Match') 'Keep unilateral divergence.'
+}
 try{
     $da=[xml]'<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="1"><Item/></Product>'
     $db=[xml]'<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="2"><Item/></Product>'
@@ -189,13 +197,13 @@ $commentScope.CommentOperator='Except'
 $comment=Get-BcScanCommentSummary $commentScope @([pscustomobject]@{side='A';state='Empty';found=$false},[pscustomobject]@{side='B';state='Inconclusive';found=$false})
 Assert-BcScope ($comment.decision -eq 'Indeterminate') 'Except cannot establish absence on an unobserved side.'
 $historyScope=Resolve-BcScanScope @{UserOperator='Only';UserText='ana';AttributeOperator='Only';AttributeText='valor'}
-$entry=[pscustomobject]@{condition='Different';historyA=[pscustomobject]@{status='ObservedKnownFields';records=@([pscustomobject]@{index=1;status='RecognizedFields';user='ana';property='outro'},[pscustomobject]@{index=2;status='RecognizedFields';user='bia';property='valor'})};historyB=[pscustomobject]@{status='Absent';records=@()}}
+$entry=[pscustomobject]@{condition='Different';historyA=[pscustomobject]@{status='ObservedKnownFields';records=@([pscustomobject]@{index=1;status='RecognizedFields';user='ana';property='valor';parentName='outro'},[pscustomobject]@{index=2;status='RecognizedFields';user='bia';property='unrelated';parentName='valor'})};historyB=[pscustomobject]@{status='Absent';records=@()}}
 $history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
 Assert-BcScope ($history.decision -eq 'NoMatch') 'Criteria must match the same record, not two different records.'
 $entry.historyA.records[1].user='ANA'
 $history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
 Assert-BcScope ($history.decision -eq 'Match' -and $history.sides[0].matchedIndexes[0] -eq 2) 'Matched record indexes are retained.'
-Assert-BcScope ($history.sides[0].firstMatch.user -ceq 'ANA' -and $history.sides[0].firstMatch.property -ceq 'valor') 'Summary captures actual matching user and field, not search input.'
+Assert-BcScope ($history.sides[0].firstMatch.user -ceq 'ANA' -and $history.sides[0].firstMatch.parentName -ceq 'valor') 'Summary captures actual matching user and field, not search input.'
 # Small unilateral fixtures: no opposite history is not a failed read.
 foreach($present in @('A','B')){
     $missing=if($present -eq 'A'){'B'}else{'A'}

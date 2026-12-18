@@ -67,7 +67,7 @@ function Get-BcScanHistoryRecordDecision {
     # All active conditions apply to this single record, not unrelated records.
     $decisions=@(
         Get-BcScanCriterionDecision $Scope.UserOperator $Record.user $Scope.UserText -Exact
-        Get-BcScanCriterionDecision $Scope.AttributeOperator $Record.property $Scope.AttributeText
+        Get-BcScanCriterionDecision $Scope.AttributeOperator $Record.parentName $Scope.AttributeText
         Get-BcScanHistoryFreeTextDecision $Scope $Record
         Get-BcScanHistoryPeriodDecision $Scope $Record.timestampLiteral
     )
@@ -79,6 +79,7 @@ function Get-BcScanVersionChangeDecision {
     # This establishes version change only. A structural difference alone
     # cannot establish byte-level exclusivity (whitespace/BOM/EOL may differ).
     param($DefinitionA,$DefinitionB)
+    if(($DefinitionA.status -ceq 'Absent' -and $DefinitionB.status -ceq 'Recognized' -and $DefinitionB.metadata.skyeEditorVersion) -or ($DefinitionB.status -ceq 'Absent' -and $DefinitionA.status -ceq 'Recognized' -and $DefinitionA.metadata.skyeEditorVersion)){return 'NoCounterpart'}
     if($null -eq $DefinitionA -or $null -eq $DefinitionB -or
        $DefinitionA.status -cne 'Recognized' -or $DefinitionB.status -cne 'Recognized' -or
        -not [string]::Equals($DefinitionA.entry,$DefinitionB.entry,[StringComparison]::Ordinal)){return 'Indeterminate'}
@@ -87,10 +88,12 @@ function Get-BcScanVersionChangeDecision {
     if([string]::Equals($a,$b,[StringComparison]::Ordinal)){'Unchanged'}else{'Changed'}
 }
 function Get-BcScanVersionFilterDecision {
-    param([string]$Mode,[ValidateSet('Changed','Unchanged','Indeterminate')][string]$Change,
+    param([string]$Mode,[ValidateSet('Changed','Unchanged','Indeterminate','NoCounterpart')][string]$Change,
           [ValidateSet('Proven','Disproven','Indeterminate')][string]$Exclusive='Indeterminate')
     if($Mode -eq 'All'){return 'Match'}
     if($Change -eq 'Indeterminate'){return 'Indeterminate'}
+    if($Mode -eq 'NoCounterpart'){if($Change -eq 'NoCounterpart'){'Match'}else{'NoMatch'};return}
+    if($Change -eq 'NoCounterpart'){if($Mode -in @('ExceptChanged','ExceptOnlyVersion')){'Match'}else{'NoMatch'};return}
     switch($Mode){
         'Changed'{if($Change -eq 'Changed'){'Match'}else{'NoMatch'}}
         'ExceptChanged'{if($Change -eq 'Changed'){'NoMatch'}else{'Match'}}
@@ -235,7 +238,8 @@ function Get-BcScanVersionEvidence {
     $combined=$false
     $change=Get-BcScanVersionChangeDecision $DefinitionA $DefinitionB
     $exclusive='Indeterminate';$reason='Evidência insuficiente para exclusividade.'
-    if($change -eq 'Unchanged'){$exclusive='Disproven';$reason='Versão inalterada.'}
+    if($change -eq 'NoCounterpart'){$exclusive='Disproven';$reason='Definition sem contraparte; não constitui alteração exclusiva de versão.'}
+    elseif($change -eq 'Unchanged'){$exclusive='Disproven';$reason='Versão inalterada.'}
     elseif($change -eq 'Changed'){
         $other=@($Entries|Where-Object {$_.path -cne $DefinitionA.entry -and $_.condition -cne 'Equal'})
         if($other.Count -gt 0 -or @($Conflicts).Count -gt 0){$exclusive='Disproven';$reason='Outros membros ou conflitos estruturais comprovados.'}
@@ -367,7 +371,7 @@ function Get-BcScanHistorySummary {
                     $hits.Add([int]$record.index);$matched=$true
                     if($null -eq $sample){
                         $user=[string]$record.user;$property=[string]$record.property
-                        $sample=[pscustomobject]@{index=[int]$record.index;user=$user.Substring(0,[Math]::Min(128,$user.Length));property=$property.Substring(0,[Math]::Min(128,$property.Length))}
+                        $sample=[pscustomobject]@{index=[int]$record.index;user=$user.Substring(0,[Math]::Min(128,$user.Length));property=$property.Substring(0,[Math]::Min(128,$property.Length));parentName=[string]$record.parentName}
                     }
                 }
                 elseif($decision -eq 'Indeterminate'){$unknown++;$uncertain=$true}

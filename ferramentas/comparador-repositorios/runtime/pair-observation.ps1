@@ -21,7 +21,7 @@ function Get-BcScanCorrespondenceSummary($Pair){
         foreach($side in $package.scanHistory.sides){
             $count=@($side.matchedIndexes).Count
             if($count -gt 0){
-                $field=if($package.scanHistory.userOperator -ne 'All' -and $side.firstMatch){'Usuário: '+$side.firstMatch.user}elseif($package.scanHistory.attributeOperator -ne 'All' -and $side.firstMatch){'Atributo: '+$side.firstMatch.property}else{'Histórico'}
+                $field=if($package.scanHistory.userOperator -ne 'All' -and $side.firstMatch){'Usuário: '+$side.firstMatch.user}elseif($package.scanHistory.attributeOperator -ne 'All' -and $side.firstMatch){'Atributo: '+$side.firstMatch.parentName}else{'Histórico'}
                 $parts.Add(('{0} · {1} · {2} registro(s)' -f $field,$side.side,$count))
             }
         }

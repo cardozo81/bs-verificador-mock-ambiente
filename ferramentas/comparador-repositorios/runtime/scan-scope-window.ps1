@@ -88,7 +88,7 @@ function Show-BcScanScopeWindow {
     foreach($name in @('VersionSection','CommentSection','HistorySection')){[Windows.Controls.ToolTipService]::SetShowOnDisabled($controls[$name],$true)}
     $operators=[ordered]@{All='Tudo';Only='Apenas';Except='Exceto'}
     $sides=[ordered]@{Both='Ambos os lados';A='Lado A';B='Lado B'}
-    $versions=[ordered]@{All='Considerar todas as alterações';Changed='Apenas Definitions com alteração da versão';OnlyVersion='Apenas Definitions com alteração exclusiva da versão';ExceptChanged='Exceto Definitions com alteração da versão';ExceptOnlyVersion='Exceto Definitions com alteração exclusiva da versão'}
+    $versions=[ordered]@{All='Considerar todas as alterações';NoCounterpart='Definitions sem contraparte (versão disponível)';Changed='Apenas Definitions com alteração da versão';OnlyVersion='Apenas Definitions com alteração exclusiva da versão';ExceptChanged='Exceto Definitions com alteração da versão';ExceptOnlyVersion='Exceto Definitions com alteração exclusiva da versão'}
     $state=[pscustomobject]@{updating=$true;result=$null;effective=$null}
     $categoryNodes=@{};$categoryChecks=@{};$formatChecks=@{};$formatNodes=@{};$componentChecks=@{}
     $catalog=Get-BcScanFormatCatalog
@@ -133,7 +133,7 @@ function Show-BcScanScopeWindow {
     Add-BcScopeCombo $controls.CommentFields 'CommentSide' 'Pesquisar comentários em' $sides
     Add-BcScopeCombo $controls.HistoryFields 'UserOperator' 'Usuário — operador' ([ordered]@{All='Tudo';Only='Igual a';Except='Diferente de'})
     Add-BcScopeText $controls.HistoryFields 'UserText' 'Usuário (identificador completo)'
-    Add-BcScopeCriterion $controls.HistoryFields 'AttributeOperator' 'AttributeText' 'Atributo'
+    Add-BcScopeCriterion $controls.HistoryFields 'AttributeOperator' 'AttributeText' 'Atributo (Parent/@Name)'
     Add-BcScopeCriterion $controls.HistoryFields 'HistoryTextOperator' 'HistoryText' 'Texto livre'
     Add-BcScopeCombo $controls.HistoryFields 'PeriodOperator' 'Período — operador' $operators
     Add-BcScopeText $controls.HistoryFields 'DateFrom' 'De (dd/mm/aaaa)'

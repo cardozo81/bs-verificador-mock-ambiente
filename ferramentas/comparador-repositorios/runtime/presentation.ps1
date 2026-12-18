@@ -210,6 +210,24 @@ function Set-BcConfirmedCommentHighlights {
         }
     }
 }
+# Literal highlight on the history document, restricted to sides with confirmed
+# matching records. Other occurrences of the same literal are visual search hits,
+# not assertions that those records meet all structured criteria.
+function Set-BcHistoryTextHighlights {
+    param($Page,$Section,$Package,$Scope,[bool]$Split)
+    if($Section.memberPath -cne 'Editor/History.log' -or $Package.scanHistory.decision -cne 'Match' -or $Scope.HistoryTextOperator -cne 'Only'){return}
+    $sides=@($Package.scanHistory.sides|Where-Object {@($_.matchedIndexes).Count -gt 0}|ForEach-Object {$_.side})
+    foreach($row in $Page.rows){
+        if($Split){
+            foreach($side in $sides){
+                $name='segments'+$side
+                if($row.$name){$row.$name=@(Get-BcFilterHighlightSegments $row.$name $Scope.HistoryText)}
+            }
+        }elseif($row.segments -and (('A' -in $sides -and $row.kind -cnotin @('Add','LiteralB')) -or ('B' -in $sides -and $row.kind -cnotin @('Remove','LiteralA')))){
+            $row.segments=@(Get-BcFilterHighlightSegments $row.segments $Scope.HistoryText)
+        }
+    }
+}
 function ConvertTo-BcDiffDisplayRow($Row,[int]$Index){
     $value=[string]$row.Text
     $ending='None';$length=$value.Length
@@ -805,6 +823,7 @@ function Get-BcConfirmedMatchRows {
     }
     if($SkipPerSide -eq 0 -and $package.scanVersion.decision -ceq 'Match'){
         foreach($side in @('A','B')){
+            if(-not $package.scanVersion.('version'+$side)){continue}
             [pscustomobject]@{side=$side;path=$package.('definition'+$side).entry;record='Product';field='skyeEditorVersion';value=[string]$package.scanVersion.('version'+$side);highlight=$true}
         }
     }
@@ -819,7 +838,7 @@ function Get-BcConfirmedMatchRows {
             if($next -ne $chunk){$items=@(Get-BcEvidenceArrayItems $history 'records' $Session $View.id -Skip ($next*256) -Limit 256);$chunk=$next}
             $record=$items[($index-1)%256]
             if($null -eq $record -or $record.index -ne $index){continue}
-            foreach($criterion in @(@('UserOperator','user','Usuário'),@('AttributeOperator','property','Atributo'),@('PeriodOperator','timestampLiteral','Data'))){
+            foreach($criterion in @(@('UserOperator','user','Usuário'),@('AttributeOperator','parentName','Atributo (Parent/@Name)'),@('PeriodOperator','timestampLiteral','Data'))){
                 $operator=$scope.($criterion[0])
                 if($operator -eq 'All'){continue}
                 $value=[string]$record.($criterion[1])

@@ -128,7 +128,7 @@ try{
     $scope.VersionMode='ExceptOnlyVersion'
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationExcludedPairs -eq 1 -and $events[-1].scanScope.investigationMatchedPairs -eq 2) 'Except exclusive version keeps equal and other-change cases.'
-    $scope=@{FormatOperator='Only';FormatKeys=@('zip-definition');UserOperator='Only';UserText='ANA';AttributeOperator='Only';AttributeText='DefaultValue';PeriodOperator='Only';DateFrom='18/12/2026';DateTo='18/12/2026'}
+    $scope=@{FormatOperator='Only';FormatKeys=@('zip-definition');UserOperator='Only';UserText='ANA';AttributeOperator='Only';AttributeText='Synthetic';PeriodOperator='Only';DateFrom='18/12/2026';DateTo='18/12/2026'}
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationMatchedPairs -eq 3) 'Equal ZIP/history also investigated.'
     $scope.HistoryRecords='Different'
