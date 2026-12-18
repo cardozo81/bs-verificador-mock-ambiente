@@ -129,8 +129,19 @@ try{
     $literalA=Get-BcScanRootVersionLiteral $a '<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="1"><Item/></Product>' ([Threading.CancellationToken]::None)
     $literalB=Get-BcScanRootVersionLiteral $b '<?xml version="1.0"?><Product name="Synthetic" skyeEditorVersion="2"><Item/></Product>' ([Threading.CancellationToken]::None)
     Assert-BcScope ($literalA.value -ceq '1' -and $literalB.value -ceq '2') 'Only the structural root attribute supplies version literals.'
+    $markup='<!-- comment > <Product skyeEditorVersion="comment"/> --><ns:Product xmlns:ns="urn:synthetic" name="Synthetic" ns:skyeEditorVersion="qualified" skyeEditorVersion="root" note="literal skyeEditorVersion=''fake''"><ns:Child><Product skyeEditorVersion="nested"/></ns:Child></ns:Product>'
+    $a.document=[xml]$markup;$a.metadata.skyeEditorVersion='root'
+    $literal=Get-BcScanRootVersionLiteral $a $markup ([Threading.CancellationToken]::None)
+    $rootValueStart=$markup.IndexOf('skyeEditorVersion="root"')+'skyeEditorVersion="'.Length
+    Assert-BcScope ($literal.value -ceq 'root' -and $literal.Index -eq $rootValueStart) 'Comments, prefixed roots, namespaced lookalike attributes, attribute text and nested elements cannot replace the root attribute.'
+    $entityMarkup='<Product name="Synthetic" skyeEditorVersion="1&#x2E;0"/>'
+    $a.document=[xml]$entityMarkup;$a.metadata.skyeEditorVersion='1.0'
+    $literal=Get-BcScanRootVersionLiteral $a $entityMarkup ([Threading.CancellationToken]::None)
+    Assert-BcScope ($literal.value -ceq '1.0' -and $entityMarkup.Substring($literal.Index,$literal.Length) -ceq '1&#x2E;0') 'Structural value is XML-decoded while the physical replacement span remains literal.'
     $a.document=$null
     Assert-BcScope ($null -eq (Get-BcScanRootVersionLiteral $a '<Product skyeEditorVersion="1"/>' ([Threading.CancellationToken]::None))) 'Streaming or unavailable structure cannot prove a literal root replacement.'
+    $cts=[Threading.CancellationTokenSource]::new()
+    try{$cts.Cancel();$cancelled=$false;try{Get-BcScanRootVersionLiteral $b '<Product skyeEditorVersion="2"/>' $cts.Token|Out-Null}catch{$cancelled=$true};Assert-BcScope $cancelled 'Version literal scan propagates cancellation.'}finally{$cts.Dispose()}
 }catch{throw}
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'Changed' 'Changed') -eq 'Match') 'Changed filter.'
 Assert-BcScope ((Get-BcScanVersionFilterDecision 'OnlyVersion' 'Changed') -eq 'Indeterminate') 'Do not infer exclusivity.'

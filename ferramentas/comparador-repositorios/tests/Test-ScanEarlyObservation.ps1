@@ -111,6 +111,19 @@ try{
         Assert-BcEarly ($view.detail.package.scanVersion.versionA -ceq '1.2' -and $view.detail.package.scanVersion.versionB -ceq '1.2.0') 'No numeric normalization.'
         Assert-BcEarly ($view.detail.package.definitionReview.priority -ceq 'ReviewHigh') 'Investigation must not alter revision priority.'
     }finally{if($session.store){$session.store.Dispose()}}
+    $versionXmlA="<!-- comment > <Product skyeEditorVersion=`"comment`"/> -->`r`n<ns:Product xmlns:ns=`"urn:synthetic`" name=`"Synthetic`" ns:skyeEditorVersion=`"qualified`" note=`"literal skyeEditorVersion='fake'`" skyeEditorVersion=`"1`"><ns:Child><ns:Value>same</ns:Value></ns:Child></ns:Product>`r`n"
+    $versionXmlB=$versionXmlA.Replace('skyeEditorVersion="1"','skyeEditorVersion="2"').Replace("`r`n","`n")
+    $versionDefinitionA=[pscustomobject]@{status='Recognized';entry='Definition_Synthetic.xml';metadata=@{skyeEditorVersion='1'};document=[xml]$versionXmlA}
+    $versionDefinitionB=[pscustomobject]@{status='Recognized';entry='Definition_Synthetic.xml';metadata=@{skyeEditorVersion='2'};document=[xml]$versionXmlB}
+    $utf8NoBom=[Text.UTF8Encoding]::new($false)
+    $versionBytesA=$utf8NoBom.GetBytes($versionXmlA);$versionBytesB=$utf8NoBom.GetBytes($versionXmlB)
+    $versionEvidence=Get-BcScanVersionEvidence $versionDefinitionA $versionDefinitionB @() @() $versionBytesA $versionBytesB 1048576 ([Threading.CancellationToken]::None) -AllowEol
+    Assert-BcEarly ($versionEvidence.exclusive -ceq 'Disproven' -and $versionEvidence.versionAndEol) 'Version and EOL combination proves the true namespaced root attribute despite comments and attribute-like text.'
+    $substantiveXmlB=$versionXmlB.Replace('<ns:Value>same</ns:Value>','<ns:Value>changed</ns:Value>')
+    $substantiveDefinitionB=[pscustomobject]@{status='Recognized';entry='Definition_Synthetic.xml';metadata=@{skyeEditorVersion='2'};document=[xml]$substantiveXmlB}
+    $substantiveBytesB=$utf8NoBom.GetBytes($substantiveXmlB)
+    $substantiveEvidence=Get-BcScanVersionEvidence $versionDefinitionA $substantiveDefinitionB @() @() $versionBytesA $substantiveBytesB 1048576 ([Threading.CancellationToken]::None) -AllowEol
+    Assert-BcEarly (-not $substantiveEvidence.versionAndEol -and $substantiveEvidence.exclusive -ceq 'Disproven') 'A substantive nested XML change remains above version and EOL review policies.'
     $scope.VersionMode='ExceptOnlyVersion'
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationExcludedPairs -eq 1 -and $events[-1].scanScope.investigationMatchedPairs -eq 2) 'Except exclusive version keeps equal and other-change cases.'

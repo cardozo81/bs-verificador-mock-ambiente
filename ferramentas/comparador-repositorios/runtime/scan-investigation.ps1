@@ -105,9 +105,22 @@ function Get-BcScanVersionFilterDecision {
     }
 }
 
-# Restrict literal proof to the structurally recognized root Product opening
-# tag. No comment, text node or nested element may masquerade as this attribute.
+function Find-BcScanXmlSequence([string]$Text,[int]$Start,[string]$Sequence,[Threading.CancellationToken]$Token){
+    $lastStart=$Text.Length-$Sequence.Length
+    for($chunk=$Start;$chunk -le $lastStart;){
+        $Token.ThrowIfCancellationRequested()
+        $startsToCheck=[Math]::Min(65536,$lastStart-$chunk+1)
+        $searchCount=[Math]::Min($Text.Length-$chunk,$startsToCheck+$Sequence.Length-1)
+        $found=$Text.IndexOf($Sequence,$chunk,$searchCount,[StringComparison]::Ordinal)
+        if($found -ge 0 -and $found -lt $chunk+$startsToCheck){return $found}
+        $chunk+=$startsToCheck
+    }
+    return -1
+}
+# Locate the real root start tag, skipping XML markup rather than searching
+# text inside comments, declarations, processing instructions or child nodes.
 function Get-BcScanRootVersionLiteral($Definition,[string]$Text,[Threading.CancellationToken]$Token){
+    $Token.ThrowIfCancellationRequested()
     if($null -eq $Definition.document -or $null -eq $Definition.document.DocumentElement){return}
     $root=$Definition.document.DocumentElement
     if($root.LocalName -cne 'Product'){return}
@@ -116,40 +129,100 @@ function Get-BcScanRootVersionLiteral($Definition,[string]$Text,[Threading.Cance
         if($candidate.Name -ceq 'skyeEditorVersion' -and [string]::IsNullOrEmpty([string]$candidate.NamespaceURI)){$attribute=$candidate;break}
     }
     if($null -eq $attribute){return}
-    $i=0
-    while($i -lt $Text.Length){
+    $open=-1
+    for($i=0;$i -lt $Text.Length;$i++){
+        if(($i-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+        if($Text[$i] -ceq '<'){$open=$i;break}
+    }
+    while($open -ge 0 -and $open -lt $Text.Length){
         $Token.ThrowIfCancellationRequested()
-        $open=$Text.IndexOf('<',$i)
-        if($open -lt 0){return}
-        $quote=$null;$close=-1
-        for($j=$open+1;$j -lt $Text.Length;$j++){
-            if($quote -ne $null){
-                if($Text[$j] -ceq $quote){$quote=$null}
-            }elseif($Text[$j] -in @([char]34,[char]39)){$quote=$Text[$j]}
-            elseif($Text[$j] -ceq '>'){$close=$j;break}
-        }
-        if($close -lt 0){return}
-        $tag=$Text.Substring($open,$close-$open+1)
-        $probe=$tag.TrimStart().Substring(1)
-        if($probe.Length -gt 0 -and $probe[0] -ne '?' -and $probe[0] -ne '/' -and $probe[0] -ne '!'){
-            $nameEnd=$probe.Length
-            foreach($separator in @([char]' ',[char]"`t",[char]"`r",[char]"`n",[char]'>')){
-                $position=$probe.IndexOf([string]$separator)
-                if($position -ge 0 -and $position -lt $nameEnd){$nameEnd=$position}
+        if($open+3 -lt $Text.Length -and [string]::CompareOrdinal($Text,$open,'<!--',0,4) -eq 0){
+            $end=Find-BcScanXmlSequence $Text ($open+4) '-->' $Token
+            if($end -lt 0){return}
+            $start=$end+3
+        }elseif($open+1 -lt $Text.Length -and $Text[$open+1] -ceq '?'){
+            $end=Find-BcScanXmlSequence $Text ($open+2) '?>' $Token
+            if($end -lt 0){return}
+            $start=$end+2
+        }elseif($open+8 -lt $Text.Length -and [string]::CompareOrdinal($Text,$open,'<![CDATA[',0,9) -eq 0){
+            $end=Find-BcScanXmlSequence $Text ($open+9) ']]>' $Token
+            if($end -lt 0){return}
+            $start=$end+3
+        }elseif($open+1 -lt $Text.Length -and $Text[$open+1] -ceq '!'){
+            $quote=$null;$brackets=0;$end=-1
+            for($i=$open+2;$i -lt $Text.Length;$i++){
+                if((($i-$open)-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                $c=$Text[$i]
+                if($null -ne $quote){if($c -ceq $quote){$quote=$null}}
+                elseif($c -in @([char]34,[char]39)){$quote=$c}
+                elseif($c -ceq '['){$brackets++}
+                elseif($c -ceq ']'){$brackets=[Math]::Max(0,$brackets-1)}
+                elseif($c -ceq '>' -and $brackets -eq 0){$end=$i;break}
             }
-            $name=$probe.Substring(0,$nameEnd)
-            if($name.Contains(':')){$name=$name.Substring($name.LastIndexOf(':')+1)}
-            if($name -ceq 'Product'){
-                $rx=[regex]::new('(?:^|\s)skyeEditorVersion\s*=\s*(?:"(?<d>[^"]*)"|''(?<s>[^'']*)'')',[Text.RegularExpressions.RegexOptions]::CultureInvariant,[TimeSpan]::FromSeconds(2))
-                $matches=$rx.Matches($tag)
-                if($matches.Count -ne 1){return}
-                $match=$matches[0]
-                $group=if($match.Groups['d'].Success){$match.Groups['d']}else{$match.Groups['s']}
-                [pscustomobject]@{value=$group.Value;Index=$open+$group.Index;Length=$group.Length}
-                return
+            if($end -lt 0){return}
+            $start=$end+1
+        }else{
+            if($open+1 -ge $Text.Length -or $Text[$open+1] -ceq '/') {return}
+            $nameStart=$open+1;$nameEnd=$nameStart
+            while($nameEnd -lt $Text.Length -and $Text[$nameEnd] -notin @(' ',[char]9,[char]10,[char]13,'/','>')){
+                if((($nameEnd-$nameStart)-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                $nameEnd++
             }
+            $nameLength=$nameEnd-$nameStart
+            if($nameLength -ne $root.Name.Length -or [string]::CompareOrdinal($Text,$nameStart,$root.Name,0,$nameLength) -ne 0){return}
+            $quote=$null;$tagEnd=-1
+            for($i=$nameEnd;$i -lt $Text.Length;$i++){
+                if((($i-$nameEnd)-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                $c=$Text[$i]
+                if($null -ne $quote){if($c -ceq $quote){$quote=$null}}
+                elseif($c -in @([char]34,[char]39)){$quote=$c}
+                elseif($c -ceq '>'){$tagEnd=$i;break}
+            }
+            if($tagEnd -lt 0){return}
+            $found=$null;$position=$nameEnd
+            while($position -lt $tagEnd){
+                while($position -lt $tagEnd -and $Text[$position] -in @(' ',[char]9,[char]10,[char]13,'/')){
+                    if(($position-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                    $position++
+                }
+                if($position -ge $tagEnd){break}
+                $attrStart=$position
+                while($position -lt $tagEnd -and $Text[$position] -notin @(' ',[char]9,[char]10,[char]13,'=','/')){
+                    if((($position-$attrStart)-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                    $position++
+                }
+                if($position -eq $attrStart){return}
+                $attrName=$Text.Substring($attrStart,$position-$attrStart)
+                while($position -lt $tagEnd -and $Text[$position] -in @(' ',[char]9,[char]10,[char]13)){
+                    if(($position-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                    $position++
+                }
+                if($position -ge $tagEnd -or $Text[$position] -cne '='){return}
+                $position++
+                while($position -lt $tagEnd -and $Text[$position] -in @(' ',[char]9,[char]10,[char]13)){
+                    if(($position-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                    $position++
+                }
+                if($position -ge $tagEnd -or $Text[$position] -notin @([char]34,[char]39)){return}
+                $delimiter=$Text[$position++];$valueStart=$position
+                while($position -lt $tagEnd -and $Text[$position] -cne $delimiter){
+                    if((($position-$valueStart)-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+                    $position++
+                }
+                if($position -ge $tagEnd){return}
+                if($attrName -ceq 'skyeEditorVersion'){
+                    if($null -ne $found){return}
+                    $found=[pscustomobject]@{value=[string]$attribute.Value;Index=$valueStart;Length=$position-$valueStart}
+                }
+                $position++
+            }
+            return $found
         }
-        $i=$close+1
+        $open=-1
+        for($i=$start;$i -lt $Text.Length;$i++){
+            if((($i-$start)-band 4095) -eq 0){$Token.ThrowIfCancellationRequested()}
+            if($Text[$i] -ceq '<'){$open=$i;break}
+        }
     }
 }
 
