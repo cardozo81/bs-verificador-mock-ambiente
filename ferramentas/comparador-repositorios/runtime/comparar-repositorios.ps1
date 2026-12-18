@@ -14,6 +14,7 @@ param(
     [ValidateSet('Equal','Different','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive')][string]$Category,
     [ValidateSet('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified')][string]$ContentKind,
     [string]$Query,
+    [Collections.IDictionary]$ScanScope,
     [ValidateRange(0,1000000)][int]$Offset=0,
     [ValidateRange(1,500)][int]$Limit=100,
     [ValidateRange(1,1000000)][int]$DetailId,
@@ -41,6 +42,7 @@ try{
     foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
         if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
     }
+    if($PSBoundParameters.ContainsKey('ScanScope')){$params.ScanScope=$ScanScope}
     $attempt=Invoke-BcCurrentComparison @params
     if(-not $attempt.replaced){
         $code=if($attempt.attempt.status -ceq 'Cancelled'){3}else{2}

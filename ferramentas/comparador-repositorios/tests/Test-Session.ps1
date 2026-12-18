@@ -30,6 +30,7 @@ try{
     Assert-True ($session.observedCount -eq 3 -and $session.counts['Different'] -eq 1 -and $session.counts['OnlyA'] -eq 2) 'Counts use pair categories'
     $page=@(Get-BcComparisonSessionPage $session -Category Different -Query ROOT -Limit 1)
     Assert-True ($page.Count -eq 1 -and $page[0].Path -ceq 'root.skye') 'Search and category'
+    Assert-True (@(Get-BcComparisonSessionPage $session -Category Different -ContentKind DeclaredText -SearchMode Exact -Query 'root.skye').Count -eq 1) 'Session page exposes posterior exact and content-kind filters'
     $detail=Get-BcComparisonSessionDetail $session -Id $page[0].Id | ConvertFrom-Json
     Assert-True ($detail.file.Diff.Rows.Count -eq 2 -and $detail.file.Diff.Rows[0].Text -ceq 'A') 'Original evidence, no recomparison'
     $only=@(Get-BcComparisonSessionPage $session -Query only.txt)[0]

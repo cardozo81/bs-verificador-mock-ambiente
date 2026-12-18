@@ -1570,7 +1570,7 @@ namespace CentralBC.Comparator {
                 if(j<b.Length && b[j]!='\r' && b[j]!='\n')return false;
                 int endA=ConsumeLineEnding(a,i),endB=ConsumeLineEnding(b,j);
                 int lenA=endA-i,lenB=endB-j;
-                if(lenA!=lenB || (lenA>0 && a[i]!=b[j]))changed=true;
+                if(lenA>0 || lenB>0)changed=true;
                 i=endA;j=endB;
             }
             return changed && i==a.Length && j==b.Length;

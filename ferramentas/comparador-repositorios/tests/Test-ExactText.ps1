@@ -180,6 +180,10 @@ Assert-Diff $ea $eb 8
 $eol=[CentralBC.Comparator.ExactText]::Compare($ea,$eb,100,1000)
 Assert-True ($eol.Rows.Count -eq 8 -and @($eol.Rows|Where-Object {$_.EolOnly}).Count -eq 8 -and $eol.InlineStatus -ceq 'Complete') 'Only EOL: CRLF/LF and missing final newline'
 for($i=0;$i -lt $eol.Rows.Count;$i+=2){Assert-True ($eol.Rows[$i].Kind -ceq 'Remove' -and $eol.Rows[$i+1].Kind -ceq 'Add' -and $eol.Rows[$i].AlignedLine -eq $eol.Rows[$i+1].LineB) 'EOL adjacent reciprocal pair'}
+Assert-True ([CentralBC.Comparator.ExactText]::OnlyEolConventionDiffers("one`r`ntwo`rthree`n","one`ntwo`r`nthree`r",[Threading.CancellationToken]::None)) 'Mixed CR, LF and CRLF are convention-only with matching final terminator presence'
+Assert-True (-not [CentralBC.Comparator.ExactText]::OnlyEolConventionDiffers("one`n","one",[Threading.CancellationToken]::None)) 'Final terminator presence remains substantive'
+$mixedA="one`r`ntwo`rthree";$mixedB="one`ntwo`r`nthree"
+Assert-True ([CentralBC.Comparator.ExactText]::EqualWithNormalizedLineEndings($mixedA,0,$mixedA.Length,$mixedB,0,$mixedB.Length,[Threading.CancellationToken]::None)) 'Sliced XML comparison normalizes CR, LF and CRLF'
 
 # Mixed edits with repeated bodies, insertions, removals and all terminators.
 foreach($case in @(

@@ -246,10 +246,15 @@ function New-BcComparisonSession {
 }
 function Get-BcComparisonSessionPage {
     param([Parameter(Mandatory)]$Session,[string]$Category,[string]$Query,[switch]$IncompleteOnly,
-          [string]$ContentKind,
+          [string]$ContentKind,[string]$PackageCondition,[string]$ReviewPriority,
+          [ValidateSet('','Match','NoMatch','Indeterminate','NotApplicable')][string]$ScanInvestigation,
+          [switch]$FolderOnly,[string]$Directory='',[switch]$NameOnly,
+          [ValidateSet('Contains','Exact','Starts','Ends')][string]$SearchMode='Contains',[switch]$CaseSensitive,
           [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
     if($Session.status -cne 'ObservedStable' -or $null -eq $Session.store -or -not $Session.store.IsSealed){throw 'No sealed session.'}
-    $Session.store.Page($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$Offset,$Limit)
+    $Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,
+        [bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,
+        $Offset,$Limit,$ReviewPriority,$ScanInvestigation)
 }
 function Get-BcComparisonSessionDetail {
     param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
