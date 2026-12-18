@@ -75,6 +75,7 @@ function Get-BcScanOperatorLabel([string]$Operator) {
 }
 function Test-BcScanDefinitionApplicable($Scope) {
     $selected=($Scope.FormatKeys -contains 'zip-definition' -or $Scope.ExtraExtensions -contains 'zip')
+    if($Scope.FormatOperator -eq 'Only' -and @($Scope.ExtraExtensions|Where-Object{$_.EndsWith('.zip',[StringComparison]::OrdinalIgnoreCase)}).Count -gt 0){return $true}
     Test-BcScanOperatorMatch $Scope.FormatOperator $selected
 }
 function Test-BcScanComponentApplicable($Scope,[string]$Key) {
@@ -177,17 +178,17 @@ function Get-BcScanFileDecision {
     $name=($Path -split '[\\/]')[-1]
     $dot=$name.LastIndexOf('.')
     $extension=if($dot -ge 0 -and $dot -lt ($name.Length-1)){$name.Substring($dot+1)}else{''}
+    $compoundMatch=$false
+    foreach($suffix in $Policy.Compound){if($name.EndsWith('.'+$suffix,[StringComparison]::OrdinalIgnoreCase)){$compoundMatch=$true;break}}
     if($extension -eq 'zip'){
-        if($Policy.Definition -ne $Policy.Generic){
+        if($compoundMatch){$match=$true}
+        elseif($Policy.Definition -ne $Policy.Generic){
             if($ZipClass -eq 'NotInspected'){return 'NeedsClassification'}
             if($ZipClass -eq 'Indeterminate'){return 'Indeterminate'}
             $match=if($ZipClass -eq 'Definition'){$Policy.Definition}else{$Policy.Generic}
         }else{$match=$Policy.Definition}
     }else{
-        $match=$Policy.Selected.Contains($extension)
-        if(-not $match){
-            foreach($suffix in $Policy.Compound){if($name.EndsWith('.'+$suffix,[StringComparison]::OrdinalIgnoreCase)){$match=$true;break}}
-        }
+        $match=$compoundMatch -or $Policy.Selected.Contains($extension)
         if(-not $match){
             if(-not $extension){$match=$Policy.Selected.Contains('@none')}
             elseif(-not $Policy.Known.Contains($extension)){$match=$Policy.Selected.Contains('@other')}
