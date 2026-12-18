@@ -90,7 +90,7 @@ try{
         if($data.version -ne 1 -or $data.nonce -cne $request.nonce -or $data.assemblySha256 -cne $runtime.assemblySha256 -or
            $data.condition -cne 'PairedFile' -or $index.path -cne $relative -or $index.contentKind -cne 'Zip' -or
            $index.category -cnotin @('Equal','Different','Inconclusive') -or
-           [bool]$index.incomplete -ne ([int]$data.inconclusive -eq 1) -or ($null -ne $data.scanSelection -and $data.scanSelection -cnotin @('Included','Excluded','IncludedForConflict','Indeterminate')) -or $data.inconclusive -notin @(0,1) -or $data.pairedObserved -notin @(0,1)){
+           [bool]$index.incomplete -ne ([int]$data.inconclusive -eq 1) -or ($null -ne $data.scanSelection -and $data.scanSelection -cnotin @('Included','Excluded','ExcludedByInvestigation','IncludedForConflict','Indeterminate')) -or $data.inconclusive -notin @(0,1) -or $data.pairedObserved -notin @(0,1)){
             throw 'Isolated evidence envelope identity mismatch.'
         }
         $observed=@()

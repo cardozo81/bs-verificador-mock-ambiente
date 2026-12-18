@@ -26,8 +26,8 @@ function Invoke-BcRepositoryObservation {
         else{
             # Intermediate internal integration: reject criteria not yet wired
             # to the package/evidence path rather than silently ignoring them.
-            $formatNeutral=$scopeEffective.Clone();$formatNeutral.FormatOperator='All';$formatNeutral.FormatKeys=@();$formatNeutral.ExtraExtensions=@();$formatNeutral.ComponentOperator='All';$formatNeutral.ComponentKeys=@()
-            if(-not (Test-BcScanScopeComplete $formatNeutral)){throw 'Definition investigation/component criteria are not yet integrated.'}
+            $formatNeutral=$scopeEffective.Clone();$formatNeutral.FormatOperator='All';$formatNeutral.FormatKeys=@();$formatNeutral.ExtraExtensions=@();$formatNeutral.ComponentOperator='All';$formatNeutral.ComponentKeys=@();$formatNeutral.VersionMode='All'
+            if(-not (Test-BcScanScopeComplete $formatNeutral)){throw 'Comment/history investigation criteria are not yet integrated.'}
         }
     }
     $PackageLimits=Resolve-BcPackageLimits $PackageLimits
@@ -63,7 +63,7 @@ function Invoke-BcRepositoryObservation {
     $summary=[CentralBC.Comparator.Pairing]::Summarize($ia,$ib,$plan)
     if($null -ne $scopeEffective){
         $scopeSelection=Select-BcScanEarlyPlan $plan $scopeEffective $CancellationToken
-        if($scopeSelection.pendingZipClassification -gt 0 -or $scopeEffective.ComponentOperator -ne 'All'){$packageScope=$scopeEffective}
+        if($scopeSelection.pendingZipClassification -gt 0 -or $scopeEffective.ComponentOperator -ne 'All' -or $scopeEffective.VersionMode -ne 'All'){$packageScope=$scopeEffective}
         $plan=$scopeSelection.plan
     }
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
@@ -86,7 +86,7 @@ function Invoke-BcRepositoryObservation {
     if($SpoolDirectory){$spoolContext=[pscustomobject]@{A=$ia.Root;B=$ib.Root;Directory=$SpoolDirectory;IdentityA=$ia.RootIdentity;IdentityB=$ib.RootIdentity}}
     $inconclusive=0
     $observed=New-Object 'System.Collections.Generic.List[object]'
-    $processed=0;$scopeExcluded=0;$scopeExcludedCommon=0;$scopeExcludedA=0;$scopeExcludedB=0;[long]$scopeExcludedBytesA=0;[long]$scopeExcludedBytesB=0;$scopeIndeterminate=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
+    $processed=0;$scopeExcluded=0;$scopeExcludedCommon=0;$scopeExcludedA=0;$scopeExcludedB=0;[long]$scopeExcludedBytesA=0;[long]$scopeExcludedBytesB=0;$scopeIndeterminate=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0;$scopeInvestigationExcluded=0
     $lastProgressMs=-1000
     $etaModel=[CentralBC.Comparator.PairProgressEstimate]::new($plan)
     $etaSampleMs=$pairingEnd;$etaSmoothedMs=$null
@@ -216,8 +216,9 @@ function Invoke-BcRepositoryObservation {
             $conflictObserved+=$result.conflictObserved;$inconclusive+=$result.inconclusive
             $etaModel.Record($index,[double]$result.elapsedItemMs)
             try{
-                if($result.scanSelection -ceq 'Excluded'){
+                if($result.scanSelection -cin @('Excluded','ExcludedByInvestigation')){
                     $scopeExcluded++
+                    if($result.scanSelection -ceq 'ExcludedByInvestigation'){$scopeInvestigationExcluded++}
                     $excludedItem=$plan[$index]
                     if($excludedItem.Condition -ceq 'PairedFile'){$scopeExcludedCommon++}
                     foreach($entry in $excludedItem.A){$scopeExcludedA++;$scopeExcludedBytesA+=[long]$entry.Size}
@@ -344,7 +345,7 @@ function Invoke-BcRepositoryObservation {
             excludedPairs=($scopeSelection.excludedPairs+$scopeExcluded);excludedCommonPairs=($scopeSelection.excludedCommonPairs+$scopeExcludedCommon)
             excludedFilesA=($scopeSelection.excludedFilesA+$scopeExcludedA);excludedFilesB=($scopeSelection.excludedFilesB+$scopeExcludedB)
             excludedBytesA=($scopeSelection.excludedBytesA+$scopeExcludedBytesA);excludedBytesB=($scopeSelection.excludedBytesB+$scopeExcludedBytesB)
-            pendingZipClassification=0;structurallyExcludedPairs=$scopeExcluded;indeterminateZipPairs=$scopeIndeterminate
+            pendingZipClassification=0;structurallyExcludedPairs=($scopeExcluded-$scopeInvestigationExcluded);investigationExcludedPairs=$scopeInvestigationExcluded;indeterminateZipPairs=$scopeIndeterminate
         }
         $final|Add-Member -NotePropertyName scanScope -NotePropertyValue $coverage
     }

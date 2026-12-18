@@ -41,7 +41,7 @@ function Get-BcScanScopedReservation($Item,$Scope,[long]$Estimate,[int]$MemoryBa
     if($Item.Condition -cin @('OnlyA','OnlyB')){
         $entry=if($Item.A.Length){$Item.A[0]}else{$Item.B[0]}
         if($entry.Kind -ceq 'File' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($entry.RelativePath)){
-            if($Scope.ComponentOperator -ne 'All' -or (Get-BcScanFileDecision (New-BcScanFormatPolicy $Scope) $entry.RelativePath) -ceq 'NeedsClassification'){
+            if($Scope.ComponentOperator -ne 'All' -or $Scope.VersionMode -ne 'All' -or (Get-BcScanFileDecision (New-BcScanFormatPolicy $Scope) $entry.RelativePath) -ceq 'NeedsClassification'){
                 return [Math]::Max($Estimate,8L*$MemoryBasis+512MB)
             }
         }

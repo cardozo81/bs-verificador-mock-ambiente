@@ -270,7 +270,7 @@ function Compare-BcCapturedPackage {
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
     $structuralSelection=$null;$scopeComponents=$false;$mainDetailSelected=$true;$excludedDetailMembers=0
-    if($null -ne $ScanScope){. (Join-Path $PSScriptRoot 'scan-scope.ps1')}
+    if($null -ne $ScanScope){. (Join-Path $PSScriptRoot 'scan-investigation.ps1')}
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@();definitionReview=$null}
     try{
         $CancellationToken.ThrowIfCancellationRequested()
@@ -593,6 +593,11 @@ function Compare-BcCapturedPackage {
             $da=if($ExclusiveSide -ceq 'B'){$absentDefinition}else{Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesA $mainPathA $CancellationToken}
             # Equal verified main bytes at the same path need only one parse.
             $db=if($ExclusiveSide -ceq 'A'){$absentDefinition}elseif($da.status -ceq 'Recognized' -and $mainPathA -and $mainPathA -ceq $mainPathB -and [object]::ReferenceEquals($mainBytesA,$mainBytesB)){$da}else{Get-BcComparisonDefinition $right $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesB $mainPathB $CancellationToken}
+            if($null -ne $ScanScope -and $ScanScope.VersionMode -ne 'All' -and ($result.scanZipClassA -ceq 'Definition' -or $result.scanZipClassB -ceq 'Definition')){
+                $version=Get-BcScanVersionEvidence $da $db $result.entries $result.pathConflicts $mainBytesA $mainBytesB $MaxXmlBytes $CancellationToken
+                $version|Add-Member -NotePropertyName decision -NotePropertyValue (Get-BcScanVersionFilterDecision $ScanScope.VersionMode $version.change $version.exclusive)
+                $result['scanVersion']=$version
+            }
             # Retain original verified captures only if a streaming structural
             # comparison will need them. Ordinary DOMs keep the former path.
             if(-not $da.streamed -and -not $db.streamed){$mainBytesA=$null;$mainBytesB=$null}
@@ -700,6 +705,9 @@ function Compare-BcCapturedPackage {
             $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} 'Absent'{'Absent'} default{'DefinitionCandidate'}}
         }
         if($ExclusiveSide){$result.packageCondition='PresenceOnly';$result['exclusiveSide']=$ExclusiveSide}else{$result.definitionReview=Get-BcDefinitionReview $result}
+        if($result.Contains('scanVersion') -and $result.scanVersion.decision -ceq 'NoMatch' -and -not $analysisIncomplete -and $result.scanSelection -cne 'IncludedForConflict' -and @($result.pathConflicts).Count -eq 0){
+            $result['scanSelection']='ExcludedByInvestigation'
+        }
         if($scopeComponents){$result['scanExcludedDetailMembers']=$excludedDetailMembers;$result['scanSelectedDetailMembers']=$result.entries.Count-$excludedDetailMembers}
         if($analysisIncomplete){$result.diffCoverage='Partial'}
         elseif($scopeComponents){$result.diffCoverage='SelectedComponents'}
