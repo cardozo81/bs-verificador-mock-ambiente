@@ -106,7 +106,7 @@ function Resolve-BcScanScope {
         if($scope.FormatKeys.Count+$scope.ExtraExtensions.Count -eq 0){throw 'Selecione ao menos um formato ou extensão adicional.'}
         # Reject exclusion of the entire known and unknown universe, including both structural ZIP types.
         if($scope.FormatOperator -eq 'Except'){
-            $remaining=@($known|Where-Object{$_ -notin $scope.FormatKeys -and $_ -notin $scope.ExtraExtensions -and -not ($_ -in @('zip-definition','zip-generic') -and 'zip' -in $scope.ExtraExtensions)})
+            $remaining=@($known|Where-Object{$_ -notin $scope.FormatKeys -and -not ($_ -notin @('zip-definition','zip-generic','@other','@none') -and $_ -in $scope.ExtraExtensions) -and -not ($_ -in @('zip-definition','zip-generic') -and 'zip' -in $scope.ExtraExtensions)})
             if($remaining.Count -eq 0){throw 'A configuração exclui todos os formatos.'}
         }
     }
@@ -163,14 +163,15 @@ function New-BcScanFormatPolicy($Scope) {
     # Construct once per scan, never enumerate the catalogue for each file.
     $known=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $catalog=Get-BcScanFormatCatalog
-    foreach($category in $catalog.Keys){foreach($key in $catalog[$category]){[void]$known.Add($key)}}
+    $special=@('zip-definition','zip-generic','@other','@none')
+    foreach($category in $catalog.Keys){foreach($key in $catalog[$category]){if($key -notin $special){[void]$known.Add($key)}}}
     [void]$known.Add('zip')
     $selected=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-    foreach($key in $Scope.FormatKeys){[void]$selected.Add($key)}
+    foreach($key in $Scope.FormatKeys){if($key -notin $special){[void]$selected.Add($key)}}
     foreach($key in $Scope.ExtraExtensions){[void]$selected.Add($key)}
-    $definition=$selected.Contains('zip') -or $selected.Contains('zip-definition')
-    $generic=$selected.Contains('zip') -or $selected.Contains('zip-generic')
-    [pscustomobject]@{Operator=$Scope.FormatOperator;Known=$known;Selected=$selected;Definition=$definition;Generic=$generic;Compound=@($Scope.ExtraExtensions|Where-Object{$_.Contains('.')})}
+    $definition=$selected.Contains('zip') -or 'zip-definition' -in $Scope.FormatKeys
+    $generic=$selected.Contains('zip') -or 'zip-generic' -in $Scope.FormatKeys
+    [pscustomobject]@{Operator=$Scope.FormatOperator;Known=$known;Selected=$selected;Definition=$definition;Generic=$generic;Other=('@other' -in $Scope.FormatKeys);None=('@none' -in $Scope.FormatKeys);Compound=@($Scope.ExtraExtensions|Where-Object{$_.Contains('.')})}
 }
 function Get-BcScanFileDecision {
     param($Policy,[string]$Path,[ValidateSet('NotInspected','Definition','Generic','Indeterminate')][string]$ZipClass='NotInspected')
@@ -190,8 +191,8 @@ function Get-BcScanFileDecision {
     }else{
         $match=$compoundMatch -or $Policy.Selected.Contains($extension)
         if(-not $match){
-            if(-not $extension){$match=$Policy.Selected.Contains('@none')}
-            elseif(-not $Policy.Known.Contains($extension)){$match=$Policy.Selected.Contains('@other')}
+            if(-not $extension){$match=$Policy.None}
+            elseif(-not $Policy.Known.Contains($extension)){$match=$Policy.Other}
         }
     }
     if(Test-BcScanOperatorMatch $Policy.Operator $match){'Included'}else{'Excluded'}
@@ -229,4 +230,30 @@ function Get-BcScanScopeSummary($Scope) {
     if($Scope.HistoryRecords -eq 'Different'){$parts.Add('Somente registros históricos divergentes')}
     if($Scope.ComponentOperator -ne 'All'){$parts.Add('Cobertura limitada aos componentes selecionados')}
     'Personalizado · '+($parts -join ' · ')
+}
+
+# Consume the validated package index already produced by Open-BcComparisonPackage.
+# Do not open a ZIP or classify an unverified index here. This policy is scoped
+# to selection; it does not replace Get-BcComparisonDefinition.
+function Get-BcScanDefinitionZipClass {
+    param($Package,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    $CancellationToken.ThrowIfCancellationRequested()
+    if($null -eq $Package -or $null -eq $Package.index -or $null -eq $Package.paths){return 'Indeterminate'}
+    $main=$false
+    foreach($name in $Package.index.Keys){
+        $CancellationToken.ThrowIfCancellationRequested()
+        if($name -match '^Definition_[^/\\]+\.xml$'){$main=$true;break}
+    }
+    # The package path index includes directories implied by member paths.
+    $editor=$Package.paths.ContainsKey('Editor') -and $Package.paths['Editor'].kind -ceq 'Directory'
+    if($main -and $editor){'Definition'}else{'Generic'}
+}
+function Get-BcScanComponentKey([string]$Path){
+    if($Path -match '^Definition_[^/\\]+\.xml$'){return 'Main'}
+    if($Path -ceq 'Editor/History.log'){return 'History'}
+    if($Path -ceq 'Editor/Comments.xml' -or $Path -match '^Editor/Comment(?:\.(?:txt|xml|log))?$'){return 'Comments'}
+    'Other'
+}
+function Test-BcScanSelectedComponent($Scope,[string]$Path){
+    Test-BcScanOperatorMatch $Scope.ComponentOperator ($Scope.ComponentKeys -contains (Get-BcScanComponentKey $Path))
 }
