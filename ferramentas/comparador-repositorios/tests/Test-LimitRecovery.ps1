@@ -124,6 +124,13 @@ try{
         [pscustomobject]@{id=$id;logicalBytes=$session.store.RecordLogicalBytes($id);projectedBytes=$projectedBytes;sections=$view.diffSections.Count}
     })
     Assert-True ($session.store.RecordLogicalBytes(4) -gt [CentralBC.Comparator.IndexedEvidenceStore]::MaxMaterializedEvidenceBytes) 'Combined history exceeds monolithic materialization limit'
+    # The canonical wire follows the current PowerShell host's JSON escaping.
+    # Windows PowerShell can escape markup as \u003c/\u003e, unlike pwsh.
+    # Compare exact serialized string boundaries, not decoded XML fragments.
+    $encodedOpen=ConvertTo-Json -InputObject '<History>' -Compress -ErrorAction Stop
+    $encodedClose=ConvertTo-Json -InputObject '</History>' -Compress -ErrorAction Stop
+    $expectedOpen=$encodedOpen.Substring(0,$encodedOpen.Length-1)
+    $expectedClose=$encodedClose.Substring(1)
     foreach($side in @('A','B')){
         $key='/package/entries/1/history'+$side+'/records'
         $records=$session.store.GetArraySegment(4,$key)
@@ -131,9 +138,9 @@ try{
         $literalKey='/package/entries/1/history'+$side+'/literalText'
         Assert-True ($session.store.HasSegment(4,$literalKey) -and $session.store.SegmentLogicalBytes(4,$literalKey) -gt 256MB) 'Large partially recognized history literal independently indexed'
         $firstLiteral=$session.store.ReadEvidenceTextPage(4,$literalKey,0,$token)
-        Assert-True ($firstLiteral.Text.StartsWith('"<History>') -and $firstLiteral.PageCount -gt 1) 'Literal history paged directly'
+        Assert-True ($firstLiteral.Text.StartsWith($expectedOpen,[StringComparison]::Ordinal) -and $firstLiteral.StartByte -eq 0 -and $firstLiteral.PageCount -gt 1) 'Literal history paged directly'
         $lastLiteral=$session.store.ReadEvidenceTextPage(4,$literalKey,$firstLiteral.PageCount-1,$token)
-        Assert-True ($lastLiteral.Text.EndsWith('</History>"') -and $lastLiteral.EndByte -eq $firstLiteral.TotalBytes) 'Literal history tail authenticated'
+        Assert-True ($lastLiteral.Text.EndsWith($expectedClose,[StringComparison]::Ordinal) -and $lastLiteral.EndByte -eq $firstLiteral.TotalBytes) 'Literal history tail authenticated'
     }
     $deferredLiteralBytes=[long]0
     foreach($key in $session.store.DeferredHistoryLiteralKeys(4)){$deferredLiteralBytes+=$session.store.SegmentLogicalBytes(4,$key)}
@@ -156,12 +163,12 @@ try{
             $controls.EvidenceTabs.SelectedItem=$controls.RawTab
             Assert-True ($viewerState.rawLoaded -and $controls.Raw.Text.StartsWith('{') -and $viewerState.rawPageCount -gt 1 -and $controls.RawSource.Items.Count -eq 3) ('Oversized raw tab exposes canonical JSON and both literal segments; status='+$controls.Status.Text)
             $controls.RawSource.SelectedIndex=1
-            Assert-True ($controls.Raw.Text.StartsWith('"<History>') -and $viewerState.rawPageCount -gt 1) 'History A literal can be opened directly'
+            Assert-True ($controls.Raw.Text.StartsWith($expectedOpen,[StringComparison]::Ordinal) -and $viewerState.rawPageCount -gt 1) 'History A literal can be opened directly'
             $controls.RawPage.Text=[string]$viewerState.rawPageCount
             $controls.RawGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-            Assert-True ($controls.Raw.Text.EndsWith('</History>"')) 'History literal can jump to last page'
+            Assert-True ($controls.Raw.Text.EndsWith($expectedClose,[StringComparison]::Ordinal)) 'History literal can jump to last page'
             $controls.RawSource.SelectedIndex=2
-            Assert-True ($controls.Raw.Text.StartsWith('"<History>') -and $viewerState.rawPageIndex -eq 0) 'History B resets page and retains literal'
+            Assert-True ($controls.Raw.Text.StartsWith($expectedOpen,[StringComparison]::Ordinal) -and $viewerState.rawPageIndex -eq 0) 'History B resets page and retains literal'
             $controls.Mode.SelectedIndex=1;$controls.Files.SelectedIndex=0
             Assert-True ($controls.Mode.SelectedIndex -eq 1 -and @($controls.Unified.ItemsSource).Count -gt 0) 'User mode persists across heavy ZIPs'
         }
