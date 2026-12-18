@@ -90,7 +90,7 @@ namespace CentralBC.Comparator {
             return Read(path,maxCaptureBytes,capture,null,null,CancellationToken.None);
         }
         public static FileEvidence Read(string path,int maxCaptureBytes,bool capture,string root,string rootIdentity,CancellationToken token) {
-            if(maxCaptureBytes<0 || maxCaptureBytes>134217728) throw new ArgumentOutOfRangeException("maxCaptureBytes");
+            if(maxCaptureBytes<0 || maxCaptureBytes>268435456) throw new ArgumentOutOfRangeException("maxCaptureBytes");
             try {
                 token.ThrowIfCancellationRequested();
                 string full=LocalPath(path);
@@ -103,20 +103,27 @@ namespace CentralBC.Comparator {
                     bool keep=capture && file.Length<=maxCaptureBytes;
                     {
                         byte[] captured=keep?new byte[(int)before.Size.Value]:null;
+                        // Read directly into the final bounded capture where possible.
+                        // A separate small buffer handles streaming and the EOF probe,
+                        // so growth is still detected even with a full/empty capture.
                         byte[] buffer=new byte[65536];
-                        long total=0,readTicks=0,shaTicks=0,copyTicks=0; int count;
+                        long total=0,readTicks=0,shaTicks=0; int count;
                         while(true) {
+                            token.ThrowIfCancellationRequested();
+                            bool direct=keep&&total<before.Size.Value;
+                            byte[] target=direct?captured:buffer;
+                            int offset=direct?(int)total:0;
+                            int requested=direct?(int)Math.Min(65536L,before.Size.Value-total):buffer.Length;
                             long mark=Stopwatch.GetTimestamp();
-                            count=file.Read(buffer,0,buffer.Length);
+                            count=file.Read(target,offset,requested);
                             readTicks+=Stopwatch.GetTimestamp()-mark;
                             if(count<=0)break;
                             token.ThrowIfCancellationRequested();
                             total+=count;
                             if(total>before.Size.Value) throw new IOException("File grew during reading.");
                             mark=Stopwatch.GetTimestamp();
-                            sha.TransformBlock(buffer,0,count,buffer,0);
+                            sha.TransformBlock(target,offset,count,target,offset);
                             shaTicks+=Stopwatch.GetTimestamp()-mark;
-                            if(keep){mark=Stopwatch.GetTimestamp();Buffer.BlockCopy(buffer,0,captured,(int)(total-count),count);copyTicks+=Stopwatch.GetTimestamp()-mark;}
                         }
                         token.ThrowIfCancellationRequested();
                         long finalMark=Stopwatch.GetTimestamp();
@@ -128,7 +135,7 @@ namespace CentralBC.Comparator {
                         if(total!=before.Size.Value || file.Length!=total || !ConsistencyComparison.SameMetadata(before,after))
                             throw new IOException("File changed during reading.");
                         return new FileEvidence{Status="Observed",Size=total,
-                            Sha256=digest,StreamReadMs=readTicks*ms,ShaMs=shaTicks*ms,CaptureCopyMs=copyTicks*ms,
+                            Sha256=digest,StreamReadMs=readTicks*ms,ShaMs=shaTicks*ms,CaptureCopyMs=0,
                             Bytes=captured,
                             CaptureStatus=keep?"Captured":capture?"LimitExceeded":"NotRequested", ObservedMetadata=after};
                     }

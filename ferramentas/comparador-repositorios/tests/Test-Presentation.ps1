@@ -27,6 +27,39 @@ function New-BcLegacyBundleDiffHtmlForTest($Page,$SplitPage){
     }
     '<details open><summary>Lado a lado (split)</summary>'+$split.ToString()+'</tbody></table></details><details><summary>Unificado (unified)</summary>'+$unified.ToString()+'</tbody></table></details>'
 }
+# UTF-8 writer must preserve scalars across its chunk boundary, including NUL and empty payloads.
+$encoding=[Text.UTF8Encoding]::new($false,$true)
+foreach($sample in @('',('a'*16383)+[char]::ConvertFromUtf32(0x1f600)+[char]0+('z'*33000))){
+    $expected=$encoding.GetBytes($sample);$stream=[IO.MemoryStream]::new()
+    try{
+        $digest=[CentralBC.Comparator.ZipIntegrity]::WriteUtf8($stream,$sample,$expected.Length,[Threading.CancellationToken]::None)
+        Assert-True ($digest -ceq [CentralBC.Comparator.ZipIntegrity]::Sha256($expected) -and $stream.Length -eq $expected.Length -and [Convert]::ToBase64String($stream.ToArray()) -ceq [Convert]::ToBase64String($expected)) 'Bounded UTF-8 writer preserves exact bytes and SHA'
+    }finally{$stream.Dispose()}
+}
+$inherited=Resolve-BcPackageLimits @{MaxXmlCharacters=12345}
+$dedicated=Resolve-BcPackageLimits @{MaxXmlCharacters=12345;MaxHistoryXmlCharacters=268435456}
+Assert-True ($inherited.MaxHistoryXmlCharacters -eq 12345 -and $dedicated.MaxHistoryXmlCharacters -eq 268435456 -and $dedicated.MaxXmlCharacters -eq 12345) 'History budget inheritance and independent ceiling'
+$historyCause=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='MaxHistoryXmlCharacters: XML character limit exceeded. Limit=12345.'}) 'a.zip' 'Zip')
+Assert-True ($historyCause.Count -eq 1 -and $historyCause[0].Cause -ceq 'MaxHistoryXmlCharacters') 'Independent history character diagnosis'
+$causeRows=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='Definition A: MaxXmlNodes: XML structure limit exceeded. Limit=100000.; member: MaxHistoryRecords: History record limit exceeded. Observed=25001; Limit=20000.; again MaxXmlNodes: XML structure limit exceeded.'}) 'a.zip' 'Zip')
+Assert-True ($causeRows.Count -eq 2 -and @($causeRows|Where-Object {$_.Cause -ceq 'MaxHistoryRecords'})[0].Observed -eq 25001) 'Distinct explicit causes and observed history count'
+$unknown=@(Get-BcIncompleteCauseRows ([pscustomobject]@{diagnostic='XML reader (MaxXmlCharacters=42; MaxXmlBytes=99): malformed XML'}) 'b.zip' 'Zip')
+Assert-True ($unknown.Count -eq 1 -and $unknown[0].Cause -ceq 'Unclassified') 'Context limits do not establish cause'
+# The native large-context projection preserves every original index, including folds.
+$largeContextRows=@(for($i=0;$i -lt 5000;$i++){[pscustomobject]@{Kind=$(if($i -eq 0 -or $i -eq 2500 -or $i -eq 4999){'Remove'}else{'Equal'})}})
+foreach($radius in @(0,3,100)){
+    $largeIndex=@(Get-BcDiffContextIndex -Rows $largeContextRows -Context $radius)
+    $cursor=0;$visible=0
+    foreach($piece in $largeIndex){
+        Assert-True ($piece.start -eq $cursor -and $piece.count -ge 1) 'Native context retains every ordinal'
+        if($piece.kind -ceq 'Row'){$visible++}
+        else{
+            Assert-True ($piece.kind -ceq 'Context' -and @($largeContextRows[$piece.start..($piece.start+$piece.count-1)]|Where-Object {$_.Kind -cne 'Equal'}).Count -eq 0) 'Native context folds equal rows only'
+        }
+        $cursor+=$piece.count
+    }
+    Assert-True ($cursor -eq 5000 -and $visible -eq 3+4*$radius -and @( $largeIndex|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Native context radius and coverage'
+}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-present-'+[guid]::NewGuid().ToString('N'))
 $session=$null;$memory=$null;$archive=$null
 try{
@@ -47,6 +80,16 @@ try{
     Assert-True ((Get-BcPresentationPage $session -Category Different -ReviewPriority ReviewHigh -Limit 1).total -eq 1 -and (Get-BcPresentationPage $session -ReviewPriority ReviewIdeal -Limit 1).total -eq 0) 'Review filter combines with binary category'
     Assert-True (@($session.store.ChangedPaths('Different','Different','','',$false,'',$false,'',$false,'Contains',$false,'ReviewHigh')).Count -eq 1) 'TXT index honors review filter'
     Assert-True ($view.diffSections.Count -eq 1) 'One official diff section'
+    $bytesA=[Text.Encoding]::UTF8.GetBytes("a`r`nb")
+    $bytesB=[Text.Encoding]::UTF8.GetBytes("x`ny")
+    $token=[Threading.CancellationToken]::None
+    $failed=[CentralBC.Comparator.TextComparison]::Compare($bytesA,$bytesB,100,10,1,$token)
+    $literal=[CentralBC.Comparator.TextComparison]::Preview($failed,$bytesA.Length,$bytesB.Length,100,10,$token)
+    $sections=@(Get-BcLiteralPreviewSections $literal 0 'Arquivo')
+    Assert-True ($failed.Status -ceq 'Inconclusive' -and $failed.Diff.Rows.Length -eq 0 -and $sections.Count -eq 2 -and $sections[0].status -ceq 'LiteralPreview') 'Literal fallback separate from failed alignment'
+    $neutral=(Get-BcDiffPresentationPage -Rows $sections[1].rows -Limit 1).rows[0]
+    Assert-True ($neutral.kind -ceq 'LiteralB' -and $null -eq $neutral.textA -and $neutral.textB -ceq 'x' -and $neutral.original -ceq "x`n") 'Neutral projection keeps only observed side'
+    Assert-True ($null -eq [CentralBC.Comparator.TextComparison]::Preview($failed,$bytesA.Length,$bytesB.Length,1,10,$token)) 'Preview cumulative byte quota'
     $diff=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Limit 1
     $next=Get-BcDiffPresentationPage -Rows $view.diffSections[0].rows -Offset 1 -Limit 1
     Assert-True ($diff.total -eq 2 -and $diff.rows[0].original -ceq $left -and $diff.rows[0].ending -ceq 'CRLF' -and $next.rows[0].original -ceq $right -and $next.rows[0].ending -ceq 'LF') 'Exact original and terminator'

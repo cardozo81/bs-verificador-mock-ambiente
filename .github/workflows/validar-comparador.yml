@@ -1,7 +1,7 @@
 name: Validar Comparador de Repositorios
 on:
   push:
-    branches: [main, feat/comparador-repositorios, feat/identidade-central-bc, feat/evolucao-regras-auditoria-mocks, feat/revisao-definitions-zip]
+    branches: [main, feat/comparador-repositorios, feat/identidade-central-bc, feat/evolucao-regras-auditoria-mocks, feat/revisao-definitions-zip, feat/diagnostico-incompletudes]
   workflow_dispatch:
     inputs:
       reference_benchmark:
@@ -12,11 +12,19 @@ on:
         description: 'Run synthetic Zip563 serial/concurrent on both hosts (not target hardware)'
         type: boolean
         default: false
+      limit_recovery:
+        description: 'Run full synthetic limit recovery with authenticated million-row evidence'
+        type: boolean
+        default: false
+      residual_capacity:
+        description: 'Run dense residual cardinalities and 64-bit evidence capacity certification'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   precision:
-    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/identidade-central-bc' || github.ref_name == 'feat/evolucao-regras-auditoria-mocks' || github.ref_name == 'feat/revisao-definitions-zip')
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/identidade-central-bc' || github.ref_name == 'feat/evolucao-regras-auditoria-mocks' || github.ref_name == 'feat/revisao-definitions-zip' || github.ref_name == 'feat/diagnostico-incompletudes')
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -71,6 +79,8 @@ jobs:
             }
           )
           if ($errorsFound.Count -gt 0) { throw ($errorsFound -join [Environment]::NewLine) }
+      - name: Focused capacity admission overflow regression
+        run: .\ferramentas\comparador-repositorios\tests\Test-CapacityAdmission.ps1
       - name: Exact text evidence candidate
         run: .\ferramentas\comparador-repositorios\tests\Test-ExactText.ps1
       - name: Read-only inventory and evidence candidates
@@ -148,7 +158,7 @@ jobs:
         shell: pwsh
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Reference -Storage Both -Repetitions 1 | ConvertTo-Json -Depth 12
   zip563:
-    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios') && ((github.event_name == 'workflow_dispatch' && inputs.zip563_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-benchmark]')))
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/diagnostico-incompletudes') && ((github.event_name == 'workflow_dispatch' && inputs.zip563_benchmark) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-benchmark]')))
     needs: [precision, portal]
     runs-on: windows-latest
     timeout-minutes: 90
@@ -166,8 +176,29 @@ jobs:
           persist-credentials: false
       - name: Synthetic Zip563 controlled load
         run: .\ferramentas\comparador-repositorios\tests\Measure-RepositoryComparison.ps1 -Profile Zip563 -Storage TemporaryFile -Repetitions 1 -MaxWorkers ${{ matrix.workers }} -DiskEvidenceBytes 8589934592 | ConvertTo-Json -Depth 12
+  limit_recovery:
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/diagnostico-incompletudes') && ((github.event_name == 'workflow_dispatch' && inputs.limit_recovery) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[limit-recovery]')))
+    needs: [precision, portal]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify production cardinality and exact work recovery
+        run: |
+          $exe=(Get-Process -Id $PID).Path
+          & $exe -NoProfile -STA -File .\ferramentas\comparador-repositorios\tests\Test-LimitRecovery.ps1 -MaxWorkers 4 -SerializationMode Workers -IncludeViewer
+          if ($LASTEXITCODE -ne 0) { throw 'Capacity and WPF navigation regression failed' }
   zip563_dense:
-    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios') && github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-dense]')
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/diagnostico-incompletudes') && github.event_name == 'push' && contains(github.event.head_commit.message, '[zip563-dense]')
     needs: [precision, portal]
     runs-on: windows-latest
     timeout-minutes: 90
@@ -215,3 +246,31 @@ jobs:
       - name: Extracted comparison bundle navigation and inert content (Edge)
         shell: pwsh
         run: .\ferramentas\comparador-repositorios\tests\Test-OfflineBundleBrowser.ps1
+
+  residual_capacity:
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/diagnostico-incompletudes') && ((github.event_name == 'workflow_dispatch' && inputs.residual_capacity) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[residual-capacity]')))
+    needs: [precision, portal]
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Dense residual literal alignment
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($lines in @(100000,175000,410000)) {
+            # Each test compiles the runtime in a fresh child host.
+            $exe=(Get-Process -Id $PID).Path
+            & $exe -NoProfile -File .\ferramentas\comparador-repositorios\tests\Test-DenseResidualAlignment.ps1 -Lines $lines
+            if ($LASTEXITCODE -ne 0) { throw "Dense capacity failure: $lines" }
+          }
+      - name: Large record and isolated transport
+        run: .\ferramentas\comparador-repositorios\tests\Test-LargeEvidenceRecord.ps1 -IncludeTransport

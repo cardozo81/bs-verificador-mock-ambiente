@@ -85,6 +85,9 @@ function Import-BcVerifiedComparatorRuntime {
     # In-process provenance only; the observation still identifies the loaded MVID.
     [AppDomain]::CurrentDomain.SetData(('BC.Comparator.PinnedRuntime.'+$assembly.ManifestModule.ModuleVersionId.ToString()),
         [string[]]@($ExpectedManifestSha256.ToLowerInvariant(),$manifest.sha256))
+    # Process isolation reuses the exact verified artifact, never compiles
+    # after source selection. Keep the manifest path separate from provenance.
+    [AppDomain]::CurrentDomain.SetData(('BC.Comparator.PinnedManifestPath.'+$assembly.ManifestModule.ModuleVersionId.ToString()),[IO.Path]::GetFullPath($ManifestPath))
     [pscustomobject]@{status='PreparedVerifiedCandidate';runtimeFiles=@($manifest.sources).Count;
         hostVersion=$PSVersionTable.PSVersion.ToString();publishable=$false;assemblySha256=$manifest.sha256;
         manifestSha256=$ExpectedManifestSha256.ToLowerInvariant();moduleVersionId=$assembly.ManifestModule.ModuleVersionId.ToString()}

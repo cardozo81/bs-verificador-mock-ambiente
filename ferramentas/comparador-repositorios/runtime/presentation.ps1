@@ -53,6 +53,9 @@ function Get-BcPresentationLabel {
         'NotApplicableNestedZip' {'ZIP interno: somente evidência binária do membro'}
         'NestedZipInspected' {'ZIP interno inspecionado'}
         'NestedZipIncomplete' {'Inspeção do ZIP interno incompleta'}
+        'LiteralA' {'Original A — sem alinhamento'}
+        'LiteralB' {'Original B — sem alinhamento'}
+        'LiteralPreview' {'Prévia literal sem alinhamento'}
         'Add' {'Adição'}
         'Remove' {'Remoção'}
         'Context' {'Contexto'}
@@ -62,6 +65,13 @@ function Get-BcPresentationLabel {
         'Complementary' {'Complementar'}
         default {$Value}
     }
+}
+# Intraline availability is distinct from completeness of the original line script.
+function Get-BcInlinePresentationLabel {
+    param([AllowNull()][string]$Value)
+    if($Value -ceq 'Inconclusive'){return 'Realce intralinha indisponível (limite); linhas integrais preservadas'}
+    if($Value -ceq 'UnalignedBlocks'){return 'Blocos sem alinhamento intralinha especulativo'}
+    Get-BcPresentationLabel $Value
 }
 # Repository-level file categories only; workbook and ZIP member labels remain generic.
 function Get-BcFileConditionLabel {
@@ -127,26 +137,28 @@ function Get-BcDisplaySegments {
         [pscustomobject]@{text=$Original.Substring($position,$BodyLength-$position);changed=$false;tone='Equal'}
     }
 }
+function ConvertTo-BcDiffDisplayRow($Row,[int]$Index){
+    $value=[string]$row.Text
+    $ending='None';$length=$value.Length
+    if($value.EndsWith(([string][char]13+[char]10))){$ending='CRLF';$length-=2}
+    elseif($value.EndsWith([string][char]10)){$ending='LF';$length--}
+    elseif($value.EndsWith([string][char]13)){$ending='CR';$length--}
+    $body=$value.Substring(0,$length)
+    $spans=@($row.ChangedSpans|Where-Object {$null -ne $_})
+    $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $length -Spans $spans -Kind $row.Kind)
+    [pscustomobject]@{index=$Index;kind=$row.Kind;lineA=$row.LineA;lineB=$row.LineB;
+        text=$body;ending=$ending;original=$value;eolOnly=($row.EolOnly -eq $true);
+        textA=$(if($row.Kind -cnotin @('Add','LiteralB')){$body});textB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$body});
+        endingA=$(if($row.Kind -cnotin @('Add','LiteralB')){$ending});endingB=$(if($row.Kind -cnotin @('Remove','LiteralA')){$ending});
+        spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cnotin @('Add','LiteralB')){$segments});segmentsB=@(if($row.Kind -cnotin @('Remove','LiteralA')){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
+}
 function Get-BcDiffPresentationPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
     $last=[Math]::Min($Rows.Count,$Offset+$Limit)
     $page=@(for($i=$Offset;$i -lt $last;$i++){
-        $row=$Rows[$i]
-        $value=[string]$row.Text
-        $ending='None';$length=$value.Length
-        if($value.EndsWith(([string][char]13+[char]10))){$ending='CRLF';$length-=2}
-        elseif($value.EndsWith([string][char]10)){$ending='LF';$length--}
-        elseif($value.EndsWith([string][char]13)){$ending='CR';$length--}
-        $body=$value.Substring(0,$length)
-        $spans=@($row.ChangedSpans|Where-Object {$null -ne $_})
-        $segments=@(Get-BcDisplaySegments -Original $value -BodyLength $length -Spans $spans -Kind $row.Kind)
-        [pscustomobject]@{index=$i;kind=$row.Kind;lineA=$row.LineA;lineB=$row.LineB;
-            text=$body;ending=$ending;original=$value;eolOnly=($row.EolOnly -eq $true);
-            textA=$(if($row.Kind -cne 'Add'){$body});textB=$(if($row.Kind -cne 'Remove'){$body});
-            endingA=$(if($row.Kind -cne 'Add'){$ending});endingB=$(if($row.Kind -cne 'Remove'){$ending});
-            spans=$spans;segments=$segments;segmentsA=@(if($row.Kind -cne 'Add'){$segments});segmentsB=@(if($row.Kind -cne 'Remove'){$segments});alignedLine=$row.AlignedLine;inlineStatus=$row.InlineStatus}
+        ConvertTo-BcDiffDisplayRow $Rows[$i] $i
     })
     [pscustomobject]@{total=$Rows.Count;offset=$Offset;limit=$Limit;rows=$page}
 }
@@ -174,7 +186,7 @@ function Get-BcDefinitionNodesFromEvidence {
 function Get-BcUuidEvidencePage {
     param($Package,[string]$Query='',[ValidateSet('Both','A','B')][string]$Side='Both',
           [ValidateSet('All','Unique','Missing','Ambiguous','Empty')][string]$Resolution='All',
-          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
+          [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,$Session,[int]$Id)
     $rows=New-Object 'System.Collections.Generic.List[object]'
     $total=0
     foreach($current in @('A','B')){
@@ -182,31 +194,44 @@ function Get-BcUuidEvidencePage {
         $inv=$Package.('definition'+$current).inventory
         if($null -eq $inv){continue}
         foreach($kind in @('uuidDeclarations','uuidReferences')){
-            foreach($item in @($inv.$kind)){
-                if($null -eq $item){continue}
-                if($Resolution -cne 'All' -and $item.resolution -cne $Resolution){continue}
+            $deferred=$null
+            if($inv.bcArraySegments){$deferred=$inv.bcArraySegments[$kind]}
+            $unfiltered=$null -ne $deferred -and -not $Query -and $Resolution -ceq 'All'
+            $skip=0;$take=[int]::MaxValue
+            if($unfiltered){
+                $skip=[Math]::Min($deferred.RowCount,[Math]::Max(0,$Offset-$total))
+                $take=[Math]::Min($Limit-$rows.Count,$deferred.RowCount-$skip)
+            }
+            # Stream matching chunks into the bounded page. Only an unfiltered
+            # indexed array can skip directly by ordinal.
+            Get-BcEvidenceArrayItems $inv $kind $Session $Id -Skip $skip -Limit $take | ForEach-Object {
+                $item=$_
+                if($null -eq $item){return}
+                if($Resolution -cne 'All' -and $item.resolution -cne $Resolution){return}
                 if($Query){
                     $match=$false
                     foreach($field in @($item.value,$item.name,$item.position,$item.ownerPosition,$item.uniqueDeclarationPosition)){
                         if($null -ne $field -and ([string]$field).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){$match=$true;break}
                     }
-                    if(-not $match){continue}
+                    if(-not $match){return}
                 }
-                if($total -ge $Offset -and $rows.Count -lt $Limit){
+                if(($unfiltered -or $total -ge $Offset) -and $rows.Count -lt $Limit){
                     $rows.Add([pscustomobject]@{side=$current;kind=$item.kind;name=$item.name;value=$item.value;position=$item.position;ownerPosition=$item.ownerPosition;resolution=$item.resolution;declarationCount=$item.declarationCount;uniqueDeclarationPosition=$item.uniqueDeclarationPosition})
                 }
-                $total++
+                if(-not $unfiltered){$total++}
             }
+            if($unfiltered){$total+=$deferred.RowCount}
         }
     }
     [pscustomobject]@{total=$total;offset=$Offset;rows=$rows.ToArray()}
 }
+
 function Get-BcNoTextDiffMessage {
     param($Detail)
     if($null -eq $Detail){return 'Selecione um arquivo para consultar a evidência.'}
     if($Detail.package){
         if($Detail.package.diffCoverage -ceq 'BinaryOnly'){return 'Conteúdo interno diferente, comprovado por tamanho/SHA-256. Os membros divergentes não possuem diff textual/estrutural suportado. Consulte ZIP; não é igualdade nem falha de integridade.'}
-        if($Detail.package.diffCoverage -ceq 'PresenceOnly'){return 'Diferenças de presença nas entradas internas. Consulte ZIP para os membros exclusivos; não há par textual a comparar.'}
+        if($Detail.package.diffCoverage -ceq 'PresenceOnly'){return 'Diferenças de presença nas entradas internas. Consulte ZIP para os membros exclusivos e as prévias textuais disponíveis.'}
         if($Detail.package.memberCoverage -cne 'VerifiedAllMembers' -and $Detail.package.status -cne 'ObservedInternalBytes'){
             return ('Análise interna incompleta. Ausência de diff não prova igualdade. Consulte Resumo e ZIP. Diagnóstico: '+$Detail.package.diagnostic)
         }
@@ -223,6 +248,12 @@ function Get-BcNoTextDiffMessage {
             return 'Há diferenças nas entradas internas, mas não há linhas de diff textual disponíveis. Consulte ZIP para arquivos exclusivos, binários ou demais evidências, e Estrutura XML quando disponível.'
         }
     }
+    if($Detail.exclusiveFile){
+        $f=$Detail.exclusiveFile;$absent=if($f.side -ceq 'A'){'B'}else{'A'}
+        if($f.preview.status -ceq 'Complete' -and $f.preview.lineCount -eq 0){return ('Arquivo existente e vazio em '+$f.side+'; arquivo inexistente em '+$absent+'.')}
+        if($f.preview.status -ceq 'Unavailable'){return ('Arquivo somente em '+$f.side+'; arquivo inexistente em '+$absent+'. Prévia indisponível: '+$f.preview.diagnostic)}
+        return ('Arquivo somente em '+$f.side+'; arquivo inexistente em '+$absent+'. Consulte Resumo para evidências disponíveis.')
+    }
     if($Detail.file.BinaryStatus -ceq 'Equal'){
         if($Detail.file.ContentKind -ceq 'Zip'){return 'ZIPs com SHA-256 e tamanho iguais. A inspeção interna não foi repetida; não há diferença binária observada.'}
         return 'Arquivos com SHA-256 e tamanho iguais. Não há diferença binária observada.'
@@ -235,14 +266,22 @@ function Get-BcNoTextDiffMessage {
 }
 # Projection only; the official JSON retains each archive's own member paths.
 # The separator is unambiguous: '>' is prohibited in a verified internal path.
-function Get-BcPackageDisplayEntries($Package,[string]$Prefix=''){
-    foreach($entry in @($Package.entries|Where-Object {$null -ne $_})){
-        if($Prefix){
+function Get-BcPackageDisplayEntries($Package,[string]$Prefix='',$SegmentPath=$null){
+    $ordinal=-1
+    foreach($entry in $Package.entries){
+        $ordinal++
+        if($null -eq $entry){continue}
+        $key=if($null -ne $SegmentPath){$SegmentPath+'/entries/'+$ordinal}else{$null}
+        if($Prefix -or $null -ne $key){
             $display=$entry|Select-Object *
-            $display.path=$Prefix+' > '+$entry.path
+            if($Prefix){$display.path=$Prefix+' > '+$entry.path}
         }else{$display=$entry}
+        if($null -ne $key){$display|Add-Member -NotePropertyName evidenceSegmentKey -NotePropertyValue $key -Force}
         $display
-        if($null -ne $entry.nestedPackage){Get-BcPackageDisplayEntries $entry.nestedPackage $display.path}
+        if($null -ne $entry.nestedPackage){
+            $nestedKey=if($null -ne $key){$key+'/nestedPackage'}else{$null}
+            Get-BcPackageDisplayEntries $entry.nestedPackage $display.path $nestedKey
+        }
     }
 }
 # A bounded page from the already captured, flattened member inventory.
@@ -265,27 +304,381 @@ function Get-BcPackageMemberPage {
     }
     [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
 }
-function Get-BcPresentationDetail {
-    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id)
-    Assert-BcReadablePresentationSession $Session
-    $json=$Session.store.Read($Id)
-    $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
-    $sections=New-Object 'System.Collections.Generic.List[object]'
-    if($null -ne $detail.file -and $null -ne $detail.file.Diff){
-        $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
+function Get-BcLiteralPreviewSections($Preview,[int]$Id,[string]$Label){
+    if($null -eq $Preview -or $Preview.Policy -cne 'IndependentLiteralSidesNotAligned'){return}
+    foreach($side in @('A','B')){
+        $other=if($side -ceq 'A'){'B'}else{'A'}
+        $evidence=$Preview.$side
+        $idOffset=if($side -ceq 'A'){1}else{2}
+        $suffix=if([string]$evidence.Text -ceq ''){' (arquivo vazio)'}else{''}
+        [pscustomobject]@{id=(-2*$Id-$idOffset);label=($Label+' — original '+$side+$suffix+'; '+$other+' não exibido nesta seção, não ausente');status='LiteralPreview';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectLiteral([string]$evidence.Text,$side,[int]$Preview.MaxLines))}
     }
-    $entryNumber=0
-    foreach($entry in @(Get-BcPackageDisplayEntries $detail.package)){
-        $entryNumber++
-        if($null -ne $entry.diff){
-            $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
+}
+# Common WPF/HTML projection of verified unilateral raster captures.
+function Get-BcImagePreviewSections($Detail,[object[]]$Entries){
+    $f=$Detail.exclusiveFile
+    if($f.imagePreview.status -ceq 'Captured'){
+        [pscustomobject]@{label=$f.path;preview=$f.imagePreview;sha256=$f.sha256}
+    }
+    foreach($entry in $Entries){
+        if($entry.imagePreview.status -cne 'Captured'){continue}
+        [pscustomobject]@{label=$entry.path;preview=$entry.imagePreview;sha256=$(if($entry.imagePreview.side -ceq 'A'){$entry.sha256A}else{$entry.sha256B})}
+    }
+}
+# Viewer-only source references. Offline export continues using captured
+# PNG sections exclusively and never rereads source files.
+# Explicit path-copy action. Resolve from sealed inventory identities, not
+# from the current directory, a file extension, or a decoded diff.
+function Resolve-BcCopyAbsolutePath([string]$Root,[string]$Relative){
+    if($Root -notmatch '^[A-Za-z]:[\\/]' -or [string]::IsNullOrEmpty($Relative) -or
+       [IO.Path]::IsPathRooted($Relative) -or $Relative.Contains(':') -or
+       @($Relative -split '[\\/]' | Where-Object {$_ -in @('','.','..')}).Count){throw 'Caminho do item inválido.'}
+    $base=[IO.Path]::GetFullPath($Root)
+    $full=[IO.Path]::GetFullPath([IO.Path]::Combine($base,$Relative))
+    $prefix=$base.TrimEnd([char]92)+[char]92
+    if(-not $full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){throw 'Caminho fora da raiz do repositório.'}
+    return $full
+}
+function Get-BcFilePathCopyOptions($Session,$Row){
+    Assert-BcReadablePresentationSession $Session
+    if($null -eq $Row -or [int]$Row.Id -lt 1){throw 'Selecione um item da listagem.'}
+    $relativeA=$null;$relativeB=$null
+    # The nominal planner certifies a single identical relative path for
+    # paired categories. OnlyA/OnlyB identify exactly one observed side.
+    # Never guess which paths belong to an ambiguous/inconclusive row.
+    switch -CaseSensitive ([string]$Row.Category){
+        'OnlyA' {$relativeA=[string]$Row.Path}
+        'OnlyB' {$relativeB=[string]$Row.Path}
+        {$_ -cin @('Equal','Different','Directory','TypeConflict')} {
+            if(-not $Row.AlternatePath){$relativeA=[string]$Row.Path;$relativeB=[string]$Row.Path}
+        }
+        default {}
+    }
+    if($Row.Category -ceq 'Inconclusive' -or $Row.AlternatePath){
+        # Inconclusive entries normally contain metadata only. Do not
+        # materialize a dense record to copy its path; disable uncertain sides.
+        $identity=$null
+        if($Session.store.RecordLogicalBytes([int]$Row.Id) -le 4MB){
+            $identity=(ConvertFrom-Json -InputObject ($Session.store.Read([int]$Row.Id)) -ErrorAction Stop).identity
+        }
+        if($identity){
+            $entriesA=@($identity.A|Where-Object {$_})
+            $entriesB=@($identity.B|Where-Object {$_})
+            if($entriesA.Count -eq 1){$relativeA=[string]$entriesA[0].RelativePath}
+            if($entriesB.Count -eq 1){$relativeB=[string]$entriesB[0].RelativePath}
         }
     }
-    $overview=Get-BcEvidenceOverview $detail
-    [pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
+    $a=if($relativeA){Resolve-BcCopyAbsolutePath ([string]$Session.initial.rootA) $relativeA}else{$null}
+    $b=if($relativeB){Resolve-BcCopyAbsolutePath ([string]$Session.initial.rootB) $relativeB}else{$null}
+    [pscustomobject]@{A=$a;B=$b;Both=$(if($a -and $b){$a+[Environment]::NewLine+$b}else{$null});Relative=[string]$Row.Path}
+}
+function Get-BcViewerImageSections($View){
+    foreach($section in @($View.imageSections)){if($null -ne $section){$section}}
+    $d=$View.detail;$f=$d.file
+    if($null -ne $f -and $f.ContentKind -cin @('BinaryImage','SvgXml') -and $f.BinaryStatus -cin @('Equal','Different')){
+        $sources=@{}
+        foreach($side in @('A','B')){
+            $entries=@($d.identity.$side)
+            if($entries.Count -eq 1 -and $entries[0].Kind -ceq 'File'){
+                $sources[$side]=[pscustomobject]@{path=$entries[0].RelativePath;size=$f.('Size'+$side);sha256=$f.('Sha256'+$side)}
+            }
+        }
+        if($sources.Count -eq 2){[pscustomobject]@{label=$f.RelativePath;localSources=$sources}}
+    }elseif($d.exclusiveFile -and $d.exclusiveFile.imagePreview.status -cne 'Captured' -and
+        ([CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate($d.exclusiveFile.path) -or [CentralBC.Comparator.ContentPolicy]::IsSvgCandidate($d.exclusiveFile.path)) -and $d.exclusiveFile.sha256){
+        $f=$d.exclusiveFile
+        if($f.side -cin @('A','B')){
+            $sources=@{};$sources[[string]$f.side]=[pscustomobject]@{path=$f.path;size=$f.size;sha256=$f.sha256}
+            [pscustomobject]@{label=$f.path;localSources=$sources}
+        }
+    }
+}
+function Get-BcVerifiedLocalImageBytes($Session,$Source,[string]$Side){
+    Assert-BcReadablePresentationSession $Session
+    if($Side -cnotin @('A','B') -or $null -eq $Source -or $Source.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+       -not ([CentralBC.Comparator.ContentPolicy]::IsBinaryImageCandidate([string]$Source.path) -or [CentralBC.Comparator.ContentPolicy]::IsSvgCandidate([string]$Source.path))){throw 'Referência de imagem não verificada.'}
+    if($null -eq $Source.size -or [long]$Source.size -lt 1 -or [long]$Source.size -gt 16777216L){throw 'Imagem fora do limite de 16 MiB da prévia local.'}
+    $relative=[string]$Source.path
+    if([IO.Path]::IsPathRooted($relative) -or $relative.Contains(':') -or @($relative -split '[\\/]' | Where-Object {$_ -in @('','.','..')}).Count){throw 'Caminho relativo de imagem inválido.'}
+    # Absolute physical path exists only in this preview read. Do not modify
+    # the inventory, identity, labels, canonical JSON or export paths.
+    $root=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath([string]$Session.initial.('root'+$Side))
+    $identity=[string]$Session.initial.('rootIdentity'+$Side)
+    $full=[CentralBC.Comparator.ReadOnlyFiles]::LocalPath((Resolve-BcCopyAbsolutePath $root $relative))
+    $read=[CentralBC.Comparator.ReadOnlyFiles]::Read($full,16777216,$true,$root,$identity,[Threading.CancellationToken]::None)
+    if($read.Status -cne 'Observed' -or $read.CaptureStatus -cne 'Captured' -or $read.Size -ne $Source.size -or $read.Sha256 -cne $Source.sha256){throw 'Imagem indisponível ou alterada desde a comparação; prévia recusada.'}
+    return ,$read.Bytes
+}
+# Selective authenticated evidence; missing index is distinct from read failure.
+function Get-BcPresentationEvidenceSegment {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][int]$Id,[Parameter(Mandatory)][string]$Key,
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    Assert-BcReadablePresentationSession $Session
+    if(-not $Session.store.HasSegment($Id,$Key)){return [pscustomobject]@{indexed=$false;key=$Key;value=$null}}
+    $json=$Session.store.ReadSegment($Id,$Key,$CancellationToken)
+    $CancellationToken.ThrowIfCancellationRequested()
+    $value=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    [pscustomobject]@{indexed=$true;key=$Key;value=$value}
+}
+# Presentation-only annotations on omitted arrays. The canonical record and
+# the export projection never receive these properties.
+function Add-BcSupplementaryArrayIndex($Session,[int]$Id,$Detail){
+    $literalKeys=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    foreach($key in $Session.store.DeferredHistoryLiteralKeys($Id)){[void]$literalKeys.Add($key)}
+    foreach($key in $Session.store.SegmentKeys($Id)){
+        $literal=$literalKeys.Contains($key)
+        if(-not $literal -and $key -cnotmatch '/(?:independentNodes|inventory/uuidDeclarations|inventory/uuidReferences|xmlStructure/differences|xmlComments/[AB]|history[AB]/records)$'){continue}
+        $info=if($literal){$null}else{$Session.store.GetArraySegment($Id,$key)}
+        if(-not $literal -and ($null -eq $info -or $info.RowCount -eq 0)){continue}
+        $parts=$key.TrimStart('/').Split('/')
+        $owner=$Detail
+        for($i=0;$i -lt $parts.Length-1;$i++){
+            if($null -eq $owner){throw 'Indexed supplementary evidence parent missing.'}
+            if($owner -is [array]){$owner=$owner[[int]$parts[$i]]}
+            else{$owner=$owner.($parts[$i])}
+        }
+        if($null -eq $owner){throw 'Indexed supplementary evidence parent missing.'}
+        $name=$parts[$parts.Length-1]
+        if($literal){
+            if($null -eq $owner.PSObject.Properties[$name] -or $null -ne $owner.$name){throw 'Supplementary projection did not omit indexed literal.'}
+            $owner|Add-Member -NotePropertyName bcLiteralSegment -NotePropertyValue ([pscustomobject]@{key=$key;jsonBytes=$Session.store.SegmentLogicalBytes($Id,$key)}) -Force
+            continue
+        }
+        if($null -eq $owner.PSObject.Properties[$name] -or @($owner.$name).Count -ne 0){throw 'Supplementary projection did not omit indexed array.'}
+        if($null -eq $owner.PSObject.Properties['bcArraySegments']){$owner|Add-Member -NotePropertyName bcArraySegments -NotePropertyValue @{}}
+        $owner.bcArraySegments[$name]=$info
+    }
+}
+function Get-BcEvidenceArrayCount($Owner,[string]$Name,[switch]$NonNull){
+    if($null -eq $Owner){return 0}
+    $info=$null
+    if($Owner.bcArraySegments){$info=$Owner.bcArraySegments[$Name]}
+    if($null -ne $info){return [int]$info.RowCount}
+    if($NonNull){return @($Owner.$Name|Where-Object {$null -ne $_}).Count}
+    return @($Owner.$Name).Count
+}
+# Parse arrays in the same nested-object context as the canonical Pair.
+# Windows PowerShell 5.1 has different top-level array pipeline/wrapper
+# semantics; unwrapping after pipeline enumeration does not preserve shape.
+function ConvertFrom-BcEvidenceArrayJson {
+    param([Parameter(Mandatory)][string]$Json,[int]$ExpectedCount)
+    $envelope=ConvertFrom-Json -InputObject ('{"items":'+$Json+'}') -ErrorAction Stop
+    if($envelope.items -isnot [array] -or $envelope.items.Length -ne $ExpectedCount){throw 'Indexed evidence array cardinality mismatch.'}
+    return ,@($envelope.items)
+}
+function Get-BcEvidenceArrayItems {
+    param($Owner,[string]$Name,$Session,[int]$Id,[int]$Skip=0,[int]$Limit=[int]::MaxValue)
+    if($null -eq $Owner -or $Limit -le 0){return}
+    $info=$null
+    if($Owner.bcArraySegments){$info=$Owner.bcArraySegments[$Name]}
+    if($null -eq $info){
+        $index=0;$emitted=0
+        foreach($item in $Owner.$Name){
+            if($index++ -lt $Skip){continue}
+            if($emitted -ge $Limit){break}
+            $item;$emitted++
+        }
+        return
+    }
+    if($null -eq $Session){throw 'Deferred evidence requires an authenticated session.'}
+    Assert-BcReadablePresentationSession $Session
+    $emitted=0
+    for($chunk=[int][Math]::Floor($Skip/256.0);$chunk -lt $info.ChunkCount -and $emitted -lt $Limit;$chunk++){
+        $json=$Session.store.ReadArrayChunk($Id,$info.Key,$chunk,[Threading.CancellationToken]::None)
+        $expected=[Math]::Min(256,$info.RowCount-$chunk*256)
+        $items=ConvertFrom-BcEvidenceArrayJson -Json $json -ExpectedCount $expected
+        $json=$null
+        $start=[Math]::Max(0,$Skip-$chunk*256)
+        for($j=$start;$j -lt $items.Count -and $emitted -lt $Limit;$j++){
+            $items[$j];$emitted++
+        }
+        $items=$null
+    }
+}
+function Get-BcPresentationDetail {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][ValidateRange(1,1000000)][int]$Id,
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None,[switch]$OmitRawJson,[switch]$LazyMemberDiff,[switch]$LazySupplementary)
+    Assert-BcReadablePresentationSession $Session
+    if($LazySupplementary){$LazyMemberDiff=$true}
+    if($LazyMemberDiff -and -not $OmitRawJson){throw 'Selective detail requires omission of raw JSON.'}
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    $json=if($LazySupplementary){$Session.store.ReadDetailProjection($Id,$true,$CancellationToken)}elseif($LazyMemberDiff){$Session.store.ReadMemberDiffProjection($Id,$CancellationToken)}else{$Session.store.Read($Id,$CancellationToken)}
+    $readMs=$clock.Elapsed.TotalMilliseconds;$rawChars=$json.Length
+    $CancellationToken.ThrowIfCancellationRequested()
+    $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    $parseEnd=$clock.Elapsed.TotalMilliseconds
+    if($LazySupplementary){Add-BcSupplementaryArrayIndex $Session $Id $detail}
+    # WPF can release the raw string as soon as it has parsed the verified record.
+    # Its raw tab reads the same sealed record only on explicit access.
+    if($OmitRawJson){$json=$null}
+    $CancellationToken.ThrowIfCancellationRequested()
+    # UI/export projection only: the canonical record retains optional ZIP
+    # evidence under exclusiveFile, not a fabricated paired package.
+    $packageKey='/package'
+    if($null -eq $detail.package -and $detail.exclusiveFile.packagePreview){$detail.package=$detail.exclusiveFile.packagePreview;$packageKey='/exclusiveFile/packagePreview'}
+    if($null -eq $detail.workbook -and $detail.exclusiveFile.workbookPreview){$detail.workbook=$detail.exclusiveFile.workbookPreview}
+    $sections=New-Object 'System.Collections.Generic.List[object]'
+    if($detail.file.LiteralPreview){foreach($section in @(Get-BcLiteralPreviewSections $detail.file.LiteralPreview 0 'Arquivo')){$sections.Add($section)}}
+    elseif($null -ne $detail.file -and $null -ne $detail.file.Diff){
+        $deferred=if($LazyMemberDiff){$Session.store.GetDiffSegment($Id,'/file/Diff/Rows')}else{$null}
+        if($null -ne $deferred -and $deferred.RowCount -gt 0){
+            $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=$null;lazyKey=$deferred.Key;rowCount=$deferred.RowCount;indexedReviewable=$deferred.Reviewable})
+        }else{
+        $sections.Add([pscustomobject]@{id=0;label='Arquivo';status=$detail.file.Diff.Status;inlineStatus=$detail.file.Diff.InlineStatus;rows=@($detail.file.Diff.Rows)})
+        }
+    }
+    if($detail.exclusiveFile.preview.status -ceq 'Complete'){
+        $p=$detail.exclusiveFile.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
+        $sections.Add([pscustomobject]@{id=0;label=('Arquivo somente '+$p.side+' — '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
+    }
+    $entries=if($LazyMemberDiff){,@(Get-BcPackageDisplayEntries $detail.package '' $packageKey)}else{,@(Get-BcPackageDisplayEntries $detail.package)}
+    $entryNumber=0
+    foreach($entry in $entries){
+        $entryNumber++
+        if($entry.literalPreview){foreach($section in @(Get-BcLiteralPreviewSections $entry.literalPreview $entryNumber $entry.path)){$sections.Add($section)}}
+        elseif($null -ne $entry.diff){
+            $deferred=if($LazyMemberDiff -and $entry.evidenceSegmentKey){$Session.store.GetDiffSegment($Id,($entry.evidenceSegmentKey+'/diff/rows'))}else{$null}
+            if($null -ne $deferred -and $deferred.RowCount -gt 0){
+                $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=$null;lazyKey=$deferred.Key;rowCount=$deferred.RowCount;indexedReviewable=$deferred.Reviewable})
+            }else{
+                $sections.Add([pscustomobject]@{id=$entryNumber;label=$entry.path;status=$entry.diff.status;inlineStatus=$entry.diff.inlineStatus;rows=@($entry.diff.rows)})
+            }
+        }elseif($entry.preview.status -ceq 'Complete'){
+            $p=$entry.preview;$absent=if($p.side -ceq 'A'){'B'}else{'A'}
+            $sections.Add([pscustomobject]@{id=$entryNumber;label=($entry.path+' — somente '+$p.side+'; '+$absent+' inexistente');status='Complete';inlineStatus='NotApplicable';rows=@([CentralBC.Comparator.ExactText]::ProjectExclusive([string]$p.text,[string]$p.side,[int]$p.maxLines))})
+        }
+    }
+    $overview=Get-BcEvidenceOverview $detail -ProjectedEntries $entries
+    $view=[pscustomobject]@{id=$Id;sessionId=$Session.id;detail=$detail;json=$json;diffSections=$sections.ToArray();overview=$overview;imageSections=@(Get-BcImagePreviewSections $detail $overview.entries);noTextDiffMessage=(Get-BcNoTextDiffMessage $detail)}
+    if($OmitRawJson){$view|Add-Member -NotePropertyName timings -NotePropertyValue ([pscustomobject]@{storeReadMs=$readMs;jsonParseMs=$parseEnd-$readMs;projectionMs=$clock.Elapsed.TotalMilliseconds-$parseEnd;rawUtf16Chars=$rawChars})}
+    $view
 }
 
 
+# Hydrate only the active member's diff. Counts from the producer are checked
+# before the UI can review or navigate the section.
+function Get-BcDeferredMemberDiffRows {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][int]$Id,[Parameter(Mandatory)]$Section,
+        [Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    Assert-BcReadablePresentationSession $Session
+    if(-not $Section.lazyKey){return ,@($Section.rows)}
+    $json=$Session.store.ReadSegment($Id,[string]$Section.lazyKey,$CancellationToken)
+    $CancellationToken.ThrowIfCancellationRequested()
+    $rows=ConvertFrom-BcEvidenceArrayJson -Json $json -ExpectedCount ([int]$Section.rowCount)
+    $reviewable=$false
+    foreach($line in $rows){if($null -ne $line -and $line.Kind -cne 'Equal'){$reviewable=$true;break}}
+    if($reviewable -ne [bool]$Section.indexedReviewable){throw 'Deferred member reviewability mismatch.'}
+    return ,$rows
+}
+# Direct member-diff paging with authenticated chunks and original indices.
+function Get-BcDeferredDiffIndexInfo($Session,[int]$Id,$Section){
+    if(-not $Section.lazyKey){return $null}
+    Assert-BcReadablePresentationSession $Session
+    $info=$Session.store.GetArraySegment($Id,[string]$Section.lazyKey)
+    if($null -ne $info -and $info.RowCount -ne [int]$Section.rowCount){throw 'Deferred diff index cardinality mismatch.'}
+    return $info
+}
+function Read-BcDeferredDiffChunk($Session,[int]$Id,$Info,[int]$Chunk,[Threading.CancellationToken]$Token){
+    $Token.ThrowIfCancellationRequested()
+    $json=$Session.store.ReadArrayChunk($Id,$Info.Key,$Chunk,$Token)
+    $Token.ThrowIfCancellationRequested()
+    return ,(ConvertFrom-BcEvidenceArrayJson -Json $json -ExpectedCount ([Math]::Min(256,$Info.RowCount-$Chunk*256)))
+}
+function Get-BcDeferredDiffPage {
+    param($Session,[int]$Id,$Section,[ValidateRange(0,2000000)][int]$Offset=0,
+        [ValidateRange(1,500)][int]$Limit=100,[Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $Token.ThrowIfCancellationRequested()
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info){throw 'Deferred diff has no paged index.'}
+    $last=[Math]::Min($info.RowCount,$Offset+$Limit)
+    $rows=[Collections.Generic.List[object]]::new()
+    for($chunk=[int][Math]::Floor($Offset/256.0);$Offset -lt $last -and $chunk -lt $info.ChunkCount -and $chunk*256 -lt $last;$chunk++){
+        $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token
+        for($i=[Math]::Max($Offset,$chunk*256);$i -lt [Math]::Min($last,($chunk+1)*256);$i++){
+            $Token.ThrowIfCancellationRequested()
+            $rows.Add((ConvertTo-BcDiffDisplayRow $items[$i-$chunk*256] $i))
+        }
+        $items=$null
+    }
+    [pscustomobject]@{total=$info.RowCount;offset=$Offset;limit=$Limit;rows=$rows.ToArray()}
+}
+# Build coordinate/flag arrays by reading authenticated chunks in order.
+function New-BcDeferredDiffLayout {
+    param($Session,[int]$Id,$Section,[switch]$Fold,[switch]$Split,
+        [ValidateRange(0,100)][int]$Context=3,[Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info){throw 'Deferred diff has no paged index.'}
+    $native=$Session.store.GetDiffNavigationLayout($Id,$info.Key,[bool]$Fold,[bool]$Split,$Context,$Token)
+    if($null -ne $native){return $native}
+    $builder=[CentralBC.Comparator.DiffLayoutBuilder]::new($info.RowCount,[bool]$Fold,[bool]$Split,$Context)
+    for($chunk=0;$chunk -lt $info.ChunkCount;$chunk++){
+        $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token
+        foreach($row in $items){
+            $Token.ThrowIfCancellationRequested()
+            $builder.Add([string]$row.Kind,[int]$row.LineA,[int]$row.LineB,[int]$row.AlignedLine,($row.InlineStatus -ceq 'Complete'))
+        }
+        $items=$null;$row=$null
+    }
+    $builder.Finish()
+}
+function Get-BcDeferredProjectedDiffPage {
+    param($Session,[int]$Id,$Section,[CentralBC.Comparator.DiffLayoutIndex]$Layout,
+        [switch]$Split,[ValidateRange(0,2000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,
+        [Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info -or $Layout.OriginalTotal -ne $info.RowCount){throw 'Deferred layout cardinality mismatch.'}
+    $items=$null;$current=-1
+    $rows=[Collections.Generic.List[object]]::new()
+    $end=[Math]::Min($Layout.Count,$Offset+$Limit)
+    for($i=$Offset;$i -lt $end;$i++){
+        $Token.ThrowIfCancellationRequested()
+        $entry=$Layout.Get($i)
+        if($entry.kind -ceq 'Context'){
+            $display=ConvertTo-BcContextDisplayRow $entry
+        }else{
+            $pair=[Collections.Generic.List[object]]::new()
+            for($j=$entry.start;$j -lt $entry.start+$entry.count;$j++){
+                $chunk=[int][Math]::Floor($j/256.0)
+                if($chunk -ne $current){$items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token;$current=$chunk}
+                $pair.Add((ConvertTo-BcDiffDisplayRow $items[$j-$chunk*256] $j))
+            }
+            if($entry.kind -ceq 'Aligned'){
+                if(-not $Split){throw 'Aligned item in unified layout.'}
+                $rows.Add((ConvertTo-BcAlignedDiffDisplayRow ($pair.ToArray()) $entry.start));continue
+            }
+            $display=$pair[0]
+        }
+        if($Split){$display=ConvertTo-BcSplitSingleDisplayRow $display}
+        $rows.Add($display)
+    }
+    [pscustomobject]@{total=$Layout.Count;offset=$Offset;limit=$Limit;rows=$rows.ToArray();originalTotal=$info.RowCount}
+}
+function Find-BcDeferredDiffMatch {
+    param($Session,[int]$Id,$Section,[ValidateRange(-1,2000000)][int]$Index=-1,
+        [AllowEmptyString()][string]$Query='', [switch]$Change,[switch]$Previous,
+        [Threading.CancellationToken]$Token=[Threading.CancellationToken]::None)
+    $Token.ThrowIfCancellationRequested()
+    $info=Get-BcDeferredDiffIndexInfo $Session $Id $Section
+    if($null -eq $info){throw 'Deferred diff has no paged index.'}
+    if(-not $Change -and [string]::IsNullOrEmpty($Query)){return -1}
+    $i=if($Previous){[Math]::Min($Index-1,$info.RowCount-1)}else{$Index+1}
+    $step=if($Previous){-1}else{1}
+    $current=-1;$items=$null
+    while($i -ge 0 -and $i -lt $info.RowCount){
+        $Token.ThrowIfCancellationRequested()
+        $chunk=[int][Math]::Floor($i/256.0)
+        if($chunk -ne $current){
+            $items=$null
+            $items=Read-BcDeferredDiffChunk $Session $Id $info $chunk $Token
+            $current=$chunk
+        }
+        $row=$items[$i-$chunk*256]
+        if($Change){if($row.Kind -cne 'Equal'){return $i}}
+        elseif(([string]$row.Text).IndexOf($Query,[StringComparison]::OrdinalIgnoreCase) -ge 0){return $i}
+        $i+=$step
+    }
+    return -1
+}
 function Get-BcDirectoryPresentationPage {
     param([Parameter(Mandatory)]$Session,[string]$Directory='',
         [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100)
@@ -315,7 +708,7 @@ function Get-BcFolderPresentationPage {
         rows=@($Session.store.DirectoryFolderPage($Directory,$Offset,$Limit))}
 }
 function Get-BcEvidenceOverview {
-    param([Parameter(Mandatory)]$Detail)
+    param([Parameter(Mandatory)]$Detail,[AllowEmptyCollection()][object[]]$ProjectedEntries)
     $lines=New-Object 'System.Collections.Generic.List[string]'
     $lines.Add('Condição: '+(Get-BcFileConditionLabel $Detail.identity.Condition))
     if($null -ne $Detail.file){
@@ -333,12 +726,23 @@ function Get-BcEvidenceOverview {
             $lines.Add('Codificação A: '+$file.EncodingA+' | BOM: '+$file.BomA)
             $lines.Add('Codificação B: '+$file.EncodingB+' | BOM: '+$file.BomB)
         }
-        if($file.Diff){$lines.Add('Diff: '+(Get-BcPresentationLabel $file.Diff.Status)+' | Intralinha: '+(Get-BcPresentationLabel $file.Diff.InlineStatus));if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
+        if($file.Diff){$lines.Add('Diff: '+(Get-BcPresentationLabel $file.Diff.Status)+' | Intralinha: '+(Get-BcInlinePresentationLabel $file.Diff.InlineStatus));if($file.Diff.InlineDiagnostic){$lines.Add($file.Diff.InlineDiagnostic)}}
         if($file.Diagnostic -and $null -eq $Detail.package){$lines.Add('Diagnóstico: '+$file.Diagnostic)}
     }
     if($null -ne $Detail.exclusiveFile){
         $f=$Detail.exclusiveFile
         $lines.Add('Lado exclusivo: '+$f.side+' | '+$f.path+' | '+$f.status)
+        $lines.Add('Arquivo inexistente no lado '+$(if($f.side -ceq 'A'){'B'}else{'A'})+'.')
+        if($f.preview){
+            $lines.Add('Prévia textual: '+(Get-BcPresentationLabel $f.preview.status))
+            if($f.preview.status -ceq 'Complete'){$lines.Add('Linhas: '+$f.preview.lineCount+' | Codificação: '+$f.preview.encoding+' | BOM: '+$f.preview.bom)}
+            elseif($f.preview.diagnostic){$lines.Add('Limitação complementar: '+$f.preview.diagnostic)}
+        }
+        if($f.imagePreview){
+            $p=$f.imagePreview
+            if($p.status -ceq 'Captured'){$lines.Add('Prévia PNG capturada: '+$p.width+' × '+$p.height+' px; somente '+$f.side+'; não é comparação de pixels.')}
+            else{$lines.Add('Prévia de imagem indisponível: '+$p.diagnostic)}
+        }
         $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256)
     }
     if($null -ne $Detail.conflictFile){
@@ -347,7 +751,8 @@ function Get-BcEvidenceOverview {
         $lines.Add('Bytes: '+$f.size+' | SHA-256: '+$f.sha256+' | '+$f.status)
     }
     if($null -ne $Detail.xmlStructure){
-        $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+@($Detail.xmlStructure.differences).Count)
+        $lines.Add('XML externo: '+$Detail.xmlStructure.status+' | Diferenças: '+(Get-BcEvidenceArrayCount $Detail.xmlStructure 'differences'))
+        if($Detail.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}
     }
     if($Detail.workbook){$lines.Add('Excel: '+$Detail.workbook.status+' | Diferenças projetadas: '+@($Detail.workbook.rows).Count+' | '+$Detail.workbook.diagnostic)}
     $entries=@()
@@ -375,22 +780,27 @@ function Get-BcEvidenceOverview {
                 if($definition.inventory){
                     $inv=$definition.inventory
                     $lines.Add('Inventário XML '+$side+': '+$inv.status+' | Nós: '+$inv.nodeCount+' | Elementos: '+$inv.elementCount+' | Atributos: '+$inv.attributeCount)
-                    $lines.Add('UUID '+$side+': '+@($inv.uuidDeclarations|Where-Object {$null -ne $_}).Count+' declarações candidatas | '+@($inv.uuidReferences|Where-Object {$null -ne $_}).Count+' referências candidatas')
+                    $lines.Add('UUID '+$side+': '+(Get-BcEvidenceArrayCount $inv 'uuidDeclarations' -NonNull)+' declarações candidatas | '+(Get-BcEvidenceArrayCount $inv 'uuidReferences' -NonNull)+' referências candidatas')
                     if($inv.diagnostic){$lines.Add([string]$inv.diagnostic)}
                 }
                 if($definition.diagnostic){$lines.Add('Diagnóstico '+$side+': '+$definition.diagnostic)}
             }
         }
-        if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças estruturais XML: '+@($package.xmlStructure.differences).Count)}
-        $entries=@(Get-BcPackageDisplayEntries $package)
+        if($package.xmlStructure){$lines.Add('XML principal: '+$package.xmlStructure.status+' | Diferenças estruturais XML: '+(Get-BcEvidenceArrayCount $package.xmlStructure 'differences'))}
+        $entries=if($PSBoundParameters.ContainsKey('ProjectedEntries')){,@($ProjectedEntries)}else{,@(Get-BcPackageDisplayEntries $package)}
         $lines.Add('Entradas ZIP no nível externo: '+@($package.entries|Where-Object {$null -ne $_}).Count)
         $lines.Add('Entradas ZIP exibidas (todos os níveis observados): '+$entries.Count)
         if($package.nestedBudget){
             $budget=$package.nestedBudget
             $lines.Add(('Orçamento cumulativo ZIP: entradas A/B {0}/{1} de {2} por lado; bytes A/B {3}/{4} de {5} por lado; linhas reservadas {6}/{7}; profundidade máxima {8}' -f $budget.reservedEntriesA,$budget.reservedEntriesB,$budget.maxEntriesPerSide,$budget.reservedBytesA,$budget.reservedBytesB,$budget.maxExpandedBytesPerSide,$budget.retainedDiffRows,$budget.maxDiffRows,$budget.maxDepth))
         }
+        $entryCounts=@{Equal=0;Different=0;OnlyA=0;OnlyB=0}
+        foreach($entry in $entries){
+            $kind=[string]$entry.condition
+            if($kind -cin @('Equal','Different','OnlyA','OnlyB')){$entryCounts[$kind]++}
+        }
         foreach($kind in @('Equal','Different','OnlyA','OnlyB')){
-            $lines.Add('Entradas internas - '+(Get-BcPresentationLabel $kind)+': '+@($entries|Where-Object {$_.condition -ceq $kind}).Count)
+            $lines.Add('Entradas internas - '+(Get-BcPresentationLabel $kind)+': '+$entryCounts[$kind])
         }
         if($package.memberCoverage -cne 'VerifiedAllMembers' -and $package.status -cne 'ObservedInternalBytes'){$lines.Add('Contagens internas são observadas, não comprovam cobertura completa.')}
         elseif($package.status -ceq 'Partial'){$lines.Add('Membros verificados integralmente; análise complementar incompleta.')}
@@ -398,27 +808,37 @@ function Get-BcEvidenceOverview {
         foreach($conflict in @($package.pathConflicts|Where-Object {$null -ne $_}|Select-Object -First 20)){
             $lines.Add($conflict.path+' | A: '+$conflict.kindA+' | B: '+$conflict.kindB)
         }
-        if($package.xmlStructure.xmlComments){$lines.Add('Comentários XML observados: A '+@($package.xmlStructure.xmlComments.A).Count+' | B '+@($package.xmlStructure.xmlComments.B).Count)}
+        if($package.xmlStructure.xmlComments){$lines.Add('Comentários XML observados: A '+(Get-BcEvidenceArrayCount $package.xmlStructure.xmlComments 'A')+' | B '+(Get-BcEvidenceArrayCount $package.xmlStructure.xmlComments 'B'))}
         if($package.diagnostic){$lines.Add('Diagnóstico ZIP: '+$package.diagnostic)}
     }
     [pscustomobject]@{summary=($lines.ToArray() -join [Environment]::NewLine);entries=$entries}
 }
 # Human-readable view of confirmed history fields, no guessed prior values.
 function Format-BcEntryEvidence {
-    param([Parameter(Mandatory)]$Entry)
+    param([Parameter(Mandatory)]$Entry,$Session,[int]$Id)
     $lines=New-Object 'System.Collections.Generic.List[string]'
     $lines.Add('Entrada: '+$Entry.path+' | '+(Get-BcPresentationLabel $Entry.condition)+' | '+(Get-BcPresentationLabel $Entry.role))
     $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
     $lines.Add('B bytes: '+$Entry.sizeB+' | SHA-256: '+$Entry.sha256B)
     if($Entry.crc32A -or $Entry.crc32B){$lines.Add('CRC-32 verificado A/B: '+$Entry.crc32A+' / '+$Entry.crc32B)}
     $lines.Add('Texto: '+(Get-BcPresentationLabel $Entry.textStatus))
+    if($Entry.imagePreview){
+        $p=$Entry.imagePreview
+        if($p.status -ceq 'Captured'){$lines.Add('Prévia PNG: '+$p.width+' × '+$p.height+' px; somente '+$p.side+'. Consulte Imagem.')}
+        else{$lines.Add('Prévia PNG indisponível: '+$p.diagnostic)}
+    }
+    if($Entry.preview){
+        $lines.Add('Prévia unilateral '+$Entry.preview.side+': '+$Entry.preview.status)
+        if($Entry.preview.status -ceq 'Complete'){$lines.Add('Linhas: '+$Entry.preview.lineCount+' | Codificação: '+$Entry.preview.encoding+' | BOM: '+$Entry.preview.bom)}
+        elseif($Entry.preview.diagnostic){$lines.Add('Limitação complementar: '+$Entry.preview.diagnostic)}
+    }
     if($Entry.nestedPackage){
         $nested=$Entry.nestedPackage
         $lines.Add('ZIP aninhado: '+(Get-BcPresentationLabel $nested.packageCondition)+' | '+(Get-BcPresentationLabel $nested.status)+' | '+(Get-BcPresentationLabel $nested.diffCoverage))
         if($nested.diagnostic){$lines.Add('Diagnóstico ZIP interno: '+$nested.diagnostic)}
         if($nested.definitionA -or $nested.definitionB){
             $lines.Add((Get-BcEvidenceOverview ([pscustomobject]@{package=$nested})).summary)
-            if($nested.xmlStructure -or $nested.definitionA.inventory -or $nested.definitionB.inventory){$lines.Add((Format-BcXmlEvidence ([pscustomobject]@{package=$nested})))}
+            if($nested.xmlStructure -or $nested.definitionA.inventory -or $nested.definitionB.inventory){$lines.Add((Format-BcXmlEvidence ([pscustomobject]@{package=$nested}) -Session $Session -Id $Id))}
         }
     }
     elseif($Entry.condition -ceq 'Different' -and $Entry.textStatus -ceq 'NotApplicableNestedZip'){$lines.Add('ZIP aninhado: tamanho e SHA-256 do membro verificados; conteúdo interno do ZIP aninhado não inspecionado.')}
@@ -426,18 +846,31 @@ function Format-BcEntryEvidence {
     foreach($side in @('A','B')){
         $history=$Entry.('history'+$side)
         if($null -eq $history){continue}
-        $records=@($history.records|Where-Object {$null -ne $_})
+        $recordCount=Get-BcEvidenceArrayCount $history 'records' -NonNull
+        $records=@(Get-BcEvidenceArrayItems $history 'records' $Session $Id -Limit 100 | Where-Object {$null -ne $_})
         if($history.status -ceq 'PartialKnownFields'){$lines.Add('Projeção semântica parcial; XML literal integral preservado no JSON, sem inferência de significado.')}
-        $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$records.Count)
+        if($history.bcLiteralSegment){$lines.Add(('Texto literal integral preservado ({0} bytes JSON). Consulte Evidência JSON e selecione {1}.' -f $history.bcLiteralSegment.jsonBytes,$history.bcLiteralSegment.key))}
+        $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$recordCount)
         if($history.diagnostic){$lines.Add([string]$history.diagnostic)}
         foreach($record in @($records|Select-Object -First 100)){
-            $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$record.newValue))
+            $literal=[string]$record.newValue
+            # A summary must not allocate/render megabytes of attribute values.
+            # The canonical history and full literal diff remain available.
+            if($Session -and $literal.Length -gt 2048){$literal=$literal.Substring(0,2048)+' … [resumo de '+$literal.Length+' unidades UTF-16; conteúdo integral no diff/exportação]'}
+            $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$literal))
         }
-        if($records.Count -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
+        if($recordCount -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
     }
-    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+@($Entry.xmlStructure.differences).Count)}
-    $lines.Add('--- Evidência estruturada da entrada ---')
-    $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
+    if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+(Get-BcEvidenceArrayCount $Entry.xmlStructure 'differences'));if($Entry.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}}
+    if($Session -and $Entry.evidenceSegmentKey){
+        # This is a compact projection: deferred arrays are intentionally not
+        # represented as empty canonical evidence in the displayed JSON.
+        $lines.Add('--- Evidência estruturada da entrada (projeção; arrays com bcArraySegments são consultados sob demanda; conteúdo integral na Evidência JSON) ---')
+        $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
+    }else{
+        $lines.Add('--- Evidência estruturada da entrada ---')
+        $lines.Add((ConvertTo-Json -InputObject (Get-BcEntryOverview $Entry) -Depth 100 -WarningAction Stop))
+    }
     $lines.ToArray() -join [Environment]::NewLine
 }
 function Get-BcEntryOverview {
@@ -465,6 +898,15 @@ function Find-BcDiffLine {
 function Get-BcDiffContextIndex {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [ValidateRange(0,100)][int]$Context=3)
+    if($Rows.Count -ge 4096){
+        # Member enumeration is bounded to the existing rows; native code projects
+        # indices only. Fall back if the shape cannot preserve one kind per row.
+        $kinds=@($Rows.Kind)
+        if($kinds.Count -eq $Rows.Count){
+            [CentralBC.Comparator.DiffContextProjection]::Build([string[]]$kinds,$Context)
+            return
+        }
+    }
     $result=New-Object 'System.Collections.Generic.List[object]'
     $i=0
     while($i -lt $Rows.Count){
@@ -483,6 +925,11 @@ function Get-BcDiffContextIndex {
     }
     $result.ToArray()
 }
+function ConvertTo-BcContextDisplayRow($item){
+[pscustomobject]@{index=$item.start;kind='Context';hiddenCount=$item.count;original=$null;
+                segments=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});
+                segmentsA=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});segmentsB=@()}
+}
 function Get-BcDiffContextPage {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Index,
@@ -491,11 +938,9 @@ function Get-BcDiffContextPage {
     $page=@(for($i=$Offset;$i -lt $end;$i++){
         $item=$Index[$i]
         if($item.kind -ceq 'Row'){
-            (Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 1).rows[0]
+            ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start
         }else{
-            [pscustomobject]@{index=$item.start;kind='Context';hiddenCount=$item.count;original=$null;
-                segments=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});
-                segmentsA=@([pscustomobject]@{text=("$($item.count) linhas iguais ocultas — desmarque Recolher contexto para mostrar");tone='Equal';changed=$false});segmentsB=@()}
+            ConvertTo-BcContextDisplayRow $item
         }
     })
     [pscustomobject]@{total=$Index.Count;offset=$Offset;limit=$Limit;rows=$page;originalTotal=$Rows.Count}
@@ -512,25 +957,41 @@ function Get-BcCapturedLineForCopy {
 function Get-BcSplitIndex {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
           [AllowEmptyCollection()][object[]]$ContextIndex)
-    if($PSBoundParameters.ContainsKey('ContextIndex')){$items=@($ContextIndex)}else{$items=@(for($i=0;$i -lt $Rows.Count;$i++){[pscustomobject]@{kind='Row';start=$i;count=1}})}
-    for($i=0;$i -lt $items.Count;$i++){
-        $entry=$items[$i]
-        if($entry.kind -ceq 'Row' -and $i+1 -lt $items.Count){
-            $next=$items[$i+1]
-            if($next.kind -ceq 'Row' -and $next.start -eq $entry.start+1){
-                $x=$Rows[$entry.start];$y=$Rows[$next.start]
+    $folded=$PSBoundParameters.ContainsKey('ContextIndex')
+    $length=if($folded){$ContextIndex.Count}else{$Rows.Count}
+    # Unfolded mode no longer materializes a second full array of one-row objects.
+    for($i=0;$i -lt $length;$i++){
+        $entry=if($folded){$ContextIndex[$i]}else{$null}
+        $start=if($folded){$entry.start}else{$i}
+        if((-not $folded -or $entry.kind -ceq 'Row') -and $i+1 -lt $length){
+            $nextIsAdjacent= -not $folded -or ($ContextIndex[$i+1].kind -ceq 'Row' -and $ContextIndex[$i+1].start -eq $start+1)
+            if($nextIsAdjacent){
+                $x=$Rows[$start];$y=$Rows[$start+1]
                 $a=if($x.Kind -ceq 'Remove'){$x}elseif($y.Kind -ceq 'Remove'){$y}
                 $b=if($x.Kind -ceq 'Add'){$x}elseif($y.Kind -ceq 'Add'){$y}
                 if($null -ne $a -and $null -ne $b -and $a.InlineStatus -ceq 'Complete' -and $b.InlineStatus -ceq 'Complete' -and
                    $null -ne $a.AlignedLine -and $null -ne $b.AlignedLine -and
                    $a.AlignedLine -eq $b.LineB -and $b.AlignedLine -eq $a.LineA){
-                    [pscustomobject]@{kind='Aligned';start=$entry.start;count=2}
+                    [pscustomobject]@{kind='Aligned';start=$start;count=2}
                     $i++;continue
                 }
             }
         }
-        $entry
+        if($folded){$entry}else{[pscustomobject]@{kind='Row';start=$start;count=1}}
     }
+}
+function ConvertTo-BcAlignedDiffDisplayRow($pair,[int]$Index){
+$a=if($pair[0].kind -ceq 'Remove'){$pair[0]}else{$pair[1]}
+            $b=if($pair[0].kind -ceq 'Add'){$pair[0]}else{$pair[1]}
+            [pscustomobject]@{kind='Aligned';index=$Index;lineA=$a.lineA;lineB=$b.lineB;
+                textA=$a.textA;textB=$b.textB;endingA=$a.endingA;endingB=$b.endingB;
+                segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
+                eolOnly=($a.eolOnly -and $b.eolOnly);toneA=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Remove'});toneB=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Add'})}
+}
+function ConvertTo-BcSplitSingleDisplayRow($row){
+$row|Add-Member -NotePropertyName toneA -NotePropertyValue $(if($row.kind -ceq 'Remove'){'Remove'}else{'Equal'})
+            $row|Add-Member -NotePropertyName toneB -NotePropertyValue $(if($row.kind -ceq 'Add'){'Add'}else{'Equal'})
+            $row
 }
 function Get-BcSplitPresentationPage {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
@@ -546,22 +1007,18 @@ function Get-BcSplitPresentationPage {
     $page=@(for($i=$Offset;$i -lt $end;$i++){
         $item=$Index[$i]
         if($item.kind -ceq 'Aligned'){
-            $pair=if($reuse){$ProjectedRows[($item.start-$ProjectedStart)..($item.start-$ProjectedStart+1)]}else{(Get-BcDiffPresentationPage -Rows $Rows -Offset $item.start -Limit 2).rows}
-            $a=@($pair|Where-Object {$_.kind -ceq 'Remove'})[0]
-            $b=@($pair|Where-Object {$_.kind -ceq 'Add'})[0]
-            [pscustomobject]@{kind='Aligned';index=$item.start;lineA=$a.lineA;lineB=$b.lineB;
-                textA=$a.textA;textB=$b.textB;endingA=$a.endingA;endingB=$b.endingB;
-                segmentsA=$a.segmentsA;segmentsB=$b.segmentsB;originalA=$a.original;originalB=$b.original;
-                eolOnly=($a.eolOnly -and $b.eolOnly);toneA=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Remove'});toneB=$(if($a.eolOnly -and $b.eolOnly){'Equal'}else{'Add'})}
+            $pair=if($reuse){$ProjectedRows[($item.start-$ProjectedStart)..($item.start-$ProjectedStart+1)]}else{
+                ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start
+                ConvertTo-BcDiffDisplayRow $Rows[$item.start+1] ($item.start+1)
+            }
+            ConvertTo-BcAlignedDiffDisplayRow $pair $item.start
         }else{
             $row=if($reuse -and $item.kind -ceq 'Row'){
                 $source=$ProjectedRows[$item.start-$ProjectedStart]
                 if($source.index -ne $item.start){throw 'Shared diff row identity mismatch.'}
                 $source.PSObject.Copy()
-            }else{(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]}
-            $row|Add-Member -NotePropertyName toneA -NotePropertyValue $(if($row.kind -ceq 'Remove'){'Remove'}else{'Equal'})
-            $row|Add-Member -NotePropertyName toneB -NotePropertyValue $(if($row.kind -ceq 'Add'){'Add'}else{'Equal'})
-            $row
+            }elseif($item.kind -ceq 'Row'){ConvertTo-BcDiffDisplayRow $Rows[$item.start] $item.start}else{(Get-BcDiffContextPage -Rows $Rows -Index @($item) -Limit 1).rows[0]}
+            ConvertTo-BcSplitSingleDisplayRow $row
         }
     })
     [pscustomobject]@{total=$Index.Count;offset=$Offset;limit=$Limit;rows=$page;originalTotal=$Rows.Count}
@@ -572,7 +1029,7 @@ function Get-BcSplitCapturedLineForCopy {
         if(-not $Side){throw 'Selecione a coluna A ou B para copiar a linha alinhada.'}
         return [string]$Row.('original'+$Side)
     }
-    if(($Row.kind -ceq 'Remove' -and $Side -ceq 'B') -or ($Row.kind -ceq 'Add' -and $Side -ceq 'A')){
+    if(($Row.kind -cin @('Remove','LiteralA') -and $Side -ceq 'B') -or ($Row.kind -cin @('Add','LiteralB') -and $Side -ceq 'A')){
         throw 'A coluna selecionada não contém linha capturada.'
     }
     Get-BcCapturedLineForCopy $Row
@@ -605,14 +1062,15 @@ function Get-BcProjectedDifference {
     return -1
 }
 function Format-BcXmlEvidence {
-    param($Detail)
+    param($Detail,$Session,[int]$Id)
     $structure=$Detail.xmlStructure
     if($null -eq $structure -and $null -ne $Detail.package){$structure=$Detail.package.xmlStructure}
     if($null -eq $structure -and $null -eq $Detail.package){return 'Nenhuma estrutura XML comparada nesta evidência.'}
     $lines=New-Object 'System.Collections.Generic.List[string]'
     if($null -eq $structure){$lines.Add('Sem comparação estrutural: XML principal ausente ou caminho interno distinto. Inventários independentes abaixo, quando disponíveis.')}
-    $diff=@($structure.differences|Where-Object {$null -ne $_})
-    if($null -ne $structure){$lines.Add('XML: '+(Get-BcPresentationLabel $structure.status)+' | Alinhamento: '+$structure.alignment+' | Diferenças: '+$diff.Count)}
+    $diffCount=Get-BcEvidenceArrayCount $structure 'differences' -NonNull
+    $diff=@(Get-BcEvidenceArrayItems $structure 'differences' $Session $Id -Limit 100 | Where-Object {$null -ne $_})
+    if($null -ne $structure){$lines.Add('XML: '+(Get-BcPresentationLabel $structure.status)+' | Alinhamento: '+$structure.alignment+' | Diferenças: '+$diffCount)}
     $lines.Add('Posição ordinal de filhos; não equivale a identidade por UUID.')
     if($structure.diagnostic){$lines.Add([string]$structure.diagnostic)}
     foreach($d in @($diff|Select-Object -First 100)){
@@ -623,13 +1081,14 @@ function Format-BcXmlEvidence {
             else{$lines.Add($side+': '+$node.nodeType+' | '+$node.name+' | namespace: '+$node.namespaceUri+' | valor: '+$node.value)}
         }
     }
-    if($diff.Count -gt 100){$lines.Add('Resumo: primeiros 100 itens. Evidência JSON contem todos os itens capturados.')}
+    if($diffCount -gt 100){$lines.Add('Resumo: primeiros 100 itens. Evidência JSON contem todos os itens capturados.')}
     if($structure.xmlComments){
         foreach($side in @('A','B')){
-            $comments=@($structure.xmlComments.$side|Where-Object {$null -ne $_})
-            $lines.Add('Comentários XML '+$side+': '+$comments.Count)
+            $commentCount=Get-BcEvidenceArrayCount $structure.xmlComments $side -NonNull
+            $comments=@(Get-BcEvidenceArrayItems $structure.xmlComments $side $Session $Id -Limit 100 | Where-Object {$null -ne $_})
+            $lines.Add('Comentários XML '+$side+': '+$commentCount)
             foreach($item in @($comments|Select-Object -First 100)){$lines.Add($item.position+' | '+$item.value)}
-            if($comments.Count -gt 100){$lines.Add('Resumo: primeiros 100 comentários; demais na evidência JSON.')}
+            if($commentCount -gt 100){$lines.Add('Resumo: primeiros 100 comentários; demais na evidência JSON.')}
         }
         $lines.Add([string]$structure.xmlComments.limitation)
     }
@@ -640,24 +1099,26 @@ function Format-BcXmlEvidence {
             $lines.Add('Inventário Definition '+$side+' | '+$definition.entry+' | Tipo: '+$definition.metadata.modelType+' | '+$inv.status)
             if($inv.diagnostic){$lines.Add([string]$inv.diagnostic);continue}
             foreach($kind in @('uuidDeclarations','uuidReferences')){
-                $items=@($inv.$kind|Where-Object {$null -ne $_})
-                $lines.Add($(if($kind -ceq 'uuidDeclarations'){'Declarações candidatas'}else{'Referências candidatas'})+': '+$items.Count)
+                $itemCount=Get-BcEvidenceArrayCount $inv $kind -NonNull
+                $items=@(Get-BcEvidenceArrayItems $inv $kind $Session $Id -Limit 100 | Where-Object {$null -ne $_})
+                $lines.Add($(if($kind -ceq 'uuidDeclarations'){'Declarações candidatas'}else{'Referências candidatas'})+': '+$itemCount)
                 foreach($item in @($items|Select-Object -First 100)){
                     $lines.Add($item.position+' | '+$item.name+' | '+$item.value+' | '+$item.resolution+' ('+$item.declarationCount+')')
                 }
-                if($items.Count -gt 100){$lines.Add('Resumo dos primeiros 100; JSON contém todas as ocorrências capturadas.')}
+                if($itemCount -gt 100){$lines.Add('Resumo dos primeiros 100; JSON contém todas as ocorrências capturadas.')}
             }
             if($side -ceq 'B' -and $Detail.package.nodeInventoryPolicy -ceq 'AWithOrdinalDeltaB'){
                 $lines.Add('Inventário B integral reconstruível a partir dos nós A e diferenças posicionais verificadas; JSON contém a representação sem duplicação.')
             }
             if($null -ne $definition.independentNodes){
-                $nodes=@($definition.independentNodes)
-                $lines.Add('Nós XML independentes '+$side+': '+$nodes.Count)
+                $nodeCount=Get-BcEvidenceArrayCount $definition 'independentNodes'
+                $nodes=@(Get-BcEvidenceArrayItems $definition 'independentNodes' $Session $Id -Limit 100)
+                $lines.Add('Nós XML independentes '+$side+': '+$nodeCount)
                 foreach($record in @($nodes|Select-Object -First 100)){
                     $node=$record.node
                     $lines.Add($record.position+' | '+$node.nodeType+' | '+$node.name+' | namespace: '+$node.namespaceUri+' | valor: '+$node.value)
                 }
-                if($nodes.Count -gt 100){$lines.Add('Resumo dos primeiros 100 nós; JSON contém todos os nós capturados.')}
+                if($nodeCount -gt 100){$lines.Add('Resumo dos primeiros 100 nós; JSON contém todos os nós capturados.')}
             }
             $lines.Add([string]$inv.limitation)
         }
@@ -842,4 +1303,87 @@ function Get-BcWorkbookPage {
         $total++
     }
     [pscustomobject]@{rows=$rows.ToArray();total=$total;offset=$Offset}
+}
+
+
+# Consolidate compact diagnostic rows from the retained session, not source files or JSON payloads.
+function Get-BcIncompleteSummary {
+    param([Parameter(Mandatory)]$Session)
+    Assert-BcReadablePresentationSession $Session
+    $labels=[ordered]@{MaxCaptureBytes='Captura do arquivo';MaxZipEntries='Quantidade de membros ZIP';MaxZipEntryBytes='Tamanho de membro ZIP';MaxZipTotalBytes='Expansão acumulada ZIP';MaxNestedZipDepth='Profundidade de ZIP interno';MaxXmlBytes='Tamanho XML';MaxXmlCharacters='Caracteres XML';MaxHistoryXmlCharacters='Caracteres do histórico (leitura sequencial)';MaxXmlNodes='Nós XML';MaxCompactXmlEvidenceBytes='Orçamento de evidência XML compacta';ProcessMemoryExhausted='Memória do processo esgotada';MaxHistoryRecords='Registros de histórico';MaxPackageRows='Linhas de evidência';MaxLines='Linhas de texto';MaxCells='Complexidade do diff textual';ZipIntegrity='Integridade ZIP não comprovada';ZipUnsupported='Formato ZIP não suportado ou rejeitado';TextEncoding='Codificação ou caracteres textuais';XmlDepth='Profundidade XML: proteção fixa';XmlDtd='DTD bloqueado por segurança';SourceConsistency='Consistência da origem';SourceRead='Leitura da origem';XmlSyntax='Sintaxe XML';Unclassified='Causa sem limite comprovado'}
+    $bounds=Get-BcPackageLimitBounds
+    $bounds.MaxCaptureBytes=268435456;$bounds.MaxLines=1000000;$bounds.MaxCells=32000000
+    $parameters=$Session.initial.parameters
+    $all=@($Session.incompleteCauseRows | Where-Object {$_})
+    $groups=@(foreach($group in @($all|Group-Object Cause)){
+        $key=[string]$group.Name
+        $effective=$null;$ceiling=$null;$suggested='Não determinado';$configurable='Não comprovado'
+        $values=@($group.Group|Where-Object {$null -ne $_.Observed})
+        $maxObserved=$null;$lower=$false
+        if($values.Count){
+            $maxObserved=($values|Measure-Object Observed -Maximum).Maximum
+            $lower=@($values|Where-Object {$_.Observed -eq $maxObserved -and $_.LowerBound}).Count -gt 0
+        }
+        if($key -ceq 'ProcessMemoryExhausted'){$configurable='Não por estes limites';$suggested='Reexecutar em processo novo; reduzir concorrência; verificar memória e evidência'}
+        if($key -ceq 'MaxCompactXmlEvidenceBytes'){$configurable='Proteção arquitetural';$suggested='Consultar cardinalidade e memória; não elevar indiscriminadamente'}
+        if($key -in @('ZipIntegrity','ZipUnsupported','TextEncoding','XmlDepth','XmlDtd','SourceConsistency','SourceRead','XmlSyntax')){$configurable='Não por estes limites';$suggested='Inspecionar evidência original'}
+        if($bounds.ContainsKey($key)){
+            $ceiling=[long]$bounds[$key]
+            if($key -in @('MaxCaptureBytes','MaxLines','MaxCells')){$effective=$parameters.$key}
+            else{$effective=$parameters.packageLimits.$key}
+            if($null -ne $effective){
+                if($effective -ge $ceiling -or ($null -ne $maxObserved -and $maxObserved -gt $ceiling)){
+                    $suggested=if($key -ceq 'MaxCells'){'Otimizar motor; consultar perfil de alinhamento'}elseif($key -cin @('MaxLines','MaxXmlNodes','MaxPackageRows')){'Rever representação/paginação; consultar cardinalidade'}else{'Teto atingido ou insuficiente'}
+                    $configurable='Sem margem suficiente'
+                }else{
+                    $candidate=[long][Math]::Min([double]$ceiling,[Math]::Max([double]$effective*1.5,[double]$maxObserved))
+                    $suggested=[string]$candidate
+                    if($key -ceq 'MaxZipEntryBytes' -and $candidate -gt $parameters.packageLimits.MaxZipTotalBytes){$suggested+='; elevar MaxZipTotalBytes também'}
+                    $configurable='Possível; validar'
+                    if($key -ceq 'MaxCells'){$suggested+=' (não garante alinhamento)'}
+                    if($key -cin @('MaxLines','MaxXmlNodes','MaxPackageRows')){$suggested+=' (validar memória e evidência)'}
+                }
+            }
+        }
+        [pscustomobject]@{Cause=$key;Label=$labels[$key];Files=$group.Count;Parameter=$(if($bounds.ContainsKey($key)){$key}else{'—'});Effective=$(if($null -ne $effective){[string]$effective}else{'—'});Observed=$(if($null -ne $maxObserved){$(if($lower){'≥ '})+[string]$maxObserved}else{'—'});Suggested=$suggested;Configurable=$configurable;Rows=@($group.Group)}
+    })
+    [pscustomobject]@{UniqueFiles=[int]$Session.incompleteCount;Occurrences=$all.Count;Groups=@($groups|Sort-Object @{Expression='Files';Descending=$true},Cause)}
+}
+
+# Explicit technical log for a stable or retained diagnostic session, never a certified comparison or full source payload.
+function Export-BcIncompleteDiagnosticLog {
+    param([Parameter(Mandatory)]$Session,[Parameter(Mandatory)][string]$Directory,$PresentationMetrics)
+    Assert-BcReadablePresentationSession $Session
+    $summary=Get-BcIncompleteSummary $Session
+    $staging=[CentralBC.Comparator.TemporaryWorkspace]::Open($Session.initial.rootA,$Session.initial.rootB,$Directory,$Session.initial.rootIdentityA,$Session.initial.rootIdentityB)
+    $writer=$null
+    try{
+        $writer=[IO.StreamWriter]::new($staging,[Text.UTF8Encoding]::new($true,$true),65536,$true)
+        $writer.WriteLine('Central BC | Log técnico de execução | NÃO certifica comparação')
+        $writer.WriteLine('Sessão: '+$Session.id+' | UTC: '+[DateTime]::UtcNow.ToString('o'))
+        $writer.WriteLine('Contém caminhos relativos e mensagens técnicas; revisar antes de compartilhar.')
+        $writer.WriteLine('Runtime: '+(ConvertTo-Json -InputObject $Session.initial.runtimeIdentity -Compress -Depth 10))
+        $writer.WriteLine('Host: '+$Session.initial.hostVersion+' | SO: '+[Environment]::OSVersion.VersionString+' | processo 64 bits: '+[Environment]::Is64BitProcess)
+        $writer.WriteLine('Estado: '+$Session.status+' | início UTC: '+$Session.initial.startedUtc+' | conclusão UTC: '+$Session.final.finishedUtc)
+        $writer.WriteLine('CPU lógica: '+$Session.initial.processorCount+' | memória física disponível no início (bytes; -1 indisponível): '+$Session.initial.availablePhysicalBytes)
+        $writer.WriteLine('Itens analisados: '+$Session.observedCount+' | pares revalidados: '+$Session.final.revalidatedPairs+' | arquivos revalidados: '+$Session.final.revalidatedFiles)
+        $writer.WriteLine('Contagens: '+(ConvertTo-Json -InputObject $Session.counts -Compress -Depth 4))
+        $writer.WriteLine('Limites efetivos: '+(ConvertTo-Json -InputObject $Session.initial.parameters -Compress -Depth 10))
+        $writer.WriteLine('Armazenamento: '+$Session.storageMode+' | bytes físicos: '+$Session.payloadBytes+' | bytes lógicos: '+$Session.logicalPayloadBytes+' | quota: '+$Session.maxEvidenceBytes)
+        $writer.WriteLine('Workers iniciais: '+$Session.initial.initialWorkerLimit+' | serialização em worker: '+$Session.initial.serializationInWorker)
+        $writer.WriteLine('Tempos: '+(ConvertTo-Json -InputObject $Session.final.timings -Compress -Depth 10))
+        if($null -ne $PresentationMetrics){$writer.WriteLine('Consulta WPF (tempos de eventos, sem nomes ou conteúdo): '+(ConvertTo-Json -InputObject $PresentationMetrics -Compress -Depth 5))}
+        $writer.WriteLine('Arquivos incompletos: '+$summary.UniqueFiles+' | ocorrências: '+$summary.Occurrences)
+        $writer.WriteLine('=== Causas consolidadas ===')
+        foreach($group in $summary.Groups){$writer.WriteLine((ConvertTo-Json -InputObject ($group|Select-Object Cause,Files,Parameter,Effective,Observed,Suggested,Configurable) -Compress -Depth 4))}
+        $writer.WriteLine('=== Diagnósticos por arquivo, sem diff ou conteúdo integral ===')
+        foreach($issue in @($Session.allIncompleteDiagnostics|Where-Object {$_})){
+            $writer.WriteLine((ConvertTo-Json -InputObject $issue -Compress -Depth 12))
+        }
+        $notices=@($Session.supplementaryDiagnostics|Where-Object {$_})
+        $writer.WriteLine('=== Limitações complementares e avisos (não são incompletudes): '+$notices.Count+' ===')
+        foreach($notice in $notices){$writer.WriteLine((ConvertTo-Json -InputObject $notice -Compress -Depth 4))}
+        $writer.Flush();$writer.Dispose();$writer=$null
+        [CentralBC.Comparator.TemporaryWorkspace]::PublishDiagnosticLog($staging,$Session.initial.rootA,$Session.initial.rootIdentityA,$Session.initial.rootB,$Session.initial.rootIdentityB,$Directory,[Threading.CancellationToken]::None)
+    }finally{if($writer){$writer.Dispose()};$staging.Dispose()}
 }

@@ -250,7 +250,7 @@ function Read-BcWorkbookInventory([byte[]]$Bytes,$Limits,[Threading.Cancellation
         $parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
         foreach($part in $package.index.Keys){
             $Token.ThrowIfCancellationRequested()
-            $entry=Read-BcVerifiedPackageEntry $package.index[$part] $Limits.MaxZipEntryBytes $Token
+            $entry=Read-BcVerifiedPackageEntry $package.index[$part] $Limits.MaxZipEntryBytes $Token $false
             $parts.Add($part,$entry.sha256)
         }
         $entry=$null
@@ -604,24 +604,25 @@ function Get-BcWorkbookContentProjection($Left,$Right,[int]$Limit,[Threading.Can
     return ,$rows.ToArray()
 }
 function Compare-BcCapturedWorkbook {
-    param([string]$Path,[byte[]]$A,[byte[]]$B,$Limits,[Threading.CancellationToken]$CancellationToken)
+    param([string]$Path,[byte[]]$A,[byte[]]$B,$Limits,[Threading.CancellationToken]$CancellationToken,[ValidateSet('','A','B')][string]$ExclusiveSide='')
     $ErrorActionPreference='Stop'
     $format=[IO.Path]::GetExtension($Path)
     $result=[ordered]@{status='NotEstablished';format=$format;rows=@();contentVersion=1;contentStatus='NotEstablished';contentRows=@();contentDiagnostic=$null;diagnostic=$null;coverage='Literal sheet/cell fields and SHA-256 of all OPC parts; no recalculation or semantic style equivalence.'}
     $legacy=$format -ieq '.xls'
-    if($null -eq $A -or $null -eq $B){$result.status='Inconclusive';$result.diagnostic='MaxCaptureBytes: workbook capture unavailable.';return [pscustomobject]$result}
+    if(($ExclusiveSide -cne 'B' -and $null -eq $A) -or ($ExclusiveSide -cne 'A' -and $null -eq $B)){$result.status='Inconclusive';$result.diagnostic='MaxCaptureBytes: workbook capture unavailable.';return [pscustomobject]$result}
     $zipA=$A.Length -ge 4 -and $A[0] -eq 80 -and $A[1] -eq 75
     $zipB=$B.Length -ge 4 -and $B[0] -eq 80 -and $B[1] -eq 75
-    if($legacy){$zipA=[CentralBC.Comparator.LegacyWorkbook]::HasSignature($A);$zipB=[CentralBC.Comparator.LegacyWorkbook]::HasSignature($B)}
+    if($legacy){$zipA=$null -ne $A -and [CentralBC.Comparator.LegacyWorkbook]::HasSignature($A);$zipB=$null -ne $B -and [CentralBC.Comparator.LegacyWorkbook]::HasSignature($B)}
     if(-not $zipA -and -not $zipB){$result.diagnostic='Assinatura Excel não reconhecida em ambos os lados; apenas evidência binária.';return [pscustomobject]$result}
     try{
+        $absent=[pscustomobject]@{fields=[Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal);parts=[Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)}
         if($legacy){
-            $left=Read-BcLegacyWorkbookInventory $A $Limits $CancellationToken
-            $right=Read-BcLegacyWorkbookInventory $B $Limits $CancellationToken
+            $left=if($ExclusiveSide -ceq 'B'){$absent}else{Read-BcLegacyWorkbookInventory $A $Limits $CancellationToken}
+            $right=if($ExclusiveSide -ceq 'A'){$absent}else{Read-BcLegacyWorkbookInventory $B $Limits $CancellationToken}
             $result.coverage='BIFF8: campos reconhecidos e hash do stream Workbook; tokens de fórmula literais e expressão derivada somente para subconjunto BIFF8 reconhecido; sem execução.'
         }else{
-            $left=Read-BcWorkbookInventory $A $Limits $CancellationToken 'A'
-            $right=Read-BcWorkbookInventory $B $Limits $CancellationToken 'B'
+            $left=if($ExclusiveSide -ceq 'B'){$absent}else{Read-BcWorkbookInventory $A $Limits $CancellationToken 'A'}
+            $right=if($ExclusiveSide -ceq 'A'){$absent}else{Read-BcWorkbookInventory $B $Limits $CancellationToken 'B'}
         }
         $keys=[Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
         $keys.UnionWith($left.fields.Keys);$keys.UnionWith($right.fields.Keys)
@@ -657,6 +658,7 @@ function Compare-BcCapturedWorkbook {
         $CancellationToken.ThrowIfCancellationRequested()
         $result.status='Inconclusive';$result.diagnostic=$_.Exception.Message
     }
+    if($ExclusiveSide){$result['exclusiveSide']=$ExclusiveSide}
     [pscustomobject]$result
 }
 

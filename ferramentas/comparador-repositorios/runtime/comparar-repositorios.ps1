@@ -8,9 +8,9 @@ param(
     [string]$WorkspaceDirectory,
     [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes,
     [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-    [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
-    [ValidateRange(1,1000000)][int]$MaxLines=100000,
-    [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[hashtable]$PackageLimits=@{},
+    [ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
+    [ValidateRange(1,1000000)][int]$MaxLines=250000,
+    [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess',[hashtable]$PackageLimits=@{},
     [ValidateSet('Equal','Different','OnlyA','OnlyB','Directory','TypeConflict','Inconclusive')][string]$Category,
     [ValidateSet('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified')][string]$ContentKind,
     [string]$Query,
@@ -37,7 +37,7 @@ try{
     }
     . (Join-Path $PSScriptRoot 'current-comparison.ps1')
     $controller=New-BcCurrentComparisonController
-    $params=@{Controller=$controller;A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;SerializationMode=$SerializationMode;PackageLimits=$PackageLimits;CancellationToken=$CancellationToken;ShowProgress=(-not $NoProgress)}
+    $params=@{Controller=$controller;A=$A;B=$B;MaxEntries=$MaxEntries;MaxCaptureBytes=$MaxCaptureBytes;MaxLines=$MaxLines;MaxCells=$MaxCells;MaxWorkers=$MaxWorkers;SerializationMode=$SerializationMode;IsolationMode=$IsolationMode;PackageLimits=$PackageLimits;CancellationToken=$CancellationToken;ShowProgress=(-not $NoProgress)}
     foreach($key in @('WorkspaceDirectory','MaxEvidenceBytes')){
         if($PSBoundParameters.ContainsKey($key)){$params[$key]=$PSBoundParameters[$key]}
     }

@@ -4,9 +4,9 @@
 param([string]$RuntimeManifest,[string]$ExpectedManifestSha256,
     [ValidateRange(1,8589934592)][long]$MaxEvidenceBytes,
     [ValidateRange(1,1000000)][int]$MaxEntries=100000,
-    [ValidateRange(1,134217728)][int]$MaxCaptureBytes=33554432,
-    [ValidateRange(1,1000000)][int]$MaxLines=100000,
-    [ValidateRange(1,16000000)][long]$MaxCells=4000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator')
+    [ValidateRange(1,268435456)][int]$MaxCaptureBytes=67108864,
+    [ValidateRange(1,1000000)][int]$MaxLines=250000,
+    [ValidateRange(1,32000000)][long]$MaxCells=8000000,[ValidateRange(1,8)][int]$MaxWorkers=1,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Coordinator',[ValidateSet('InProcess','IsolatedZip','RetryZip')][string]$IsolationMode='InProcess')
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'comparator-config.ps1')
 $limits=Get-BcComparatorLimits -Overrides $PSBoundParameters
@@ -51,6 +51,8 @@ try{
             if($failure.failureKind){[void]$diagnostic.AppendLine('Categoria técnica: '+$failure.failureKind)}
             if($failure.failurePhase){[void]$diagnostic.AppendLine('Fase: '+$failure.failurePhase)}
             if($failure.failurePath){[void]$diagnostic.AppendLine('Arquivo: '+$failure.failurePath)}
+            if($failure.failureMemoryBefore){[void]$diagnostic.AppendLine('Memória do processo antes da serialização (amostra em bytes): '+(ConvertTo-Json $failure.failureMemoryBefore -Compress -Depth 3))}
+            if($failure.failureMemoryAfter){[void]$diagnostic.AppendLine('Memória do processo após falha (amostra em bytes): '+(ConvertTo-Json $failure.failureMemoryAfter -Compress -Depth 3))}
             if($failure.parameters){[void]$diagnostic.AppendLine('Limites efetivos: '+(ConvertTo-Json $failure.parameters -Compress -Depth 5))}
             if($null -ne $failure.plannedCount){[void]$diagnostic.AppendLine(('Itens armazenados: {0}/{1}' -f $failure.observedCount,$failure.plannedCount))}
             if($null -ne $failure.maxEvidenceBytes){

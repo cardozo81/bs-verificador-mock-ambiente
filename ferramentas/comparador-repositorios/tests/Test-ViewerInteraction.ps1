@@ -160,6 +160,7 @@ try{
         Assert-True ($controls.NavigationPanel.Visibility -eq 'Collapsed' -and $controls.GlobalFilters.Visibility -eq 'Visible') 'Focus restores prior compact state'
         $controls.ToggleSidebar.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($controls.NavigationPanel.Visibility -eq 'Visible' -and $controls.FileColumn.MinWidth -eq 200 -and [object]::ReferenceEquals($source,$controls.Split.ItemsSource) -and [object]::ReferenceEquals($selected,$controls.Files.SelectedItem) -and [object]::ReferenceEquals($section,$controls.Sections.SelectedItem)) 'Restore preserves selected file, section and evidence page'
+        Assert-True ($controls.WrapLines.IsChecked -and $controls.Split.Tag -ceq 'Wrap') 'Wrap is enabled by default'
         $controls.WrapLines.IsChecked=$true;$controls.WrapLines.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($controls.Split.Tag -ceq 'Wrap' -and $controls.Split.Columns[1].Width.IsStar -and [object]::ReferenceEquals($source,$controls.Split.ItemsSource)) 'Visual wrapping does not reproject evidence'
         $controls.WrapLines.IsChecked=$false;$controls.WrapLines.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
@@ -181,7 +182,54 @@ try{
         $controls.FoldContext.IsChecked=$true
         $controls.FoldContext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True (@($controls.Unified.ItemsSource|Where-Object {$_.kind -ceq 'Context'}).Count -eq 2) 'Refold context event'
+        $controls.Files.SelectedIndex=-1;$controls.Files.SelectedIndex=0
+        Assert-True ($controls.Mode.SelectedIndex -eq 1 -and $controls.Unified.ItemsSource.Count -gt 0) 'User diff mode survives reselection'
     }
+    # Isolated metadata and actual context-menu actions, without touching
+    # the runner clipboard. A right-click target is intentionally not selected.
+    $copyA=Join-Path $root 'copy-A';$copyB=Join-Path $root 'copy-B'
+    foreach($dir in @($copyA,$copyB)){
+        [void][IO.Directory]::CreateDirectory((Join-Path $dir 'nested'))
+    }
+    [IO.File]::WriteAllBytes((Join-Path $copyA 'nested\pair.bin'),[byte[]]@(1,2,3))
+    [IO.File]::WriteAllBytes((Join-Path $copyB 'nested\pair.bin'),[byte[]]@(4,5,6))
+    [IO.File]::WriteAllText((Join-Path $copyA 'only-a.txt'),'A')
+    [IO.File]::WriteAllBytes((Join-Path $copyB 'only-b.png'),[byte[]]@(7,8,9))
+    $copySession=New-BcComparisonSession -A $copyA -B $copyB
+    $copied=[Collections.Generic.List[string]]::new()
+    try{
+        Assert-True ($copySession.status -ceq 'ObservedStable') 'Path-copy fixture stable'
+        Show-BcComparisonViewer $copySession -EngineeringClipboard {param($value) $copied.Add($value)} -EngineeringInteractionTest {
+            param($window,$controls,$viewerState)
+            $menu=$controls.FilePathMenu
+            $rowStyleMenu=@($controls.Files.RowStyle.Setters|Where-Object {$_.Property -eq [Windows.FrameworkElement]::ContextMenuProperty})
+            Assert-True ($rowStyleMenu.Count -eq 1 -and [object]::ReferenceEquals($rowStyleMenu[0].Value,$menu)) 'File row context menu wired'
+            $controls.Files.SelectedItem=@($controls.Files.Items|Where-Object {$_.Path -ceq 'only-a.txt'})[0]
+            $selected=$controls.Files.SelectedItem
+            $target=[Windows.Controls.DataGridRow]::new()
+            $target.DataContext=@($controls.Files.Items|Where-Object {$_.Path -ceq 'nested\pair.bin'})[0]
+            Assert-True ($null -ne $target.DataContext) 'Nested pair visible'
+            $menu.PlacementTarget=$target
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True ($menu.Items[0].IsEnabled -and $menu.Items[1].IsEnabled -and $menu.Items[2].IsEnabled -and $menu.Items[4].IsEnabled) 'Paired path actions enabled'
+            foreach($index in @(0,1,2,4)){
+                $menu.Items[$index].RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.MenuItem]::ClickEvent))
+            }
+            $expectedA=Join-Path $copyA 'nested\pair.bin'
+            $expectedB=Join-Path $copyB 'nested\pair.bin'
+            Assert-True ($copied.Count -eq 4 -and $copied[0] -ceq $expectedA -and $copied[1] -ceq $expectedB -and $copied[2] -ceq ($expectedA+[Environment]::NewLine+$expectedB) -and $copied[3] -ceq 'nested\pair.bin') 'Exact absolute A/B, both and relative clipboard payloads'
+            Assert-True ([object]::ReferenceEquals($controls.Files.SelectedItem,$selected)) 'Context menu does not force detail selection'
+            $target.DataContext=$selected
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True ($menu.Items[0].IsEnabled -and -not $menu.Items[1].IsEnabled -and -not $menu.Items[2].IsEnabled -and $null -eq $menu.Items[1].Tag) 'Only A cannot copy nonexistent B'
+            $target.DataContext=@($controls.Files.Items|Where-Object {$_.Path -ceq 'only-b.png'})[0]
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True (-not $menu.Items[0].IsEnabled -and $menu.Items[1].IsEnabled -and -not $menu.Items[2].IsEnabled -and $menu.Items[1].Tag -ceq (Join-Path $copyB 'only-b.png')) 'Only B binary image path without decoding'
+            $target.DataContext=$null
+            $menu.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.ContextMenu]::OpenedEvent))
+            Assert-True (-not $menu.Items[0].IsEnabled -and -not $menu.Items[1].IsEnabled -and -not $menu.Items[4].IsEnabled) 'No stale clipboard target'
+        }
+    }finally{if($copySession.store){$copySession.store.Dispose()}}
     [IO.File]::WriteAllText((Join-Path $a 'invalid.skye'),'valid')
     [IO.File]::WriteAllBytes((Join-Path $b 'invalid.skye'),[byte[]]@(255))
     $diagnostic=New-BcComparisonSession -A $a -B $b -RetainDiagnosticPartial
@@ -190,6 +238,15 @@ try{
         Show-BcComparisonViewer $diagnostic -EngineeringInteractionTest {
             param($window,$controls)
             Assert-True (-not $controls.Export.IsEnabled -and -not $controls.CopyLine.IsEnabled -and $controls.SessionNotice.Text.Contains('PARCIAL')) 'Diagnostic warning and action restrictions'
+            Assert-True ($controls.IncompleteDiagnostics.IsEnabled) 'Incomplete summary enabled for retained partial session'
+            $null=Show-BcIncompleteDiagnostics $diagnostic $null -EngineeringInteractionTest {
+                param($dialog,$dc,$summary)
+                Assert-True ($summary.UniqueFiles -eq 1 -and $summary.Occurrences -eq 1 -and $dc.Causes.Items.Count -eq 1 -and $dc.Paths.Items.Count -eq 1) 'Diagnostic modal counts and cause filter'
+                Assert-True ($dc.ExportDiagnostic.IsEnabled) 'Explicit technical log action available'
+                Assert-True ($dc.Paths.Items[0].Path -ceq 'invalid.skye' -and $dc.Causes.Items[0].Cause -cin @('Unclassified','TextEncoding')) 'Non-budget cause does not suggest increasing limits'
+                $dc.Paths.SelectedIndex=0
+                Assert-True ($dc.Locate.IsEnabled) 'Locate affected file available'
+            }
             $controls.IncompleteOnly.IsChecked=$true
             $controls.IncompleteOnly.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             Assert-True ($controls.Files.Items.Count -eq 1 -and $controls.Files.Items[0].Incomplete) 'Diagnostic filter event'
@@ -233,7 +290,9 @@ try{
             $controls.Files.SelectedItem=$row
             Assert-True ($controls.Overview.Text.Contains('Revisão da Definition: Sem prioridade de revisão')) 'Review detail visible'
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.OverviewTab -and $controls.NoDiff.Text.Contains('Somente empacotamento') -and $controls.Overview.Text.Contains('Entradas internas - Diferente: 0')) 'No blank diff; summary explains verified member equality'
-            Assert-True ($controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
+            Assert-True (-not $viewerState.uuidLoaded -and -not $viewerState.rawLoaded -and -not $viewerState.structureLoaded) 'Hidden technical tabs are not eagerly materialized'
+            $controls.EvidenceTabs.SelectedItem=$controls.UuidTab
+            Assert-True ($viewerState.uuidLoaded -and $controls.UuidTab.Visibility -eq [Windows.Visibility]::Visible -and $controls.UuidRows.Items.Count -eq 6 -and -not $controls.OpenExport.IsEnabled) 'UUID grid and voluntary export-folder action'
             Assert-True ($controls.Members.Items.Count -eq 100 -and $viewerState.memberTotal -eq 102 -and $controls.MemberNext.IsEnabled) 'ZIP members bounded first page'
             $controls.MemberQuery.Text='pending-no-match'
             $controls.MemberNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
@@ -299,12 +358,16 @@ try{
             $controls.Query.Text='review.zip'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
-            Assert-True ($viewerState.memberPendingCount -eq 4 -and $viewerState.memberWithoutText -eq 2 -and $viewerState.reviewableCount -eq 2 -and $controls.SectionPosition.Text -ceq '1 de 2') "Review coverage and initial position: $($controls.ReviewInfo.Text) / $($controls.Status.Text)"
+            Assert-True ($viewerState.memberPendingCount -eq 4 -and $viewerState.memberWithoutText -eq 1 -and $viewerState.reviewableCount -eq 3 -and $controls.SectionPosition.Text -ceq '1 de 3') "Review coverage and initial position: $($controls.ReviewInfo.Text) / $($controls.Status.Text)"
+            Assert-True ($controls.Sections.SelectedItem.label -ceq 'exclusive.txt — somente A; B inexistente' -and $controls.Sections.SelectedItem.rows.Count -eq 1 -and $controls.Sections.SelectedItem.rows[0].Kind -ceq 'Remove' -and $controls.Sections.SelectedItem.rows[0].Text -ceq 'A' -and $null -eq $controls.Sections.SelectedItem.rows[0].LineB) 'Exclusive ZIP member is a reviewable unilateral section with no invented B line'
             Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.SectionNext.IsEnabled) 'Selection is not a review'
             $controls.MarkReviewed.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-            Assert-True ($viewerState.reviewed.Count -eq 1 -and $controls.Sections.SelectedItem.reviewLabel.StartsWith('[Revisada]') -and $controls.ReviewInfo.Text.Contains('1/2')) 'Explicit mark and count'
+            Assert-True ($viewerState.reviewed.Count -eq 1 -and $controls.Sections.SelectedItem.reviewLabel.StartsWith('[Revisada]') -and $controls.ReviewInfo.Text.Contains('1/3')) 'Explicit mark and count'
             $controls.SectionNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-            Assert-True ($controls.SectionPosition.Text -ceq '2 de 2' -and $controls.SectionPrev.IsEnabled -and -not $controls.SectionNext.IsEnabled -and $viewerState.reviewed.Count -eq 1) 'Sequential navigation never marks'
+            Assert-True ($controls.SectionPosition.Text -ceq '2 de 3' -and $controls.SectionPrev.IsEnabled -and $controls.SectionNext.IsEnabled -and $viewerState.reviewed.Count -eq 1) 'Sequential navigation never marks'
+            $controls.SectionNext.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            Assert-True ($controls.SectionPosition.Text -ceq '3 de 3' -and -not $controls.SectionNext.IsEnabled -and $viewerState.reviewed.Count -eq 1) 'Third section reached without automatic review'
+            $controls.SectionPrev.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.ExportList.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $txt=@(Get-ChildItem -LiteralPath $exportDir -Filter '*.txt')
             Assert-True ($txt.Count -eq 1 -and [IO.File]::ReadAllText($txt[0].FullName).Trim() -ceq 'review.zip' -and $controls.Status.Text.StartsWith('TXT exportado:') -and $controls.GlobalFilters.IsEnabled -and -not $viewerState.exportListBusy) "Actual TXT export and controls restored: $($controls.Status.Text)"
@@ -316,18 +379,91 @@ try{
             Assert-True ($controls.FilterInfo.Text.Contains('Pesquisa editada')) 'Pending query is explicit'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
-            Assert-True ($controls.ReviewInfo.Text.Contains('1/2') -and $viewerState.reviewed.Count -eq 1) 'Marks survive filter and reselection'
+            Assert-True ($controls.ReviewInfo.Text.Contains('1/3') -and $viewerState.reviewed.Count -eq 1) 'Marks survive filter and reselection'
             $controls.MarkReviewed.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-            Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.ReviewInfo.Text.Contains('0/2')) 'Review reversible'
+            Assert-True ($viewerState.reviewed.Count -eq 0 -and $controls.ReviewInfo.Text.Contains('0/3')) 'Review reversible'
         }
     }finally{if($reviewSession.store){$reviewSession.store.Dispose()}}
+    $imageA=Join-Path $root 'image-A';$imageB=Join-Path $root 'image-B'
+    foreach($dir in @($imageA,$imageB)){[void][IO.Directory]::CreateDirectory($dir)}
+    $png=[Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC')
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'a.png'),$png)
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'b.png'),$png)
+    $imageSession=New-BcComparisonSession -A $imageA -B $imageB
+    try{
+        Assert-True ($imageSession.status -ceq 'ObservedStable') 'Unilateral PNG session stable'
+        Show-BcComparisonViewer $imageSession -EngineeringInteractionTest {
+            param($window,$controls)
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.ImageTab -and $null -ne $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageLabelB.Text.Contains('inexistente')) 'PNG A displays without synthetic B'
+            $controls.Files.SelectedIndex=1
+            Assert-True ($null -eq $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('inexistente')) 'Switch to B clears previous A image'
+        }
+    }finally{if($imageSession.store){$imageSession.store.Dispose()}}
+    # Two different valid raster bytes; normal binary comparison does not
+    # embed them, WPF verifies the current disk bytes on demand.
+    $gifA=[Convert]::FromBase64String('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+    $gifB=[Convert]::FromBase64String('R0lGODlhAQABAIAAAAD/AP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7')
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'paired.gif'),$gifA)
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'paired.gif'),$gifB)
+    # Valid raster bytes under a misleading extension and unrelated cwd.
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'mismatch.jpg'),$png)
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'mismatch.jpg'),$gifB)
+    # Synthetic SVG matching the required feature families, not client content.
+    $svgA='<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80.5" viewBox="0 0 120 80.5"><defs><clipPath id="clip"><rect width="120" height="80.5" rx="5" fill="none" stroke="#000"/></clipPath></defs><g transform="translate(-2 -3)"><g transform="translate(2 3)" clip-path="url(#clip)" opacity="0.8"><path fill="#f00" d="M0,0H120V80.5H0Z"/><path fill="none" stroke="#123456" stroke-width="2" d="M1,2C20,40 30,10 40,20A5,5,0,0,1,50,30"/></g></g></svg>'
+    $svgB=$svgA.Replace('#f00','#0f0')
+    [IO.File]::WriteAllText((Join-Path $imageA 'vector.png'),$svgA)
+    [IO.File]::WriteAllText((Join-Path $imageB 'vector.png'),$svgB)
+    $unsafe='<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><script>ignored</script></svg>'
+    [IO.File]::WriteAllText((Join-Path $imageA 'unsafe.svg'),$unsafe)
+    [IO.File]::WriteAllText((Join-Path $imageB 'unsafe.svg'),$unsafe.Replace('ignored','blocked'))
+    [IO.File]::WriteAllBytes((Join-Path $imageA 'invalid.png'),[byte[]]@(1,2,3))
+    [IO.File]::WriteAllBytes((Join-Path $imageB 'invalid.png'),[byte[]]@(4,5,6))
+    $imageSession=New-BcComparisonSession -A $imageA -B $imageB
+    $previousLocation=Get-Location;$previousCwd=[Environment]::CurrentDirectory
+    try{
+        Set-Location -LiteralPath $workspace
+        [Environment]::CurrentDirectory=$workspace
+        Show-BcComparisonViewer $imageSession -EngineeringInteractionTest {
+            param($window,$controls,$viewerState)
+            $controls.Query.Text='paired.gif'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.ImageTab -and $null -ne $controls.ImageA.Source -and $null -ne $controls.ImageB.Source) ('Paired binary previews: '+$controls.ImageNotice.Text+' '+$controls.Status.Text)
+            [IO.File]::WriteAllBytes((Join-Path $imageA 'paired.gif'),$gifB)
+            $controls.Files.SelectedIndex=-1;$controls.Files.SelectedIndex=0
+            Assert-True ($null -eq $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('indisponível')) 'Changed source image not presented as session evidence'
+            $controls.Query.Text='mismatch.jpg'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($null -ne $controls.ImageA.Source -and $null -ne $controls.ImageB.Source -and $controls.ImageLabelA.Text.Contains('PNG') -and $controls.ImageLabelB.Text.Contains('GIF')) ('Signature dispatch and absolute preview read independent of both working directories: '+$controls.ImageNotice.Text)
+            Assert-True ($controls.Files.SelectedItem.Path -ceq 'mismatch.jpg' -and $controls.Selected.Text -ceq 'mismatch.jpg') 'Preview absolute path never replaces relative identity'
+            $controls.Query.Text='invalid.png'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageWarningA.Text.Contains('Unknown') -and $controls.ImageWarningA.Visibility -eq 'Visible') 'Unrecognized content is not rendered from its extension'
+            $controls.Query.Text='vector.png'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.Files.SelectedItem.ContentKind -ceq 'SvgXml' -and $viewerState.selectedView.detail.file.TextPolicy -ceq 'DetectedSvgContent' -and $viewerState.selectedView.detail.xmlStructure.status -ceq 'Different' -and $controls.Sections.Items.Count -gt 0) 'Detected SVG uses original text and structure engines'
+            Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.ImageTab -and $controls.ImageA.Source -is [Windows.Media.DrawingImage] -and $controls.ImageB.Source -is [Windows.Media.DrawingImage]) ('SVG vector preview: '+$controls.ImageNotice.Text)
+            Assert-True ([Math]::Abs($controls.ImageA.Source.Width-120) -lt 0.01 -and [Math]::Abs($controls.ImageA.Source.Height-80.5) -lt 0.01 -and $controls.ImageA.StretchDirection -eq 'DownOnly' -and $controls.ImageB.StretchDirection -eq 'DownOnly') 'Original viewport dimensions and proportional downscale only'
+            Assert-True ($controls.ImagePropertiesA.Text.Contains('SVG') -and $controls.ImagePropertiesA.Text.Contains('.png') -and $controls.ImagePropertiesB.Text.Contains('SVG') -and $controls.ImagePropertiesA.ToolTip -match 'SHA-256: [a-f0-9]{64}') 'Separate image properties'
+            Assert-True ($controls.ImageWarningA.Visibility -eq 'Visible' -and $controls.ImageWarningB.Visibility -eq 'Visible' -and $controls.ImageWarningA.Text.Contains('incompatível') -and $controls.ImageWarningA.Foreground.Color -eq [Windows.Media.ColorConverter]::ConvertFromString('#b42318')) 'Mismatch highlighted separately on each side'
+            Assert-True ($controls.ImagePropertiesA.Text.Contains('bytes') -and $controls.ImagePropertiesA.ToolTip.Contains('Tamanho exato:')) 'Readable byte size and detailed tooltip'
+            $controls.Query.Text='unsafe.svg'
+            $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            $controls.Files.SelectedIndex=0
+            Assert-True ($controls.ImageTab.Visibility -eq 'Visible' -and $null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageWarningA.Text.Contains('script') -and $controls.ImageWarningA.Visibility -eq 'Visible') 'Active SVG unsupported; no partial rendering'
+        }
+    }finally{Set-Location -LiteralPath $previousLocation.Path;[Environment]::CurrentDirectory=$previousCwd;if($imageSession.store){$imageSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
     $excelSession=$null
     try{
         $excelSession=New-BcComparisonSession -A $excelFixture.A -B $excelFixture.B -WorkspaceDirectory $excelFixture.workspace
         Assert-True ($excelSession.status -ceq 'ObservedStable') 'Excel preview fixture stable'
         Show-BcComparisonViewer $excelSession -EngineeringInteractionTest {
-            param($window,$controls)
+            param($window,$controls,$viewerState)
             $controls.Query.Text='valid.xlsx'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
@@ -355,6 +491,9 @@ try{
             $controls.WorkbookApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $formula=@($controls.WorkbookRows.Items|Where-Object {$_.property -ceq 'Formula'})[0]
             Assert-True ($formula.A -ceq '1+1' -and $formula.B -ceq '2*1' -and $formula.displayA.Contains('=1+1') -and $formula.displayB.Contains('=2*1') -and $formula.displayA.Contains('Valor em cache (sem recálculo): 2') -and $formula.displayB.Contains('Valor em cache (sem recálculo): 2')) 'WPF formula and unchanged cache on both sides'
+            Assert-True (-not $viewerState.rawLoaded -and $controls.Raw.Text -ceq '' -and $null -eq $viewerState.selectedView.json) 'Workbook selection releases raw JSON and does not populate hidden control'
+            $controls.EvidenceTabs.SelectedItem=$controls.RawTab
+            Assert-True ($viewerState.rawLoaded -and $controls.Raw.Text -ceq $excelSession.store.Read($controls.Files.SelectedItem.Id)) 'Deferred raw tab preserves exact sealed JSON'
             $raw=ConvertFrom-Json $controls.Raw.Text
             $rawFormula=@($raw.workbook.rows|Where-Object {$_.cell -ceq 'B1' -and $_.property -ceq 'Formula'})[0]
             Assert-True ((Format-BcWorkbookSide $rawFormula A) -ceq $formula.displayA -and (Format-BcWorkbookSide $rawFormula B) -ceq $formula.displayB) 'WPF formula matches captured JSON'
