@@ -152,10 +152,10 @@ namespace CentralBC.Comparator {
                 result.FileReview="ReviewHigh";
                 if(compared.A!=null && compared.B!=null &&
                    compared.A.EncodingName==compared.B.EncodingName && compared.A.HasBom==compared.B.HasBom &&
-                   ExactText.OnlyLineEndingsDiffer(compared.A.Text,compared.B.Text,token))
+                   ExactText.OnlyEolConventionDiffers(compared.A.Text,compared.B.Text,token))
                 {
                     result.FileReview="ReviewIdeal";
-                    result.EolConventionOnly=ExactText.SameFinalTerminatorPresence(compared.A.Text,compared.B.Text);
+                    result.EolConventionOnly=true;
                 }
             }
             if(compared.A!=null){result.EncodingA=compared.A.EncodingName;result.BomA=compared.A.HasBom;}

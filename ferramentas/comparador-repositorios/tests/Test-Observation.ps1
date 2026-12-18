@@ -41,6 +41,11 @@ try{
     Assert-True ($xml.xmlStructure.status -ceq 'Different' -and $xml.file.TextStatus -ceq 'Different') 'External XML original and structure'
     $plain=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'README'})[0]
     Assert-True ($plain.file.TextStatus -ceq 'Different' -and $plain.file.TextPolicy -ceq 'ExtensionlessStrictDecodeCandidate') 'Extensionless strict policy'
+    [IO.File]::WriteAllText((Join-Path $a 'terminal.txt'),'same'+[char]10)
+    [IO.File]::WriteAllText((Join-Path $b 'terminal.txt'),'same')
+    $events=@(Invoke-BcRepositoryObservation $a $b)
+    $terminal=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'terminal.txt'})[0]
+    Assert-True ($terminal.file.FileReview -ceq 'ReviewHigh' -and $terminal.file.EolConventionOnly -eq $false) 'Final terminator presence is substantive, not EOL-only review'
     [IO.File]::WriteAllText((Join-Path $b 'data.xml'),'<!DOCTYPE r [<!ENTITY e SYSTEM "file:///C:/not-read">]><r>&e;</r>')
     $events=@(Invoke-BcRepositoryObservation $a $b)
     $xml=@($events|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'data.xml'})[0]
