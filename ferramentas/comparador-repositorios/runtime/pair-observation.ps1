@@ -1,4 +1,4 @@
-# One item, same implementation in sequential and concurrent execution.
+﻿# One item, same implementation in sequential and concurrent execution.
 # No persistence, progress UI, source mutation or cross-pair caching.
 . (Join-Path $PSScriptRoot 'compare-package.ps1')
 . (Join-Path $PSScriptRoot 'comparator-config.ps1')
