@@ -798,12 +798,12 @@ function Get-BcConfirmedMatchRows {
                     foreach($hit in $hits){[pscustomobject]@{side=$member.side;path=$member.path;record='Offset '+$hit.offset;field='Comentário';value=$hit.text;highlight=$true}}
                     if($member.occurrencesTruncated){[pscustomobject]@{side=$member.side;path=$member.path;record='—';field='Limite de apresentação';value='256 ocorrências indexadas; demais disponíveis no diff literal.';highlight=$false}}
                 }
-            }elseif($package.scanComment.operator -ceq 'Except'){
+            }elseif($SkipPerSide -eq 0 -and $package.scanComment.operator -ceq 'Except'){
                 [pscustomobject]@{side=$member.side;path=$member.path;record='—';field='Exclusão de comentário';value=$member.state;highlight=$false}
             }
         }
     }
-    if($package.scanVersion.decision -ceq 'Match'){
+    if($SkipPerSide -eq 0 -and $package.scanVersion.decision -ceq 'Match'){
         foreach($side in @('A','B')){
             [pscustomobject]@{side=$side;path=$package.('definition'+$side).entry;record='Product';field='skyeEditorVersion';value=[string]$package.scanVersion.('version'+$side);highlight=$true}
         }

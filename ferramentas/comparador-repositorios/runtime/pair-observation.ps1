@@ -359,6 +359,9 @@ function Get-BcPlanItemObservationCore {
     if($zipSelectionRequired -or $null -ne $internal -and $null -ne $zipScope){
         $packageEvidence=if($internal){$internal}else{$exclusive.packagePreview}
         $scanInvestigationDecision=$packageEvidence.scanInvestigationDecision
+        if(-not $scanInvestigationDecision -and (Test-BcScanInvestigationActive $ScanScope)){
+            $scanInvestigationDecision=if($null -eq $packageEvidence -or $packageEvidence.status -ne 'ObservedInternalBytes'){'Indeterminate'}else{'NotApplicable'}
+        }
         $scanSelection=if($packageEvidence.scanSelection){$packageEvidence.scanSelection}else{'Indeterminate'}
         if($scanSelection -ceq 'Indeterminate'){
             $scanDiagnostic=if($packageEvidence.diagnostic){$packageEvidence.diagnostic}else{'Structural ZIP classification unavailable within capture or integrity limits.'}

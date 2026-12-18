@@ -338,7 +338,7 @@ function Get-BcScanHistorySummary {
             if($Scope.HistorySide -ne 'Both' -and $Scope.HistorySide -ne $side){continue}
             $other=if($side -eq 'A'){'B'}else{'A'}
             $history=$Entry.('history'+$side);$opposite=$Entry.('history'+$other)
-            $state=if($null -eq $Entry){'Absent'}elseif($Entry.scanDetailCoverage -eq 'OutsideScope'){'OutsideScope'}elseif($null -eq $history){'Inconclusive'}else{$history.status}
+            $state=if($null -eq $Entry){'Absent'}elseif($Entry.scanDetailCoverage -eq 'OutsideScope'){'OutsideScope'}elseif(($side -eq 'A' -and $Entry.condition -eq 'OnlyB') -or ($side -eq 'B' -and $Entry.condition -eq 'OnlyA')){'Absent'}elseif($null -eq $history){'Inconclusive'}else{$history.status}
             $hits=[Collections.Generic.List[int]]::new();$unknown=0;$considered=0;$sample=$null
             if($state -in @('OutsideScope','Inconclusive','PartialKnownFields') -and -not ($Scope.HistoryRecords -eq 'Different' -and $Entry.condition -eq 'Equal')){$uncertain=$true}
             $counts=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
@@ -351,6 +351,7 @@ function Get-BcScanHistorySummary {
                 }
             }
             foreach($record in $history.records){
+                if($state -eq 'Absent'){break}
                 $Token.ThrowIfCancellationRequested()
                 if($Scope.HistoryRecords -eq 'Different'){
                     if($Entry.condition -eq 'Equal'){continue}

@@ -196,6 +196,23 @@ $entry.historyA.records[1].user='ANA'
 $history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
 Assert-BcScope ($history.decision -eq 'Match' -and $history.sides[0].matchedIndexes[0] -eq 2) 'Matched record indexes are retained.'
 Assert-BcScope ($history.sides[0].firstMatch.user -ceq 'ANA' -and $history.sides[0].firstMatch.property -ceq 'valor') 'Summary captures actual matching user and field, not search input.'
+# Small unilateral fixtures: no opposite history is not a failed read.
+foreach($present in @('A','B')){
+    $missing=if($present -eq 'A'){'B'}else{'A'}
+    $unilateral=[pscustomobject]@{condition=('Only'+$present);historyA=$null;historyB=$null}
+    $unilateral.('history'+$present)=[pscustomobject]@{status='ObservedKnownFields';records=@([pscustomobject]@{index=1;status='RecognizedFields';user='ana';property='valor';newValue='cliente';timestampLiteral='2026-12-18'})}
+    foreach($mode in @('All','Different')){
+        $single=Resolve-BcScanScope @{UserOperator='Only';UserText='ana';HistoryRecords=$mode;HistorySide='Both'}
+        $result=Get-BcScanHistorySummary $single $unilateral ([Threading.CancellationToken]::None)
+        Assert-BcScope ($result.decision -ceq 'Match') ('Unilateral positive '+$present+' '+$mode)
+        $single.UserText='bia'
+        Assert-BcScope ((Get-BcScanHistorySummary $single $unilateral ([Threading.CancellationToken]::None)).decision -ceq 'NoMatch') ('Unilateral negative '+$present+' '+$mode)
+        $single.UserOperator='Except'
+        Assert-BcScope ((Get-BcScanHistorySummary $single $unilateral ([Threading.CancellationToken]::None)).decision -ceq 'Match') ('Unilateral exclusion '+$present+' '+$mode)
+        $single.HistorySide=$missing
+        Assert-BcScope ((Get-BcScanHistorySummary $single $unilateral ([Threading.CancellationToken]::None)).decision -ceq 'NoMatch') ('Absent side '+$missing)
+    }
+}
 $historyScope.HistoryRecords='Different';$entry.condition='Equal'
 $history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
 Assert-BcScope ($history.decision -eq 'NoMatch') 'Byte-identical history has no divergent records.'
