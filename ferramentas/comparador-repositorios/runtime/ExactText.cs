@@ -1575,6 +1575,30 @@ namespace CentralBC.Comparator {
             }
             return changed && i==a.Length && j==b.Length;
         }
+        // Strict opt-in policy: final terminator presence is content, not convention.
+        internal static bool SameFinalTerminatorPresence(string a,string b) {
+            bool ea=a.Length>0&&(a[a.Length-1]=='\r'||a[a.Length-1]=='\n');
+            bool eb=b.Length>0&&(b[b.Length-1]=='\r'||b[b.Length-1]=='\n');
+            return ea==eb;
+        }
+        public static bool OnlyEolConventionDiffers(string a,string b,CancellationToken token) {
+            return SameFinalTerminatorPresence(a,b)&&OnlyLineEndingsDiffer(a,b,token);
+        }
+        // Ordinal bounded comparison of two verified literal slices; do not allocate normalized XML copies.
+        public static bool EqualWithNormalizedLineEndings(string a,int startA,int lengthA,string b,int startB,int lengthB,CancellationToken token) {
+            if(a==null||b==null||startA<0||startB<0||lengthA<0||lengthB<0||startA>a.Length-lengthA||startB>b.Length-lengthB)
+                throw new ArgumentOutOfRangeException();
+            int i=startA,j=startB,ea=startA+lengthA,eb=startB+lengthB,steps=0;
+            while(i<ea&&j<eb) {
+                if((steps++&4095)==0)token.ThrowIfCancellationRequested();
+                char x=a[i++],y=b[j++];
+                if(x=='\r'){if(i<ea&&a[i]=='\n')i++;x='\n';}
+                if(y=='\r'){if(j<eb&&b[j]=='\n')j++;y='\n';}
+                if(x!=y)return false;
+            }
+            token.ThrowIfCancellationRequested();
+            return i==ea&&j==eb;
+        }
         private static int ConsumeLineEnding(string s,int i) {
             if(i==s.Length)return i;
             if(s[i]=='\r' && i+1<s.Length && s[i+1]=='\n')return i+2;

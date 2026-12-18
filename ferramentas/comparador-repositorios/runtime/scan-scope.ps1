@@ -131,7 +131,7 @@ function Resolve-BcScanScope {
         if($scope.ComponentKeys.Count -eq 0){throw 'Selecione ao menos um componente.'}
         if($scope.ComponentOperator -eq 'Except' -and $scope.ComponentKeys.Count -eq $components.Count){throw 'A configuração exclui todos os componentes.'}
     }
-    if(-not (Test-BcScanComponentApplicable $scope 'Main')){$scope.VersionMode='All'}
+    if(-not (Test-BcScanComponentApplicable $scope 'Main')){$scope.VersionMode='All';$scope.ReviewVersion='Consider'}
     elseif($scope.VersionMode -notin @('All','Changed','OnlyVersion','ExceptChanged','ExceptOnlyVersion')){throw 'Critério de versão inválido.'}
     if(-not (Test-BcScanComponentApplicable $scope 'Comments')){$scope.CommentOperator='All'}
     if(-not (Test-BcScanComponentApplicable $scope 'History')){
@@ -285,5 +285,6 @@ function Test-BcScanInvestigationActive($Scope){
 function Get-BcScanCoverageKind($Scope){
     if(Test-BcScanInvestigationActive $Scope){return 'SelectedInvestigation'}
     if($Scope.ComponentOperator -ne 'All'){return 'SelectedComponents'}
+    if($Scope.FormatOperator -eq 'All'){return 'FullWithReviewPolicy'}
     'SelectedFormats'
 }

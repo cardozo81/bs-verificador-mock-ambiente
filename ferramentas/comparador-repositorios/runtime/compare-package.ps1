@@ -474,7 +474,7 @@ function Compare-BcCapturedPackage {
                     if($literalPreview){$Budget.previewBytes-=$literalPreview.CapturedBytes;$Budget.previewLines-=($literalPreview.LineCountA+$literalPreview.LineCountB)}
                 }
                 if($ScanScope.ReviewEol -ceq 'Disregard' -and $textStatus -cne 'Inconclusive' -and $null -ne $comparison.A -and $null -ne $comparison.B -and $comparison.A.EncodingName -ceq $comparison.B.EncodingName -and $comparison.A.HasBom -eq $comparison.B.HasBom){
-                    $scanEolOnly=[CentralBC.Comparator.ExactText]::OnlyLineEndingsDiffer($comparison.A.Text,$comparison.B.Text,$CancellationToken)
+                    $scanEolOnly=[CentralBC.Comparator.ExactText]::OnlyEolConventionDiffers($comparison.A.Text,$comparison.B.Text,$CancellationToken)
                 }
                 $comparison=$null
             }
@@ -550,7 +550,13 @@ function Compare-BcCapturedPackage {
                     $reason=if($Depth -ge $MaxNestedZipDepth){'MaxNestedZipDepth: nested ZIP depth limit exceeded.'}else{'MaxCaptureBytes: nested ZIP capture budget exceeded.'}
                     $nested=[pscustomobject]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';memberCoverage='NotEstablished';diffCoverage='NotEstablished';diagnostic=$reason;entries=@()}
                 }else{
-                    $nested=Compare-BcCapturedPackage -Captured $child -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxHistoryXmlCharacters $MaxHistoryXmlCharacters -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings -CompactSpool:$CompactSpool
+                    $nestedReviewScope=$null
+                    if($ScanScope.ReviewVersion -ceq 'Disregard' -or $ScanScope.ReviewEol -ceq 'Disregard'){
+                        $nestedReviewScope=New-BcScanScopeDraft
+                        $nestedReviewScope.ReviewVersion=$ScanScope.ReviewVersion
+                        $nestedReviewScope.ReviewEol=$ScanScope.ReviewEol
+                    }
+                    $nested=Compare-BcCapturedPackage -Captured $child -MaxEntries $MaxEntries -MaxCaptureBytes $MaxCaptureBytes -MaxXmlBytes $MaxXmlBytes -MaxXmlCharacters $MaxXmlCharacters -MaxXmlNodes $MaxXmlNodes -MaxHistoryRecords $MaxHistoryRecords -MaxHistoryXmlCharacters $MaxHistoryXmlCharacters -MaxEntryBytes $MaxEntryBytes -MaxTotalBytes $MaxTotalBytes -MaxLines $MaxLines -MaxCells $MaxCells -MaxResultRows $MaxResultRows -MaxNestedZipDepth $MaxNestedZipDepth -Depth ($Depth+1) -Budget $Budget -CancellationToken $CancellationToken -StageTimings $StageTimings -CompactSpool:$CompactSpool -ScanScope $nestedReviewScope
                 }
                 $child=$null
                 $CancellationToken.ThrowIfCancellationRequested()
@@ -595,7 +601,9 @@ function Compare-BcCapturedPackage {
                 }
                 # Optional member preview cannot invalidate verified presence.
             }
-            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;scanEolOnly=$scanEolOnly;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview;imagePreview=$imagePreview})
+            $memberRow=[pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview;imagePreview=$imagePreview}
+            if($scanEolOnly){$memberRow|Add-Member -NotePropertyName scanEolOnly -NotePropertyValue $true}
+            $rows.Add($memberRow)
         }
         $CancellationToken.ThrowIfCancellationRequested()
         # Do not keep the final member capture or temporary comparison graph

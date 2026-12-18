@@ -201,13 +201,14 @@ function Get-BcPlanItemObservationCore {
     $observed=New-Object 'System.Collections.Generic.List[object]'
     $inconclusive=0;$pairedObserved=0;$exclusiveObserved=0;$conflictObserved=0
     $evidence=$null;$internal=$null;$xml=$null;$exclusive=$null;$conflict=$null;$workbook=$null
-    $zipScope=$null;$scanSelection=$null;$scanDiagnostic=$null;$scanInvestigationDecision=$null
+    $zipScope=$null;$zipSelectionRequired=$false;$scanSelection=$null;$scanDiagnostic=$null;$scanInvestigationDecision=$null
     if($null -ne $ScanScope -and $item.Condition -cin @('PairedFile','OnlyA','OnlyB')){
         . (Join-Path $PSScriptRoot 'scan-scope.ps1')
         $scopeEntry=if($item.A.Length){$item.A[0]}else{$item.B[0]}
         if($scopeEntry.Kind -ceq 'File' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($scopeEntry.RelativePath)){
             $formatPolicy=New-BcScanFormatPolicy $ScanScope
-            if($ScanScope.ReviewVersion -ceq 'Disregard' -or $ScanScope.ReviewEol -ceq 'Disregard' -or $ScanScope.ComponentOperator -ne 'All' -or (Test-BcScanInvestigationActive $ScanScope) -or (Get-BcScanFileDecision $formatPolicy $scopeEntry.RelativePath) -ceq 'NeedsClassification'){$zipScope=$ScanScope}
+            $zipSelectionRequired=$ScanScope.ComponentOperator -ne 'All' -or (Test-BcScanInvestigationActive $ScanScope) -or (Get-BcScanFileDecision $formatPolicy $scopeEntry.RelativePath) -ceq 'NeedsClassification'
+            if($zipSelectionRequired -or ($item.Condition -ceq 'PairedFile' -and ($ScanScope.ReviewVersion -ceq 'Disregard' -or $ScanScope.ReviewEol -ceq 'Disregard'))){$zipScope=$ScanScope}
         }
     }
     if($item.Condition -ceq 'PairedFile'){
@@ -234,7 +235,7 @@ function Get-BcPlanItemObservationCore {
             if($CancellationToken.IsCancellationRequested){return}
             throw
         }finally{$stageTimings['fileComparisonMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
-        if(($evidence.BinaryStatus -ceq 'Different' -or ($null -ne $zipScope -and $evidence.BinaryStatus -ceq 'Equal')) -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
+        if(($evidence.BinaryStatus -ceq 'Different' -or ($zipSelectionRequired -and $evidence.BinaryStatus -ceq 'Equal')) -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($evidence.RelativePath)){
             $mark=$clock.Elapsed.TotalMilliseconds
             try{$internal=Compare-BcCapturedPackage -Captured $captured -MaxCaptureBytes $MaxCaptureBytes -MaxEntries $PackageLimits.MaxZipEntries -MaxNestedZipDepth $PackageLimits.MaxNestedZipDepth -MaxEntryBytes $PackageLimits.MaxZipEntryBytes -MaxTotalBytes $PackageLimits.MaxZipTotalBytes -MaxXmlBytes $PackageLimits.MaxXmlBytes -MaxXmlCharacters $PackageLimits.MaxXmlCharacters -MaxXmlNodes $PackageLimits.MaxXmlNodes -MaxHistoryRecords $PackageLimits.MaxHistoryRecords -MaxHistoryXmlCharacters $PackageLimits.MaxHistoryXmlCharacters -MaxResultRows $PackageLimits.MaxPackageRows -MaxLines $MaxLines -MaxCells $MaxCells -CancellationToken $CancellationToken -StageTimings $stageTimings -CompactSpool:($null -ne $SpoolContext) -ScanScope $zipScope}
             finally{$stageTimings['packageTotalMs']+=$clock.Elapsed.TotalMilliseconds-$mark}
@@ -321,10 +322,10 @@ function Get-BcPlanItemObservationCore {
     }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
     if($CancellationToken.IsCancellationRequested){return}
     $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict;workbook=$workbook}
-    if($ScanScope.ReviewEol -ceq 'Disregard' -and $null -ne $evidence -and $evidence.BinaryStatus -ceq 'Different' -and $evidence.TextStatus -cne 'Inconclusive' -and $evidence.FileReview -ceq 'ReviewIdeal' -and $null -eq $internal -and ($null -eq $xml -or $xml.status -cne 'Inconclusive')){
+    if($ScanScope.ReviewEol -ceq 'Disregard' -and $null -ne $evidence -and $evidence.BinaryStatus -ceq 'Different' -and $evidence.TextStatus -cne 'Inconclusive' -and $evidence.FileReview -ceq 'ReviewIdeal' -and $evidence.HasEolConventionOnly() -and $null -eq $internal -and ($null -eq $xml -or $xml.status -cne 'Inconclusive')){
         $event|Add-Member -NotePropertyName scanReview -NotePropertyValue ([pscustomobject]@{priority='ReviewRecommendedEol';version=$false;eol=$true;originalPriority=$evidence.FileReview})
     }
-    if($null -ne $zipScope){
+    if($zipSelectionRequired -or $null -ne $internal -and $null -ne $zipScope){
         $packageEvidence=if($internal){$internal}else{$exclusive.packagePreview}
         $scanInvestigationDecision=$packageEvidence.scanInvestigationDecision
         $scanSelection=if($packageEvidence.scanSelection){$packageEvidence.scanSelection}else{'Indeterminate'}

@@ -112,6 +112,32 @@ try{
     $scope.HistoryRecords='Different'
     $events=@(Invoke-BcRepositoryObservation $va $vb -ScanScope $scope)
     Assert-BcEarly ($events[-1].scanScope.investigationMatchedPairs -eq 0 -and $events[-1].scanScope.investigationExcludedPairs -eq 3) 'Identical history yields no divergent records.'
+    $utf8=[Text.UTF8Encoding]::new($false)
+    [IO.File]::WriteAllText((Join-Path $va 'eol.txt'),"one`r`ntwo`r`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $vb 'eol.txt'),"one`ntwo`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $va 'terminal.txt'),"same`n",$utf8)
+    [IO.File]::WriteAllText((Join-Path $vb 'terminal.txt'),'same',$utf8)
+    $packB['Editor/Comment.txt']='Cliente'
+    $packA['Definition_Synthetic.xml']=$xml1.Replace('<Item>',"`r`n<Item>")
+    $packB['Definition_Synthetic.xml']=$xml2.Replace('<Item>',"`n<Item>")
+    New-BcScopeZip (Join-Path $va 'combined.skye') $packA
+    New-BcScopeZip (Join-Path $vb 'combined.skye') $packB
+    $reviewScope=@{ReviewVersion='Disregard';ReviewEol='Disregard'}
+    $session=New-BcComparisonSession -A $va -B $vb -ScanScope $reviewScope
+    try{
+        Assert-BcEarly ($session.status -ceq 'ObservedStable' -and $session.initial.scanScope.coverage -ceq 'FullWithReviewPolicy') 'Review-only policy preserves full coverage.'
+        Assert-BcEarly ($session.initial.scanScope.excludedPairs -eq 0) 'No paths excluded by review.'
+        $versionPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersion
+        $eolPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedEol
+        $combinedPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersionEol
+        Assert-BcEarly ($versionPage.total -eq 1 -and $versionPage.rows[0].Path -ceq 'version.skye') 'Version-only review indexed.'
+        Assert-BcEarly ($eolPage.total -eq 1 -and $eolPage.rows[0].Path -ceq 'eol.txt') 'Final terminator removal is not EOL convention.'
+        Assert-BcEarly ($combinedPage.total -eq 1 -and $combinedPage.rows[0].Path -ceq 'combined.skye') 'Combined proof indexed.'
+        $detail=Get-BcPresentationDetail $session $combinedPage.rows[0].Id -OmitRawJson -LazySupplementary
+        Assert-BcEarly ($detail.detail.package.definitionReview.priority -ceq 'ReviewHigh' -and $detail.detail.package.scanReview.priority -ceq 'ReviewRecommendedVersionEol') 'Original physical priority and configured priority are both retained.'
+        Assert-BcEarly ((Get-BcPresentationPage $session -ReviewPriority ReviewHigh -Query 'other.skye').total -eq 1) 'Substantive comment prevents cosmetic downgrade.'
+    }finally{if($session.store){$session.store.Dispose()}}
+
 }finally{
     if([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)}
 }

@@ -23,6 +23,8 @@ namespace CentralBC.Comparator {
         public LiteralPairPreview LiteralPreview { get; internal set; }
         // Internal storage is not a new public wire property.
         internal CompactTextAlignment CompactRows;
+        internal bool EolConventionOnly;
+        public bool HasEolConventionOnly(){return EolConventionOnly;}
         public CompactTextAlignment GetCompactRows(){return CompactRows;}
     }
     // Transient original captures; never serialize this object into a workspace.
@@ -151,7 +153,10 @@ namespace CentralBC.Comparator {
                 if(compared.A!=null && compared.B!=null &&
                    compared.A.EncodingName==compared.B.EncodingName && compared.A.HasBom==compared.B.HasBom &&
                    ExactText.OnlyLineEndingsDiffer(compared.A.Text,compared.B.Text,token))
+                {
                     result.FileReview="ReviewIdeal";
+                    result.EolConventionOnly=ExactText.SameFinalTerminatorPresence(compared.A.Text,compared.B.Text);
+                }
             }
             if(compared.A!=null){result.EncodingA=compared.A.EncodingName;result.BomA=compared.A.HasBom;}
             if(compared.B!=null){result.EncodingB=compared.B.EncodingName;result.BomB=compared.B.HasBom;}

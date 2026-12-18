@@ -59,7 +59,7 @@ function Invoke-BcRepositoryObservation {
     $summary=[CentralBC.Comparator.Pairing]::Summarize($ia,$ib,$plan)
     if($null -ne $scopeEffective){
         $scopeSelection=Select-BcScanEarlyPlan $plan $scopeEffective $CancellationToken
-        if($scopeSelection.pendingZipClassification -gt 0 -or $scopeEffective.ComponentOperator -ne 'All' -or (Test-BcScanInvestigationActive $scopeEffective)){$packageScope=$scopeEffective}
+        if($scopeEffective.ReviewVersion -ceq 'Disregard' -or $scopeEffective.ReviewEol -ceq 'Disregard' -or $scopeSelection.pendingZipClassification -gt 0 -or $scopeEffective.ComponentOperator -ne 'All' -or (Test-BcScanInvestigationActive $scopeEffective)){$packageScope=$scopeEffective}
         $plan=$scopeSelection.plan
     }
     $pairingEnd=$clock.Elapsed.TotalMilliseconds

@@ -135,11 +135,7 @@ function Get-BcScanVersionEvidence {
                         }else{
                             $exclusive='Disproven';$reason='Há outras diferenças literais no XML principal.'
                             if($AllowEol){
-                                $prefixA=$a.Text.Substring(0,$va.Index).Replace("`r`n","`n").Replace("`r","`n")
-                                $prefixB=$b.Text.Substring(0,$vb.Index).Replace("`r`n","`n").Replace("`r","`n")
-                                $suffixA=$a.Text.Substring($endA).Replace("`r`n","`n").Replace("`r","`n")
-                                $suffixB=$b.Text.Substring($endB).Replace("`r`n","`n").Replace("`r","`n")
-                                $combined=($prefixA -ceq $prefixB -and $suffixA -ceq $suffixB)
+                                $combined=[CentralBC.Comparator.ExactText]::EqualWithNormalizedLineEndings($a.Text,0,$va.Index,$b.Text,0,$vb.Index,$Token) -and [CentralBC.Comparator.ExactText]::EqualWithNormalizedLineEndings($a.Text,$endA,$tailA,$b.Text,$endB,$tailB,$Token)
                             }
                         }
                     }
@@ -255,6 +251,12 @@ function Get-BcScanCosmeticPackageReview {
             if($Scope.ReviewEol -ceq 'Disregard' -and $Package.scanReviewVersion.versionAndEol){$version=$true;$eol=$true;continue}
         }
         if($Scope.ReviewEol -ceq 'Disregard' -and $entry.scanEolOnly -eq $true){$eol=$true;continue}
+        if($entry.nestedPackage.scanReview){
+            $nested=$entry.nestedPackage.scanReview
+            if(($nested.version -and $Scope.ReviewVersion -cne 'Disregard') -or ($nested.eol -and $Scope.ReviewEol -cne 'Disregard')){return}
+            $version=$version -or $nested.version;$eol=$eol -or $nested.eol
+            continue
+        }
         return
     }
     if($changed -eq 0){return}

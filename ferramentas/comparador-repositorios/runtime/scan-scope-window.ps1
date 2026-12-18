@@ -202,7 +202,7 @@ function Show-BcScanScopeWindow {
             $definitionActive=Test-BcScanDefinitionApplicable $formatOnly
         }catch{}
         if(-not $definitionActive -and $controls.Definitions.IsSelected){$controls.Tabs.SelectedIndex=0}
-        $controls.ReviewVersion.IsEnabled=$definitionActive
+        $controls.ReviewVersion.IsEnabled=$definitionActive -and (Test-BcScanOperatorMatch $draft.ComponentOperator ($draft.ComponentKeys -contains 'Main'))
         $controls.Definitions.IsEnabled=$definitionActive
         $controls.Definitions.ToolTip=if($definitionActive){'Configuração de ZIPs Definitions.'}else{'O escopo geral não inclui Definitions ou a seleção é inválida.'}
         $controls.Components.IsEnabled=$definitionActive -and $draft.ComponentOperator -ne 'All'

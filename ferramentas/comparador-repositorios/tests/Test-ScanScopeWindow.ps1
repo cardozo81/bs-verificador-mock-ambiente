@@ -13,6 +13,8 @@ $result=Show-BcScanScopeWindow -EngineeringInteractionTest {
     param($window,$controls,$state,$categories,$formats,$components)
     Assert-BcScopeUi ($state.effective.FormatOperator -eq 'All') 'Default scope.'
     Assert-BcScopeUi (-not $controls.Formats.IsEnabled) 'All disables selection.'
+    Select-BcScopeUiChoice $controls.ReviewEol 'Disregard'
+    Assert-BcScopeUi ($state.effective.ReviewEol -ceq 'Disregard') 'Independent opt-in EOL policy.'
     Select-BcScopeUiChoice $controls.FormatOperator 'Only'
     Assert-BcScopeUi (-not $controls.Apply.IsEnabled) 'Empty only cannot apply.'
     $categories['Imagens'].IsChecked=$true
@@ -24,6 +26,7 @@ $result=Show-BcScanScopeWindow -EngineeringInteractionTest {
     $controls.Search.Text='CSS'
     Assert-BcScopeUi ($formats.svg.IsChecked -eq $true -and $formats.webp.IsChecked -eq $false) 'Search preserves selections.'
     Assert-BcScopeUi (-not $controls.Definitions.IsEnabled) 'Only images cannot apply Definition criteria.'
+    Assert-BcScopeUi (-not $controls.ReviewVersion.IsEnabled -and $controls.ReviewEol.IsEnabled) 'EOL remains available independently of Definitions.'
     $formats['zip-definition'].IsChecked=$true
     Invoke-BcScopeUiClick $formats['zip-definition']
     Assert-BcScopeUi $controls.Definitions.IsEnabled 'ZIP Definitions enables tab.'

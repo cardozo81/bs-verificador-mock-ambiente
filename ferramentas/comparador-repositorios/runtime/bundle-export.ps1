@@ -137,7 +137,8 @@ function Export-BcComparisonBundleToStream {
         [void]$index.Append('<p class="note">Evidência local experimental. Pode conter informações internas. Não é snapshot simultâneo, prova de autoria ou homologação. Não contém uma cópia integral dos repositórios; pode incluir evidências originais capturadas nos limites de prévia.</p>')
         [void]$index.Append('<p>A: '+(ConvertTo-BcHtmlText $Session.initial.rootA)+'</p><p>B: '+(ConvertTo-BcHtmlText $Session.initial.rootB)+'</p>')
         if($Session.initial.scanScope){
-            [void]$index.Append('<p class="note">Escopo executado: '+(ConvertTo-BcHtmlText $Session.initial.scanScope.summary)+' | Itens fora do escopo: '+$Session.initial.scanScope.excludedPairs+'. O relatório não representa comparação integral.</p>')
+            $coverageNote=if($Session.initial.scanScope.coverage -ceq 'FullWithReviewPolicy'){'Escopo integral; política de relevância sem exclusão de arquivos.'}else{'O relatório não representa comparação integral.'}
+            [void]$index.Append('<p class="note">Escopo executado: '+(ConvertTo-BcHtmlText $Session.initial.scanScope.summary)+' | Itens fora do escopo: '+$Session.initial.scanScope.excludedPairs+'. '+$coverageNote+'</p>')
         }
         [void]$index.Append('<p>Sessão: '+(ConvertTo-BcHtmlText $Session.id)+' | '+$total+' registros</p><p><a href="manifest.json">Manifesto</a> · <a href="inventory.csv">Inventário CSV</a></p><ul>')
         [void]$index.Append('<li>'+(ConvertTo-BcHtmlText (Get-BcExportFilterSummary $(if($filtered){$criteria}) $total))+'</li>')
@@ -461,7 +462,7 @@ function Export-BcChangedFileList {
         $writer=[IO.StreamWriter]::new($staging,[Text.UTF8Encoding]::new($true,$true),65536,$true)
         if($Session.status -ceq 'Partial'){$writer.WriteLine('[DIAGNOSTICO PARCIAL - apenas registros completos observados; nao representa comparacao integral]')}
         if($Session.initial.scanScope){
-            $writer.WriteLine('[VARREDURA PERSONALIZADA - lista restrita aos arquivos analisados; nao representa comparacao integral]')
+            if($Session.initial.scanScope.coverage -ceq 'FullWithReviewPolicy'){$writer.WriteLine('[VARREDURA INTEGRAL - politica de relevancia configurada]')}else{$writer.WriteLine('[VARREDURA PERSONALIZADA - lista restrita aos arquivos analisados; nao representa comparacao integral]')}
             $writer.WriteLine('[Escopo: '+$Session.initial.scanScope.summary+']')
             $writer.WriteLine('[Itens fora do escopo: '+$Session.initial.scanScope.excludedPairs+']')
             $writer.WriteLine('[Cobertura: '+(ConvertTo-Json -InputObject $Session.initial.scanScope -Compress -Depth 10)+']')
