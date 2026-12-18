@@ -179,7 +179,7 @@ function Get-BcScanCommentSummary {
 function Get-BcScanHistoryRecordKey {
     param($Record,[Security.Cryptography.HashAlgorithm]$Hash)
     $projection=[ordered]@{}
-    foreach($key in @('status','property','user','timestampLiteral','newValue','nodeName','nodeType','parentName','attributes','nodeAttributes','parentAttributes')){$projection[$key]=$Record[$key]}
+    foreach($key in @('status','property','user','timestampLiteral','newValue','nodeName','nodeType','parentName','attributes','nodeAttributes','parentAttributes')){$projection[$key]=if($Record -is [Collections.IDictionary]){$Record[$key]}else{$Record.$key}}
     $literal=ConvertTo-Json -InputObject $projection -Depth 12 -Compress
     [Convert]::ToBase64String($Hash.ComputeHash([Text.Encoding]::UTF8.GetBytes($literal)))
 }
@@ -196,7 +196,7 @@ function Get-BcScanHistorySummary {
             $history=$Entry.('history'+$side);$opposite=$Entry.('history'+$other)
             $state=if($null -eq $Entry){'Absent'}elseif($Entry.scanDetailCoverage -eq 'OutsideScope'){'OutsideScope'}elseif($null -eq $history){'Inconclusive'}else{$history.status}
             $hits=[Collections.Generic.List[int]]::new();$unknown=0;$considered=0
-            if($state -in @('OutsideScope','Inconclusive','PartialKnownFields')){$uncertain=$true}
+            if($state -in @('OutsideScope','Inconclusive','PartialKnownFields') -and -not ($Scope.HistoryRecords -eq 'Different' -and $Entry.condition -eq 'Equal')){$uncertain=$true}
             $counts=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
             $canCompare=$null -ne $hash -and $state -eq 'ObservedKnownFields' -and $opposite.status -eq 'ObservedKnownFields'
             if($canCompare){

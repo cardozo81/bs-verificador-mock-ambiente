@@ -764,6 +764,15 @@ function Get-BcEvidenceOverview {
         $lines.Add('ZIP: '+(Get-BcPresentationLabel $package.packageCondition)+' | '+$package.status)
         $lines.Add('Cobertura dos membros: '+$package.memberCoverage)
         if($package.scanDetailCoverage -ceq 'SelectedComponents'){$lines.Add('Detalhamento parcial por escopo: '+$package.scanSelectedDetailMembers+' membros selecionados; '+$package.scanExcludedDetailMembers+' membros somente com integridade/hash. Não equivale a análise integral.')}
+        if($package.scanInvestigationDecision){$lines.Add('Correspondência da investigação: '+$package.scanInvestigationDecision)}
+        if($package.scanComment){
+            $lines.Add('Comentários: '+$package.scanComment.decision+' | '+$package.scanComment.state)
+            foreach($comment in $package.scanComment.members){$lines.Add('  '+$comment.side+' | '+$comment.path+' | '+$comment.state+' | Encontrado: '+$comment.found)}
+        }
+        if($package.scanHistory){
+            $lines.Add('Histórico: '+$package.scanHistory.decision+' | '+$package.scanHistory.recordsMode+' | '+$package.scanHistory.comparisonBasis)
+            foreach($side in $package.scanHistory.sides){$lines.Add('  '+$side.side+' | '+$side.state+' | Registros avaliados: '+$side.considered+' | Correspondências: '+@($side.matchedIndexes).Count+' | Indeterminados: '+$side.indeterminateRecords)}
+        }
         if($package.scanVersion){$lines.Add('Investigação de versão: A='+$package.scanVersion.versionA+' | B='+$package.scanVersion.versionB+' | '+$package.scanVersion.change+' | Exclusividade: '+$package.scanVersion.exclusive+' | Critério: '+$package.scanVersion.decision+' | '+$package.scanVersion.reason)}
         if($package.definitionReview){
             $lines.Add('Revisão da Definition: '+(Get-BcPresentationLabel $package.definitionReview.priority))

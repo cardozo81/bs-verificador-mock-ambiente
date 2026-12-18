@@ -269,7 +269,7 @@ function Compare-BcCapturedPackage {
     }
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
-    $structuralSelection=$null;$scopeComponents=$false;$mainDetailSelected=$true;$excludedDetailMembers=0
+    $structuralSelection=$null;$scopeComponents=$false;$mainDetailSelected=$true;$excludedDetailMembers=0;$commentActive=$false;$historyActive=$false;$commentEvidence=$null
     if($null -ne $ScanScope){. (Join-Path $PSScriptRoot 'scan-investigation.ps1')}
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@();definitionReview=$null}
     try{
@@ -324,6 +324,11 @@ function Compare-BcCapturedPackage {
             $result['scanSelection']=if($structuralSelection.decision -ceq 'Excluded'){'IncludedForConflict'}else{$structuralSelection.decision}
             $scopeComponents=$ScanScope.ComponentOperator -ne 'All' -and ($structuralSelection.classA -ceq 'Definition' -or $structuralSelection.classB -ceq 'Definition')
             if($scopeComponents){$mainDetailSelected=Test-BcScanOperatorMatch $ScanScope.ComponentOperator ($ScanScope.ComponentKeys -contains 'Main')}
+            if($structuralSelection.classA -ceq 'Definition' -or $structuralSelection.classB -ceq 'Definition'){
+                $commentActive=$ScanScope.CommentOperator -ne 'All'
+                $historyActive=Test-BcScanHistoryActive $ScanScope
+                if($commentActive){$commentEvidence=[Collections.Generic.List[object]]::new()}
+            }
             $result['scanDetailCoverage']=if($scopeComponents){'SelectedComponents'}else{'AllMembers'}
         }
         $keys=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
@@ -339,6 +344,7 @@ function Compare-BcCapturedPackage {
             $CancellationToken.ThrowIfCancellationRequested()
             $x=$null;$y=$null;$text=$null;$historyA=$null;$historyB=$null;$entryXml=$null;$workbook=$null;$nested=$null;$preview=$null;$literalPreview=$null;$imagePreview=$null
             $detailSelected=-not $scopeComponents -or (Test-BcScanSelectedComponent $ScanScope $key)
+            $commentMember=$commentActive -and (Get-BcScanComponentKey $key) -eq 'Comments'
             $textCandidate=$detailSelected -and -not $key.EndsWith('/') -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))
             $both=$left.index.ContainsKey($key) -and $right.index.ContainsKey($key)
             $needsStructure=($detailSelected -and $key -ceq 'Editor/History.log') -or $key -match '^Definition_[^/\\]+\.xml$'
@@ -353,7 +359,7 @@ function Compare-BcCapturedPackage {
             # CRC and declared size are only a hint to defer large allocations.
             # Both streams still undergo independent length/CRC/SHA verification.
             $deferCapture=$false
-            if($needsPairCapture -and -not $needsStructure){
+            if($needsPairCapture -and -not $needsStructure -and -not $commentMember){
                 $lr=$left.index[$key].record;$rr=$right.index[$key].record
                 $deferCapture=$lr.Length -ge 1048576 -and $lr.Length -eq $rr.Length -and $lr.Crc32 -eq $rr.Crc32
             }
@@ -361,11 +367,13 @@ function Compare-BcCapturedPackage {
             try{
                 if($left.index.ContainsKey($key)){
                     $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $left.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $left.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $left.index[$key].record.Length -le $imageLimit)
+                    if($commentMember -and $detailSelected -and $left.index[$key].record.Length -le $MaxXmlBytes){$capture=$true}
                     if($exclusiveWorkbookCandidate -and $left.index[$key].record.Length -le [Math]::Min([Math]::Min(8388608,$MaxCaptureBytes),$previewTreeBudget.previewBytes) -and $previewTreeBudget.remainingRows -gt 0){$capture=$true}
                     $x=Read-BcVerifiedPackageEntry $left.index[$key] $MaxEntryBytes $CancellationToken ($capture -and -not $deferCapture)
                 }
                 if($right.index.ContainsKey($key)){
                     $capture=$needsStructure -or $needsPairCapture -or ($textCandidate -and $right.index[$key].record.Length -le $Budget.previewBytes -and $Budget.previewLines -gt 0) -or ($needsExclusiveZipCapture -and $right.index[$key].record.Length -le [Math]::Min($MaxCaptureBytes,$previewTreeBudget.previewBytes)) -or ($imageCandidate -and $imageLimit -gt 0 -and $right.index[$key].record.Length -le $imageLimit)
+                    if($commentMember -and $detailSelected -and $right.index[$key].record.Length -le $MaxXmlBytes){$capture=$true}
                     if($exclusiveWorkbookCandidate -and $right.index[$key].record.Length -le [Math]::Min([Math]::Min(8388608,$MaxCaptureBytes),$previewTreeBudget.previewBytes) -and $previewTreeBudget.remainingRows -gt 0){$capture=$true}
                     $y=Read-BcVerifiedPackageEntry $right.index[$key] $MaxEntryBytes $CancellationToken ($capture -and -not $deferCapture)
                 }
@@ -401,6 +409,10 @@ function Compare-BcCapturedPackage {
             }
             if($condition -ne 'Equal'){$different=$true}
             $contentKind=if($key.EndsWith('/')){'Directory'}else{[CentralBC.Comparator.ContentPolicy]::Kind($key)}
+            if($commentMember){
+                $commentEvidence.Add((Get-BcScanCommentEvidence $ScanScope $key 'A' $x $detailSelected $MaxXmlBytes $CancellationToken))
+                $commentEvidence.Add((Get-BcScanCommentEvidence $ScanScope $key 'B' $y $detailSelected $MaxXmlBytes $CancellationToken))
+            }
             if(-not $detailSelected){
                 # All members retain independently verified bytes, CRC and SHA;
                 # only expensive detailed engines are omitted. Keep main XML
@@ -705,7 +717,17 @@ function Compare-BcCapturedPackage {
             $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} 'Absent'{'Absent'} default{'DefinitionCandidate'}}
         }
         if($ExclusiveSide){$result.packageCondition='PresenceOnly';$result['exclusiveSide']=$ExclusiveSide}else{$result.definitionReview=Get-BcDefinitionReview $result}
-        if($result.Contains('scanVersion') -and $result.scanVersion.decision -ceq 'NoMatch' -and -not $analysisIncomplete -and $result.scanSelection -cne 'IncludedForConflict' -and @($result.pathConflicts).Count -eq 0){
+        if($commentActive){$result['scanComment']=Get-BcScanCommentSummary $ScanScope $commentEvidence.ToArray()}
+        if($historyActive){
+            $historyMember=$null
+            foreach($member in $result.entries){if($member.path -ceq 'Editor/History.log'){$historyMember=$member;break}}
+            $result['scanHistory']=Get-BcScanHistorySummary $ScanScope $historyMember $CancellationToken
+        }
+        $criteria=@(foreach($name in @('scanVersion','scanComment','scanHistory')){if($result.Contains($name)){$result[$name].decision}})
+        if($criteria.Count -gt 0){
+            $result['scanInvestigationDecision']=if('NoMatch' -in $criteria){'NoMatch'}elseif('Indeterminate' -in $criteria){'Indeterminate'}else{'Match'}
+        }
+        if($result['scanInvestigationDecision'] -ceq 'NoMatch' -and -not $analysisIncomplete -and $result.scanSelection -cne 'IncludedForConflict' -and @($result.pathConflicts).Count -eq 0){
             $result['scanSelection']='ExcludedByInvestigation'
         }
         if($scopeComponents){$result['scanExcludedDetailMembers']=$excludedDetailMembers;$result['scanSelectedDetailMembers']=$result.entries.Count-$excludedDetailMembers}

@@ -267,3 +267,10 @@ function Get-BcScanComponentKey([string]$Path){
 function Test-BcScanSelectedComponent($Scope,[string]$Path){
     Test-BcScanOperatorMatch $Scope.ComponentOperator ($Scope.ComponentKeys -contains (Get-BcScanComponentKey $Path))
 }
+
+function Test-BcScanHistoryActive($Scope){
+    return ($null -ne $Scope -and ($Scope.UserOperator -ne 'All' -or $Scope.AttributeOperator -ne 'All' -or $Scope.HistoryTextOperator -ne 'All' -or $Scope.PeriodOperator -ne 'All' -or $Scope.HistorySide -ne 'Both' -or $Scope.HistoryRecords -ne 'All'))
+}
+function Test-BcScanInvestigationActive($Scope){
+    return ($null -ne $Scope -and ($Scope.VersionMode -ne 'All' -or $Scope.CommentOperator -ne 'All' -or (Test-BcScanHistoryActive $Scope)))
+}

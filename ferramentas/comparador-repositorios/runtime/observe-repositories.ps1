@@ -23,12 +23,7 @@ function Invoke-BcRepositoryObservation {
         . (Join-Path $PSScriptRoot 'scan-plan.ps1')
         $scopeEffective=Resolve-BcScanScope $ScanScope
         if(Test-BcScanScopeComplete $scopeEffective){$scopeEffective=$null}
-        else{
-            # Intermediate internal integration: reject criteria not yet wired
-            # to the package/evidence path rather than silently ignoring them.
-            $formatNeutral=$scopeEffective.Clone();$formatNeutral.FormatOperator='All';$formatNeutral.FormatKeys=@();$formatNeutral.ExtraExtensions=@();$formatNeutral.ComponentOperator='All';$formatNeutral.ComponentKeys=@();$formatNeutral.VersionMode='All'
-            if(-not (Test-BcScanScopeComplete $formatNeutral)){throw 'Comment/history investigation criteria are not yet integrated.'}
-        }
+
     }
     $PackageLimits=Resolve-BcPackageLimits $PackageLimits
     $isolateZip=$IsolationMode -ceq 'IsolatedZip'
@@ -63,7 +58,7 @@ function Invoke-BcRepositoryObservation {
     $summary=[CentralBC.Comparator.Pairing]::Summarize($ia,$ib,$plan)
     if($null -ne $scopeEffective){
         $scopeSelection=Select-BcScanEarlyPlan $plan $scopeEffective $CancellationToken
-        if($scopeSelection.pendingZipClassification -gt 0 -or $scopeEffective.ComponentOperator -ne 'All' -or $scopeEffective.VersionMode -ne 'All'){$packageScope=$scopeEffective}
+        if($scopeSelection.pendingZipClassification -gt 0 -or $scopeEffective.ComponentOperator -ne 'All' -or (Test-BcScanInvestigationActive $scopeEffective)){$packageScope=$scopeEffective}
         $plan=$scopeSelection.plan
     }
     $pairingEnd=$clock.Elapsed.TotalMilliseconds
