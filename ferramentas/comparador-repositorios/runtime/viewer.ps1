@@ -62,7 +62,7 @@ function Show-BcComparisonViewer {
        <StackPanel DockPanel.Dock="Top"><TextBlock Name="WorkbookNotice" TextWrapping="Wrap" Margin="4"/><WrapPanel><StackPanel Orientation="Horizontal"><ComboBox Name="WorkbookSource" DisplayMemberPath="label" Width="165" Margin="4" AutomationProperties.Name="Arquivo Excel"/><ComboBox Name="WorkbookSheet" DisplayMemberPath="label" SelectedValuePath="key" Width="150" Margin="4" AutomationProperties.Name="Planilha"/></StackPanel><StackPanel Orientation="Horizontal"><ComboBox Name="WorkbookCategory" DisplayMemberPath="Label" SelectedValuePath="Key" Width="245" Margin="4" AutomationProperties.Name="Categoria de diferenças Excel"/><ComboBox Name="WorkbookCondition" DisplayMemberPath="Label" SelectedValuePath="Key" Width="120" Margin="4" AutomationProperties.Name="Condição da planilha"/><ComboBox Name="WorkbookSearchMode" DisplayMemberPath="Label" SelectedValuePath="Key" Width="115" Margin="4" AutomationProperties.Name="Modo de pesquisa Excel"/><TextBox Name="WorkbookQuery" Width="145" Margin="4" AutomationProperties.Name="Pesquisar célula ou conteúdo"/><Button Name="WorkbookApply" Content="Filtrar"/><Button Name="WorkbookCellEvidence" Content="Evidência da célula" IsEnabled="False" ToolTip="Exibe todas as diferenças técnicas da célula selecionada"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="WorkbookPrev" Content="Anterior"/><Button Name="WorkbookNext" Content="Próxima"/><TextBlock Name="WorkbookInfo" VerticalAlignment="Center"/></StackPanel></WrapPanel></StackPanel>
        <DataGrid Name="WorkbookRows" Tag="Wrap" AutomationProperties.Name="Diferenças de planilha" SelectionMode="Single"><DataGrid.RowStyle><Style TargetType="DataGridRow"><Style.Triggers><DataTrigger Binding="{Binding condition}" Value="Different"><Setter Property="Background" Value="#fff8df"/></DataTrigger><DataTrigger Binding="{Binding condition}" Value="OnlyA"><Setter Property="Background" Value="#fff0ee"/></DataTrigger><DataTrigger Binding="{Binding condition}" Value="OnlyB"><Setter Property="Background" Value="#edf6ff"/></DataTrigger><Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="#0969da"/><Setter Property="Foreground" Value="White"/></Trigger></Style.Triggers></Style></DataGrid.RowStyle><DataGrid.Columns><DataGridTextColumn Header="Planilha" Binding="{Binding sheet}" Width="100"/><DataGridTextColumn Header="Célula / parte" Binding="{Binding cell}" Width="120"/><DataGridTextColumn Header="Propriedade" Binding="{Binding propertyLabel}" Width="160"/><DataGridTemplateColumn Header="Conteúdo A" ClipboardContentBinding="{Binding displayA}" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Top"><ItemsControl ItemsSource="{Binding formulaSegmentsA}" Style="{StaticResource DiffSegmentsStyle}" ItemTemplate="{StaticResource WorkbookFormulaSegmentTemplate}"/><TextBlock Text="{Binding displayDetailA}" TextWrapping="Wrap"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTemplateColumn Header="Conteúdo B" ClipboardContentBinding="{Binding displayB}" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><StackPanel VerticalAlignment="Top"><ItemsControl ItemsSource="{Binding formulaSegmentsB}" Style="{StaticResource DiffSegmentsStyle}" ItemTemplate="{StaticResource WorkbookFormulaSegmentTemplate}"/><TextBlock Text="{Binding displayDetailB}" TextWrapping="Wrap"/></StackPanel></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn><DataGridTextColumn Header="Condição" Binding="{Binding conditionLabel}" Width="90"/></DataGrid.Columns></DataGrid>
       </DockPanel></TabItem>
-      <TabItem Name="ImageTab" Header="Imagem" Visibility="Collapsed"><DockPanel><StackPanel DockPanel.Dock="Top"><ComboBox Name="ImageSource" DisplayMemberPath="label" AutomationProperties.Name="Imagem capturada" Margin="8,4"/><TextBlock Name="ImageNotice" TextWrapping="Wrap" Margin="8"/></StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><DockPanel Margin="6"><TextBlock Name="ImageLabelA" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Name="ImagePropertiesA" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="#57606a"/><Border ClipToBounds="True"><Image Name="ImageA" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></DockPanel><DockPanel Grid.Column="1" Margin="6"><TextBlock Name="ImageLabelB" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap"/><TextBlock Name="ImagePropertiesB" DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,4,0,8" Foreground="#57606a"/><Border ClipToBounds="True"><Image Name="ImageB" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></DockPanel></Grid></DockPanel></TabItem>
+      <TabItem Name="ImageTab" Header="Imagem" Visibility="Collapsed"><DockPanel><StackPanel DockPanel.Dock="Top"><ComboBox Name="ImageSource" DisplayMemberPath="label" AutomationProperties.Name="Imagem capturada" Margin="8,4"/><TextBlock Name="ImageNotice" TextWrapping="Wrap" Margin="8" Foreground="#57606a"/></StackPanel><Grid><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><DockPanel Margin="6"><TextBlock Name="ImageLabelA" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap"/><StackPanel DockPanel.Dock="Top" Margin="0,4,0,8"><TextBlock Name="ImagePropertiesA" TextWrapping="Wrap" Foreground="#57606a" ToolTipService.ShowDuration="30000"/><TextBlock Name="ImageWarningA" TextWrapping="Wrap" Foreground="#b42318" FontWeight="SemiBold" Visibility="Collapsed"/></StackPanel><Border ClipToBounds="True"><Image Name="ImageA" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></DockPanel><DockPanel Grid.Column="1" Margin="6"><TextBlock Name="ImageLabelB" DockPanel.Dock="Top" FontWeight="SemiBold" TextWrapping="Wrap"/><StackPanel DockPanel.Dock="Top" Margin="0,4,0,8"><TextBlock Name="ImagePropertiesB" TextWrapping="Wrap" Foreground="#57606a" ToolTipService.ShowDuration="30000"/><TextBlock Name="ImageWarningB" TextWrapping="Wrap" Foreground="#b42318" FontWeight="SemiBold" Visibility="Collapsed"/></StackPanel><Border ClipToBounds="True"><Image Name="ImageB" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border></DockPanel></Grid></DockPanel></TabItem>
       <TabItem Name="OverviewTab" Header="Resumo"><TextBox Name="Overview" AutomationProperties.Name="Resumo da evidência" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/></TabItem>
      <TabItem Name="MembersTab" Header="ZIP" Visibility="Collapsed"><DockPanel><WrapPanel DockPanel.Dock="Top" Margin="0,4"><StackPanel Orientation="Horizontal"><TextBox Name="MemberQuery" Width="190" Margin="4" AutomationProperties.Name="Pesquisar caminho interno ZIP"/><ComboBox Name="MemberCondition" DisplayMemberPath="Label" SelectedValuePath="Key" Width="120" Margin="4" AutomationProperties.Name="Condição do membro ZIP"/></StackPanel><StackPanel Orientation="Horizontal"><Button Name="MemberApply" Content="Filtrar"/><Button Name="MemberPrev" Content="Anterior"/><Button Name="MemberNext" Content="Próxima"/><TextBlock Name="MemberInfo" VerticalAlignment="Center"/></StackPanel></WrapPanel><Grid><Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
        <DataGrid Name="Members" AutomationProperties.Name="Entradas do ZIP"><DataGrid.Columns><DataGridTextColumn Header="Entrada" Binding="{Binding path}" Width="*" MinWidth="100"><DataGridTextColumn.CellStyle><Style TargetType="DataGridCell"><Setter Property="ToolTip"><Setter.Value><ToolTip MaxWidth="720"><TextBlock Text="{Binding PlacementTarget.DataContext.path,RelativeSource={RelativeSource AncestorType={x:Type ToolTip}}}" TextWrapping="Wrap"/></ToolTip></Setter.Value></Setter><Setter Property="ToolTipService.ShowDuration" Value="30000"/></Style></DataGridTextColumn.CellStyle></DataGridTextColumn><DataGridTextColumn Header="Papel" Binding="{Binding roleLabel}" Width="110"/><DataGridTextColumn Header="Condição" Binding="{Binding conditionLabel}" Width="100"/><DataGridTextColumn Header="Bytes A" Binding="{Binding sizeA}" Width="75"/><DataGridTextColumn Header="Bytes B" Binding="{Binding sizeB}" Width="75"/></DataGrid.Columns></DataGrid>
@@ -81,7 +81,7 @@ function Show-BcComparisonViewer {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     $controls=@{}
-    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','RawTab','RawSource','RawPrev','RawNext','RawPage','RawGo','RawInfo','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','IncompleteDiagnostics','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed','ImageTab','ImageSource','ImageNotice','ImageLabelA','ImageLabelB','ImagePropertiesA','ImagePropertiesB','ImageA','ImageB')){
+    foreach($name in @('Roots','Summary','Category','ContentKind','Query','Apply','Status','Previous','Next','PageInfo','Files','Selected','Sections','Mode','DiffPrev','DiffNext','DiffInfo','Split','Unified','Raw','RawTab','RawSource','RawPrev','RawNext','RawPage','RawGo','RawInfo','Export','BrowseRoot','BrowseUp','Directory','FolderMode','ChangePrev','ChangeNext','Folders','Overview','Members','MemberEvidence','MembersTab','MemberQuery','MemberCondition','MemberApply','MemberPrev','MemberNext','MemberInfo','DiffQuery','DiffFind','FoldContext','CopyLine','IncompleteOnly','IncompleteDiagnostics','SessionNotice','StructureTab','Structure','EvidenceTabs','OverviewTab','NoDiff','UuidTab','UuidQuery','UuidSide','UuidResolution','UuidApply','UuidPrev','UuidNext','UuidInfo','UuidRows','OpenExport','PackageFilter','ReviewFilter','SearchField','SearchMode','CaseSensitive','ClearFilters','ExportList','WorkbookTab','WorkbookNotice','WorkbookSource','WorkbookSheet','WorkbookCategory','WorkbookCondition','WorkbookSearchMode','WorkbookQuery','WorkbookApply','WorkbookCellEvidence','WorkbookPrev','WorkbookNext','WorkbookInfo','WorkbookRows','ToggleSidebar','ToggleFocus','HeaderDetails','GlobalFilters','FileColumn','DividerColumn','EvidenceColumn','NavigationPanel','PanelDivider','EvidencePanel','WrapLines','ZoomOut','ZoomReset','ZoomIn','FilterBar','FilterInfo','ReviewNotice','ReviewInfo','SectionPrev','SectionNext','SectionPosition','MarkReviewed','ImageTab','ImageSource','ImageNotice','ImageLabelA','ImageLabelB','ImagePropertiesA','ImagePropertiesB','ImageWarningA','ImageWarningB','ImageA','ImageB')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw "Missing viewer control: $name"}
     }
@@ -835,42 +835,83 @@ function Show-BcComparisonViewer {
             throw ('Formato '+$format+' reconhecido, mas não decodificado pelo WIC deste Windows. Codec ausente ou conteúdo inválido. '+$first.code+' ('+$first.message+')')
         }
     }
-    function Format-BcImageProperties($Source,$Decoded){
+    function Format-BcImageByteSize([long]$Bytes){
+        # Decimal units: the exact byte count remains available in the tooltip.
+        if($Bytes -ge 1000000000L){return ('{0:N2} GB' -f ($Bytes/1000000000.0))}
+        if($Bytes -ge 1000000L){return ('{0:N2} MB' -f ($Bytes/1000000.0))}
+        if($Bytes -ge 1000L){return ('{0:N2} KB' -f ($Bytes/1000.0))}
+        return ('{0:N0} bytes' -f $Bytes)
+    }
+    function Reset-BcImageSide([string]$Side){
+        $controls[('Image'+$Side)].Source=$null
+        $controls[('ImageLabel'+$Side)].Text=''
+        $props=$controls[('ImageProperties'+$Side)]
+        $props.Text='';$props.ToolTip=$null
+        $warning=$controls[('ImageWarning'+$Side)]
+        $warning.Text='';$warning.Visibility='Collapsed'
+    }
+    function Set-BcImageWarning([string]$Side,[string]$Message){
+        $warning=$controls[('ImageWarning'+$Side)]
+        $warning.Text=$Message
+        $warning.Visibility=if($Message){'Visible'}else{'Collapsed'}
+    }
+    function Set-BcImageProperties([string]$Side,$Source,$Decoded){
         $extension=[IO.Path]::GetExtension([string]$Source.path)
+        $props=$controls[('ImageProperties'+$Side)]
         $lines=[Collections.Generic.List[string]]::new()
-        $lines.Add(('Extensão: {0} | Tamanho: {1:N0} bytes' -f $extension,[long]$Source.size))
+        $details=[Collections.Generic.List[string]]::new()
+        $lines.Add(('Extensão: {0} | Tamanho: {1}' -f $extension,(Format-BcImageByteSize ([long]$Source.size))))
+        $details.Add(('Caminho relativo: {0}' -f $Source.path))
+        $details.Add(('Tamanho exato: {0:N0} bytes' -f [long]$Source.size))
+        $details.Add(('SHA-256: {0}' -f $Source.sha256))
         if($Decoded){
-            $lines.Add(('Formato real: {0} | Dimensões: {1:0.###} × {2:0.###} px' -f $Decoded.format,$Decoded.width,$Decoded.height))
-            if($Decoded.format -ceq 'SVG' -and $extension -ine '.svg'){$lines.Add('A extensão não corresponde ao formato SVG.')}
+            $dimensions=('{0:0.###} × {1:0.###} px' -f $Decoded.width,$Decoded.height)
+            $lines.Add(('Formato real: {0} | Dimensões: {1}' -f $Decoded.format,$dimensions))
+            $details.Add(('Formato real: {0} | Dimensões: {1}' -f $Decoded.format,$dimensions))
+            $details.Add(('Decodificador: {0}' -f $Decoded.decoder))
+            $allowed=switch -CaseSensitive ($Decoded.format){
+                'SVG' {@('.svg')}
+                'PNG' {@('.png','.apng')}
+                'JPEG' {@('.jpg','.jpeg','.jpe','.jfif')}
+                'GIF' {@('.gif')}
+                'BMP' {@('.bmp')}
+                'TIFF' {@('.tif','.tiff')}
+                'ICO' {@('.ico')}
+                'WebP' {@('.webp')}
+                'AVIF' {@('.avif')}
+                'HEIF' {@('.heic','.heif')}
+                'JPEG XL' {@('.jxl')}
+                default {@()}
+            }
+            if($allowed.Count -and $extension -notin $allowed){
+                Set-BcImageWarning $Side ('Extensão incompatível: '+$extension+' contém '+$Decoded.format+'.')
+            }
         }
-        return ($lines -join [Environment]::NewLine)
+        $props.Text=($lines -join [Environment]::NewLine)
+        $props.ToolTip=($details -join [Environment]::NewLine)
     }
     $controls.ImageSource.Add_SelectionChanged({
-        $controls.ImageA.Source=$null;$controls.ImageB.Source=$null
-        $controls.ImageLabelA.Text='';$controls.ImageLabelB.Text='';$controls.ImageNotice.Text=''
-        $controls.ImagePropertiesA.Text='';$controls.ImagePropertiesB.Text='';$controls.ImagePropertiesA.ToolTip=$null;$controls.ImagePropertiesB.ToolTip=$null
+        foreach($side in @('A','B')){Reset-BcImageSide $side}
+        $controls.ImageNotice.Text=''
         $section=$controls.ImageSource.SelectedItem
         if($null -eq $section){return}
         if($section.localSources){
-            $notices=[Collections.Generic.List[string]]::new()
             foreach($side in @('A','B')){
                 $label=$controls[('ImageLabel'+$side)]
                 $source=$section.localSources[$side]
                 if($null -eq $source){$label.Text=$side+' — arquivo inexistente';continue}
-                $props=$controls[('ImageProperties'+$side)]
-                $props.Text=Format-BcImageProperties $source $null
-                $props.ToolTip=('SHA-256: '+$source.sha256)
+                Set-BcImageProperties $side $source $null
                 try{
                     $decoded=Get-BcLocalImageFrame $source $side
                     $controls[('Image'+$side)].Source=$decoded.frame
                     $label.Text=('{0} — {1} | {2}' -f $side,$decoded.format,$decoded.decoder)
-                    $props.Text=Format-BcImageProperties $source $decoded
+                    Set-BcImageProperties $side $source $decoded
                 }catch{
                     $label.Text=$side+' — prévia indisponível'
-                    $notices.Add($side+': '+$_.Exception.Message)
+                    Set-BcImageWarning $side $_.Exception.Message
                 }
             }
-            $controls.ImageNotice.Text='Prévia local somente leitura, SHA-256 e tamanho conferidos com a sessão; primeiro quadro, sem comparação de pixels. '+($notices -join ' | ')
+            $controls.ImageNotice.Text='Prévia local somente leitura; SHA-256 e tamanho conferidos antes de renderizar. Sem comparação de pixels. Passe o mouse sobre as propriedades para consultar os detalhes.'
             return
         }
         $image=$section.preview
@@ -881,11 +922,13 @@ function Show-BcComparisonViewer {
             $controls[('Image'+$image.side)].Source=$frame
             $controls.ImageLabelA.Text=if($image.side -ceq 'A'){'A — imagem capturada'}else{'A — arquivo inexistente'}
             $controls.ImageLabelB.Text=if($image.side -ceq 'B'){'B — imagem capturada'}else{'B — arquivo inexistente'}
-            $props=$controls[('ImageProperties'+$image.side)]
-            $props.Text=Format-BcImageProperties ([pscustomobject]@{path=$section.label;size=$bytes.Length}) ([pscustomobject]@{format='PNG';width=$image.width;height=$image.height})
-            $props.ToolTip=('SHA-256: '+$section.sha256)
-            $controls.ImageNotice.Text=('Prévia PNG capturada na comparação ({0} × {1} px). Não é comparação de pixels.' -f $image.width,$image.height)
-        }catch{$controls.ImageNotice.Text='Prévia gráfica indisponível neste host. Evidência binária preservada.'}
+            Set-BcImageProperties $image.side ([pscustomobject]@{path=$section.label;size=$bytes.Length;sha256=$section.sha256}) ([pscustomobject]@{format='PNG';width=$image.width;height=$image.height;decoder='WIC'})
+            $controls.ImageNotice.Text='Prévia PNG capturada na comparação. Sem comparação de pixels. Passe o mouse sobre as propriedades para consultar os detalhes.'
+        }catch{
+            $controls[('ImageLabel'+$image.side)].Text=$image.side+' — prévia indisponível'
+            Set-BcImageWarning $image.side $_.Exception.Message
+            $controls.ImageNotice.Text='Evidência binária preservada.'
+        }
     })
     function Update-BcRawPage {
         if($state.rawUpdating -or $state.reviewRecordId -lt 1){return}
@@ -966,7 +1009,7 @@ function Show-BcComparisonViewer {
             $state.reviewRecordId=if($null -ne $row){[int]$row.Id}else{0}
             $state.reviewableCount=0;$state.memberPendingCount=0;$state.memberWithoutText=0
             $controls.WorkbookSource.ItemsSource=$null;$controls.WorkbookQuery.Clear();$state.workbookQuery='';$state.workbookSearchMode='Auto';$controls.WorkbookSearchMode.SelectedValue='Auto';$controls.WorkbookCondition.SelectedIndex=0;$controls.WorkbookTab.Visibility='Collapsed';$state.package=$null;$state.uuidOffset=0;$controls.UuidTab.Visibility='Collapsed';Update-BcUuidPage
-            $controls.ImageSource.ItemsSource=$null;$controls.ImageA.Source=$null;$controls.ImageB.Source=$null;$controls.ImageTab.Visibility='Collapsed';$controls.ImageNotice.Text='';$controls.ImageLabelA.Text='';$controls.ImageLabelB.Text=''
+            $controls.ImageSource.ItemsSource=$null;foreach($side in @('A','B')){Reset-BcImageSide $side};$controls.ImageTab.Visibility='Collapsed';$controls.ImageNotice.Text=''
             $state.diffOffset=0;$state.noTextDiffMessage='Selecione um arquivo para consultar a evidência.';$controls.Sections.ItemsSource=$null;$controls.Raw.Text='';$controls.Selected.Text='';$controls.Overview.Text='';$state.memberEntries=@();$controls.MemberQuery.Clear();$controls.MemberCondition.SelectedIndex=0;Apply-BcMemberFilter;$controls.MembersTab.Visibility='Collapsed';$controls.StructureTab.Visibility='Collapsed';$controls.Structure.Text=''
             if($null -ne $row){
                 $controls.Selected.Text=$row.Path

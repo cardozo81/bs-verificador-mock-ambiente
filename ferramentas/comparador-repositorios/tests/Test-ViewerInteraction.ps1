@@ -441,7 +441,7 @@ try{
             $controls.Query.Text='invalid.png'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
-            Assert-True ($null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageNotice.Text.Contains('Unknown')) 'Unrecognized content is not rendered from its extension'
+            Assert-True ($null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageWarningA.Text.Contains('Unknown') -and $controls.ImageWarningA.Visibility -eq 'Visible') 'Unrecognized content is not rendered from its extension'
             $controls.Query.Text='vector.png'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
@@ -449,10 +449,12 @@ try{
             Assert-True ($controls.EvidenceTabs.SelectedItem -eq $controls.ImageTab -and $controls.ImageA.Source -is [Windows.Media.DrawingImage] -and $controls.ImageB.Source -is [Windows.Media.DrawingImage]) ('SVG vector preview: '+$controls.ImageNotice.Text)
             Assert-True ([Math]::Abs($controls.ImageA.Source.Width-120) -lt 0.01 -and [Math]::Abs($controls.ImageA.Source.Height-80.5) -lt 0.01 -and $controls.ImageA.StretchDirection -eq 'DownOnly' -and $controls.ImageB.StretchDirection -eq 'DownOnly') 'Original viewport dimensions and proportional downscale only'
             Assert-True ($controls.ImagePropertiesA.Text.Contains('SVG') -and $controls.ImagePropertiesA.Text.Contains('.png') -and $controls.ImagePropertiesB.Text.Contains('SVG') -and $controls.ImagePropertiesA.ToolTip -match 'SHA-256: [a-f0-9]{64}') 'Separate image properties'
+            Assert-True ($controls.ImageWarningA.Visibility -eq 'Visible' -and $controls.ImageWarningB.Visibility -eq 'Visible' -and $controls.ImageWarningA.Text.Contains('incompatível') -and $controls.ImageWarningA.Foreground.Color -eq [Windows.Media.ColorConverter]::ConvertFromString('#b42318')) 'Mismatch highlighted separately on each side'
+            Assert-True ($controls.ImagePropertiesA.Text.Contains('bytes') -and $controls.ImagePropertiesA.ToolTip.Contains('Tamanho exato:')) 'Readable byte size and detailed tooltip'
             $controls.Query.Text='unsafe.svg'
             $controls.Apply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             $controls.Files.SelectedIndex=0
-            Assert-True ($controls.ImageTab.Visibility -eq 'Visible' -and $null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageNotice.Text.Contains('script')) 'Active SVG unsupported; no partial rendering'
+            Assert-True ($controls.ImageTab.Visibility -eq 'Visible' -and $null -eq $controls.ImageA.Source -and $null -eq $controls.ImageB.Source -and $controls.ImageWarningA.Text.Contains('script') -and $controls.ImageWarningA.Visibility -eq 'Visible') 'Active SVG unsupported; no partial rendering'
         }
     }finally{Set-Location -LiteralPath $previousLocation.Path;[Environment]::CurrentDirectory=$previousCwd;if($imageSession.store){$imageSession.store.Dispose()}}
     $excelFixture=& (Join-Path $PSScriptRoot 'New-HomologationFixture.ps1')
