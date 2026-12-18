@@ -1,7 +1,7 @@
 name: Validar Comparador de Repositorios
 on:
   push:
-    branches: [main, feat/comparador-repositorios, feat/identidade-central-bc, feat/evolucao-regras-auditoria-mocks, feat/revisao-definitions-zip, feat/diagnostico-incompletudes]
+    branches: [main, feat/comparador-repositorios, feat/identidade-central-bc, feat/evolucao-regras-auditoria-mocks, feat/revisao-definitions-zip, feat/diagnostico-incompletudes, feat/comparador-varredura-personalizada]
   workflow_dispatch:
     inputs:
       reference_benchmark:
@@ -24,7 +24,7 @@ permissions:
   contents: read
 jobs:
   precision:
-    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/identidade-central-bc' || github.ref_name == 'feat/evolucao-regras-auditoria-mocks' || github.ref_name == 'feat/revisao-definitions-zip' || github.ref_name == 'feat/diagnostico-incompletudes')
+    if: (github.ref_name == 'main' || github.ref_name == 'feat/comparador-repositorios' || github.ref_name == 'feat/identidade-central-bc' || github.ref_name == 'feat/evolucao-regras-auditoria-mocks' || github.ref_name == 'feat/revisao-definitions-zip' || github.ref_name == 'feat/diagnostico-incompletudes' || github.ref_name == 'feat/comparador-varredura-personalizada')
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -97,6 +97,18 @@ jobs:
         run: .\ferramentas\comparador-repositorios\tests\Test-Formats.ps1
       - name: Classic ZIP and shared Definition evidence
         run: .\ferramentas\comparador-repositorios\tests\Test-Packages.ps1
+      - name: Scan scope policy and investigation
+        if: github.ref_name == 'feat/comparador-varredura-personalizada'
+        run: .\ferramentas\comparador-repositorios\tests\Test-ScanScope.ps1
+      - name: Early scan observation and filtered evidence
+        if: github.ref_name == 'feat/comparador-varredura-personalizada'
+        run: .\ferramentas\comparador-repositorios\tests\Test-ScanEarlyObservation.ps1
+      - name: Scan scope WPF interaction
+        if: github.ref_name == 'feat/comparador-varredura-personalizada'
+        run: |
+          $hostExe = (Get-Process -Id $PID).Path
+          & $hostExe -NoProfile -STA -File .\ferramentas\comparador-repositorios\tests\Test-ScanScopeWindow.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Scan scope WPF interaction failed' }
       - name: Native history literal evidence equivalence
         run: .\ferramentas\comparador-repositorios\tests\Test-HistoryObservation.ps1
       - name: Final inventory revalidation
