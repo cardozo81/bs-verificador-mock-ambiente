@@ -18,6 +18,7 @@ namespace CentralBC.Comparator {
         public string PackageCondition { get; internal set; }
         public string ReviewPriority { get; internal set; }
         public string ScanInvestigation { get; internal set; }
+        public string ScanCorrespondence { get; internal set; }
         public string DefinitionReview { get { return ContentKind=="Zip" ? ReviewPriority : null; } }
         public bool Incomplete { get; internal set; }
         public long? SizeA { get; internal set; }
@@ -921,12 +922,15 @@ namespace CentralBC.Comparator {
         }
         // Coordinator attaches only the compact observed decision before sealing.
         // No source access and no mutation after publication.
-        public void SetLastScanInvestigation(int id,string decision) {
+        public void SetLastScanInvestigation(int id,string decision) { SetLastScanInvestigation(id,decision,null); }
+        public void SetLastScanInvestigation(int id,string decision,string correspondence) {
             lock(gate) {
                 Check(false);
                 if(id<1||id!=rows.Count||rows[id-1].ScanInvestigation!=null)throw new InvalidOperationException("Invalid investigation index identity.");
                 if(decision!="Match"&&decision!="NoMatch"&&decision!="Indeterminate"&&decision!="NotApplicable")throw new ArgumentException("Investigation decision");
+                if(correspondence!=null&&correspondence.Length>512)throw new ArgumentException("Correspondence summary limit");
                 rows[id-1].ScanInvestigation=decision;
+                rows[id-1].ScanCorrespondence=correspondence;
             }
         }
         public void Seal(int expectedCount) {

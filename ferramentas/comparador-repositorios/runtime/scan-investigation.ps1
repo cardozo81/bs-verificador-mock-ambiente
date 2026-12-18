@@ -277,7 +277,7 @@ function Get-BcScanVersionEvidence {
 
 function Get-BcScanCommentEvidence {
     param($Scope,[string]$Path,[string]$Side,$Verified,[bool]$Selected,[int]$MaxBytes,[Threading.CancellationToken]$Token)
-    $state='Absent';$found=$false;$diagnostic=$null
+    $state='Absent';$found=$false;$diagnostic=$null;$firstOffset=$null;$matchedText=$null
     if(-not $Selected){$state='OutsideScope'}
     elseif($null -ne $Verified){
         if($null -eq $Verified.bytes){$state='Inconclusive';$diagnostic='Verified comment bytes were not captured.'}
@@ -285,7 +285,9 @@ function Get-BcScanCommentEvidence {
             try{
                 $decoded=[CentralBC.Comparator.ExactText]::Decode($Verified.bytes,$MaxBytes,$Token)
                 $state=if($decoded.Text.Length -eq 0){'Empty'}else{'Observed'}
-                $found=$decoded.Text.IndexOf($Scope.CommentText,[StringComparison]::OrdinalIgnoreCase) -ge 0
+                $offset=$decoded.Text.IndexOf($Scope.CommentText,[StringComparison]::OrdinalIgnoreCase)
+                $found=$offset -ge 0
+                if($found){$firstOffset=$offset;$matchedText=$decoded.Text.Substring($offset,[Math]::Min(256,$Scope.CommentText.Length))}
             }catch{
                 $Token.ThrowIfCancellationRequested()
                 $cause=$_.Exception;while($cause.InnerException){$cause=$cause.InnerException}
@@ -294,7 +296,7 @@ function Get-BcScanCommentEvidence {
             }
         }
     }
-    [pscustomobject]@{path=$Path;side=$Side;state=$state;found=$found;diagnostic=$diagnostic}
+    [pscustomobject]@{path=$Path;side=$Side;state=$state;found=$found;diagnostic=$diagnostic;firstOffset=$firstOffset;matchedText=$matchedText}
 }
 function Get-BcScanCommentSummary {
     param($Scope,$Evidence)
@@ -325,7 +327,7 @@ function Get-BcScanHistorySummary {
             $other=if($side -eq 'A'){'B'}else{'A'}
             $history=$Entry.('history'+$side);$opposite=$Entry.('history'+$other)
             $state=if($null -eq $Entry){'Absent'}elseif($Entry.scanDetailCoverage -eq 'OutsideScope'){'OutsideScope'}elseif($null -eq $history){'Inconclusive'}else{$history.status}
-            $hits=[Collections.Generic.List[int]]::new();$unknown=0;$considered=0
+            $hits=[Collections.Generic.List[int]]::new();$unknown=0;$considered=0;$sample=$null
             if($state -in @('OutsideScope','Inconclusive','PartialKnownFields') -and -not ($Scope.HistoryRecords -eq 'Different' -and $Entry.condition -eq 'Equal')){$uncertain=$true}
             $counts=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
             $canCompare=$null -ne $hash -and $state -eq 'ObservedKnownFields' -and $opposite.status -eq 'ObservedKnownFields'
@@ -348,13 +350,19 @@ function Get-BcScanHistorySummary {
                 }
                 $considered++
                 $decision=Get-BcScanHistoryRecordDecision $Scope $record
-                if($decision -eq 'Match'){$hits.Add([int]$record.index);$matched=$true}
+                if($decision -eq 'Match'){
+                    $hits.Add([int]$record.index);$matched=$true
+                    if($null -eq $sample){
+                        $user=[string]$record.user;$property=[string]$record.property
+                        $sample=[pscustomobject]@{index=[int]$record.index;user=$user.Substring(0,[Math]::Min(128,$user.Length));property=$property.Substring(0,[Math]::Min(128,$property.Length))}
+                    }
+                }
                 elseif($decision -eq 'Indeterminate'){$unknown++;$uncertain=$true}
             }
-            $results.Add([pscustomobject]@{side=$side;state=$state;considered=$considered;matchedIndexes=$hits.ToArray();indeterminateRecords=$unknown})
+            $results.Add([pscustomobject]@{side=$side;state=$state;considered=$considered;matchedIndexes=$hits.ToArray();firstMatch=$sample;indeterminateRecords=$unknown})
         }
     }finally{if($null -ne $hash){$hash.Dispose()}}
-    [pscustomobject]@{decision=$(if($matched){'Match'}elseif($uncertain){'Indeterminate'}else{'NoMatch'});path='Editor/History.log';recordsMode=$Scope.HistoryRecords;sides=$results.ToArray();comparisonBasis='LiteralProjectedRecordMultiset'}
+    [pscustomobject]@{decision=$(if($matched){'Match'}elseif($uncertain){'Indeterminate'}else{'NoMatch'});path='Editor/History.log';recordsMode=$Scope.HistoryRecords;userOperator=$Scope.UserOperator;attributeOperator=$Scope.AttributeOperator;textOperator=$Scope.HistoryTextOperator;periodOperator=$Scope.PeriodOperator;sides=$results.ToArray();comparisonBasis='LiteralProjectedRecordMultiset'}
 }
 
 # Project review relevance only after verified physical observations.

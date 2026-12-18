@@ -171,6 +171,7 @@ Assert-BcScope ($history.decision -eq 'NoMatch') 'Criteria must match the same r
 $entry.historyA.records[1].user='ANA'
 $history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
 Assert-BcScope ($history.decision -eq 'Match' -and $history.sides[0].matchedIndexes[0] -eq 2) 'Matched record indexes are retained.'
+Assert-BcScope ($history.sides[0].firstMatch.user -ceq 'ANA' -and $history.sides[0].firstMatch.property -ceq 'valor') 'Summary captures actual matching user and field, not search input.'
 $historyScope.HistoryRecords='Different';$entry.condition='Equal'
 $history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
 Assert-BcScope ($history.decision -eq 'NoMatch') 'Byte-identical history has no divergent records.'

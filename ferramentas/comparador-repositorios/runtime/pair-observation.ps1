@@ -9,6 +9,37 @@ function New-BcPairStageTimings {
         zipOpenAndValidateMs=0.0;zipMemberReadCrcShaMs=0.0;zipReadAndDecompressMs=0.0;zipCrcMs=0.0;zipShaMs=0.0;zipVerifiedMemberBytes=[long]0;zipStreamOnlyBytes=[long]0;zipEqualCandidateBytes=[long]0;zipCollisionRecaptureBytes=[long]0;zipTextDiffMs=0.0;zipOtherXmlParseAndDiffMs=0.0;zipHistoryMs=0.0;
         definitionReadAndParseMs=0.0;definitionInventoryAndUuidMs=0.0;definitionStructuralDiffMs=0.0;memoryRecoveryMs=0.0;memoryRecoveredPairs=[long]0;isolatedPairs=[long]0;isolatedChildMs=0.0;isolatedRetryAttempts=[long]0;isolatedRetryTransported=[long]0;isolatedRetryComplete=[long]0}
 }
+# Compact index projection: only evidence already produced by the investigation.
+function Get-BcScanCorrespondenceSummary($Pair){
+    $package=if($Pair.package){$Pair.package}else{$Pair.exclusiveFile.packagePreview}
+    $decision=$Pair.scanInvestigationDecision
+    if($Pair.scanSelection -ceq 'Indeterminate' -or $decision -ceq 'Indeterminate'){return 'Evidência inconclusiva'}
+    if($decision -ceq 'NoMatch'){return 'Sem correspondência confirmada'}
+    if($decision -cne 'Match'){return}
+    $parts=[Collections.Generic.List[string]]::new()
+    if($package.scanHistory.decision -ceq 'Match'){
+        foreach($side in $package.scanHistory.sides){
+            $count=@($side.matchedIndexes).Count
+            if($count -gt 0){
+                $field=if($package.scanHistory.userOperator -ne 'All' -and $side.firstMatch){'Usuário: '+$side.firstMatch.user}elseif($package.scanHistory.attributeOperator -ne 'All' -and $side.firstMatch){'Atributo: '+$side.firstMatch.property}else{'Histórico'}
+                $parts.Add(('{0} · {1} · {2} registro(s)' -f $field,$side.side,$count))
+            }
+        }
+    }
+    if($package.scanComment.decision -ceq 'Match'){
+        if($package.scanComment.operator -ceq 'Except'){$parts.Add('Comentários: exclusão comprovada')}
+        else{
+            foreach($member in $package.scanComment.members){
+                if($member.found){$parts.Add(('Comentário: {0} · {1}' -f $member.matchedText,$member.side))}
+            }
+        }
+    }
+    if($package.scanVersion.decision -ceq 'Match'){$parts.Add(('Versão A={0} · B={1}' -f $package.scanVersion.versionA,$package.scanVersion.versionB))}
+    $summary=$parts -join ' | '
+    if($summary.Length -gt 512){return $summary.Substring(0,511)+'…'}
+    if($summary){return $summary}
+    'Correspondência confirmada'
+}
 function Get-BcEvidenceIndexRow {
     param($Pair)
     $a=@($Pair.identity.A);$b=@($Pair.identity.B)
@@ -44,7 +75,7 @@ function Get-BcEvidenceIndexRow {
     foreach($entry in $a){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}
     if(-not $folder){foreach($entry in $b){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}}
     $investigation=if($Pair.scanSelection -ceq 'Indeterminate'){'Indeterminate'}elseif($Pair.scanInvestigationDecision){$Pair.scanInvestigationDecision}else{$null}
-    [pscustomobject]@{scanInvestigation=$investigation;path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.scanReview){$Pair.scanReview.priority}elseif($Pair.package.scanReview){$Pair.package.scanReview.priority}elseif($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
+    [pscustomobject]@{scanInvestigation=$investigation;scanCorrespondence=$(if($investigation){Get-BcScanCorrespondenceSummary $Pair});path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.scanReview){$Pair.scanReview.priority}elseif($Pair.package.scanReview){$Pair.package.scanReview.priority}elseif($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
 }
 # Internal only: prepare one JSON payload in its producing runspace. The
 # coordinator receives a compact envelope, never retains both object graph

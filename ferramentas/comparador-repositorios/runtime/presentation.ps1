@@ -737,6 +737,53 @@ function Get-BcFolderPresentationPage {
         total=$Session.store.DirectoryFolderCount($Directory);
         rows=@($Session.store.DirectoryFolderPage($Directory,$Offset,$Limit))}
 }
+# Selected-file evidence only; bounded reads of already authenticated history records.
+# No unverified literal search in arbitrary XML, and no highlighting of exclusions.
+function Get-BcConfirmedMatchRows {
+    param($View,$Session,[int]$LimitPerSide=50)
+    $package=$View.detail.package
+    if($package.scanInvestigationDecision -cne 'Match'){return}
+    $scope=$Session.initial.scanScope.effective
+    if($package.scanComment.decision -ceq 'Match'){
+        foreach($member in $package.scanComment.members){
+            if($member.found -and $package.scanComment.operator -ceq 'Only'){
+                [pscustomobject]@{side=$member.side;path=$member.path;record='Offset '+$member.firstOffset;field='Comentário';value=$member.matchedText;highlight=$true}
+            }elseif($package.scanComment.operator -ceq 'Except'){
+                [pscustomobject]@{side=$member.side;path=$member.path;record='—';field='Exclusão de comentário';value=$member.state;highlight=$false}
+            }
+        }
+    }
+    if($package.scanVersion.decision -ceq 'Match'){
+        foreach($side in @('A','B')){
+            [pscustomobject]@{side=$side;path=$package.('definition'+$side).entry;record='Product';field='skyeEditorVersion';value=[string]$package.scanVersion.('version'+$side);highlight=$true}
+        }
+    }
+    if($package.scanHistory.decision -cne 'Match'){return}
+    $entry=@($View.overview.entries|Where-Object {$_.path -ceq $package.scanHistory.path})|Select-Object -First 1
+    if($null -eq $entry){return}
+    foreach($side in $package.scanHistory.sides){
+        $history=$entry.('history'+$side.side);$chunk=-1;$items=@()
+        foreach($index in @($side.matchedIndexes|Select-Object -First $LimitPerSide)){
+            if($index -lt 1){continue}
+            $next=[int][Math]::Floor(($index-1)/256.0)
+            if($next -ne $chunk){$items=@(Get-BcEvidenceArrayItems $history 'records' $Session $View.id -Skip ($next*256) -Limit 256);$chunk=$next}
+            $record=$items[($index-1)%256]
+            if($null -eq $record -or $record.index -ne $index){continue}
+            foreach($criterion in @(@('UserOperator','user','Usuário'),@('AttributeOperator','property','Atributo'),@('PeriodOperator','timestampLiteral','Data'))){
+                $operator=$scope.($criterion[0])
+                if($operator -eq 'All'){continue}
+                $value=[string]$record.($criterion[1])
+                [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field=$criterion[2]+$(if($operator -eq 'Except'){' (exclusão)'}else{''});value=$value.Substring(0,[Math]::Min(512,$value.Length));highlight=($operator -eq 'Only')}
+            }
+            if($scope.HistoryTextOperator -ne 'All'){
+                [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field='Texto livre — registro confirmado';value=$scope.HistoryText;highlight=$false}
+            }
+            if($scope.UserOperator -eq 'All' -and $scope.AttributeOperator -eq 'All' -and $scope.PeriodOperator -eq 'All' -and $scope.HistoryTextOperator -eq 'All'){
+                [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field='Registro';value=[string]$record.user;highlight=$false}
+            }
+        }
+    }
+}
 function Get-BcEvidenceOverview {
     param([Parameter(Mandatory)]$Detail,[AllowEmptyCollection()][object[]]$ProjectedEntries)
     $lines=New-Object 'System.Collections.Generic.List[string]'
