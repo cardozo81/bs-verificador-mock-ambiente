@@ -1,6 +1,6 @@
 # Varredura personalizada — Comparador de Repositórios
 
-Na seleção dos ambientes A/B, abra **Configurações de varredura**. Sem configuração ativa, a comparação completa continua sendo o padrão. A configuração é da sessão, não altera `config.psd1` e não modifica as fontes.
+Na janela **Nova comparação A/B**, acessível por `iniciar.cmd` > Comparador de Repositórios, abra **Configurações de varredura** no cabeçalho, antes de escolher os caminhos ou iniciar a leitura. O botão e o resumo ficam fora da área de rolagem dos campos A/B. Use Geral ou Definitions, aplique para atualizar o resumo, cancele para manter a configuração anterior ou restaure o padrão e aplique. Sem configuração ativa, a comparação completa continua sendo o padrão. As escolhas aplicadas são mantidas nas novas comparações do mesmo processo, inclusive quando o escopo efetivo é completo; não alteram `config.psd1` nem modificam as fontes. Se a abertura ou aplicação falhar, o cabeçalho exibe a mensagem e a comparação fica desabilitada até uma nova abertura bem-sucedida.
 
 ## Cobertura e critérios
 

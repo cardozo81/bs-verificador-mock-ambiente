@@ -8,6 +8,50 @@ $runtime=Join-Path $PSScriptRoot '../runtime'
 . (Join-Path $runtime 'comparison-worker.ps1')
 . (Join-Path $runtime 'worker-progress.ps1')
 function Assert-True($condition,[string]$message){if(-not $condition){throw $message}}
+# Drive the actual owned ShowDialog from the directory selection button.
+function Invoke-BcScopeModalFixture($ParentWindow,$ConfigureButton,[string]$Action){
+    $modalFixture=[pscustomobject]@{Seen=$false;Error=$null}
+    $modalTimer=[Windows.Threading.DispatcherTimer]::new()
+    $modalTimer.Interval=[TimeSpan]::FromMilliseconds(50)
+    $modalDeadline=[DateTime]::UtcNow.AddSeconds(10)
+    $modalTimer.Add_Tick({
+        $child=$null
+        try{
+            foreach($candidate in $ParentWindow.OwnedWindows){
+                if($candidate.IsVisible -and $candidate.FindName('FormatOperator')){$child=$candidate;break}
+            }
+            if($null -eq $child){
+                if([DateTime]::UtcNow -lt $modalDeadline){return}
+                throw 'Owned scan scope dialog did not become visible'
+            }
+            $modalTimer.Stop()
+            $modalFixture.Seen=$true
+            if($Action -eq 'ApplyRestricted'){
+                $format=$child.FindName('FormatOperator')
+                foreach($item in $format.Items){if($item.Tag -eq 'Only'){$format.SelectedItem=$item;break}}
+                $child.FindName('ExtraExtensions').Text='css'
+                $policy=$child.FindName('ReviewEol')
+                foreach($item in $policy.Items){if($item.Tag -eq 'Disregard'){$policy.SelectedItem=$item;break}}
+            }else{
+                $child.FindName('Reset').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            }
+            $button=if($Action -eq 'CancelReset'){$child.FindName('Cancel')}else{$child.FindName('Apply')}
+            if(-not $button.IsEnabled){throw 'Modal action disabled'}
+            $button.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            if($child.IsVisible){throw 'Modal action did not close dialog'}
+        }catch{
+            $modalFixture.Error=$_.Exception.Message
+            $modalTimer.Stop()
+            if($child -and $child.IsVisible){$child.Close()}
+            else{foreach($owned in @($ParentWindow.OwnedWindows)){if($owned.IsVisible){$owned.Close()}}}
+        }
+    }.GetNewClosure())
+    try{
+        $modalTimer.Start()
+        $ConfigureButton.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }finally{$modalTimer.Stop()}
+    Assert-True ($modalFixture.Seen -and -not $modalFixture.Error) ('Actual scan scope modal: '+$modalFixture.Error)
+}
 $root=Join-Path ([IO.Path]::GetTempPath()) ('bc-wpf-'+[guid]::NewGuid().ToString('N'))
 $session=$null
 try{
@@ -59,7 +103,7 @@ try{
     Assert-True ($remembered.MaxEvidenceBytes -eq 512MB) 'Remembered quota accepted'
     $selection=Show-BcDirectorySelection -Mode Export -RootA $a -RootB $b -EngineeringInteractionTest {
         param($window,$controls,$state)
-        Assert-True ($controls.Sources.Visibility -eq [Windows.Visibility]::Collapsed -and $controls.Accept.Content -ceq 'Exportar ZIP') 'Export reuses input without A/B controls'
+        Assert-True ($controls.Sources.Visibility -eq [Windows.Visibility]::Collapsed -and $controls.ScanSetup.Visibility -eq [Windows.Visibility]::Collapsed -and $controls.Accept.Content -ceq 'Exportar ZIP') 'Export reuses input without A/B controls'
         $controls.PathDestination.Text=$root
         $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         Assert-True ($null -eq $state.selection -and $controls.Validation.Text.Contains('recusada')) 'Export ancestor of sources blocked'
@@ -73,6 +117,66 @@ try{
     }
     Assert-True ($null -eq $selection -and @(Get-ChildItem -LiteralPath $workspace -Force).Count -eq 0 -and @(Get-ChildItem -LiteralPath $output -Force).Count -eq 0) 'Cancel and selection never create files'
     Write-Host 'PASS WPF editable comparison and export paths, quotes, validation, storage and cancel'
+    # Check the same catalog/launcher route and setup function used by iniciar.cmd.
+    $repoRoot=Join-Path $PSScriptRoot '../../..'
+    $catalog=@(& (Join-Path $repoRoot 'menu-ferramentas.ps1') -ListOnly)
+    $entry=@($catalog|Where-Object {$_.Id -ceq 'comparador-repositorios'})
+    Assert-True ($entry.Count -eq 1 -and (Get-Item -LiteralPath $entry[0].Path).FullName -eq (Get-Item -LiteralPath (Join-Path $runtime 'iniciar-comparador.ps1')).FullName) 'Official menu resolves comparator launcher'
+    [IO.File]::WriteAllText((Join-Path $a 'scope.css'),'a')
+    [IO.File]::WriteAllText((Join-Path $b 'scope.css'),'b')
+    [IO.File]::WriteAllText((Join-Path $a 'scope.js'),'a')
+    [IO.File]::WriteAllText((Join-Path $b 'scope.js'),'b')
+    $configured=Show-BcDirectorySelection -Mode Compare -RootA $a -RootB $b -EngineeringInteractionTest {
+        param($window,$controls,$state)
+        $window.Show();$window.UpdateLayout()
+        Assert-True ($controls.ConfigureScan.IsVisible -and $controls.ConfigureScan.IsEnabled -and $controls.ScanSummary.Text -eq 'Comparação completa') 'Scope action visible before path entry'
+        Invoke-BcScopeModalFixture $window $controls.ConfigureScan 'ApplyRestricted'
+        Assert-True ($state.scanScope.FormatOperator -eq 'Only' -and $state.scanScope.ReviewEol -eq 'Disregard' -and $controls.ScanSummary.Text.Contains('.css')) 'Applied scope shown on setup'
+        $summaryBeforeCancel=$controls.ScanSummary.Text
+        Invoke-BcScopeModalFixture $window $controls.ConfigureScan 'CancelReset'
+        Assert-True ($controls.ScanSummary.Text -eq $summaryBeforeCancel -and $state.scanScope.FormatOperator -eq 'Only') 'Cancel retains applied scope'
+        Invoke-BcScopeModalFixture $window $controls.ConfigureScan 'ApplyReset'
+        Assert-True ($controls.ScanSummary.Text -eq 'Comparação completa') 'Apply reset restores complete scope'
+        Invoke-BcScopeModalFixture $window $controls.ConfigureScan 'ApplyRestricted'
+        $controls.Ram.IsChecked=$true
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }
+    Assert-True ($configured.ScanScope.FormatOperator -eq 'Only' -and $configured.ScanScope.ReviewEol -eq 'Disregard') 'Setup returns selected draft to launcher'
+    $rememberedScope=Show-BcDirectorySelection -Mode Compare -PreviousSelection $configured -EngineeringInteractionTest {
+        param($window,$controls,$state)
+        Assert-True ($state.scanScope.FormatOperator -eq 'Only' -and $controls.ScanSummary.Text.Contains('.css')) 'New comparison restores session scope'
+        $controls.Accept.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    }
+    Assert-True ($rememberedScope.ScanScope.ReviewEol -eq 'Disregard') 'Session selection preserves policy'
+    $scopeController=New-BcCurrentComparisonController
+    $scopeWorker=$null
+    try{
+        # Same splatting contract used by iniciar-comparador.ps1.
+        $scopeWorker=Start-BcComparisonWorker -Controller $scopeController -MaxWorkers 2 -SerializationMode Workers @configured
+        $scopeAttempt=Show-BcWorkerProgress $scopeWorker
+        Assert-True ($scopeAttempt.replaced -and $scopeController.current.status -ceq 'ObservedStable') 'UI selected scope reaches worker'
+        $scopeSession=$scopeController.current
+        Assert-True ($scopeSession.observedCount -eq 1 -and $scopeSession.initial.scanScope.excludedPairs -eq 1) 'Only CSS compared; JS excluded'
+        Show-BcComparisonViewer $scopeSession -EngineeringInteractionTest {
+            param($w,$c)
+            Assert-True ($c.Roots.Text.Contains('Escopo executado') -and $c.Files.Items.Count -eq 1) 'Results display the executed scope'
+        }
+        $scopeStream=[IO.MemoryStream]::new()
+        try{
+            $builtScope=Export-BcComparisonBundleToStream $scopeSession $scopeStream
+            $verifiedScope=Test-BcComparisonBundleStream $scopeStream $scopeSession.id
+            Assert-True ($builtScope.status -ceq 'BuiltExperimental' -and $verifiedScope.records -eq 1) 'Scoped result exports one record'
+        }finally{$scopeStream.Dispose()}
+    }finally{
+        if($scopeWorker -and -not $scopeWorker.completed){
+            Stop-BcComparisonWorker $scopeWorker
+            [void]$scopeWorker.async.AsyncWaitHandle.WaitOne()
+            try{[void](Complete-BcComparisonWorker $scopeWorker)}catch{}
+        }
+        Close-BcCurrentComparisonController $scopeController
+        foreach($dir in @($a,$b)){foreach($name in @('scope.css','scope.js')){[IO.File]::Delete((Join-Path $dir $name))}}
+    }
+    Write-Host 'PASS scan scope modal, session, worker, viewer and export'
     $prefix=-join @(1..12|ForEach-Object {"common-$_"+[char]10})
     $suffix=-join @(13..24|ForEach-Object {"common-$_"+[char]10})
     [IO.File]::WriteAllText((Join-Path $a 'sample.skye'),($prefix+'before'+[char]10+$suffix))

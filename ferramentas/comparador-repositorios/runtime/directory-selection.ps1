@@ -70,8 +70,16 @@ function Show-BcDirectorySelection {
   <Style TargetType="Button"><Setter Property="Padding" Value="12,6"/><Setter Property="MinWidth" Value="100"/><Setter Property="Margin" Value="8,0,0,0"/></Style>
   <Style TargetType="Label"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Padding" Value="0,0,0,5"/></Style>
  </Window.Resources>
- <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="24">
-  <TextBlock Name="Heading" FontSize="22" FontWeight="SemiBold"/>
+ <DockPanel>
+  <StackPanel DockPanel.Dock="Top" Margin="24,20,24,8">
+   <TextBlock Name="Heading" FontSize="22" FontWeight="SemiBold"/>
+   <StackPanel Name="ScanSetup" Margin="0,10,0,0">
+    <Button Name="ConfigureScan" Content="_Configurações de varredura" AutomationProperties.Name="Configurações de varredura" ToolTip="Escolha os formatos, componentes e critérios antes de comparar" HorizontalAlignment="Stretch" Margin="0" Background="#ddf4ff" BorderBrush="#0969da" Foreground="#0550ae" FontWeight="SemiBold"/>
+    <ScrollViewer MaxHeight="56" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,5,0,0"><TextBlock Name="ScanSummary" Text="Comparação completa" TextWrapping="Wrap" AutomationProperties.Name="Escopo de varredura selecionado"/></ScrollViewer>
+    <TextBlock Name="ScanError" Foreground="#a40e26" TextWrapping="Wrap"/>
+   </StackPanel>
+  </StackPanel>
+  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Margin="24,0,24,24">
   <TextBlock Name="Intro" TextWrapping="Wrap" Foreground="#57606a" Margin="0,6,0,18"/>
   <StackPanel Name="Sources">
    <Label Target="{Binding ElementName=PathA}" Content="Repositório _A"/>
@@ -84,7 +92,6 @@ function Show-BcDirectorySelection {
     <TextBox Name="PathB" AutomationProperties.Name="Caminho do repositório B" ToolTip="Digite ou cole o caminho absoluto"/>
     <Button Name="BrowseB" Grid.Column="1" Content="Procurar..." AutomationProperties.Name="Procurar repositório B" Tag="PathB"/>
    </Grid>
-   <DockPanel Margin="0,0,0,12"><Button Name="ConfigureScan" DockPanel.Dock="Right" Content="Configurações de varredura" AutomationProperties.Name="Configurações de varredura"/><TextBlock Name="ScanSummary" Text="Comparação completa" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0"/></DockPanel>
    <TextBlock Text="Armazenamento das evidências" FontWeight="SemiBold" Margin="0,4,0,6"/>
    <WrapPanel Margin="0,0,0,12"><RadioButton Name="Disk" GroupName="Storage" Content="Arquivo temporário" IsChecked="True" Margin="0,0,24,0"/><RadioButton Name="Ram" GroupName="Storage" Content="RAM"/></WrapPanel>
    <TextBlock Name="StorageNote" TextWrapping="Wrap" Foreground="#57606a" Margin="0,0,0,8"/>
@@ -104,17 +111,21 @@ function Show-BcDirectorySelection {
    <Button Name="Accept" Content="Comparar" IsDefault="True" Background="#1f883d" Foreground="White" BorderBrush="#1a7f37" FontWeight="SemiBold"/>
   </StackPanel>
  </StackPanel></ScrollViewer>
+ </DockPanel>
 </Window>
 '@
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     if($null -ne $Owner){$window.Owner=$Owner;$window.WindowStartupLocation='CenterOwner'}
     $controls=@{}
-    foreach($name in @('Heading','Intro','Sources','PathA','PathB','BrowseA','BrowseB','Disk','Ram','StorageNote','Swap','Quota','DiskSpace','Destination','DestinationLabel','PathDestination','BrowseDestination','DestinationNote','Validation','Accept','Cancel','ConfigureScan','ScanSummary')){
+    foreach($name in @('Heading','Intro','Sources','PathA','PathB','BrowseA','BrowseB','Disk','Ram','StorageNote','Swap','Quota','DiskSpace','Destination','DestinationLabel','PathDestination','BrowseDestination','DestinationNote','Validation','Accept','Cancel','ScanSetup','ConfigureScan','ScanSummary','ScanError')){
         $controls[$name]=$window.FindName($name)
         if($null -eq $controls[$name]){throw ('Controle de seleção ausente: '+$name)}
     }
-    $window.MaxHeight=[Windows.SystemParameters]::WorkArea.Height
+    $workArea=[Windows.SystemParameters]::WorkArea
+    $window.MinWidth=[Math]::Min($window.MinWidth,$workArea.Width)
+    $window.MaxWidth=$workArea.Width
+    $window.MaxHeight=$workArea.Height
     $state=[pscustomobject]@{selection=$null;storageMode='Disk';ramText='';diskText='';scanDraft=$null;scanScope=$null}
     if($Mode -ceq 'Compare'){
         . (Join-Path $PSScriptRoot 'scan-scope-window.ps1')
@@ -130,7 +141,12 @@ function Show-BcDirectorySelection {
                     $state.scanDraft=$choice.Draft;$state.scanScope=$choice.Effective
                     $controls.ScanSummary.Text=Get-BcScanScopeSummary $state.scanScope
                 }
-            }catch{$controls.Validation.Text=$_.Exception.Message}
+                $controls.ScanError.Text=''
+                $controls.Accept.IsEnabled=$true
+            }catch{
+                $controls.ScanError.Text='Não foi possível abrir ou aplicar a configuração: '+$_.Exception.Message
+                $controls.Accept.IsEnabled=$false
+            }
         })
         $window.Title='Central BC - Nova comparação'
         $controls.Heading.Text='Nova comparação A/B'
@@ -173,6 +189,7 @@ function Show-BcDirectorySelection {
         $controls.Heading.Text='Exportar resultado'
         $controls.Intro.Text=$ExportFormat+' pode conter dados internos. Confirme o destino autorizado; a exportação é voluntária e não sobrescreve arquivos.'+$(if($ExportSummary){[Environment]::NewLine+[Environment]::NewLine+$ExportSummary})
         $controls.Sources.Visibility='Collapsed'
+        $controls.ScanSetup.Visibility='Collapsed'
         $controls.DestinationLabel.Content='Pasta do _resultado'
         $controls.Accept.Content='Exportar '+$ExportFormat
         if($PreviousSelection -and $PreviousSelection.Directory){$controls.PathDestination.Text=$PreviousSelection.Directory}
@@ -238,7 +255,9 @@ function Show-BcDirectorySelection {
                     if($check.Status -cne 'ObservedDisjoint'){throw ('Pasta temporária recusada: '+$check.Diagnostic)}
                     $state.selection=@{A=$a;B=$b;WorkspaceDirectory=$dest;MaxEvidenceBytes=$quota}
                 }
-                if($null -ne $state.scanScope -and -not (Test-BcScanScopeComplete $state.scanScope)){$state.selection['ScanScope']=$state.scanDraft.Clone()}
+                # Preserve an explicitly applied draft even when its effective scope is complete.
+                # The engine already treats explicit All as the default; untouched UI still omits ScanScope.
+                if($null -ne $state.scanDraft){$state.selection['ScanScope']=$state.scanDraft.Clone()}
             }else{
                 $field=$controls.PathDestination;$dest=Resolve-BcSelectedFolder $field.Text 'Pasta do resultado'
                 $check=[CentralBC.Comparator.DestinationPolicy]::Observe($RootA,$RootB,$dest)

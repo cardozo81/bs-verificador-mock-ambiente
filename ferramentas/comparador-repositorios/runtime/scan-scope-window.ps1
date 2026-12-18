@@ -21,14 +21,15 @@ function Show-BcScanScopeWindow {
   </StackPanel>
   <TabControl Grid.Row="1" Name="Tabs">
    <TabItem Header="_Geral">
-    <Grid Margin="14"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <Grid Margin="14" MinHeight="400"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <StackPanel>
       <TextBlock Text="Formatos e tipos de arquivos" FontWeight="SemiBold"/>
       <ComboBox Name="FormatOperator" HorizontalAlignment="Left" MinWidth="150" Margin="0,6,0,12" AutomationProperties.Name="Operador de formatos"/>
       <TextBlock Text="Localizar formato" Margin="0,0,0,4"/>
       <TextBox Name="Search" AutomationProperties.Name="Localizar formato" Margin="0,0,0,8"/>
      </StackPanel>
-     <TreeView Grid.Row="1" Name="Formats" AutomationProperties.Name="Categorias e formatos de arquivos" BorderBrush="#d0d7de" Padding="4" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
+     <TreeView Grid.Row="1" Name="Formats" MinHeight="160" MaxHeight="350" AutomationProperties.Name="Categorias e formatos de arquivos" BorderBrush="#d0d7de" Padding="4" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"/>
      <StackPanel Grid.Row="2" Margin="0,12,0,0">
       <TextBlock Text="Extensões adicionais" FontWeight="SemiBold"/>
       <TextBox Name="ExtraExtensions" AutomationProperties.Name="Extensões adicionais" Margin="0,4,0,0" ToolTip="Exemplos: .custom; .map; .tar.gz. ZIP representa todos os ZIPs."/>
@@ -38,6 +39,7 @@ function Show-BcScanScopeWindow {
       <ComboBox Name="ReviewEol" AutomationProperties.Name="Política de revisão EOL"/>
      </StackPanel>
     </Grid>
+    </ScrollViewer>
    </TabItem>
    <TabItem Header="_Definitions" Name="Definitions">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -75,7 +77,11 @@ function Show-BcScanScopeWindow {
     $reader=[Xml.XmlReader]::Create([IO.StringReader]::new($xaml))
     try{$window=[Windows.Markup.XamlReader]::Load($reader)}finally{$reader.Dispose()}
     if($Owner){$window.Owner=$Owner}else{$window.WindowStartupLocation='CenterScreen'}
-    $window.MaxHeight=[Windows.SystemParameters]::WorkArea.Height
+    $workArea=[Windows.SystemParameters]::WorkArea
+    $window.MinWidth=[Math]::Min($window.MinWidth,$workArea.Width)
+    $window.MinHeight=[Math]::Min($window.MinHeight,$workArea.Height)
+    $window.MaxWidth=$workArea.Width
+    $window.MaxHeight=$workArea.Height
     $controls=@{}
     foreach($name in @('Tabs','FormatOperator','Search','Formats','ExtraExtensions','ReviewVersion','ReviewEol','Definitions','ComponentOperator','Components','VersionSection','VersionMode','CommentSection','CommentFields','HistorySection','HistoryFields','Summary','Validation','Reset','Apply','Cancel')){$controls[$name]=$window.FindName($name)}
     [Windows.Controls.ToolTipService]::SetShowOnDisabled($controls.Definitions,$true)
