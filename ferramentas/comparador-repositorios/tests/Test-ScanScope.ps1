@@ -67,4 +67,46 @@ Assert-BcScopeThrows {Resolve-BcScanScope @{PeriodOperator='Only';DateFrom='31/0
 Assert-BcScopeThrows {Resolve-BcScanScope @{UserOperator='Only';UserText=' '}} 'Blank active criterion.'
 $scope=Resolve-BcScanScope @{FormatOperator='All';FormatKeys=@('invalid');ExtraExtensions=@('**');ComponentOperator='All';ComponentKeys=@('invalid');UserOperator='All';UserText='ignored'}
 Assert-BcScope (Test-BcScanScopeComplete $scope) 'Inactive values must be discarded.'
-'Scan scope policy fixtures passed.'
+
+
+# Structural policy consumes the same validated index shape, not a second ZIP reader.
+$package=@{index=@{'Definition_123.xml'=@{};'Editor/History.log'=@{}};paths=@{Editor=@{kind='Directory'}}}
+Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Definition') 'Implicit Editor directory.'
+$package.index=@{'Definition_123.xml'=@{};'Editor/'=@{}}
+Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Definition') 'Explicit Editor directory.'
+$package.paths=@{Editor=@{kind='File'}}
+Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Generic') 'Editor file is not directory.'
+$package.paths=@{Editor=@{kind='Directory'}};$package.index=@{'nested/Definition_123.xml'=@{};'Editor/'=@{}}
+Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Generic') 'Nested XML is not root XML.'
+Assert-BcScope ((Get-BcScanDefinitionZipClass $null) -eq 'Indeterminate') 'Unavailable structural evidence.'
+foreach($alias in @('Editor/Comment','Editor/Comment.txt','Editor/Comment.xml','Editor/Comment.log','Editor/Comments.xml')){
+    Assert-BcScope ((Get-BcScanComponentKey $alias) -eq 'Comments') ('Legacy alias: '+$alias)
+}
+Assert-BcScope ((Get-BcScanComponentKey 'nested/Editor/Comments.xml') -eq 'Other') 'Do not classify nested comments as root Editor.'
+$scope=Resolve-BcScanScope @{FormatOperator='Only';ExtraExtensions=@('zip-definition')}
+$policy=New-BcScanFormatPolicy $scope
+Assert-BcScope ((Get-BcScanFileDecision $policy 'a.zip-definition') -eq 'Included') 'Custom extension is literal.'
+Assert-BcScope ((Get-BcScanFileDecision $policy 'a.zip') -eq 'Excluded') 'Literal extension cannot select structural ZIP type.'
+. (Join-Path $PSScriptRoot '../runtime/scan-investigation.ps1')
+$scope=Resolve-BcScanScope @{UserOperator='Only';UserText='JOÃO';AttributeOperator='Only';AttributeText='DefaultValue';HistoryTextOperator='Only';HistoryText='cliente';PeriodOperator='Only';DateFrom='01/12/2026';DateTo='18/12/2026'}
+$row=[pscustomobject]@{status='RecognizedFields';user='João';property='DefaultValue';newValue='Cliente novo';timestampLiteral='2026-12-18T23:59:59-03:00';nodeName='Control';nodeType='Attribute';parentName='Synthetic'}
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Case-insensitive same-record match, inclusive end date.'
+$row.timestampLiteral='2026-12-01T00:00:00Z'
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Inclusive start date.'
+$row.timestampLiteral='2026-11-30T23:59:59Z'
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'Out of interval.'
+$row.timestampLiteral='unknown'
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Indeterminate') 'Unknown timestamp.'
+$row.property='OtherAttribute'
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'A proven mismatch dominates uncertain fields.'
+Assert-BcScope ((Get-BcScanCriterionDecision 'Except' $null 'João') -eq 'Indeterminate') 'Missing evidence cannot establish exclusion.'
+Assert-BcScope ((Get-BcScanCriterionDecision 'Except' 'Maria' 'João') -eq 'Match') 'Literal exclusion.'
+$a=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';metadata=@{skyeEditorVersion='1'}}
+$b=[pscustomobject]@{status='Recognized';entry='Definition_123.xml';metadata=@{skyeEditorVersion='2'}}
+Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Changed') 'Version from structural metadata.'
+Assert-BcScope ((Get-BcScanVersionFilterDecision 'Changed' 'Changed') -eq 'Match') 'Changed filter.'
+Assert-BcScope ((Get-BcScanVersionFilterDecision 'OnlyVersion' 'Changed') -eq 'Indeterminate') 'Do not infer exclusivity.'
+Assert-BcScope ((Get-BcScanVersionFilterDecision 'ExceptOnlyVersion' 'Changed' 'Disproven') -eq 'Match') 'Keep known additional changes.'
+$b.metadata.skyeEditorVersion=$null
+Assert-BcScope ((Get-BcScanVersionChangeDecision $a $b) -eq 'Indeterminate') 'Absent version is indeterminate.'
+'Scan scope and investigation policy fixtures passed.'
