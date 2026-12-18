@@ -39,9 +39,43 @@ try{
     $explicit=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='All'})
     Assert-BcEarly ($null -eq $ordinary[0].scanScope -and $null -eq $explicit[0].scanScope) 'Complete contract remains unchanged.'
     Assert-BcEarly ($ordinary[0].pairCount -eq $explicit[0].pairCount -and $ordinary[-1].status -eq $explicit[-1].status) 'Default and explicit All equivalent.'
-    $rejected=$false
-    try{Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition')}|Out-Null}catch{$rejected=$true}
-    Assert-BcEarly $rejected 'Unwired structural gate must fail closed.'
+    $events=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition')})
+    Assert-BcEarly ($events[-1].status -eq 'Partial' -and $events[-1].scanScope.indeterminateZipPairs -eq 1) 'Corrupt ZIP classification is indeterminate, not excluded.'
+    foreach($dir in @($a,$b)){[IO.File]::Delete((Join-Path $dir 'not-a-valid.zip'))}
+    function New-BcScopeZip([string]$Path,[Collections.IDictionary]$Entries){
+        $stream=[IO.File]::Create($Path)
+        try{
+            $archive=[IO.Compression.ZipArchive]::new($stream,[IO.Compression.ZipArchiveMode]::Create,$true)
+            try{
+                foreach($name in $Entries.Keys){
+                    $entry=$archive.CreateEntry($name)
+                    $entry.LastWriteTime=[DateTimeOffset]::new(2020,1,1,0,0,0,[TimeSpan]::Zero)
+                    $writer=[IO.StreamWriter]::new($entry.Open(),[Text.UTF8Encoding]::new($false))
+                    try{$writer.Write([string]$Entries[$name])}finally{$writer.Dispose()}
+                }
+            }finally{$archive.Dispose()}
+        }finally{$stream.Dispose()}
+    }
+    $definition=[ordered]@{'Definition_Synthetic.xml'='<Product name="Synthetic" modelType="api" skyeEditorVersion="1"><Item>same</Item></Product>'; 'Editor/Comment.txt'='comment'; 'data.txt'='same'}
+    $generic=[ordered]@{'data.txt'='generic'}
+    New-BcScopeZip (Join-Path $a 'definition.zip') $definition
+    [IO.File]::Copy((Join-Path $a 'definition.zip'),(Join-Path $b 'definition.zip'))
+    New-BcScopeZip (Join-Path $a 'mixed.zip') $definition
+    New-BcScopeZip (Join-Path $b 'mixed.zip') $generic
+    New-BcScopeZip (Join-Path $a 'generic.zip') $generic
+    [IO.File]::Copy((Join-Path $a 'generic.zip'),(Join-Path $b 'generic.zip'))
+    New-BcScopeZip (Join-Path $a 'only-generic.zip') $generic
+    New-BcScopeZip (Join-Path $b 'only-definition.zip') $definition
+    $events=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition')})
+    Assert-BcEarly ($events[-1].scanScope.structurallyExcludedPairs -eq 2) 'Generic equal pair and exclusive generic excluded.'
+    Assert-BcEarly ($events[-1].scanScope.selectedPairCount -eq 3 -and $events[-1].scanScope.indeterminateZipPairs -eq 0) 'Equal, mixed and exclusive Definition retained.'
+    $definition['Editor/History.log']='not valid history'
+    New-BcScopeZip (Join-Path $a 'components.zip') $definition
+    $definition['data.txt']='changed outside detailed scope'
+    New-BcScopeZip (Join-Path $b 'components.zip') $definition
+    $events=@(Invoke-BcRepositoryObservation $a $b -ScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition');ComponentOperator='Only';ComponentKeys=@('Main')})
+    Assert-BcEarly ($events[-1].scanScope.selectedPairCount -eq 4 -and $events[-1].scanScope.indeterminateZipPairs -eq 0) 'Component selection preserves classified pairs.'
+
 }finally{
     if([IO.Directory]::Exists($root)){[IO.Directory]::Delete($root,$true)}
 }
