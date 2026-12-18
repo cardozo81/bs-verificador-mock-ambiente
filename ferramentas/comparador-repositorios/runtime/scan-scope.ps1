@@ -242,7 +242,33 @@ function Get-BcScanDefinitionZipClass {
     $main=$false
     foreach($name in $Package.index.Keys){
         $CancellationToken.ThrowIfCancellationRequested()
-        if($name -match '^Definition_[^/\\]+\.xml$'){$main=$true;break}
+        if($name -match '^Definition_[^/\\]+\.xml
+    }
+    # The package path index includes directories implied by member paths.
+    $editor=$Package.paths.ContainsKey('Editor') -and $Package.paths['Editor'].kind -ceq 'Directory'
+    if($main -and $editor){'Definition'}else{'Generic'}
+}
+function Get-BcScanZipPairSelection {
+    param($Scope,[string]$Path,$Left,$Right,[string]$ExclusiveSide,[Threading.CancellationToken]$CancellationToken=[Threading.CancellationToken]::None)
+    $policy=New-BcScanFormatPolicy $Scope
+    $classA=if($ExclusiveSide -ceq 'B'){'Absent'}else{Get-BcScanDefinitionZipClass $Left $CancellationToken}
+    $classB=if($ExclusiveSide -ceq 'A'){'Absent'}else{Get-BcScanDefinitionZipClass $Right $CancellationToken}
+    $decisions=@(
+        if($classA -ne 'Absent'){Get-BcScanFileDecision $policy $Path $classA}
+        if($classB -ne 'Absent'){Get-BcScanFileDecision $policy $Path $classB}
+    )
+    [pscustomobject]@{classA=$classA;classB=$classB;decision=(Get-BcScanPairDecision $decisions)}
+}
+function Get-BcScanComponentKey([string]$Path){
+    if($Path -match '^Definition_[^/\\]+\.xml$'){return 'Main'}
+    if($Path -ceq 'Editor/History.log'){return 'History'}
+    if($Path -ceq 'Editor/Comments.xml' -or $Path -match '^Editor/Comment(?:\.(?:txt|xml|log))?$'){return 'Comments'}
+    'Other'
+}
+function Test-BcScanSelectedComponent($Scope,[string]$Path){
+    Test-BcScanOperatorMatch $Scope.ComponentOperator ($Scope.ComponentKeys -contains (Get-BcScanComponentKey $Path))
+}
+ -and $Package.paths.ContainsKey($name) -and $Package.paths[$name].kind -ceq 'File'){$main=$true;break}
     }
     # The package path index includes directories implied by member paths.
     $editor=$Package.paths.ContainsKey('Editor') -and $Package.paths['Editor'].kind -ceq 'Directory'
