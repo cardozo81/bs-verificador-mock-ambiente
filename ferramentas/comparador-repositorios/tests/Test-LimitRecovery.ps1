@@ -1,4 +1,4 @@
-# Explicit heavy synthetic regression. No original repository files or exports.
+﻿# Explicit heavy synthetic regression. No original repository files or exports.
 [CmdletBinding()]
 param([ValidateRange(1,8)][int]$MaxWorkers=4,[ValidateSet('Coordinator','Workers')][string]$SerializationMode='Workers',[switch]$IncludeViewer)
 $ErrorActionPreference='Stop'
@@ -141,8 +141,9 @@ try{
                 $controls.EvidenceTabs.SelectedItem=$controls.StructureTab
                 Assert-True ($controls.Structure.Text.Length -gt 0) 'XML structure loads'
             }
+            Assert-True ($viewerState.selectedView.id -eq 4 -and $session.store.RecordLogicalBytes([int]$viewerState.selectedView.id) -gt [CentralBC.Comparator.IndexedEvidenceStore]::MaxMaterializedEvidenceBytes) 'Oversized record remains selected'
             $controls.EvidenceTabs.SelectedItem=$controls.RawTab
-            Assert-True ($controls.Raw.Text.Contains('limite de visualização')) 'Oversized raw tab explains authenticated alternatives'
+            Assert-True ($viewerState.rawLoaded -and $controls.Raw.Text.Contains('limite de visualização')) ('Oversized raw tab explains authenticated alternatives; loaded='+$viewerState.rawLoaded+'; status='+$controls.Status.Text)
             $controls.Mode.SelectedIndex=1;$controls.Files.SelectedIndex=0
             Assert-True ($controls.Mode.SelectedIndex -eq 1 -and @($controls.Unified.ItemsSource).Count -gt 0) 'User mode persists across heavy ZIPs'
         }
