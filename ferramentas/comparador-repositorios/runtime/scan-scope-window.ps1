@@ -33,6 +33,9 @@ function Show-BcScanScopeWindow {
       <TextBlock Text="Extensões adicionais" FontWeight="SemiBold"/>
       <TextBox Name="ExtraExtensions" AutomationProperties.Name="Extensões adicionais" Margin="0,4,0,0" ToolTip="Exemplos: .custom; .map; .tar.gz. ZIP representa todos os ZIPs."/>
       <TextBlock Text="Separe por ponto e vírgula. Ex.: .custom; .map; .tar.gz. ZIP inclui todos os ZIPs." TextWrapping="Wrap" Foreground="#57606a" Margin="0,4,0,0"/>
+      <TextBlock Text="Relevância de revisão (originais preservados)" FontWeight="SemiBold" Margin="0,10,0,4"/>
+      <ComboBox Name="ReviewVersion" AutomationProperties.Name="Política de revisão da versão do editor" Margin="0,0,0,4"/>
+      <ComboBox Name="ReviewEol" AutomationProperties.Name="Política de revisão EOL"/>
      </StackPanel>
     </Grid>
    </TabItem>
@@ -74,7 +77,7 @@ function Show-BcScanScopeWindow {
     if($Owner){$window.Owner=$Owner}else{$window.WindowStartupLocation='CenterScreen'}
     $window.MaxHeight=[Windows.SystemParameters]::WorkArea.Height
     $controls=@{}
-    foreach($name in @('Tabs','FormatOperator','Search','Formats','ExtraExtensions','Definitions','ComponentOperator','Components','VersionSection','VersionMode','CommentSection','CommentFields','HistorySection','HistoryFields','Summary','Validation','Reset','Apply','Cancel')){$controls[$name]=$window.FindName($name)}
+    foreach($name in @('Tabs','FormatOperator','Search','Formats','ExtraExtensions','ReviewVersion','ReviewEol','Definitions','ComponentOperator','Components','VersionSection','VersionMode','CommentSection','CommentFields','HistorySection','HistoryFields','Summary','Validation','Reset','Apply','Cancel')){$controls[$name]=$window.FindName($name)}
     [Windows.Controls.ToolTipService]::SetShowOnDisabled($controls.Definitions,$true)
     foreach($name in @('VersionSection','CommentSection','HistorySection')){[Windows.Controls.ToolTipService]::SetShowOnDisabled($controls[$name],$true)}
     $operators=[ordered]@{All='Tudo';Only='Apenas';Except='Exceto'}
@@ -115,6 +118,8 @@ function Show-BcScanScopeWindow {
         Add-BcScopeCombo $Panel $Op ($Label+' — operador') $operators
         Add-BcScopeText $Panel $Field $Label
     }
+    Add-BcScopeChoices $controls.ReviewVersion ([ordered]@{Consider='Considerar alteração da versão do editor';Disregard='Desconsiderar somente alteração do valor da versão do editor'})
+    Add-BcScopeChoices $controls.ReviewEol ([ordered]@{Consider='Considerar divergências EOL';Disregard='Desconsiderar somente convenção EOL'})
     Add-BcScopeChoices $controls.FormatOperator $operators
     Add-BcScopeChoices $controls.ComponentOperator $operators
     Add-BcScopeChoices $controls.VersionMode $versions
@@ -163,7 +168,7 @@ function Show-BcScanScopeWindow {
         $componentChecks[$key]=$check;[void]$controls.Components.Children.Add($check)
         $check.Add_Click({if(-not $state.updating){Update-BcScopeWindow}})
     }
-    $choiceFields=@('FormatOperator','ComponentOperator','VersionMode','CommentOperator','CommentSide','UserOperator','AttributeOperator','HistoryTextOperator','PeriodOperator','HistorySide','HistoryRecords')
+    $choiceFields=@('FormatOperator','ReviewVersion','ReviewEol','ComponentOperator','VersionMode','CommentOperator','CommentSide','UserOperator','AttributeOperator','HistoryTextOperator','PeriodOperator','HistorySide','HistoryRecords')
     $textFields=@('ExtraExtensions','CommentText','UserText','AttributeText','HistoryText','DateFrom','DateTo')
     function Get-BcScopeWindowDraft {
         $draft=New-BcScanScopeDraft
@@ -197,6 +202,7 @@ function Show-BcScanScopeWindow {
             $definitionActive=Test-BcScanDefinitionApplicable $formatOnly
         }catch{}
         if(-not $definitionActive -and $controls.Definitions.IsSelected){$controls.Tabs.SelectedIndex=0}
+        $controls.ReviewVersion.IsEnabled=$definitionActive
         $controls.Definitions.IsEnabled=$definitionActive
         $controls.Definitions.ToolTip=if($definitionActive){'Configuração de ZIPs Definitions.'}else{'O escopo geral não inclui Definitions ou a seleção é inválida.'}
         $controls.Components.IsEnabled=$definitionActive -and $draft.ComponentOperator -ne 'All'

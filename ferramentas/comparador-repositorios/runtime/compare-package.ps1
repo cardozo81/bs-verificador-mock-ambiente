@@ -427,6 +427,7 @@ function Compare-BcCapturedPackage {
                 $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus='NotRequested';scanDetailCoverage='OutsideScope';diff=$null;xmlStructure=$null;historyA=$null;historyB=$null;workbook=$null;nestedPackage=$null;preview=$null;literalPreview=$null;imagePreview=$null})
                 continue
             }
+            $scanEolOnly=$false
             $textStatus=if($contentKind -ceq 'BinaryImage'){'NotApplicableBinaryImage'}elseif($contentKind -ceq 'BinaryDocument'){'NotApplicableBinaryDocument'}elseif($contentKind -ceq 'Zip'){'NotApplicableNestedZip'}else{'NotApplicable'}
             if($condition -eq 'Different' -and ([CentralBC.Comparator.ContentPolicy]::IsTextCandidate($key) -or [CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key))){
                 $textPolicy=if([CentralBC.Comparator.ContentPolicy]::IsExtensionlessCandidate($key)){'ExtensionlessStrictDecodeCandidate'}else{'DeclaredTextExtension'}
@@ -471,6 +472,9 @@ function Compare-BcCapturedPackage {
                 if($textStatus -ceq 'Inconclusive' -and $null -ne $x.bytes -and $null -ne $y.bytes){
                     $literalPreview=[CentralBC.Comparator.TextComparison]::Preview($comparison,$x.size,$y.size,$Budget.previewBytes,$Budget.previewLines,$CancellationToken)
                     if($literalPreview){$Budget.previewBytes-=$literalPreview.CapturedBytes;$Budget.previewLines-=($literalPreview.LineCountA+$literalPreview.LineCountB)}
+                }
+                if($ScanScope.ReviewEol -ceq 'Disregard' -and $textStatus -cne 'Inconclusive' -and $null -ne $comparison.A -and $null -ne $comparison.B -and $comparison.A.EncodingName -ceq $comparison.B.EncodingName -and $comparison.A.HasBom -eq $comparison.B.HasBom){
+                    $scanEolOnly=[CentralBC.Comparator.ExactText]::OnlyLineEndingsDiffer($comparison.A.Text,$comparison.B.Text,$CancellationToken)
                 }
                 $comparison=$null
             }
@@ -591,7 +595,7 @@ function Compare-BcCapturedPackage {
                 }
                 # Optional member preview cannot invalidate verified presence.
             }
-            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview;imagePreview=$imagePreview})
+            $rows.Add([pscustomobject]@{path=$key;role=$role;contentKind=$contentKind;condition=$condition;sizeA=$(if($x){$x.size});sizeB=$(if($y){$y.size});sha256A=$(if($x){$x.sha256});sha256B=$(if($y){$y.sha256});crc32A=$(if($x){$left.index[$key].record.Crc32.ToString('X8')});crc32B=$(if($y){$right.index[$key].record.Crc32.ToString('X8')});textStatus=$textStatus;scanEolOnly=$scanEolOnly;diff=$text;xmlStructure=$entryXml;historyA=$historyA;historyB=$historyB;workbook=$workbook;nestedPackage=$nested;preview=$preview;literalPreview=$literalPreview;imagePreview=$imagePreview})
         }
         $CancellationToken.ThrowIfCancellationRequested()
         # Do not keep the final member capture or temporary comparison graph
@@ -610,6 +614,10 @@ function Compare-BcCapturedPackage {
                 $version=Get-BcScanVersionEvidence $da $db $result.entries $result.pathConflicts $mainBytesA $mainBytesB $MaxXmlBytes $CancellationToken
                 $version|Add-Member -NotePropertyName decision -NotePropertyValue (Get-BcScanVersionFilterDecision $ScanScope.VersionMode $version.change $version.exclusive)
                 $result['scanVersion']=$version
+            }
+            if($ScanScope.ReviewVersion -ceq 'Disregard' -and $definitionCandidate -and $mainDetailSelected){
+                $mainEntries=@($result.entries|Where-Object {$_.path -ceq $da.entry})
+                $result['scanReviewVersion']=Get-BcScanVersionEvidence $da $db $mainEntries $result.pathConflicts $mainBytesA $mainBytesB $MaxXmlBytes $CancellationToken -AllowEol:($ScanScope.ReviewEol -ceq 'Disregard')
             }
             # Retain original verified captures only if a streaming structural
             # comparison will need them. Ordinary DOMs keep the former path.
@@ -718,6 +726,10 @@ function Compare-BcCapturedPackage {
             $result['packageKind'+$side]=switch -CaseSensitive ($definition.status){'Recognized'{'DefinitionZip'} 'NotRecognized'{'GenericZip'} 'Absent'{'Absent'} default{'DefinitionCandidate'}}
         }
         if($ExclusiveSide){$result.packageCondition='PresenceOnly';$result['exclusiveSide']=$ExclusiveSide}else{$result.definitionReview=Get-BcDefinitionReview $result}
+        if(-not $ExclusiveSide -and $null -ne $ScanScope){
+            $review=Get-BcScanCosmeticPackageReview $result $ScanScope
+            if($review){$result['scanReview']=$review}
+        }
         if($commentActive){$result['scanComment']=Get-BcScanCommentSummary $ScanScope $commentEvidence.ToArray()}
         if($historyActive){
             $historyMember=$null

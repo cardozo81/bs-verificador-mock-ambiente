@@ -14,6 +14,9 @@ function Get-BcPresentationLabel {
         'NotEstablished' {'Não estabelecido'}
         'GenericZip' {'ZIP genérico (sem Definition reconhecida)'}
         'DefinitionZip' {'ZIP de Definition'}
+        'ReviewRecommendedVersion' {'Revisão recomendada — versão do editor'}
+        'ReviewRecommendedEol' {'Revisão recomendada — EOL'}
+        'ReviewRecommendedVersionEol' {'Revisão recomendada — versão do editor e EOL'}
         'ReviewHigh' {'Revisão altamente necessária'}
         'ReviewIdeal' {'Revisão ideal'}
         'ReviewPoint' {'Revisão pontual'}
@@ -724,6 +727,7 @@ function Get-BcEvidenceOverview {
         $lines.Add('Binário: '+(Get-BcFileConditionLabel $file.BinaryStatus)+' | Conteúdo: '+(Get-BcPresentationLabel $file.ContentKind)+' | Texto: '+(Get-BcPresentationLabel $file.TextStatus))
         $lines.Add('A bytes: '+$file.SizeA+' | SHA-256: '+$file.Sha256A)
         $lines.Add('B bytes: '+$file.SizeB+' | SHA-256: '+$file.Sha256B)
+        if($Detail.scanReview){$lines.Add('Relevância configurada: '+(Get-BcPresentationLabel $Detail.scanReview.priority)+' | Evidência física preservada.')}
         if($file.FileReview){
             $lines.Add('Prioridade de revisão: '+(Get-BcPresentationLabel $file.FileReview))
             if($file.FileReview -ceq 'ReviewIdeal'){$lines.Add('Somente EOL: conteúdo, codificação e BOM preservados.')}
@@ -778,6 +782,7 @@ function Get-BcEvidenceOverview {
             foreach($side in $package.scanHistory.sides){$lines.Add('  '+$side.side+' | '+$side.state+' | Registros avaliados: '+$side.considered+' | Correspondências: '+@($side.matchedIndexes).Count+' | Indeterminados: '+$side.indeterminateRecords)}
         }
         if($package.scanVersion){$lines.Add('Investigação de versão: A='+$package.scanVersion.versionA+' | B='+$package.scanVersion.versionB+' | '+$package.scanVersion.change+' | Exclusividade: '+$package.scanVersion.exclusive+' | Critério: '+$package.scanVersion.decision+' | '+$package.scanVersion.reason)}
+        if($package.scanReview){$lines.Add('Relevância configurada: '+(Get-BcPresentationLabel $package.scanReview.priority)+' | Evidência física preservada.')}
         if($package.definitionReview){
             $lines.Add('Revisão da Definition: '+(Get-BcPresentationLabel $package.definitionReview.priority))
             foreach($trigger in @($package.definitionReview.triggers|Where-Object {$null -ne $_})){

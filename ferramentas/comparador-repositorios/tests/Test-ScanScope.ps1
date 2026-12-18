@@ -143,3 +143,16 @@ Assert-BcScope ($exceptZip.VersionMode -eq 'Changed') 'SKYE still eligible when 
 $exceptBoth=Resolve-BcScanScope @{FormatOperator='Except';FormatKeys=@('zip-definition','skye');VersionMode='Changed'}
 Assert-BcScope ($exceptBoth.VersionMode -eq 'All') 'Excluding both Definition formats disables criteria.'
 'Scan scope and investigation policy fixtures passed.'
+
+$reviewDefault=Resolve-BcScanScope @{}
+Assert-BcScope ($reviewDefault.ReviewVersion -ceq 'Consider' -and $reviewDefault.ReviewEol -ceq 'Consider') 'Review policies are opt-in.'
+$reviewEol=Resolve-BcScanScope @{FormatOperator='Only';FormatKeys=@('txt');ReviewVersion='Disregard';ReviewEol='Disregard'}
+Assert-BcScope ($reviewEol.ReviewVersion -ceq 'Consider' -and $reviewEol.ReviewEol -ceq 'Disregard') 'EOL policy applies independently of Definitions.'
+Assert-BcScope (-not (Test-BcScanScopeComplete (Resolve-BcScanScope @{ReviewEol='Disregard'}))) 'Review choice survives complete-scope optimization.'
+$reviewScope=Resolve-BcScanScope @{ReviewVersion='Disregard';ReviewEol='Disregard'}
+$pkg=[pscustomobject]@{status='ObservedInternalBytes';memberCoverage='VerifiedAllMembers';scanDetailCoverage='AllMembers';pathConflicts=@();definitionA=@{entry='Definition_1.xml'};definitionB=@{entry='Definition_1.xml'};definitionReview=@{priority='ReviewHigh'};scanReviewVersion=@{change='Changed';exclusive='Proven'};entries=@([pscustomobject]@{path='Definition_1.xml';condition='Different'},[pscustomobject]@{path='Editor/History.log';condition='Different';scanEolOnly=$true})}
+Assert-BcScope ((Get-BcScanCosmeticPackageReview $pkg $reviewScope).priority -ceq 'ReviewRecommendedVersionEol') 'Version plus independently proven member EOL.'
+$pkg.entries[1].scanEolOnly=$false
+Assert-BcScope ($null -eq (Get-BcScanCosmeticPackageReview $pkg $reviewScope)) 'Substantive member prevents cosmetic downgrade.'
+$pkg.entries[1].scanEolOnly=$true;$pkg.status='Partial'
+Assert-BcScope ($null -eq (Get-BcScanCosmeticPackageReview $pkg $reviewScope)) 'Incomplete evidence prevents downgrade.'

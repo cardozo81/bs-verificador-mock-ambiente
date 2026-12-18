@@ -42,6 +42,7 @@ function New-BcScanScopeDraft {
     @{
         FormatOperator='All'; FormatKeys=@(); ExtraExtensions=@()
         ComponentOperator='All'; ComponentKeys=@(); VersionMode='All'
+        ReviewVersion='Consider'; ReviewEol='Consider'
         CommentOperator='All'; CommentText=''; CommentSide='Both'
         UserOperator='All'; UserText=''; AttributeOperator='All'; AttributeText=''
         HistoryTextOperator='All'; HistoryText=''; PeriodOperator='All'
@@ -99,6 +100,7 @@ function Resolve-BcScanScope {
             $scope[$key]=$Draft[$key]
         }
     }
+    foreach($key in @('ReviewVersion','ReviewEol')){if($scope[$key] -cnotin @('Consider','Disregard')){throw ('Política de revisão inválida: '+$key)}}
     $catalog=Get-BcScanFormatCatalog
     $known=@(foreach($category in $catalog.Keys){$catalog[$category]})
     if($scope.FormatOperator -notin @('All','Only','Except')){throw 'Operador de formatos inválido.'}
@@ -115,7 +117,7 @@ function Resolve-BcScanScope {
     }
     if(-not (Test-BcScanDefinitionApplicable $scope)){
         $defaults=New-BcScanScopeDraft
-        foreach($key in $defaults.Keys){if($key -notin @('FormatOperator','FormatKeys','ExtraExtensions')){$scope[$key]=$defaults[$key]}}
+        foreach($key in $defaults.Keys){if($key -notin @('FormatOperator','FormatKeys','ExtraExtensions','ReviewEol')){$scope[$key]=$defaults[$key]}}
         return $scope
     }
     $components=Get-BcScanComponentCatalog
@@ -160,7 +162,7 @@ function Test-BcScanScopeComplete($Scope) {
     return ($null -eq $Scope -or ($Scope.FormatOperator -eq 'All' -and $Scope.ComponentOperator -eq 'All' -and
         $Scope.VersionMode -eq 'All' -and $Scope.CommentOperator -eq 'All' -and $Scope.UserOperator -eq 'All' -and
         $Scope.AttributeOperator -eq 'All' -and $Scope.HistoryTextOperator -eq 'All' -and $Scope.PeriodOperator -eq 'All' -and
-        $Scope.HistorySide -eq 'Both' -and $Scope.HistoryRecords -eq 'All'))
+        $Scope.HistorySide -eq 'Both' -and $Scope.HistoryRecords -eq 'All' -and $Scope.ReviewVersion -ne 'Disregard' -and $Scope.ReviewEol -ne 'Disregard'))
 }
 function New-BcScanFormatPolicy($Scope) {
     # Construct once per scan, never enumerate the catalogue for each file.
@@ -231,6 +233,8 @@ function Get-BcScanScopeSummary($Scope) {
     if($Scope.PeriodOperator -ne 'All'){$parts.Add('Período: '+(Get-BcScanOperatorLabel $Scope.PeriodOperator)+' '+$Scope.DateFrom+' a '+$Scope.DateTo)}
     if($Scope.HistorySide -ne 'Both'){$parts.Add('Histórico: lado '+$Scope.HistorySide)}
     if($Scope.HistoryRecords -eq 'Different'){$parts.Add('Somente registros históricos divergentes')}
+    if($Scope.ReviewVersion -ceq 'Disregard'){$parts.Add('Revisão: desconsiderar somente alteração do valor da versão do editor')}
+    if($Scope.ReviewEol -ceq 'Disregard'){$parts.Add('Revisão: desconsiderar somente convenção EOL')}
     if($Scope.ComponentOperator -ne 'All'){$parts.Add('Cobertura limitada aos componentes selecionados')}
     'Personalizado · '+($parts -join ' · ')
 }

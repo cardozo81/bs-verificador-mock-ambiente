@@ -246,7 +246,7 @@ function Show-BcComparisonViewer {
     $controls.ContentKind.ItemsSource=@(New-BcViewerChoices @('BinaryImage','SvgXml','BinaryDocument','Zip','DeclaredText','ExtensionlessCandidate','UnclassifiedBinary','Directory','Unclassified'))
     $controls.PackageFilter.ItemsSource=@(New-BcViewerChoices @('PackagingOnly','InternalContentDifferent','NotEstablished'))
     $controls.PackageFilter.SelectedIndex=0
-    $controls.ReviewFilter.ItemsSource=@(New-BcViewerChoices @('ReviewHigh','ReviewIdeal','ReviewPoint','ReviewUndetermined','NoReviewTrigger'))
+    $controls.ReviewFilter.ItemsSource=@(New-BcViewerChoices @('ReviewHigh','ReviewIdeal','ReviewPoint','ReviewRecommendedVersion','ReviewRecommendedEol','ReviewRecommendedVersionEol','ReviewUndetermined','NoReviewTrigger'))
     $controls.ReviewFilter.SelectedIndex=0
     $controls.InvestigationFilter.ItemsSource=@(New-BcViewerChoices @('Match','NoMatch','Indeterminate','NotApplicable'))
     $controls.InvestigationFilter.SelectedIndex=0

@@ -44,7 +44,7 @@ function Get-BcEvidenceIndexRow {
     foreach($entry in $a){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}
     if(-not $folder){foreach($entry in $b){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}}
     $investigation=if($Pair.scanSelection -ceq 'Indeterminate'){'Indeterminate'}elseif($Pair.scanInvestigationDecision){$Pair.scanInvestigationDecision}else{$null}
-    [pscustomobject]@{scanInvestigation=$investigation;path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
+    [pscustomobject]@{scanInvestigation=$investigation;path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.scanReview){$Pair.scanReview.priority}elseif($Pair.package.scanReview){$Pair.package.scanReview.priority}elseif($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
 }
 # Internal only: prepare one JSON payload in its producing runspace. The
 # coordinator receives a compact envelope, never retains both object graph
@@ -207,7 +207,7 @@ function Get-BcPlanItemObservationCore {
         $scopeEntry=if($item.A.Length){$item.A[0]}else{$item.B[0]}
         if($scopeEntry.Kind -ceq 'File' -and [CentralBC.Comparator.ContentPolicy]::IsZipCandidate($scopeEntry.RelativePath)){
             $formatPolicy=New-BcScanFormatPolicy $ScanScope
-            if($ScanScope.ComponentOperator -ne 'All' -or (Test-BcScanInvestigationActive $ScanScope) -or (Get-BcScanFileDecision $formatPolicy $scopeEntry.RelativePath) -ceq 'NeedsClassification'){$zipScope=$ScanScope}
+            if($ScanScope.ReviewVersion -ceq 'Disregard' -or $ScanScope.ReviewEol -ceq 'Disregard' -or $ScanScope.ComponentOperator -ne 'All' -or (Test-BcScanInvestigationActive $ScanScope) -or (Get-BcScanFileDecision $formatPolicy $scopeEntry.RelativePath) -ceq 'NeedsClassification'){$zipScope=$ScanScope}
         }
     }
     if($item.Condition -ceq 'PairedFile'){
@@ -321,6 +321,9 @@ function Get-BcPlanItemObservationCore {
     }elseif($item.Condition -cin @('AmbiguousPath','InconclusiveCoverage')){$inconclusive++}
     if($CancellationToken.IsCancellationRequested){return}
     $event=[pscustomobject]@{contractVersion=1;event='Pair';provisional=$true;identity=$item;file=$evidence;package=$internal;xmlStructure=$xml;exclusiveFile=$exclusive;conflictFile=$conflict;workbook=$workbook}
+    if($ScanScope.ReviewEol -ceq 'Disregard' -and $null -ne $evidence -and $evidence.BinaryStatus -ceq 'Different' -and $evidence.TextStatus -cne 'Inconclusive' -and $evidence.FileReview -ceq 'ReviewIdeal' -and $null -eq $internal -and ($null -eq $xml -or $xml.status -cne 'Inconclusive')){
+        $event|Add-Member -NotePropertyName scanReview -NotePropertyValue ([pscustomobject]@{priority='ReviewRecommendedEol';version=$false;eol=$true;originalPriority=$evidence.FileReview})
+    }
     if($null -ne $zipScope){
         $packageEvidence=if($internal){$internal}else{$exclusive.packagePreview}
         $scanInvestigationDecision=$packageEvidence.scanInvestigationDecision

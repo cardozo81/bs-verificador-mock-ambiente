@@ -107,7 +107,8 @@ function Get-BcScanVersionFilterDecision {
 # round-trip text. Structural metadata identifies the root attribute; a unique
 # literal attribute replacement establishes that no other bytes have changed.
 function Get-BcScanVersionEvidence {
-    param($DefinitionA,$DefinitionB,$Entries,$Conflicts,[byte[]]$BytesA,[byte[]]$BytesB,[int]$MaxBytes,[Threading.CancellationToken]$Token)
+    param($DefinitionA,$DefinitionB,$Entries,$Conflicts,[byte[]]$BytesA,[byte[]]$BytesB,[int]$MaxBytes,[Threading.CancellationToken]$Token,[switch]$AllowEol)
+    $combined=$false
     $change=Get-BcScanVersionChangeDecision $DefinitionA $DefinitionB
     $exclusive='Indeterminate';$reason='Evidência insuficiente para exclusividade.'
     if($change -eq 'Unchanged'){$exclusive='Disproven';$reason='Versão inalterada.'}
@@ -131,7 +132,16 @@ function Get-BcScanVersionEvidence {
                         $tailA=$a.Text.Length-$endA;$tailB=$b.Text.Length-$endB
                         if($va.Index -eq $vb.Index -and $tailA -eq $tailB -and [string]::CompareOrdinal($a.Text,0,$b.Text,0,$va.Index) -eq 0 -and [string]::CompareOrdinal($a.Text,$endA,$b.Text,$endB,$tailA) -eq 0){
                             $exclusive='Proven';$reason='Todos os membros verificados; somente o valor literal do atributo raiz mudou.'
-                        }else{$exclusive='Disproven';$reason='Há outras diferenças literais no XML principal.'}
+                        }else{
+                            $exclusive='Disproven';$reason='Há outras diferenças literais no XML principal.'
+                            if($AllowEol){
+                                $prefixA=$a.Text.Substring(0,$va.Index).Replace("`r`n","`n").Replace("`r","`n")
+                                $prefixB=$b.Text.Substring(0,$vb.Index).Replace("`r`n","`n").Replace("`r","`n")
+                                $suffixA=$a.Text.Substring($endA).Replace("`r`n","`n").Replace("`r","`n")
+                                $suffixB=$b.Text.Substring($endB).Replace("`r`n","`n").Replace("`r","`n")
+                                $combined=($prefixA -ceq $prefixB -and $suffixA -ceq $suffixB)
+                            }
+                        }
                     }
                 }
             }catch{
@@ -142,7 +152,7 @@ function Get-BcScanVersionEvidence {
             }
         }
     }
-    [pscustomobject]@{change=$change;exclusive=$exclusive;reason=$reason;versionA=$DefinitionA.metadata.skyeEditorVersion;versionB=$DefinitionB.metadata.skyeEditorVersion}
+    [pscustomobject]@{change=$change;exclusive=$exclusive;versionAndEol=$combined;reason=$reason;versionA=$DefinitionA.metadata.skyeEditorVersion;versionB=$DefinitionB.metadata.skyeEditorVersion}
 }
 
 function Get-BcScanCommentEvidence {
@@ -225,4 +235,29 @@ function Get-BcScanHistorySummary {
         }
     }finally{if($null -ne $hash){$hash.Dispose()}}
     [pscustomobject]@{decision=$(if($matched){'Match'}elseif($uncertain){'Indeterminate'}else{'NoMatch'});path='Editor/History.log';recordsMode=$Scope.HistoryRecords;sides=$results.ToArray();comparisonBasis='LiteralProjectedRecordMultiset'}
+}
+
+# Project review relevance only after verified physical observations.
+function Get-BcScanCosmeticPackageReview {
+    param($Package,$Scope)
+    if($null -eq $Scope -or ($Scope.ReviewVersion -cne 'Disregard' -and $Scope.ReviewEol -cne 'Disregard')){return}
+    if($Package.status -cne 'ObservedInternalBytes' -or $Package.memberCoverage -cne 'VerifiedAllMembers' -or
+       $Package.scanDetailCoverage -ceq 'SelectedComponents' -or @($Package.pathConflicts).Count -gt 0 -or
+       $Package.definitionReview.priority -ceq 'ReviewUndetermined'){return}
+    $version=$false;$eol=$false;$changed=0
+    foreach($entry in $Package.entries){
+        if($entry.condition -ceq 'Equal'){continue}
+        if($entry.condition -cne 'Different'){return}
+        $changed++
+        if($Scope.ReviewVersion -ceq 'Disregard' -and $entry.path -ceq $Package.definitionA.entry -and
+           $entry.path -ceq $Package.definitionB.entry -and $Package.scanReviewVersion.change -ceq 'Changed'){
+            if($Package.scanReviewVersion.exclusive -ceq 'Proven'){$version=$true;continue}
+            if($Scope.ReviewEol -ceq 'Disregard' -and $Package.scanReviewVersion.versionAndEol){$version=$true;$eol=$true;continue}
+        }
+        if($Scope.ReviewEol -ceq 'Disregard' -and $entry.scanEolOnly -eq $true){$eol=$true;continue}
+        return
+    }
+    if($changed -eq 0){return}
+    $priority=if($version -and $eol){'ReviewRecommendedVersionEol'}elseif($version){'ReviewRecommendedVersion'}elseif($eol){'ReviewRecommendedEol'}else{return}
+    [pscustomobject]@{priority=$priority;version=$version;eol=$eol;changedMembers=$changed;originalPriority=$Package.definitionReview.priority}
 }

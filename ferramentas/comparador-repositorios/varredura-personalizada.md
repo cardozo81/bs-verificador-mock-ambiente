@@ -12,6 +12,10 @@ Na seleção dos ambientes A/B, abra **Configurações de varredura**. Sem confi
 - Comentários: pesquisa literal sem distinção de caixa nos aliases existentes de Editor; pode selecionar A, B ou ambos. Ausente, vazio e inconclusivo são distintos.
 - Histórico: critérios de usuário, atributo, texto e intervalo inclusivo devem coincidir no mesmo registro. A data é a registrada, não a data de modificação do arquivo. Em divergentes, usa-se a diferença de multiconjuntos dos campos literais projetados, sem deduzir cronologia; histórico binariamente igual não gera registros divergentes.
 
+## Relevância de revisão configurável
+
+Na aba Geral, as opções de versão do editor e EOL são independentes e desabilitadas por padrão. A relevância recomendada é projetada somente sobre diferenças comprovadamente cosméticas; hashes, condição binária, conteúdo e diff original permanecem disponíveis. Alterações relevantes, conflitos, cobertura parcial e evidência insuficiente impedem o rebaixamento de prioridade. A política EOL não ignora espaços, BOM, codificação nem presença de quebra final.
+
 ## Resultado e exportação
 
 O escopo efetivo e as contagens de cobertura são somente leitura. Filtros da listagem atuam sobre evidência selada; investigação permite separar correspondência comprovada, sem correspondência retida por segurança, indeterminado e não aplicável. Para mudar critérios de captura, execute uma nova varredura. As condições binárias e a prioridade de revisão XML > histórico > comentários permanecem independentes da investigação.
