@@ -1,4 +1,6 @@
 name: Validar Comparador de Repositorios
+# Capacity certification is opt-in via the existing commit markers or dispatch inputs.
+# A successful standard run does not certify skipped capacity jobs.
 on:
   push:
     branches: [main, feat/comparador-repositorios, feat/identidade-central-bc, feat/evolucao-regras-auditoria-mocks, feat/revisao-definitions-zip, feat/diagnostico-incompletudes, feat/comparador-varredura-personalizada]
