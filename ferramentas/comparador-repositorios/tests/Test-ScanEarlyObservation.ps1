@@ -95,7 +95,7 @@ try{
     $scope=@{FormatOperator='Only';FormatKeys=@('skye');VersionMode='OnlyVersion'}
     $session=New-BcComparisonSession -A $va -B $vb -ScanScope $scope
     try{
-        Assert-BcEarly ($session.status -ceq 'ObservedStable') 'Version investigation sealed.'
+        Assert-BcEarly ($session.status -ceq 'ObservedStable') ('Version investigation sealed. Status={0}; diagnostic={1}; failureKind={2}; phase={3}; final={4}; incomplete={5}' -f $session.status,$session.diagnostic,$session.failureKind,$session.failurePhase,$session.final.status,(ConvertTo-Json -InputObject $session.incompleteDiagnostics -Depth 8 -Compress))
         $page=Get-BcPresentationPage $session -ScanInvestigation Match
         Assert-BcEarly ($page.total -eq 1 -and $page.rows[0].Path -ceq 'version.skye') 'Only literal version change matches; concurrent comment change does not.'
         $view=Get-BcPresentationDetail $session $page.rows[0].Id -OmitRawJson -LazySupplementary
@@ -125,7 +125,7 @@ try{
     $reviewScope=@{ReviewVersion='Disregard';ReviewEol='Disregard'}
     $session=New-BcComparisonSession -A $va -B $vb -ScanScope $reviewScope
     try{
-        Assert-BcEarly ($session.status -ceq 'ObservedStable' -and $session.initial.scanScope.coverage -ceq 'FullWithReviewPolicy') 'Review-only policy preserves full coverage.'
+        Assert-BcEarly ($session.status -ceq 'ObservedStable' -and $session.initial.scanScope.coverage -ceq 'FullWithReviewPolicy') ('Review-only policy preserves full coverage. Status={0}; diagnostic={1}; incomplete={2}' -f $session.status,$session.diagnostic,(ConvertTo-Json -InputObject $session.incompleteDiagnostics -Depth 8 -Compress))
         Assert-BcEarly ($session.initial.scanScope.excludedPairs -eq 0) 'No paths excluded by review.'
         $versionPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedVersion
         $eolPage=Get-BcPresentationPage $session -ReviewPriority ReviewRecommendedEol
