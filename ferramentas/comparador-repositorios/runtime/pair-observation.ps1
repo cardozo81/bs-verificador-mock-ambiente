@@ -43,7 +43,8 @@ function Get-BcEvidenceIndexRow {
     $folder=$false
     foreach($entry in $a){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}
     if(-not $folder){foreach($entry in $b){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}}
-    [pscustomobject]@{path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
+    $investigation=if($Pair.scanSelection -ceq 'Indeterminate'){'Indeterminate'}elseif($Pair.scanInvestigationDecision){$Pair.scanInvestigationDecision}else{$null}
+    [pscustomobject]@{scanInvestigation=$investigation;path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
 }
 # Internal only: prepare one JSON payload in its producing runspace. The
 # coordinator receives a compact envelope, never retains both object graph
@@ -329,6 +330,7 @@ function Get-BcPlanItemObservationCore {
             if($inconclusive -eq 0){$inconclusive++}
         }
         $event|Add-Member -NotePropertyName scanSelection -NotePropertyValue $scanSelection
+        if($scanInvestigationDecision){$event|Add-Member -NotePropertyName scanInvestigationDecision -NotePropertyValue $scanInvestigationDecision}
         if($scanDiagnostic){$event|Add-Member -NotePropertyName scanDiagnostic -NotePropertyValue $scanDiagnostic}
     }
     if($SerializePair){

@@ -115,6 +115,10 @@ function New-BcComparisonSession {
                         try{$store.AppendSpool($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$spool,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview,$CancellationToken)}
                         finally{$spool.Dispose()}
                     }else{$store.Append($index.path,$index.alternatePath,$index.category,$index.contentKind,$index.incomplete,$json,$index.sizeA,$index.sizeB,$index.hasDirectory,$observationEvent.packageCondition,$index.definitionReview,$CancellationToken)}
+                    if($state.initial.scanScope.coverage -ceq 'SelectedInvestigation'){
+                        $decision=if($index.scanInvestigation){[string]$index.scanInvestigation}elseif($index.incomplete -and $index.contentKind -ceq 'Zip'){'Indeterminate'}else{'NotApplicable'}
+                        $store.SetLastScanInvestigation($state.count+1,$decision)
+                    }
                     $state.storeAppendMs+=$clock.Elapsed.TotalMilliseconds-$mark
                     foreach($notice in @($observationEvent.supplementary)){if($null -ne $notice){$state.supplementary.Add($notice)}}
                     $state.count++;$state.currentPhase='Observation';$state.currentPath=$null

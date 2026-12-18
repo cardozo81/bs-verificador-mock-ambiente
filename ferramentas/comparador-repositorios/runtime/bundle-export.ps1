@@ -469,7 +469,7 @@ function Export-BcChangedFileList {
         foreach($target in @('Different','OnlyA','OnlyB')){
             $CancellationToken.ThrowIfCancellationRequested()
             $mode=if($Filter.SearchMode){[string]$Filter.SearchMode}else{'Contains'}
-            $paths=$Session.store.ChangedPaths($target,[string]$Filter.Category,[string]$Filter.Query,[string]$Filter.ContentKind,[bool]$Filter.IncompleteOnly,[string]$Filter.PackageCondition,[bool]$Filter.FolderOnly,[string]$Filter.Directory,[bool]$Filter.NameOnly,$mode,[bool]$Filter.CaseSensitive,[string]$Filter.ReviewPriority)
+            $paths=$Session.store.ChangedPaths($target,[string]$Filter.Category,[string]$Filter.Query,[string]$Filter.ContentKind,[bool]$Filter.IncompleteOnly,[string]$Filter.PackageCondition,[bool]$Filter.FolderOnly,[string]$Filter.Directory,[bool]$Filter.NameOnly,$mode,[bool]$Filter.CaseSensitive,[string]$Filter.ReviewPriority,[string]$Filter.ScanInvestigation)
             foreach($path in $paths){$CancellationToken.ThrowIfCancellationRequested();$writer.WriteLine($path);$total++}
         }
         $writer.Dispose();$writer=$null

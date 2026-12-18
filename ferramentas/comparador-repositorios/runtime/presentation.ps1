@@ -27,6 +27,9 @@ function Get-BcPresentationLabel {
         'NoContentDifference' {'Sem diferença interna comprovada'}
         'SelectedComponents' {'Detalhamento limitado aos componentes selecionados'}
         'NotRequested' {'Fora do detalhamento solicitado'}
+        'Match' {'Correspondência comprovada'}
+        'NoMatch' {'Sem correspondência'}
+        'Indeterminate' {'Indeterminado'}
         'OnlyA' {'Somente A'}
         'OnlyB' {'Somente B'}
         'Directory' {'Diretório'}
@@ -101,12 +104,12 @@ function Get-BcPresentationPage {
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Session,[string]$Category,[string]$ContentKind,[string]$Query,
           [ValidateRange(0,1000000)][int]$Offset=0,[ValidateRange(1,500)][int]$Limit=100,[switch]$IncompleteOnly,
-          [string]$PackageCondition,[string]$ReviewPriority,[switch]$FolderOnly,[string]$Directory='',[switch]$NameOnly,
+          [string]$PackageCondition,[string]$ReviewPriority,[ValidateSet('','Match','NoMatch','Indeterminate','NotApplicable')][string]$ScanInvestigation,[switch]$FolderOnly,[string]$Directory='',[switch]$NameOnly,
           [ValidateSet('Contains','Exact','Starts','Ends')][string]$SearchMode='Contains',[switch]$CaseSensitive)
     Assert-BcReadablePresentationSession $Session
-    $total=$Session.store.QueryCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$ReviewPriority)
+    $total=$Session.store.QueryCount($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$ReviewPriority,$ScanInvestigation)
     [pscustomobject]@{sessionId=$Session.id;total=$total;offset=$Offset;limit=$Limit;
-        rows=@($Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$Offset,$Limit,$ReviewPriority))}
+        rows=@($Session.store.QueryPage($Category,$Query,$ContentKind,[bool]$IncompleteOnly,$PackageCondition,[bool]$FolderOnly,$Directory,[bool]$NameOnly,$SearchMode,[bool]$CaseSensitive,$Offset,$Limit,$ReviewPriority,$ScanInvestigation))}
 }
 function Get-BcExportFilterSummary([hashtable]$Filter,[int]$Total){
     if($null -eq $Filter){return "Sessão completa: $Total registros."}
@@ -116,7 +119,8 @@ function Get-BcExportFilterSummary([hashtable]$Filter,[int]$Total){
     $review=if($Filter.ReviewPriority){Get-BcPresentationLabel $Filter.ReviewPriority}else{'Todos'}
     $folder=if($Filter.FolderOnly){if($Filter.Directory){$Filter.Directory}else{'Raiz'}}else{'Pesquisa global'}
     $search=if($Filter.Query){$mode=switch($Filter.SearchMode){'Exact'{'Exatamente'} 'Starts'{'Começa com'} 'Ends'{'Termina com'} default{'Contém'}}; $field=if($Filter.NameOnly){'Nome'}else{'Caminho'}; $field+' '+$mode+' "'+$Filter.Query+'"'+$(if($Filter.CaseSensitive){' (distingue caixa)'})}else{'Sem pesquisa'}
-    return ("Filtro aplicado: $Total registros (todas as páginas). Condição: $category; tipo: $kind; ZIP: $zip; prioridade de revisão: $review; local: $folder; $search; somente incompletos: "+$(if($Filter.IncompleteOnly){'Sim'}else{'Não'})+'.')
+    $investigation=if($Filter.ScanInvestigation){'; investigação: '+(Get-BcPresentationLabel $Filter.ScanInvestigation)}else{''}
+    return ("Filtro aplicado: $Total registros (todas as páginas). Condição: $category; tipo: $kind; ZIP: $zip; prioridade de revisão: $review; local: $folder; $search; somente incompletos: "+$(if($Filter.IncompleteOnly){'Sim'}else{'Não'})+$investigation+'.')
 }
 function Get-BcDisplaySegments {
     param([AllowEmptyString()][string]$Original,[int]$BodyLength,[object[]]$Spans,[string]$Kind)

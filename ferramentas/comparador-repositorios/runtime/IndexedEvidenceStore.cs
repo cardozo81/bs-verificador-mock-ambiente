@@ -17,6 +17,7 @@ namespace CentralBC.Comparator {
         public string ContentKind { get; internal set; }
         public string PackageCondition { get; internal set; }
         public string ReviewPriority { get; internal set; }
+        public string ScanInvestigation { get; internal set; }
         public string DefinitionReview { get { return ContentKind=="Zip" ? ReviewPriority : null; } }
         public bool Incomplete { get; internal set; }
         public long? SizeA { get; internal set; }
@@ -918,6 +919,16 @@ namespace CentralBC.Comparator {
                 catch{faulted=true;throw;}
             }
         }
+        // Coordinator attaches only the compact observed decision before sealing.
+        // No source access and no mutation after publication.
+        public void SetLastScanInvestigation(int id,string decision) {
+            lock(gate) {
+                Check(false);
+                if(id<1||id!=rows.Count||rows[id-1].ScanInvestigation!=null)throw new InvalidOperationException("Invalid investigation index identity.");
+                if(decision!="Match"&&decision!="NoMatch"&&decision!="Indeterminate"&&decision!="NotApplicable")throw new ArgumentException("Investigation decision");
+                rows[id-1].ScanInvestigation=decision;
+            }
+        }
         public void Seal(int expectedCount) {
             lock(gate) {
                 Check(false);
@@ -1057,7 +1068,8 @@ namespace CentralBC.Comparator {
             return path.IndexOf(query,comparison)>=0;
         }
         private static bool QueryMatches(EvidenceIndexRow row,string category,string query,string contentKind,bool incompleteOnly,
-            string packageCondition,bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,string reviewPriority) {
+            string packageCondition,bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,string reviewPriority,string scanInvestigation) {
+            if(!String.IsNullOrEmpty(scanInvestigation)&&!String.Equals(row.ScanInvestigation,scanInvestigation,StringComparison.Ordinal))return false;
             if(!String.IsNullOrEmpty(reviewPriority)&&!String.Equals(row.ReviewPriority,reviewPriority,StringComparison.Ordinal))return false;
             if(!Matches(row,category,null,contentKind,incompleteOnly))return false;
             if(!String.IsNullOrEmpty(packageCondition)&&!String.Equals(row.PackageCondition,packageCondition,StringComparison.Ordinal))return false;
@@ -1075,9 +1087,13 @@ namespace CentralBC.Comparator {
         }
         public int QueryCount(string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
             bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,string reviewPriority) {
+            return QueryCount(category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority,null);
+        }
+        public int QueryCount(string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
+            bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,string reviewPriority,string scanInvestigation) {
             lock(gate) {
                 Check(true);ValidateQuery(folderOnly,directory,mode);int count=0;
-                foreach(var row in rows)if(QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority))count++;
+                foreach(var row in rows)if(QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority,scanInvestigation))count++;
                 return count;
             }
         }
@@ -1087,12 +1103,16 @@ namespace CentralBC.Comparator {
         }
         public EvidenceIndexRow[] QueryPage(string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
             bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,int offset,int limit,string reviewPriority) {
+            return QueryPage(category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,offset,limit,reviewPriority,null);
+        }
+        public EvidenceIndexRow[] QueryPage(string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
+            bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,int offset,int limit,string reviewPriority,string scanInvestigation) {
             lock(gate) {
                 Check(true);ValidateQuery(folderOnly,directory,mode);
                 if(offset<0||limit<1||limit>500)throw new ArgumentOutOfRangeException("page");
                 var result=new List<EvidenceIndexRow>();
                 foreach(var row in rows) {
-                    if(!QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority))continue;
+                    if(!QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority,scanInvestigation))continue;
                     if(offset>0){offset--;continue;}
                     result.Add(row);if(result.Count==limit)break;
                 }
@@ -1106,13 +1126,17 @@ namespace CentralBC.Comparator {
         }
         public string[] ChangedPaths(string target,string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
             bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,string reviewPriority) {
+            return ChangedPaths(target,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority,null);
+        }
+        public string[] ChangedPaths(string target,string category,string query,string contentKind,bool incompleteOnly,string packageCondition,
+            bool folderOnly,string directory,bool nameOnly,string mode,bool caseSensitive,string reviewPriority,string scanInvestigation) {
             if(target!="Different"&&target!="OnlyA"&&target!="OnlyB")throw new ArgumentException("List category");
             lock(gate) {
                 Check(true);ValidateQuery(folderOnly,directory,mode);
                 var result=new List<string>();
                 foreach(var row in rows) {
                     if(row.Category!=target||row.HasDirectory||row.Incomplete)continue;
-                    if(QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority))
+                    if(QueryMatches(row,category,query,contentKind,incompleteOnly,packageCondition,folderOnly,directory,nameOnly,mode,caseSensitive,reviewPriority,scanInvestigation))
                         result.Add(row.Path);
                 }
                 result.Sort(StringComparer.Ordinal);
