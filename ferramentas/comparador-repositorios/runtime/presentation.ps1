@@ -833,7 +833,7 @@ function Get-BcEvidenceOverview {
 }
 # Human-readable view of confirmed history fields, no guessed prior values.
 function Format-BcEntryEvidence {
-    param([Parameter(Mandatory)]$Entry,$Session,[int]$Id)
+    param([Parameter(Mandatory)]$Entry,$Session,[int]$Id,$ScanHistory)
     $lines=New-Object 'System.Collections.Generic.List[string]'
     $lines.Add('Entrada: '+$Entry.path+' | '+(Get-BcPresentationLabel $Entry.condition)+' | '+(Get-BcPresentationLabel $Entry.role))
     $lines.Add('A bytes: '+$Entry.sizeA+' | SHA-256: '+$Entry.sha256A)
@@ -865,7 +865,24 @@ function Format-BcEntryEvidence {
         $history=$Entry.('history'+$side)
         if($null -eq $history){continue}
         $recordCount=Get-BcEvidenceArrayCount $history 'records' -NonNull
-        $records=@(Get-BcEvidenceArrayItems $history 'records' $Session $Id -Limit 100 | Where-Object {$null -ne $_})
+        $matched=$null
+        if($ScanHistory -and $Entry.path -ceq $ScanHistory.path){
+            $matched=@($ScanHistory.sides|Where-Object {$_.side -ceq $side})|Select-Object -First 1
+        }
+        if($null -ne $matched){
+            $indices=@($matched.matchedIndexes|Where-Object {$_ -gt 0})
+            $lines.Add('Investigação '+$side+': '+$indices.Count+' correspondências | '+$matched.indeterminateRecords+' indeterminados. Exibindo até 100 correspondências; JSON mantém os índices integrais.')
+            # Bounded reads from authenticated chunks, grouped by ordinal.
+            $records=@(
+                $chunk=-1;$items=@()
+                foreach($index in ($indices|Select-Object -First 100)){
+                    $next=[int][Math]::Floor(($index-1)/256.0)
+                    if($next -ne $chunk){$items=@(Get-BcEvidenceArrayItems $history 'records' $Session $Id -Skip ($next*256) -Limit 256);$chunk=$next}
+                    $record=$items[($index-1)%256]
+                    if($null -ne $record -and $record.index -eq $index){$record}
+                }
+            )
+        }else{$records=@(Get-BcEvidenceArrayItems $history 'records' $Session $Id -Limit 100 | Where-Object {$null -ne $_})}
         if($history.status -ceq 'PartialKnownFields'){$lines.Add('Projeção semântica parcial; XML literal integral preservado no JSON, sem inferência de significado.')}
         if($history.bcLiteralSegment){$lines.Add(('Texto literal integral preservado ({0} bytes JSON). Consulte Evidência JSON e selecione {1}.' -f $history.bcLiteralSegment.jsonBytes,$history.bcLiteralSegment.key))}
         $lines.Add('Histórico '+$side+': '+$history.status+' | Registros: '+$recordCount)
@@ -877,7 +894,7 @@ function Format-BcEntryEvidence {
             if($Session -and $literal.Length -gt 2048){$literal=$literal.Substring(0,2048)+' … [resumo de '+$literal.Length+' unidades UTF-16; conteúdo integral no diff/exportação]'}
             $lines.Add(('#{0} | {1} | {2} | {3} | {4}/{5} | {6} | Novo valor: {7}' -f $record.index,$record.timestampLiteral,$record.user,$record.property,$record.parentName,$record.nodeName,$record.nodeType,$literal))
         }
-        if($recordCount -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
+        if($null -eq $matched -and $recordCount -gt 100){$lines.Add('Resumo limitado aos primeiros 100 registros; consulte Evidência JSON para todos os campos capturados.')}
     }
     if($null -ne $Entry.xmlStructure){$lines.Add('XML: '+$Entry.xmlStructure.status+' | Diferenças: '+(Get-BcEvidenceArrayCount $Entry.xmlStructure 'differences'));if($Entry.xmlStructure.doctypeIgnored){$lines.Add('DOCTYPE externo não resolvido; comparação estrutural sem validação DTD. Original preservado no diff.')}}
     if($Session -and $Entry.evidenceSegmentKey){

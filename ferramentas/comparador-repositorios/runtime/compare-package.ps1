@@ -322,9 +322,10 @@ function Compare-BcCapturedPackage {
                 return [pscustomobject]$result
             }
             $result['scanSelection']=if($structuralSelection.decision -ceq 'Excluded'){'IncludedForConflict'}else{$structuralSelection.decision}
-            $scopeComponents=$ScanScope.ComponentOperator -ne 'All' -and ($structuralSelection.classA -ceq 'Definition' -or $structuralSelection.classB -ceq 'Definition')
+            $definitionCandidate=$structuralSelection.classA -ceq 'Definition' -or $structuralSelection.classB -ceq 'Definition' -or [IO.Path]::GetExtension($Captured.Evidence.RelativePath) -ieq '.skye'
+            $scopeComponents=$ScanScope.ComponentOperator -ne 'All' -and $definitionCandidate
             if($scopeComponents){$mainDetailSelected=Test-BcScanOperatorMatch $ScanScope.ComponentOperator ($ScanScope.ComponentKeys -contains 'Main')}
-            if($structuralSelection.classA -ceq 'Definition' -or $structuralSelection.classB -ceq 'Definition'){
+            if($definitionCandidate){
                 $commentActive=$ScanScope.CommentOperator -ne 'All'
                 $historyActive=Test-BcScanHistoryActive $ScanScope
                 if($commentActive){$commentEvidence=[Collections.Generic.List[object]]::new()}
@@ -605,7 +606,7 @@ function Compare-BcCapturedPackage {
             $da=if($ExclusiveSide -ceq 'B'){$absentDefinition}else{Get-BcComparisonDefinition $left $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesA $mainPathA $CancellationToken}
             # Equal verified main bytes at the same path need only one parse.
             $db=if($ExclusiveSide -ceq 'A'){$absentDefinition}elseif($da.status -ceq 'Recognized' -and $mainPathA -and $mainPathA -ceq $mainPathB -and [object]::ReferenceEquals($mainBytesA,$mainBytesB)){$da}else{Get-BcComparisonDefinition $right $Captured.Evidence.RelativePath $MaxEntryBytes $MaxXmlBytes $MaxXmlCharacters $mainBytesB $mainPathB $CancellationToken}
-            if($null -ne $ScanScope -and $ScanScope.VersionMode -ne 'All' -and ($result.scanZipClassA -ceq 'Definition' -or $result.scanZipClassB -ceq 'Definition')){
+            if($null -ne $ScanScope -and $ScanScope.VersionMode -ne 'All' -and $definitionCandidate){
                 $version=Get-BcScanVersionEvidence $da $db $result.entries $result.pathConflicts $mainBytesA $mainBytesB $MaxXmlBytes $CancellationToken
                 $version|Add-Member -NotePropertyName decision -NotePropertyValue (Get-BcScanVersionFilterDecision $ScanScope.VersionMode $version.change $version.exclusive)
                 $result['scanVersion']=$version

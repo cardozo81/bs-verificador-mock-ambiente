@@ -74,9 +74,12 @@ function Get-BcScanOperatorLabel([string]$Operator) {
     switch($Operator){'All'{'Tudo'} 'Only'{'Apenas'} 'Except'{'Exceto'} default{throw 'Operador inválido.'}}
 }
 function Test-BcScanDefinitionApplicable($Scope) {
-    $selected=($Scope.FormatKeys -contains 'zip-definition' -or $Scope.ExtraExtensions -contains 'zip')
-    if($Scope.FormatOperator -eq 'Only' -and @($Scope.ExtraExtensions|Where-Object{$_.EndsWith('.zip',[StringComparison]::OrdinalIgnoreCase)}).Count -gt 0){return $true}
-    Test-BcScanOperatorMatch $Scope.FormatOperator $selected
+    if($Scope.FormatOperator -eq 'All'){return $true}
+    $skye=($Scope.FormatKeys -contains 'skye' -or $Scope.ExtraExtensions -contains 'skye')
+    $zip=($Scope.FormatKeys -contains 'zip-definition' -or $Scope.ExtraExtensions -contains 'zip')
+    $compound=@($Scope.ExtraExtensions|Where-Object{$_.EndsWith('.zip',[StringComparison]::OrdinalIgnoreCase) -or $_.EndsWith('.skye',[StringComparison]::OrdinalIgnoreCase)}).Count -gt 0
+    if($Scope.FormatOperator -eq 'Only'){return ($skye -or $zip -or $compound)}
+    return (-not $skye -or -not $zip)
 }
 function Test-BcScanComponentApplicable($Scope,[string]$Key) {
     if(-not (Test-BcScanDefinitionApplicable $Scope)){return $false}
