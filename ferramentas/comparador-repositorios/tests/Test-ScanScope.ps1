@@ -70,15 +70,25 @@ Assert-BcScope (Test-BcScanScopeComplete $scope) 'Inactive values must be discar
 
 
 # Structural policy consumes the same validated index shape, not a second ZIP reader.
-$package=@{index=@{'Definition_123.xml'=@{};'Editor/History.log'=@{}};paths=@{Editor=@{kind='Directory'}}}
+$package=@{index=@{'Definition_123.xml'=@{};'Editor/History.log'=@{}};paths=@{Editor=@{kind='Directory'};'Definition_123.xml'=@{kind='File'}}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Definition') 'Implicit Editor directory.'
 $package.index=@{'Definition_123.xml'=@{};'Editor/'=@{}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Definition') 'Explicit Editor directory.'
-$package.paths=@{Editor=@{kind='File'}}
+$package.paths=@{Editor=@{kind='File'};'Definition_123.xml'=@{kind='File'}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Generic') 'Editor file is not directory.'
 $package.paths=@{Editor=@{kind='Directory'}};$package.index=@{'nested/Definition_123.xml'=@{};'Editor/'=@{}}
 Assert-BcScope ((Get-BcScanDefinitionZipClass $package) -eq 'Generic') 'Nested XML is not root XML.'
 Assert-BcScope ((Get-BcScanDefinitionZipClass $null) -eq 'Indeterminate') 'Unavailable structural evidence.'
+$definition=@{index=@{'Definition_123.xml'=@{};'Editor/History.log'=@{}};paths=@{Editor=@{kind='Directory'};'Definition_123.xml'=@{kind='File'}}}
+$generic=@{index=@{'readme.txt'=@{}};paths=@{'readme.txt'=@{kind='File'}}}
+$zipScope=Resolve-BcScanScope @{FormatOperator='Only';FormatKeys=@('zip-definition')}
+$selection=Get-BcScanZipPairSelection $zipScope 'mixed.zip' $definition $generic ''
+Assert-BcScope ($selection.classA -eq 'Definition' -and $selection.classB -eq 'Generic' -and $selection.decision -eq 'Included') 'Mixed pair preserved.'
+$selection=Get-BcScanZipPairSelection $zipScope 'single.zip' $generic $null 'A'
+Assert-BcScope ($selection.classB -eq 'Absent' -and $selection.decision -eq 'Excluded') 'Absent side is not generic.'
+$selection=Get-BcScanZipPairSelection $zipScope 'unknown.zip' $null $generic ''
+Assert-BcScope ($selection.decision -eq 'Indeterminate') 'Unverified side is not excluded.'
+
 foreach($alias in @('Editor/Comment','Editor/Comment.txt','Editor/Comment.xml','Editor/Comment.log','Editor/Comments.xml')){
     Assert-BcScope ((Get-BcScanComponentKey $alias) -eq 'Comments') ('Legacy alias: '+$alias)
 }
