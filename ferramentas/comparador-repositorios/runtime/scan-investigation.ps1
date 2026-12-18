@@ -34,29 +34,30 @@ function Get-BcScanHistoryPeriodDecision {
     $to=ConvertTo-BcScanDate $Scope.DateTo 'final'
     if(Test-BcScanOperatorMatch $Scope.PeriodOperator ($date -ge $from -and $date -le $to)){'Match'}else{'NoMatch'}
 }
+function Get-BcScanHistoryTextFields {
+    param($Record,[string]$Text)
+    if(-not $Text){return}
+    foreach($name in @('property','user','timestampLiteral','newValue','nodeName','nodeType','parentName')){
+        $value=[string]$Record.$name
+        $offset=$value.IndexOf($Text,[StringComparison]::OrdinalIgnoreCase)
+        if($offset -ge 0){[pscustomobject]@{field=$name;value=$value;offset=$offset}}
+    }
+    foreach($name in @('attributes','nodeAttributes','parentAttributes')){
+        foreach($attribute in $Record.$name){
+            foreach($part in @('name','value')){
+                $value=[string]$attribute.$part
+                $offset=$value.IndexOf($Text,[StringComparison]::OrdinalIgnoreCase)
+                if($offset -ge 0){[pscustomobject]@{field=($name+'.'+$attribute.name+'.'+$part);value=$value;offset=$offset}}
+            }
+        }
+    }
+}
 function Get-BcScanHistoryFreeTextDecision {
     param($Scope,$Record)
     if($Scope.HistoryTextOperator -eq 'All'){return 'Match'}
     if($null -eq $Record){return 'Indeterminate'}
     $text=$Scope.HistoryText
-    $found=$false
-    # Search each literal independently; concatenation could fabricate a match
-    # across unrelated fields. Do not serialize or expand the source XML.
-    foreach($name in @('property','user','timestampLiteral','newValue','nodeName','nodeType','parentName')){
-        $v=$Record.$name
-        if($null -ne $v -and ([string]$v).IndexOf($text,[StringComparison]::OrdinalIgnoreCase) -ge 0){$found=$true;break}
-    }
-    if(-not $found){
-        foreach($name in @('attributes','nodeAttributes','parentAttributes')){
-            foreach($attribute in $Record.$name){
-                foreach($value in @($attribute.name,$attribute.value)){
-                    if($null -ne $value -and ([string]$value).IndexOf($text,[StringComparison]::OrdinalIgnoreCase) -ge 0){$found=$true;break}
-                }
-                if($found){break}
-            }
-            if($found){break}
-        }
-    }
+    $found=$null -ne (Get-BcScanHistoryTextFields $Record $text | Select-Object -First 1)
     if(-not $found -and $Record.status -cne 'RecognizedFields'){return 'Indeterminate'}
     if(Test-BcScanOperatorMatch $Scope.HistoryTextOperator $found){'Match'}else{'NoMatch'}
 }

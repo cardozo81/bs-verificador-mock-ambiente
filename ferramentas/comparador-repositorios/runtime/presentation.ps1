@@ -785,7 +785,7 @@ function Get-BcFolderPresentationPage {
 # Selected-file evidence only; bounded reads of already authenticated history records.
 # No unverified literal search in arbitrary XML, and no highlighting of exclusions.
 function Get-BcConfirmedMatchRows {
-    param($View,$Session,[int]$LimitPerSide=50)
+    param($View,$Session,[ValidateRange(1,100)][int]$LimitPerSide=50,[ValidateRange(0,2147483647)][int]$SkipPerSide=0)
     $package=$View.detail.package
     if($package.scanInvestigationDecision -cne 'Match'){return}
     $scope=$Session.initial.scanScope.effective
@@ -808,7 +808,7 @@ function Get-BcConfirmedMatchRows {
     if($null -eq $entry){return}
     foreach($side in $package.scanHistory.sides){
         $history=$entry.('history'+$side.side);$chunk=-1;$items=@()
-        foreach($index in @($side.matchedIndexes|Select-Object -First $LimitPerSide)){
+        foreach($index in @($side.matchedIndexes|Select-Object -Skip $SkipPerSide -First $LimitPerSide)){
             if($index -lt 1){continue}
             $next=[int][Math]::Floor(($index-1)/256.0)
             if($next -ne $chunk){$items=@(Get-BcEvidenceArrayItems $history 'records' $Session $View.id -Skip ($next*256) -Limit 256);$chunk=$next}
@@ -820,8 +820,13 @@ function Get-BcConfirmedMatchRows {
                 $value=[string]$record.($criterion[1])
                 [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field=$criterion[2]+$(if($operator -eq 'Except'){' (exclusão)'}else{''});value=$value.Substring(0,[Math]::Min(512,$value.Length));highlight=($operator -eq 'Only')}
             }
-            if($scope.HistoryTextOperator -ne 'All'){
-                [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field='Texto livre — registro confirmado';value=$scope.HistoryText;highlight=$false}
+            if($scope.HistoryTextOperator -eq 'Only'){
+                foreach($hit in (Get-BcScanHistoryTextFields $record $scope.HistoryText)){
+                    $length=[Math]::Min($scope.HistoryText.Length,$hit.value.Length-$hit.offset)
+                    [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field=('Texto: '+$hit.field+' @'+$hit.offset);value=$hit.value.Substring($hit.offset,[Math]::Min(512,$length));highlight=$true}
+                }
+            }elseif($scope.HistoryTextOperator -eq 'Except'){
+                [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field='Texto livre (exclusão)';value='Ausência confirmada no registro';highlight=$false}
             }
             if($scope.UserOperator -eq 'All' -and $scope.AttributeOperator -eq 'All' -and $scope.PeriodOperator -eq 'All' -and $scope.HistoryTextOperator -eq 'All'){
                 [pscustomobject]@{side=$side.side;path=$entry.path;record='#'+$index;field='Registro';value=[string]$record.user;highlight=$false}
