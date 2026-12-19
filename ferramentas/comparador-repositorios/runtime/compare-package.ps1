@@ -269,7 +269,7 @@ function Compare-BcCapturedPackage {
     }
     $stageClock=[Diagnostics.Stopwatch]::StartNew()
     $left=$null;$right=$null
-    $structuralSelection=$null;$scopeComponents=$false;$mainDetailSelected=$true;$excludedDetailMembers=0;$commentActive=$false;$historyActive=$false;$commentEvidence=$null
+    $structuralSelection=$null;$scopeComponents=$false;$mainDetailSelected=$true;$excludedDetailMembers=0;$commentActive=$false;$historyActive=$false;$commentEvidence=$null;$historySummary=$null
     if($null -ne $ScanScope){. (Join-Path $PSScriptRoot 'scan-investigation.ps1')}
     $result=[ordered]@{contractVersion=1;status='Inconclusive';packageCondition='NotEstablished';diagnostic=$null;memberCoverage='NotEstablished';packageKindA='NotEstablished';packageKindB='NotEstablished';diffCoverage='NotEstablished';entries=@();definitionA=$null;definitionB=$null;xmlStructure=$null;nodeInventoryPolicy=$null;pathConflicts=@();definitionReview=$null}
     try{
@@ -542,11 +542,16 @@ function Compare-BcCapturedPackage {
                 if($historyA.status -ceq 'Inconclusive' -or $historyB.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
             }
 
+            # Reuse the same investigation result at final projection. Equal
+            # negative histories must not consume the optional literal budget.
+            if($historyActive -and $role -ceq 'HistoryRaw' -and $condition -ceq 'Equal'){
+                $historySummary=Get-BcScanHistorySummary $ScanScope ([pscustomobject]@{condition=$condition;historyA=$historyA;historyB=$historyB}) $CancellationToken
+            }
             # Equal investigated members have no diff rows. Retain a bounded
             # literal view from the verified capture, not a fabricated addition.
             # No extra decoding or preview retention for ordinary comparisons.
             if($condition -ceq 'Equal' -and $textCandidate -and
-               (($historyActive -and $role -ceq 'HistoryRaw' -and $ScanScope.HistoryRecords -eq 'All' -and
+               (($historyActive -and $role -ceq 'HistoryRaw' -and $historySummary.decision -ceq 'Match' -and $ScanScope.HistoryRecords -eq 'All' -and
                  ($ScanScope.UserOperator -eq 'Only' -or $ScanScope.AttributeOperator -eq 'Only' -or $ScanScope.HistoryTextOperator -eq 'Only')) -or
                 ($commentMember -and $ScanScope.CommentOperator -eq 'Only' -and
                  @($commentEvidence|Where-Object {$_.path -ceq $key -and $_.found -and ($ScanScope.CommentSide -eq 'Both' -or $_.side -eq $ScanScope.CommentSide)}).Count -gt 0))){
@@ -755,13 +760,21 @@ function Compare-BcCapturedPackage {
         }
         if($commentActive){$result['scanComment']=Get-BcScanCommentSummary $ScanScope $commentEvidence.ToArray()}
         if($historyActive){
-            $historyMember=$null
-            foreach($member in $result.entries){if($member.path -ceq 'Editor/History.log'){$historyMember=$member;break}}
-            $result['scanHistory']=Get-BcScanHistorySummary $ScanScope $historyMember $CancellationToken
+            if($null -eq $historySummary){
+                $historyMember=$null
+                foreach($member in $result.entries){if($member.path -ceq 'Editor/History.log'){$historyMember=$member;break}}
+                $historySummary=Get-BcScanHistorySummary $ScanScope $historyMember $CancellationToken
+            }
+            $result['scanHistory']=$historySummary
         }
         $criteria=@(foreach($name in @('scanVersion','scanComment','scanHistory')){if($result.Contains($name)){$result[$name].decision}})
         if($criteria.Count -gt 0){
             $result['scanInvestigationDecision']=if('NoMatch' -in $criteria){'NoMatch'}elseif('Indeterminate' -in $criteria){'Indeterminate'}else{'Match'}
+        }elseif((Test-BcScanInvestigationActive $ScanScope) -and
+                 'Indeterminate' -cin @($result.scanZipClassA,$result.scanZipClassB)){
+            # A structurally unresolved candidate is not a proven generic ZIP,
+            # even when the extension policy itself does not require classification.
+            $result['scanInvestigationDecision']='Indeterminate'
         }
         if($result['scanInvestigationDecision'] -ceq 'NoMatch' -and -not $analysisIncomplete -and $result.scanSelection -cne 'IncludedForConflict' -and @($result.pathConflicts).Count -eq 0){
             $result['scanSelection']='ExcludedByInvestigation'

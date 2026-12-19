@@ -245,6 +245,28 @@ try{
         $uncertainPage=Get-BcPresentationPage $equalSession -ScanInvestigation Indeterminate
         Assert-BcEarly (@($uncertainPage.rows|Where-Object {$_.Path -ceq 'ambiguous.zip'}).Count -eq 1) 'Ambiguous Parent is not a negative attribute proof.'
     }finally{if($equalSession.store){$equalSession.store.Dispose()}}
+    # Unresolved main XML structure is not a proven generic ZIP, even when
+    # all formats are selected. Negative equal history must not retain a preview.
+    $pa=Join-Path $root 'PreviewA';$pb=Join-Path $root 'PreviewB'
+    foreach($dir in @($pa,$pb)){[void][IO.Directory]::CreateDirectory($dir)}
+    $multiple=[ordered]@{'Definition_One.xml'=$xml1;'Definition_Two.xml'=$xml1;'Editor/History.log'=$positive}
+    $negative=[ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/History.log'=$propertyOnly}
+    New-BcScopeZip (Join-Path $pa 'multiple.zip') $multiple
+    New-BcScopeZip (Join-Path $pb 'multiple.zip') $multiple
+    New-BcScopeZip (Join-Path $pa 'negative.zip') $negative
+    New-BcScopeZip (Join-Path $pb 'negative.zip') $negative
+    $previewScope=@{FormatOperator='All';AttributeOperator='Only';AttributeText='TargetAttribute'}
+    $previewEvents=@(Invoke-BcRepositoryObservation $pa $pb -ScanScope $previewScope)
+    $multipleEvent=@($previewEvents|Where-Object {$_.event -ceq 'Pair' -and $_.file.RelativePath -ceq 'multiple.zip'})[0]
+    Assert-BcEarly ($multipleEvent.scanInvestigationDecision -ceq 'Indeterminate' -and $multipleEvent.file.BinaryStatus -ceq 'Equal') 'Unresolved Definition kept as indeterminate independently of physical equality.'
+    # Keep a negative result using another uncertain criterion? No: a proven
+    # negative is excluded by policy. Use the same existing package motor
+    # directly to assert that it does not allocate the optional literal preview.
+    $negativeBytes=[IO.File]::ReadAllBytes((Join-Path $pa 'negative.zip'))
+    $negativeCapture=[pscustomobject]@{Evidence=[pscustomobject]@{BinaryStatus='Equal';RelativePath='negative.zip'};Left=[pscustomobject]@{Bytes=$negativeBytes};Right=[pscustomobject]@{Bytes=$negativeBytes}}
+    $negativePackage=Compare-BcCapturedPackage -Captured $negativeCapture -ScanScope (Resolve-BcScanScope $previewScope)
+    $negativeHistory=@($negativePackage.entries|Where-Object {$_.path -ceq 'Editor/History.log'})[0]
+    Assert-BcEarly ($negativePackage.scanHistory.decision -ceq 'NoMatch' -and $null -ne $negativeHistory -and $null -eq $negativeHistory.literalPreview) 'Negative equal history does not consume optional literal preview.'
     $blankDefinition=[pscustomobject]@{status='Recognized';metadata=@{skyeEditorVersion='   '}}
     $absentDefinition=[pscustomobject]@{status='Absent';metadata=$null}
     Assert-BcEarly ((Get-BcScanVersionChangeDecision $blankDefinition $absentDefinition) -ceq 'Indeterminate') 'Blank unilateral version is not available.'
