@@ -646,34 +646,52 @@ function Get-BcEvidenceArrayCount($Owner,[string]$Name,[switch]$NonNull){
 # Older PowerShell Core uses Json.NET with automatic date conversion and
 # has no DateKind switch. Use the same bundled library with DateParseHandling
 # disabled; preserve PS object/array/null shapes. No added external dependency.
-function ConvertFrom-BcLiteralJsonToken {
-    param($Token)
-    if($null -eq $Token){return}
-    if($Token -is [Newtonsoft.Json.Linq.JObject]){
-        $result=[pscustomobject]@{}
-        foreach($property in $Token.PSBase.Properties()){
-            $value=ConvertFrom-BcLiteralJsonToken $property.Value
-            $result.PSObject.Properties.Add([Management.Automation.PSNoteProperty]::new($property.Name,$value))
+# Read Json.NET tokens directly: dynamic JObject/JArray members are adapted
+# differently across PowerShell releases. A forward-only reader also avoids
+# materializing a second JSON object tree before constructing the PS objects.
+function Read-BcLiteralJsonValue {
+    param($Reader)
+    switch -CaseSensitive ([string]$Reader.TokenType){
+        'StartObject' {
+            $result=[pscustomobject]@{}
+            while($Reader.Read()){
+                if([string]$Reader.TokenType -ceq 'EndObject'){return ,$result}
+                if([string]$Reader.TokenType -cne 'PropertyName'){throw 'Expected JSON property.'}
+                $name=[string]$Reader.Value
+                if(!$Reader.Read()){throw 'Missing JSON property value.'}
+                $value=Read-BcLiteralJsonValue $Reader
+                $result.PSObject.Properties.Add([Management.Automation.PSNoteProperty]::new($name,$value))
+            }
+            throw 'Unterminated JSON object.'
         }
-        return ,$result
+        'StartArray' {
+            $items=[Collections.Generic.List[object]]::new()
+            while($Reader.Read()){
+                if([string]$Reader.TokenType -ceq 'EndArray'){return ,($items.ToArray())}
+                $value=Read-BcLiteralJsonValue $Reader
+                $items.Add($value)
+            }
+            throw 'Unterminated JSON array.'
+        }
+        'Null' {return ,$null}
+        'String' {return ,$Reader.Value}
+        'Integer' {return ,$Reader.Value}
+        'Float' {return ,$Reader.Value}
+        'Boolean' {return ,$Reader.Value}
+        default {throw ('Unexpected JSON evidence token: '+$Reader.TokenType)}
     }
-    if($Token -is [Newtonsoft.Json.Linq.JArray]){
-        $items=[object[]]::new($Token.PSBase.Count)
-        for($i=0;$i -lt $items.Length;$i++){$items[$i]=ConvertFrom-BcLiteralJsonToken $Token[$i]}
-        return ,$items
-    }
-    if($Token -is [Newtonsoft.Json.Linq.JValue]){return ,$Token.PSBase.Value}
-    throw 'Unexpected JSON evidence token.'
 }
 function ConvertFrom-BcLegacyCoreLiteralJson {
     param([Parameter(Mandatory)][string]$Json)
-    $settings=[Newtonsoft.Json.JsonSerializerSettings]::new()
-    $settings.DateParseHandling=[Newtonsoft.Json.DateParseHandling]::None
-    $settings.TypeNameHandling=[Newtonsoft.Json.TypeNameHandling]::None
-    $settings.MetadataPropertyHandling=[Newtonsoft.Json.MetadataPropertyHandling]::Ignore
-    $settings.MaxDepth=1024
-    $token=[Newtonsoft.Json.JsonConvert]::DeserializeObject($Json,[Newtonsoft.Json.Linq.JToken],$settings)
-    $result=ConvertFrom-BcLiteralJsonToken $token
+    $inputReader=[IO.StringReader]::new($Json)
+    $reader=[Newtonsoft.Json.JsonTextReader]::new($inputReader)
+    try{
+        $reader.DateParseHandling=[Newtonsoft.Json.DateParseHandling]::None
+        $reader.MaxDepth=1024
+        if(!$reader.Read()){throw 'Empty JSON evidence.'}
+        $result=Read-BcLiteralJsonValue $reader
+        if($reader.Read()){throw 'Unexpected trailing JSON evidence.'}
+    }finally{$reader.Close();$inputReader.Dispose()}
     # Mirror Core's normal top-level enumeration; internal callers requiring
     # exact arrays already parse them inside the existing object envelope.
     if($result -is [array]){foreach($item in $result){,$item}}else{,$result}
