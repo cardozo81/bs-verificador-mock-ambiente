@@ -21,7 +21,13 @@ function Get-BcScanCorrespondenceSummary($Pair){
         foreach($side in $package.scanHistory.sides){
             $count=@($side.matchedIndexes).Count
             if($count -gt 0){
-                $field=if($package.scanHistory.userOperator -ne 'All' -and $side.firstMatch){'Usuário: '+$side.firstMatch.user}elseif($package.scanHistory.attributeOperator -ne 'All' -and $side.firstMatch){'Atributo: '+$side.firstMatch.parentName}else{'Histórico'}
+                $fields=@(
+                    if($side.firstMatch -and $package.scanHistory.userOperator -ne 'All'){'Usuário: '+$side.firstMatch.user}
+                    if($side.firstMatch -and $package.scanHistory.attributeOperator -ne 'All'){'Atributo: '+$side.firstMatch.parentName}
+                    if($package.scanHistory.textOperator -ne 'All'){'Texto livre'}
+                    if($package.scanHistory.periodOperator -ne 'All'){'Período'}
+                )
+                $field=if($fields.Count){$fields -join '; '}else{'Histórico'}
                 $parts.Add(('{0} · {1} · {2} registro(s)' -f $field,$side.side,$count))
             }
         }
@@ -34,7 +40,14 @@ function Get-BcScanCorrespondenceSummary($Pair){
             }
         }
     }
-    if($package.scanVersion.decision -ceq 'Match'){$parts.Add(('Versão A={0} · B={1}' -f $package.scanVersion.versionA,$package.scanVersion.versionB))}
+    if($package.scanVersion.decision -ceq 'Match'){
+        $va=$package.scanVersion.versionA;$vb=$package.scanVersion.versionB
+        if($package.scanVersion.change -ceq 'NoCounterpart'){
+            if([string]::IsNullOrWhiteSpace($va)){$va='sem contraparte'}
+            if([string]::IsNullOrWhiteSpace($vb)){$vb='sem contraparte'}
+        }
+        $parts.Add(('Versão A={0} · B={1}' -f $va,$vb))
+    }
     $summary=$parts -join ' | '
     if($summary.Length -gt 512){return $summary.Substring(0,511)+'…'}
     if($summary){return $summary}

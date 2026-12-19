@@ -211,6 +211,25 @@ try{
         $equalDetail=Get-BcPresentationDetail $equalSession $equalPage.rows[0].Id -OmitRawJson -LazySupplementary
         $literalSections=@($equalDetail.diffSections|Where-Object {$_.memberPath -ceq 'Editor/History.log' -and $_.status -ceq 'LiteralPreview'})
         Assert-BcEarly ($literalSections.Count -eq 2) 'Equal history has two bounded original views, not fabricated differences.'
+        $equalBundle=[IO.MemoryStream]::new()
+        try{
+            $built=Export-BcComparisonBundleToStream $equalSession $equalBundle -Filter @{Category='Equal';ScanInvestigation='Match'}
+            $verified=Test-BcComparisonBundleStream $equalBundle $equalSession.id
+            Assert-BcEarly ($built.status -ceq 'BuiltExperimental' -and $verified.records -eq 1) 'Equal investigated original views export without fabricated changes.'
+            $archive=[IO.Compression.ZipArchive]::new($equalBundle,[IO.Compression.ZipArchiveMode]::Read,$true)
+            try{
+                $csv=@(Read-BcScopeBundleEntry $archive 'inventory.csv'|ConvertFrom-Csv)
+                $html=[System.Net.WebUtility]::HtmlDecode((Read-BcScopeBundleEntry $archive ('pair-'+$equalPage.rows[0].Id+'.html')))
+                Assert-BcEarly ($csv.Count -eq 1 -and $csv[0].scanCorrespondence.Contains('TargetAttribute')) 'Export includes actual indexed correspondence.'
+                Assert-BcEarly ($html.Contains('Parent/@Name') -and $html.Contains('TargetAttribute') -and $html.Contains('class="filter-hit"')) 'Offline evidence displays verified structured fields.'
+                $literalFiles=@($archive.Entries|Where-Object {$_.FullName -like 'diff-*.html'})
+                Assert-BcEarly ($literalFiles.Count -eq 2) 'Both equal original views exported.'
+                foreach($file in $literalFiles){
+                    $raw=Read-BcScopeBundleEntry $archive $file.FullName
+                    Assert-BcEarly ($raw.Contains('class="filter-hit"') -and $raw.Contains('TargetAttribute')) 'Original offline diff highlights the confirmed literals.'
+                }
+            }finally{$archive.Dispose()}
+        }finally{$equalBundle.Dispose()}
         $uncertainPage=Get-BcPresentationPage $equalSession -ScanInvestigation Indeterminate
         Assert-BcEarly (@($uncertainPage.rows|Where-Object {$_.Path -ceq 'ambiguous.zip'}).Count -eq 1) 'Ambiguous Parent is not a negative attribute proof.'
     }finally{if($equalSession.store){$equalSession.store.Dispose()}}
