@@ -190,6 +190,7 @@ try{
         $unilateralScope=@{FormatOperator='Only';FormatKeys=@('zip-definition');VersionMode='NoCounterpart';UserOperator='Only';UserText='ANA';AttributeOperator='Only';AttributeText='targetattribute';HistoryTextOperator='Only';HistoryText='needle'}
         $unilateralSession=New-BcComparisonSession -A $ua -B $ub -MaxWorkers 2 -SerializationMode $mode -ScanScope $unilateralScope
         try{
+            Assert-BcEarly ($unilateralSession.status -ceq 'ObservedStable') ('Unilateral session stable: '+$unilateralSession.status+' | '+$unilateralSession.diagnostic)
             $unilateralPage=Get-BcPresentationPage $unilateralSession -ScanInvestigation Match
             Assert-BcEarly ($unilateralPage.total -eq 2) ('Only symmetric unilateral matches: '+$mode)
             foreach($side in @('A','B')){
@@ -206,6 +207,7 @@ try{
     $equalScope=@{FormatOperator='Only';FormatKeys=@('zip-definition');UserOperator='Only';UserText='Ana';AttributeOperator='Only';AttributeText='TargetAttribute';HistoryTextOperator='Only';HistoryText='needle'}
     $equalSession=New-BcComparisonSession -A $ua -B $ub -ScanScope $equalScope
     try{
+        Assert-BcEarly ($equalSession.status -ceq 'ObservedStable') ('Equal session stable: '+$equalSession.status+' | '+$equalSession.diagnostic)
         $equalPage=Get-BcPresentationPage $equalSession -Category Equal -ScanInvestigation Match
         Assert-BcEarly ($equalPage.total -eq 1) 'Identical Definition remains a confirmed investigation result.'
         $equalDetail=Get-BcPresentationDetail $equalSession $equalPage.rows[0].Id -OmitRawJson -LazySupplementary
@@ -221,6 +223,11 @@ try{
         Assert-BcEarly (-not (Test-BcSectionHasPositiveInvestigation $unrelatedSection $equalDetail.detail.package $equalSession.initial.scanScope.effective)) 'Unrelated sections retain context folding.'
         $dateRows=ConvertFrom-BcEvidenceArrayJson '[{"timestampLiteral":"2026-12-18T12:00:00-03:00","newValue":"2026-12-18T12:00:00Z"}]' 1
         Assert-BcEarly ($dateRows[0].timestampLiteral -is [string] -and $dateRows[0].timestampLiteral -ceq '2026-12-18T12:00:00-03:00' -and $dateRows[0].newValue -ceq '2026-12-18T12:00:00Z') 'Presentation preserves ISO literals on host with or without DateKind.'
+        if($PSVersionTable.PSEdition -ceq 'Core'){
+            $legacyLiteral=ConvertFrom-BcLegacyCoreLiteralJson '{"items":[{"timestampLiteral":"2026-12-18T12:00:00-03:00","newValue":"2026-12-18T12:00:00Z","empty":[],"one":[1],"missing":null,"flag":true}]}'
+            $item=$legacyLiteral.items[0]
+            Assert-BcEarly ($legacyLiteral.items -is [array] -and $legacyLiteral.items.Count -eq 1 -and $item.timestampLiteral -is [string] -and $item.timestampLiteral -ceq '2026-12-18T12:00:00-03:00' -and $item.newValue -ceq '2026-12-18T12:00:00Z' -and $item.empty -is [array] -and $item.empty.Count -eq 0 -and $item.one -is [array] -and $item.one.Count -eq 1 -and $null -eq $item.missing -and $item.flag -eq $true) 'Legacy Core fallback preserves literal dates and nested array/null/Boolean shapes.'
+        }
         $equalBundle=[IO.MemoryStream]::new()
         try{
             $built=Export-BcComparisonBundleToStream $equalSession $equalBundle -Filter @{Category='Equal';ScanInvestigation='Match'}
@@ -285,6 +292,7 @@ try{
         $dateScope=@{FormatOperator='Only';FormatKeys=@('zip-definition');PeriodOperator='Only';DateFrom='2026-12-18';DateTo='18/12/2026'}
         $dateSession=New-BcComparisonSession -A $dateA -B $dateB -MaxWorkers 2 -SerializationMode $mode -ScanScope $dateScope
         try{
+            Assert-BcEarly ($dateSession.status -ceq 'ObservedStable') ('Period session stable: '+$dateSession.status+' | '+$dateSession.diagnostic)
             $datePage=Get-BcPresentationPage $dateSession -ScanInvestigation Match
             Assert-BcEarly ($datePage.total -eq 4) ('Three literal formats and equal pair match same calendar day: '+$mode)
             foreach($hit in $datePage.rows){
@@ -306,7 +314,8 @@ try{
             $unknownPage=Get-BcPresentationPage $dateSession -ScanInvestigation Indeterminate
             Assert-BcEarly ($unknownPage.total -eq 1 -and $unknownPage.rows[0].Path -ceq 'invalid.zip') 'Invalid date retained as uncertainty.'
             $incompleteDatePage=Get-BcPresentationPage $dateSession -IncompleteOnly -ScanInvestigation Indeterminate
-            Assert-BcEarly ($incompleteDatePage.total -eq 1 -and $incompleteDatePage.rows[0].Path -ceq 'invalid.zip') 'Unilateral unknown timestamp indexed as incomplete investigation.'
+            Assert-BcEarly ($dateSession.status -ceq 'ObservedStable' -and $incompleteDatePage.total -eq 1 -and $incompleteDatePage.rows[0].Path -ceq 'invalid.zip' -and $incompleteDatePage.rows[0].InvestigationIncomplete -and -not $incompleteDatePage.rows[0].Incomplete) 'Semantic incompleteness remains queryable in a stable physically complete session.'
+            Assert-BcEarly (@($dateSession.supplementaryDiagnostics|Where-Object {$_.kind -ceq 'InvestigationCoverageIncomplete' -and $_.path -ceq 'invalid.zip'}).Count -eq 1) 'Semantic incompleteness has its own diagnostic without invalidating the physical session.'
             $unknownDetail=Get-BcPresentationDetail $dateSession $unknownPage.rows[0].Id -OmitRawJson -LazySupplementary
             Assert-BcEarly (@($unknownDetail.detail.package.scanHistory.sides|Where-Object {$_.periodUnrecognizedRecords -eq 1}).Count -eq 1) 'Unknown date count survives serialization.'
         }finally{if($dateSession.store){$dateSession.store.Dispose()}}

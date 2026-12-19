@@ -1203,7 +1203,9 @@ function Show-BcIncompleteDiagnostics {
     if($Owner){$dialog.Owner=$Owner}
     $dc=@{};foreach($name in @('Totals','Causes','Affected','Paths','CauseDetail','ExportDiagnostic','Locate','Close')){$dc[$name]=$dialog.FindName($name)}
     $selection=[pscustomobject]@{Path=$null}
-    $dc.Totals.Text=('{0} arquivos únicos incompletos | {1} ocorrências consolidadas (arquivo × causa)' -f $summary.UniqueFiles,$summary.Occurrences)
+    $dc.Totals.Text=('{0} arquivos com análise física incompleta | {1} ocorrências consolidadas (arquivo × causa)' -f $summary.UniqueFiles,$summary.Occurrences)
+    $investigationNotices=@($Session.supplementaryDiagnostics|Where-Object {$_.kind -ceq 'InvestigationCoverageIncomplete'})
+    if($investigationNotices.Count){$dc.Totals.Text+=' | '+$investigationNotices.Count+' investigações incompletas (filtre Somente análises incompletas ou exporte o log técnico).'} 
     if($Session.status -ceq 'ObservedStable'){$dialog.Title='Central BC - Execução e log técnico'}
     if($Session.final.timings){
         $t=$Session.final.timings

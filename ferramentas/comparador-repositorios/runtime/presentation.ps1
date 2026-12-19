@@ -545,7 +545,7 @@ function Get-BcFilePathCopyOptions($Session,$Row){
         # materialize a dense record to copy its path; disable uncertain sides.
         $identity=$null
         if($Session.store.RecordLogicalBytes([int]$Row.Id) -le 4MB){
-            $identity=(ConvertFrom-Json -InputObject ($Session.store.Read([int]$Row.Id)) -ErrorAction Stop).identity
+            $identity=(ConvertFrom-BcPresentationJson ($Session.store.Read([int]$Row.Id))).identity
         }
         if($identity){
             $entriesA=@($identity.A|Where-Object {$_})
@@ -603,7 +603,7 @@ function Get-BcPresentationEvidenceSegment {
     if(-not $Session.store.HasSegment($Id,$Key)){return [pscustomobject]@{indexed=$false;key=$Key;value=$null}}
     $json=$Session.store.ReadSegment($Id,$Key,$CancellationToken)
     $CancellationToken.ThrowIfCancellationRequested()
-    $value=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    $value=ConvertFrom-BcPresentationJson $json
     [pscustomobject]@{indexed=$true;key=$Key;value=$value}
 }
 # Presentation-only annotations on omitted arrays. The canonical record and
@@ -643,12 +643,50 @@ function Get-BcEvidenceArrayCount($Owner,[string]$Name,[switch]$NonNull){
     if($NonNull){return @($Owner.$Name|Where-Object {$null -ne $_}).Count}
     return @($Owner.$Name).Count
 }
-# PowerShell 7.5+ can otherwise turn ISO literals into DateTime values
-# during presentation. Retain literal timestamps and any date-shaped text.
+# Older PowerShell Core uses Json.NET with automatic date conversion and
+# has no DateKind switch. Use the same bundled library with DateParseHandling
+# disabled; preserve PS object/array/null shapes. No added external dependency.
+function ConvertFrom-BcLiteralJsonToken {
+    param($Token)
+    if($null -eq $Token){return}
+    if($Token -is [Newtonsoft.Json.Linq.JObject]){
+        $result=[pscustomobject]@{}
+        foreach($property in $Token.PSBase.Properties()){
+            $value=ConvertFrom-BcLiteralJsonToken $property.Value
+            $result.PSObject.Properties.Add([Management.Automation.PSNoteProperty]::new($property.Name,$value))
+        }
+        return ,$result
+    }
+    if($Token -is [Newtonsoft.Json.Linq.JArray]){
+        $items=[object[]]::new($Token.PSBase.Count)
+        for($i=0;$i -lt $items.Length;$i++){$items[$i]=ConvertFrom-BcLiteralJsonToken $Token[$i]}
+        return ,$items
+    }
+    if($Token -is [Newtonsoft.Json.Linq.JValue]){return ,$Token.PSBase.Value}
+    throw 'Unexpected JSON evidence token.'
+}
+function ConvertFrom-BcLegacyCoreLiteralJson {
+    param([Parameter(Mandatory)][string]$Json)
+    $settings=[Newtonsoft.Json.JsonSerializerSettings]::new()
+    $settings.DateParseHandling=[Newtonsoft.Json.DateParseHandling]::None
+    $settings.TypeNameHandling=[Newtonsoft.Json.TypeNameHandling]::None
+    $settings.MetadataPropertyHandling=[Newtonsoft.Json.MetadataPropertyHandling]::Ignore
+    $settings.MaxDepth=1024
+    $token=[Newtonsoft.Json.JsonConvert]::DeserializeObject($Json,[Newtonsoft.Json.Linq.JToken],$settings)
+    $result=ConvertFrom-BcLiteralJsonToken $token
+    # Mirror Core's normal top-level enumeration; internal callers requiring
+    # exact arrays already parse them inside the existing object envelope.
+    if($result -is [array]){foreach($item in $result){,$item}}else{,$result}
+}
 function ConvertFrom-BcPresentationJson {
     param([Parameter(Mandatory)][string]$Json)
     $argsJson=@{InputObject=$Json;ErrorAction='Stop'}
-    if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){$argsJson.DateKind='String'}
+    if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){
+        $argsJson.DateKind='String'
+    }elseif($PSVersionTable.PSEdition -ceq 'Core'){
+        ConvertFrom-BcLegacyCoreLiteralJson $Json
+        return
+    }
     ConvertFrom-Json @argsJson
 }
 # Parse arrays in the same nested-object context as the canonical Pair.
@@ -1674,7 +1712,10 @@ function Export-BcIncompleteDiagnosticLog {
         foreach($issue in @($Session.allIncompleteDiagnostics|Where-Object {$_})){
             $writer.WriteLine((ConvertTo-Json -InputObject $issue -Compress -Depth 12))
         }
-        $notices=@($Session.supplementaryDiagnostics|Where-Object {$_})
+        $investigationNotices=@($Session.supplementaryDiagnostics|Where-Object {$_.kind -ceq 'InvestigationCoverageIncomplete'})
+        $writer.WriteLine('=== Incompletudes da investigação (independentes da condição física): '+$investigationNotices.Count+' ===')
+        foreach($notice in $investigationNotices){$writer.WriteLine((ConvertTo-Json -InputObject $notice -Compress -Depth 6))}
+        $notices=@($Session.supplementaryDiagnostics|Where-Object {$_ -and $_.kind -cne 'InvestigationCoverageIncomplete'})
         $writer.WriteLine('=== Limitações complementares e avisos (não são incompletudes): '+$notices.Count+' ===')
         foreach($notice in $notices){$writer.WriteLine((ConvertTo-Json -InputObject $notice -Compress -Depth 4))}
         $writer.Flush();$writer.Dispose();$writer=$null

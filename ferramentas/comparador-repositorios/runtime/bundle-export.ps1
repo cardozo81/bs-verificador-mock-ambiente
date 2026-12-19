@@ -141,7 +141,7 @@ function Export-BcComparisonBundleToStream {
         $index=[Text.StringBuilder]::new();$csv=[Text.StringBuilder]::new()
         $scopedExport=$null -ne $Session.initial.scanScope
         $csvHeader='"id","path","alternatePath","category","contentKind","sizeA","sizeB","sha256A","sha256B"'
-        if($scopedExport){$csvHeader+=',"packageCondition","reviewPriority","scanInvestigation","incomplete","originalReviewPriority","memberCoverage","detailCoverage","scanCorrespondence"'}
+        if($scopedExport){$csvHeader+=',"packageCondition","reviewPriority","scanInvestigation","incomplete","investigationIncomplete","originalReviewPriority","memberCoverage","detailCoverage","scanCorrespondence"'}
         [void]$csv.AppendLine($csvHeader)
         $csvBytes=[long]$state.encoding.GetByteCount($csv.ToString())
         $newlineBytes=$state.encoding.GetByteCount([Environment]::NewLine)
@@ -160,7 +160,7 @@ function Export-BcComparisonBundleToStream {
             $pageNumber=[int]($offset/$PageSize)+1
             [void]$index.Append('<li><a href="list-'+$pageNumber+'.html">Registros '+($offset+1)+'–'+($offset+$page.rows.Count)+'</a></li>')
             $list=[Text.StringBuilder]::new()
-            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th><th>Prioridade de revisão</th>'+$(if($scopedExport){'<th>Investigação</th><th>Análise incompleta</th><th>Prioridade original</th><th>Cobertura interna</th><th>Correspondências</th>'})+'</tr></thead><tbody>')
+            [void]$list.Append('<nav><a href="index.html">Índice</a></nav><table><thead><tr><th>Caminho</th><th>Condição binária</th><th>Tipo</th><th>Conteúdo ZIP</th><th>Prioridade de revisão</th>'+$(if($scopedExport){'<th>Investigação</th><th>Análise física incompleta</th><th>Investigação incompleta</th><th>Prioridade original</th><th>Cobertura interna</th><th>Correspondências</th>'})+'</tr></thead><tbody>')
             foreach($row in $page.rows){
                 $CancellationToken.ThrowIfCancellationRequested()
                 $id=$row.Id;$recordIds.Add([int]$id);$selectedCounts[$row.Category]=1+[int]$selectedCounts[$row.Category]
@@ -181,14 +181,14 @@ function Export-BcComparisonBundleToStream {
                     $originalReview=if($package.definitionReview){$package.definitionReview.priority}else{$record.file.FileReview}
                     $memberCoverage=$package.memberCoverage
                     $detailCoverage=$package.scanDetailCoverage
-                    $fields+=@($row.PackageCondition,$row.ReviewPriority,$row.ScanInvestigation,$row.Incomplete,$originalReview,$memberCoverage,$detailCoverage,$row.ScanCorrespondence)
+                    $fields+=@($row.PackageCondition,$row.ReviewPriority,$row.ScanInvestigation,$row.Incomplete,$row.InvestigationIncomplete,$originalReview,$memberCoverage,$detailCoverage,$row.ScanCorrespondence)
                 }
                 $csvLine=(@(foreach($field in $fields){ConvertTo-BcCsvField $field}) -join ',')
                 $nextCsvBytes=[long]$state.encoding.GetByteCount($csvLine)+$newlineBytes
                 if(($csvBytes+$nextCsvBytes) -gt ($state.maxBytes-$state.bytes)){throw ('MaxExportBytes: expanded export budget exceeded. Used={0}; Next={1}; Limit={2}; Entry=inventory.csv.' -f ($state.bytes+$csvBytes),$nextCsvBytes,$state.maxBytes)}
                 $csvBytes+=$nextCsvBytes
                 [void]$csv.AppendLine($csvLine)
-                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ReviewPriority))+'</td>'+$(if($scopedExport){'<td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ScanInvestigation))+'</td><td>'+(ConvertTo-BcHtmlText $(if($row.Incomplete){'Sim'}else{'Não'}))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $originalReview))+'</td><td>'+(ConvertTo-BcHtmlText (($memberCoverage,$detailCoverage|Where-Object {$_}) -join ' / '))+'</td><td>'+(ConvertTo-BcHtmlText $row.ScanCorrespondence)+'</td>'})+'</tr>')
+                [void]$list.Append('<tr><td><a href="pair-'+$id+'.html">'+(ConvertTo-BcHtmlText $row.Path)+'</a></td><td>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.PackageCondition))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ReviewPriority))+'</td>'+$(if($scopedExport){'<td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ScanInvestigation))+'</td><td>'+(ConvertTo-BcHtmlText $(if($row.Incomplete){'Sim'}else{'Não'}))+'</td><td>'+(ConvertTo-BcHtmlText $(if($row.InvestigationIncomplete){'Sim'}else{'Não'}))+'</td><td>'+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $originalReview))+'</td><td>'+(ConvertTo-BcHtmlText (($memberCoverage,$detailCoverage|Where-Object {$_}) -join ' / '))+'</td><td>'+(ConvertTo-BcHtmlText $row.ScanCorrespondence)+'</td>'})+'</tr>')
                 Add-BcBundleEvidenceEntry $archive $state $Session $id ('pair-'+$id+'.json')
                 $body=[Text.StringBuilder]::new()
                 [void]$body.Append('<nav><a href="list-'+$pageNumber+'.html">Lista</a> · <a href="pair-'+$id+'.json">Evidência JSON integral</a></nav><p>'+(ConvertTo-BcHtmlText (Get-BcFileConditionLabel $row.Category))+' · '+(ConvertTo-BcHtmlText (Get-BcPresentationLabel $row.ContentKind))+'</p>')

@@ -91,7 +91,8 @@ function Get-BcEvidenceIndexRow {
         ($null -ne $Pair.workbook -and $Pair.workbook.status -ceq 'Inconclusive') -or
         ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed') -or
         ($null -ne $Pair.conflictFile -and $Pair.conflictFile.status -cne 'Observed')
-    if(-not $incomplete -and $Pair.scanInvestigationDecision){$incomplete=@(Get-BcScanIncompleteMessages $Pair).Count -gt 0}
+    $investigationIncomplete=$false
+    if($Pair.scanInvestigationDecision){$investigationIncomplete=@(Get-BcScanIncompleteMessages $Pair).Count -gt 0}
     $contentKind=if($null -ne $Pair.file){$Pair.file.ContentKind}
         elseif($null -ne $Pair.exclusiveFile){$Pair.exclusiveFile.contentKind}
         elseif($null -ne $Pair.conflictFile){$Pair.conflictFile.contentKind}
@@ -108,7 +109,7 @@ function Get-BcEvidenceIndexRow {
     foreach($entry in $a){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}
     if(-not $folder){foreach($entry in $b){if($entry.Kind -ceq 'Directory'){$folder=$true;break}}}
     $investigation=if($Pair.scanSelection -ceq 'Indeterminate'){'Indeterminate'}elseif($Pair.scanInvestigationDecision){$Pair.scanInvestigationDecision}else{$null}
-    [pscustomobject]@{scanInvestigation=$investigation;scanCorrespondence=$(if($investigation){Get-BcScanCorrespondenceSummary $Pair});path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.scanReview){$Pair.scanReview.priority}elseif($Pair.package.scanReview){$Pair.package.scanReview.priority}elseif($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
+    [pscustomobject]@{scanInvestigation=$investigation;investigationIncomplete=$investigationIncomplete;scanCorrespondence=$(if($investigation){Get-BcScanCorrespondenceSummary $Pair});path=$path;alternatePath=$other;category=$category;contentKind=$contentKind;incomplete=[bool]$incomplete;sizeA=$sizeA;sizeB=$sizeB;hasDirectory=$folder;definitionReview=$(if($Pair.scanReview){$Pair.scanReview.priority}elseif($Pair.package.scanReview){$Pair.package.scanReview.priority}elseif($Pair.package.definitionReview){$Pair.package.definitionReview.priority}else{$Pair.file.FileReview})}
 }
 # Internal only: prepare one JSON payload in its producing runspace. The
 # coordinator receives a compact envelope, never retains both object graph
@@ -121,9 +122,7 @@ function ConvertTo-BcSerializedPair {
     $issue=$null
     if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic,$Pair.scanDiagnostic | Where-Object {$_}) -join '; '}}
     if($issue){
-        $scanMessages=@(Get-BcScanIncompleteMessages $Pair)
-        if($scanMessages.Count){$issue.diagnostic=(@($issue.diagnostic)+$scanMessages | Where-Object {$_}) -join '; '}
-        $issue | Add-Member -NotePropertyName details -NotePropertyValue (@(Get-BcIncompletePackageMessages $Pair.package)+$scanMessages)
+        $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
         $memberDiagnostics=@(Get-BcIncompleteMemberDiagnostics $Pair.package $index.path)
         if($null -eq $Pair.package){
             foreach($engine in @('file','xmlStructure','workbook','exclusiveFile','conflictFile')){
@@ -579,6 +578,10 @@ function Get-BcIncompletePackageMessages {
 
 # Metadata-only technical events; never include text, formula or XML values.
 function Get-BcSupplementaryDiagnostics($Pair,[string]$Path){
+    if($Pair.scanInvestigationDecision){
+        $messages=@(Get-BcScanIncompleteMessages $Pair)
+        if($messages.Count){[pscustomobject]@{path=$Path;member=$null;kind='InvestigationCoverageIncomplete';decision=$Pair.scanInvestigationDecision;details=$messages}}
+    }
     $plan=if($Pair.file -is [CentralBC.Comparator.PairEvidence]){$Pair.file.GetCompactRows()}else{$null}
     if($null -ne $plan){
         [pscustomobject]@{path=$Path;member=$null;kind='CompactTextEvidence';linesA=$plan.LinesA;linesB=$plan.LinesB;logicalRows=$plan.RowCount;changedRows=$plan.ChangedRows;runs=$plan.RunCount;indexBytes=$plan.IndexBytes;contextOverflowRows=$plan.ContextOverflowRows}

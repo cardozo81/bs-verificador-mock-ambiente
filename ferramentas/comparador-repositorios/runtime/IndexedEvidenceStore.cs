@@ -21,6 +21,7 @@ namespace CentralBC.Comparator {
         public string ScanCorrespondence { get; internal set; }
         public string DefinitionReview { get { return ContentKind=="Zip" ? ReviewPriority : null; } }
         public bool Incomplete { get; internal set; }
+        public bool InvestigationIncomplete { get; internal set; }
         public long? SizeA { get; internal set; }
         public long? SizeB { get; internal set; }
         public bool HasDirectory { get; internal set; }
@@ -923,7 +924,8 @@ namespace CentralBC.Comparator {
         // Coordinator attaches only the compact observed decision before sealing.
         // No source access and no mutation after publication.
         public void SetLastScanInvestigation(int id,string decision) { SetLastScanInvestigation(id,decision,null); }
-        public void SetLastScanInvestigation(int id,string decision,string correspondence) {
+        public void SetLastScanInvestigation(int id,string decision,string correspondence) { SetLastScanInvestigation(id,decision,correspondence,false); }
+        public void SetLastScanInvestigation(int id,string decision,string correspondence,bool investigationIncomplete) {
             lock(gate) {
                 Check(false);
                 if(id<1||id!=rows.Count||rows[id-1].ScanInvestigation!=null)throw new InvalidOperationException("Invalid investigation index identity.");
@@ -931,6 +933,7 @@ namespace CentralBC.Comparator {
                 if(correspondence!=null&&correspondence.Length>512)throw new ArgumentException("Correspondence summary limit");
                 rows[id-1].ScanInvestigation=decision;
                 rows[id-1].ScanCorrespondence=correspondence;
+                rows[id-1].InvestigationIncomplete=investigationIncomplete || decision=="Indeterminate";
             }
         }
         public void Seal(int expectedCount) {
@@ -1039,7 +1042,7 @@ namespace CentralBC.Comparator {
                 if(row.Category=="Equal"||row.Category=="Directory")return false;
             } else if(!String.IsNullOrEmpty(category)&&!String.Equals(category,row.Category,StringComparison.Ordinal)) return false;
             if(!String.IsNullOrEmpty(contentKind)&&!String.Equals(contentKind,row.ContentKind,StringComparison.Ordinal)) return false;
-            if(incompleteOnly&&!row.Incomplete) return false;
+            if(incompleteOnly&&!row.Incomplete&&!row.InvestigationIncomplete) return false;
             return String.IsNullOrEmpty(query)||row.Path.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0||
                 (row.AlternatePath!=null&&row.AlternatePath.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0);
         }
