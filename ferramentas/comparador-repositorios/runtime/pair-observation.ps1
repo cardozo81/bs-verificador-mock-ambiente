@@ -53,6 +53,25 @@ function Get-BcScanCorrespondenceSummary($Pair){
     if($summary){return $summary}
     'Correspondência confirmada'
 }
+# Investigation completeness is independent of physical equality/presence.
+# Reuse the same captured summary for the index and diagnostic.
+function Get-BcScanIncompleteMessages {
+    param($Pair)
+    if(-not $Pair.scanInvestigationDecision){return}
+    $package=if($Pair.package){$Pair.package}else{$Pair.exclusiveFile.packagePreview}
+    if($Pair.scanInvestigationDecision -ceq 'Indeterminate'){'Investigação: evidência inconclusiva.'}
+    if($package.scanHistory.coverageIncomplete){
+        foreach($side in $package.scanHistory.sides){
+            if($side.state -cin @('OutsideScope','Inconclusive','PartialKnownFields') -or $side.indeterminateRecords -gt 0){
+                ('Editor/History.log | {0} | {1} | Registros indeterminados: {2} | Datas não reconhecidas: {3}' -f $side.side,$side.state,$side.indeterminateRecords,$side.periodUnrecognizedRecords)
+            }
+        }
+    }
+    if($package.scanComment.state -ceq 'Incomplete'){'Comentários: cobertura de investigação incompleta.'}
+    if($null -ne $Pair.exclusiveFile.packagePreview -and $package.status -cne 'ObservedInternalBytes'){
+        ('ZIP unilateral: '+$package.status+' | '+$package.diagnostic)
+    }
+}
 function Get-BcEvidenceIndexRow {
     param($Pair)
     $a=@($Pair.identity.A);$b=@($Pair.identity.B)
@@ -72,6 +91,7 @@ function Get-BcEvidenceIndexRow {
         ($null -ne $Pair.workbook -and $Pair.workbook.status -ceq 'Inconclusive') -or
         ($null -ne $Pair.exclusiveFile -and $Pair.exclusiveFile.status -cne 'Observed') -or
         ($null -ne $Pair.conflictFile -and $Pair.conflictFile.status -cne 'Observed')
+    if(-not $incomplete -and $Pair.scanInvestigationDecision){$incomplete=@(Get-BcScanIncompleteMessages $Pair).Count -gt 0}
     $contentKind=if($null -ne $Pair.file){$Pair.file.ContentKind}
         elseif($null -ne $Pair.exclusiveFile){$Pair.exclusiveFile.contentKind}
         elseif($null -ne $Pair.conflictFile){$Pair.conflictFile.contentKind}
@@ -101,7 +121,9 @@ function ConvertTo-BcSerializedPair {
     $issue=$null
     if($index.incomplete){$issue=[pscustomobject]@{path=$index.path;condition=$Pair.identity.Condition;binary=$Pair.file.BinaryStatus;text=$Pair.file.TextStatus;inline=$Pair.file.Diff.InlineStatus;package=$Pair.package.status;xml=$Pair.xmlStructure.status;exclusive=$Pair.exclusiveFile.status;conflict=$Pair.conflictFile.status;diagnostic=@($(if($null -eq $Pair.package){$Pair.file.Diagnostic}),$Pair.package.diagnostic,$Pair.xmlStructure.diagnostic,$Pair.workbook.diagnostic,$Pair.exclusiveFile.diagnostic,$Pair.conflictFile.diagnostic,$Pair.scanDiagnostic | Where-Object {$_}) -join '; '}}
     if($issue){
-        $issue | Add-Member -NotePropertyName details -NotePropertyValue @(Get-BcIncompletePackageMessages $Pair.package)
+        $scanMessages=@(Get-BcScanIncompleteMessages $Pair)
+        if($scanMessages.Count){$issue.diagnostic=(@($issue.diagnostic)+$scanMessages | Where-Object {$_}) -join '; '}
+        $issue | Add-Member -NotePropertyName details -NotePropertyValue (@(Get-BcIncompletePackageMessages $Pair.package)+$scanMessages)
         $memberDiagnostics=@(Get-BcIncompleteMemberDiagnostics $Pair.package $index.path)
         if($null -eq $Pair.package){
             foreach($engine in @('file','xmlStructure','workbook','exclusiveFile','conflictFile')){

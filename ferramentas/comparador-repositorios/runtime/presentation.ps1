@@ -231,32 +231,81 @@ function Set-BcConfirmedCommentHighlights {
         }
     }
 }
-# Validate the value of a complete Timestamp attribute on the displayed line.
-# This is a literal projection, never a second structured-record decision.
+# Restrict structured criteria to complete start tags and exact attribute
+# names on this line. Incomplete tags retain their proof in confirmed records.
+function Get-BcHistoryStructuredHighlightSegments {
+    param([AllowEmptyCollection()][object[]]$Segments,$Scope,$Bounds,[switch]$PeriodOnly)
+    if(-not $Segments.Count){return $Segments}
+    $body=($Segments|ForEach-Object {[string]$_.text}) -join ''
+    if($body.IndexOf('<') -lt 0){return $Segments}
+    $ranges=[Collections.Generic.List[object]]::new()
+    # Consume quoted attributes as a unit, never interpreting their contents
+    # as a separate attribute.
+    $tagPattern='<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<(?<tag>[\w:.-]+)(?<attrs>(?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|''[^''<]*''))*)\s*/?>'
+    $attrPattern='\s+(?<name>[\w:.-]+)\s*=\s*(?<q>["''])(?<value>[^<]*?)\k<q>'
+    $timeout=[TimeSpan]::FromMilliseconds(100)
+    try{
+        foreach($tag in [regex]::Matches($body,$tagPattern,[Text.RegularExpressions.RegexOptions]::None,$timeout)){
+            $tagName=($tag.Groups['tag'].Value -split ':')[-1]
+            if($tagName -cnotin @('Entry','Parent')){continue}
+            $attrs=$tag.Groups['attrs']
+            foreach($attr in [regex]::Matches($attrs.Value,$attrPattern,[Text.RegularExpressions.RegexOptions]::None,$timeout)){
+                if($ranges.Count -ge 256){break}
+                $name=$attr.Groups['name'].Value
+                $isPeriod=$tagName -ceq 'Entry' -and $name -ceq 'Timestamp' -and $Scope.PeriodOperator -ceq 'Only'
+                $isUser=-not $PeriodOnly -and $tagName -ceq 'Entry' -and $name -ceq 'User' -and $Scope.UserOperator -ceq 'Only'
+                $isAttribute=-not $PeriodOnly -and $tagName -ceq 'Parent' -and $name -ceq 'Name' -and $Scope.AttributeOperator -ceq 'Only'
+                if(-not ($isPeriod -or $isUser -or $isAttribute)){continue}
+                $value=$attr.Groups['value'];$raw=$value.Value;$decoded=$raw
+                if($raw.Length -eq 0){continue}
+                if($raw.Contains('&') -or $raw.Contains([string][char]9)){
+                    # Fixed synthetic element: no source markup, DTD or
+                    # external resolution. Highlight the raw encoded span.
+                    if($raw.Length -gt 4096){continue}
+                    try{
+                        $doc=[Xml.XmlDocument]::new();$doc.XmlResolver=$null
+                        $quote=$attr.Groups['q'].Value
+                        $doc.LoadXml('<v a='+$quote+$raw+$quote+'/>')
+                        $decoded=$doc.DocumentElement.GetAttribute('a')
+                    }catch [System.Xml.XmlException]{continue}
+                }
+                $base=$attrs.Index+$value.Index
+                $hit=if($isPeriod){(Get-BcScanHistoryPeriodDecision $Scope $decoded $Bounds) -ceq 'Match'}
+                    elseif($isUser){[string]::Equals($decoded,$Scope.UserText,[StringComparison]::OrdinalIgnoreCase)}
+                    else{$decoded.IndexOf($Scope.AttributeText,[StringComparison]::OrdinalIgnoreCase) -ge 0}
+                if(-not $hit){continue}
+                if(-not $isAttribute -or $decoded -cne $raw){
+                    $ranges.Add(@{start=$base;end=$base+$raw.Length})
+                }elseif($Scope.AttributeText){
+                    $offset=0
+                    while($offset -lt $raw.Length -and $ranges.Count -lt 256){
+                        $pos=$raw.IndexOf($Scope.AttributeText,$offset,[StringComparison]::OrdinalIgnoreCase)
+                        if($pos -lt 0){break}
+                        $offset=$pos+$Scope.AttributeText.Length
+                        $ranges.Add(@{start=$base+$pos;end=$base+$offset})
+                    }
+                }
+            }
+            if($ranges.Count -ge 256){break}
+        }
+    }catch [System.Text.RegularExpressions.RegexMatchTimeoutException]{return $Segments}
+    Set-BcFilterHighlightRanges $Segments $ranges
+}
 function Get-BcHistoryPeriodHighlightSegments {
     param([AllowEmptyCollection()][object[]]$Segments,$Scope,$Bounds)
-    if($Scope.PeriodOperator -cne 'Only' -or -not $Segments.Count){return $Segments}
-    $body=($Segments|ForEach-Object {[string]$_.text}) -join ''
-    $ranges=[Collections.Generic.List[object]]::new()
-    $match=[regex]::Match($body,'(?:^|\s)Timestamp\s*=\s*(?<q>["''])(?<value>[^"'']*)\k<q>')
-    while($match.Success -and $ranges.Count -lt 256){
-        $value=$match.Groups['value']
-        if((Get-BcScanHistoryPeriodDecision $Scope $value.Value $Bounds) -ceq 'Match'){
-            $ranges.Add(@{start=$value.Index;end=$value.Index+$value.Length})
-        }
-        $match=$match.NextMatch()
-    }
-    Set-BcFilterHighlightRanges $Segments $ranges
+    if($Scope.PeriodOperator -cne 'Only'){return $Segments}
+    Get-BcHistoryStructuredHighlightSegments $Segments $Scope $Bounds -PeriodOnly
 }
 # Literal highlight on the history document, restricted to sides with confirmed
 # matching records. Other occurrences of the same literal are visual search hits,
 # not assertions that those records meet all structured criteria.
 function Set-BcHistoryTextHighlights {
     param($Page,$Section,$Package,$Scope,[bool]$Split)
-    if($Section.memberPath -cne 'Editor/History.log' -or $Package.scanHistory.decision -cne 'Match'){return}
-    $queries=@(foreach($criterion in @(@('HistoryTextOperator','HistoryText'),@('UserOperator','UserText'),@('AttributeOperator','AttributeText'))){if($Scope.($criterion[0]) -ceq 'Only' -and $Scope.($criterion[1])){[string]$Scope.($criterion[1])}})
+    if($Section.memberPath -cne 'Editor/History.log' -or $Package.scanInvestigationDecision -cne 'Match' -or $Package.scanHistory.decision -cne 'Match'){return}
+    $queries=@(if($Scope.HistoryTextOperator -ceq 'Only' -and $Scope.HistoryText){[string]$Scope.HistoryText})
     $periodActive=$Scope.PeriodOperator -ceq 'Only'
-    if(-not $queries.Count -and -not $periodActive){return}
+    $structuredActive='Only' -cin @($Scope.UserOperator,$Scope.AttributeOperator,$Scope.PeriodOperator)
+    if(-not $queries.Count -and -not $structuredActive){return}
     $periodBounds=if($periodActive){Get-BcScanHistoryPeriodBounds $Scope}else{$null}
     $sides=@($Package.scanHistory.sides|Where-Object {@($_.matchedIndexes).Count -gt 0}|ForEach-Object {$_.side})
     foreach($row in $Page.rows){
@@ -265,12 +314,12 @@ function Set-BcHistoryTextHighlights {
                 $name='segments'+$side
                 if($row.$name){
                     foreach($query in $queries){$row.$name=@(Get-BcFilterHighlightSegments $row.$name $query)}
-                    if($periodActive){$row.$name=@(Get-BcHistoryPeriodHighlightSegments $row.$name $Scope $periodBounds)}
+                    if($structuredActive){$row.$name=@(Get-BcHistoryStructuredHighlightSegments $row.$name $Scope $periodBounds)}
                 }
             }
         }elseif($row.segments -and (('A' -in $sides -and $row.kind -cnotin @('Add','LiteralB')) -or ('B' -in $sides -and $row.kind -cnotin @('Remove','LiteralA')))){
             foreach($query in $queries){$row.segments=@(Get-BcFilterHighlightSegments $row.segments $query)}
-            if($periodActive){$row.segments=@(Get-BcHistoryPeriodHighlightSegments $row.segments $Scope $periodBounds)}
+            if($structuredActive){$row.segments=@(Get-BcHistoryStructuredHighlightSegments $row.segments $Scope $periodBounds)}
         }
     }
 }

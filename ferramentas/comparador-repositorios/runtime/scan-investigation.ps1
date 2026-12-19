@@ -82,6 +82,8 @@ function Get-BcScanHistoryRecordDecision {
     )
     if('NoMatch' -in $decisions){return 'NoMatch'}
     if('Indeterminate' -in $decisions){return 'Indeterminate'}
+    # Partial structure may prove a positive field, but never a successful exclusion.
+    if($Record.status -cne 'RecognizedFields' -and 'Except' -cin @($Scope.UserOperator,$Scope.AttributeOperator,$Scope.HistoryTextOperator,$Scope.PeriodOperator)){return 'Indeterminate'}
     'Match'
 }
 function Get-BcScanVersionChangeDecision {
@@ -391,7 +393,7 @@ function Get-BcScanHistorySummary {
             $results.Add([pscustomobject]@{side=$side;state=$state;considered=$considered;matchedIndexes=$hits.ToArray();firstMatch=$sample;indeterminateRecords=$unknown;periodUnrecognizedRecords=$periodUnknown})
         }
     }finally{if($null -ne $hash){$hash.Dispose()}}
-    [pscustomobject]@{decision=$(if($matched){'Match'}elseif($uncertain){'Indeterminate'}else{'NoMatch'});path='Editor/History.log';recordsMode=$Scope.HistoryRecords;userOperator=$Scope.UserOperator;attributeOperator=$Scope.AttributeOperator;textOperator=$Scope.HistoryTextOperator;periodOperator=$Scope.PeriodOperator;sides=$results.ToArray();comparisonBasis='LiteralProjectedRecordMultiset'}
+    [pscustomobject]@{decision=$(if($matched){'Match'}elseif($uncertain){'Indeterminate'}else{'NoMatch'});coverageIncomplete=$uncertain;path='Editor/History.log';recordsMode=$Scope.HistoryRecords;userOperator=$Scope.UserOperator;attributeOperator=$Scope.AttributeOperator;textOperator=$Scope.HistoryTextOperator;periodOperator=$Scope.PeriodOperator;sides=$results.ToArray();comparisonBasis='LiteralProjectedRecordMultiset'}
 }
 
 # Project review relevance only after verified physical observations.

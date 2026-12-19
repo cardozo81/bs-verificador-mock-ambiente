@@ -225,6 +225,15 @@ $entry.historyA.records[1].user='ANA'
 $history=Get-BcScanHistorySummary $historyScope $entry ([Threading.CancellationToken]::None)
 Assert-BcScope ($history.decision -eq 'Match' -and $history.sides[0].matchedIndexes[0] -eq 2) 'Matched record indexes are retained.'
 Assert-BcScope ($history.sides[0].firstMatch.user -ceq 'ANA' -and $history.sides[0].firstMatch.parentName -ceq 'valor') 'Summary captures actual matching user and field, not search input.'
+# Partial records may support positive matches but not successful exclusions.
+$partialRecord=[pscustomobject]@{index=1;status='UnrecognizedShape';user='ana';parentName=$null;timestampLiteral='2026-12-18'}
+$partialScope=Resolve-BcScanScope @{UserOperator='Except';UserText='bia'}
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $partialScope $partialRecord) -ceq 'Indeterminate') 'Partial record cannot prove successful exclusion.'
+$partialScope.UserOperator='Only';$partialScope.UserText='ana'
+Assert-BcScope ((Get-BcScanHistoryRecordDecision $partialScope $partialRecord) -ceq 'Match') 'Known positive user survives partial record.'
+$partialEntry=[pscustomobject]@{condition='OnlyA';historyA=[pscustomobject]@{status='PartialKnownFields';records=@($partialRecord)};historyB=$null}
+$partialSummary=Get-BcScanHistorySummary $partialScope $partialEntry ([Threading.CancellationToken]::None)
+Assert-BcScope ($partialSummary.decision -ceq 'Match' -and $partialSummary.coverageIncomplete) 'Positive match and incomplete investigation are orthogonal.'
 # Small unilateral fixtures: no opposite history is not a failed read.
 foreach($present in @('A','B')){
     $missing=if($present -eq 'A'){'B'}else{'A'}

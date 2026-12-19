@@ -219,10 +219,8 @@ try{
         }
         $unrelatedSection=[pscustomobject]@{memberPath='unrelated.txt'}
         Assert-BcEarly (-not (Test-BcSectionHasPositiveInvestigation $unrelatedSection $equalDetail.detail.package $equalSession.initial.scanScope.effective)) 'Unrelated sections retain context folding.'
-        if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){
-            $dateRows=ConvertFrom-BcEvidenceArrayJson '[{"timestampLiteral":"2026-12-18T12:00:00-03:00","newValue":"2026-12-18T12:00:00Z"}]' 1
-            Assert-BcEarly ($dateRows[0].timestampLiteral -is [string] -and $dateRows[0].timestampLiteral -ceq '2026-12-18T12:00:00-03:00' -and $dateRows[0].newValue -ceq '2026-12-18T12:00:00Z') 'Presentation preserves ISO literals on hosts with DateKind.'
-        }
+        $dateRows=ConvertFrom-BcEvidenceArrayJson '[{"timestampLiteral":"2026-12-18T12:00:00-03:00","newValue":"2026-12-18T12:00:00Z"}]' 1
+        Assert-BcEarly ($dateRows[0].timestampLiteral -is [string] -and $dateRows[0].timestampLiteral -ceq '2026-12-18T12:00:00-03:00' -and $dateRows[0].newValue -ceq '2026-12-18T12:00:00Z') 'Presentation preserves ISO literals on host with or without DateKind.'
         $equalBundle=[IO.MemoryStream]::new()
         try{
             $built=Export-BcComparisonBundleToStream $equalSession $equalBundle -Filter @{Category='Equal';ScanInvestigation='Match'}
@@ -307,6 +305,8 @@ try{
             }
             $unknownPage=Get-BcPresentationPage $dateSession -ScanInvestigation Indeterminate
             Assert-BcEarly ($unknownPage.total -eq 1 -and $unknownPage.rows[0].Path -ceq 'invalid.zip') 'Invalid date retained as uncertainty.'
+            $incompleteDatePage=Get-BcPresentationPage $dateSession -IncompleteOnly -ScanInvestigation Indeterminate
+            Assert-BcEarly ($incompleteDatePage.total -eq 1 -and $incompleteDatePage.rows[0].Path -ceq 'invalid.zip') 'Unilateral unknown timestamp indexed as incomplete investigation.'
             $unknownDetail=Get-BcPresentationDetail $dateSession $unknownPage.rows[0].Id -OmitRawJson -LazySupplementary
             Assert-BcEarly (@($unknownDetail.detail.package.scanHistory.sides|Where-Object {$_.periodUnrecognizedRecords -eq 1}).Count -eq 1) 'Unknown date count survives serialization.'
         }finally{if($dateSession.store){$dateSession.store.Dispose()}}
@@ -330,16 +330,26 @@ try{
     Assert-BcEarly ((($painted|ForEach-Object {$_.text}) -join '') -ceq 'cliente demais') 'Filter highlight preserves literal text.'
     Assert-BcEarly ((($painted|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '') -ceq 'cliente' -and $painted[0].tone -ceq 'Remove') 'Match crosses segments without rewriting diff tones.'
     $historyPaintScope=Resolve-BcScanScope @{UserOperator='Only';UserText='ana';AttributeOperator='Only';AttributeText='Synthetic';HistoryTextOperator='Only';HistoryText='cliente'}
-    $historyPaintPackage=[pscustomobject]@{scanHistory=[pscustomobject]@{decision='Match';sides=@([pscustomobject]@{side='A';matchedIndexes=@(1)},[pscustomobject]@{side='B';matchedIndexes=@()})}}
+    $historyPaintPackage=[pscustomobject]@{scanInvestigationDecision='Match';scanHistory=[pscustomobject]@{decision='Match';sides=@([pscustomobject]@{side='A';matchedIndexes=@(1)},[pscustomobject]@{side='B';matchedIndexes=@()})}}
     $historyPaintSection=[pscustomobject]@{memberPath='Editor/History.log'}
-    $literal='ana Synthetic cliente'
+    $literal='<Entry User="ana" Prop="Synthetic" NewStr="cliente"><Node Name="Synthetic"><Parent Name="Synthetic"/></Node></Entry><Entry User="anabel" NewStr="ana"/>'
     $historyPaintPage=[pscustomobject]@{rows=@([pscustomobject]@{segmentsA=@([pscustomobject]@{text=$literal;tone='Remove';changed=$true});segmentsB=@([pscustomobject]@{text=$literal;tone='Add';changed=$true})})}
     Set-BcHistoryTextHighlights $historyPaintPage $historyPaintSection $historyPaintPackage $historyPaintScope $true
-    Assert-BcEarly ((($historyPaintPage.rows[0].segmentsA|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '|') -ceq 'ana|Synthetic|cliente') 'All positive history terms remain highlighted.'
+    Assert-BcEarly ((($historyPaintPage.rows[0].segmentsA|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '|') -ceq 'ana|cliente|Synthetic') 'Only exact User, Parent Name and free text are highlighted; Prop, Node Name and other users are not.'
     Assert-BcEarly (-not @($historyPaintPage.rows[0].segmentsB|Where-Object {$_.filterHit}).Count) 'Unmatched side remains unpainted.'
     $historyPaintPage=[pscustomobject]@{rows=@([pscustomobject]@{kind='Remove';segments=@([pscustomobject]@{text=$literal;tone='Remove';changed=$true})})}
     Set-BcHistoryTextHighlights $historyPaintPage $historyPaintSection $historyPaintPackage $historyPaintScope $false
-    Assert-BcEarly ((($historyPaintPage.rows[0].segments|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '|') -ceq 'ana|Synthetic|cliente') 'Unified history highlight.'
+    Assert-BcEarly ((($historyPaintPage.rows[0].segments|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '|') -ceq 'ana|cliente|Synthetic') 'Unified history highlight.'
+    $historyPaintPackage.scanInvestigationDecision='Indeterminate'
+    $historyPaintPage=[pscustomobject]@{rows=@([pscustomobject]@{kind='Remove';segments=@([pscustomobject]@{text=$literal;tone='Remove';changed=$true})})}
+    Set-BcHistoryTextHighlights $historyPaintPage $historyPaintSection $historyPaintPackage $historyPaintScope $false
+    Assert-BcEarly (-not @($historyPaintPage.rows[0].segments|Where-Object {$_.filterHit}).Count) 'Incomplete combined investigation does not paint positive record terms.'
+    $escapedScope=Resolve-BcScanScope @{UserOperator='Only';UserText='Ana & Bia';AttributeOperator='Only';AttributeText='A&B';PeriodOperator='Only';DateFrom='18/12/2026';DateTo='18/12/2026'}
+    $escaped='<Entry User="Ana &amp; Bia" Timestamp="2026-12-18" NewStr="User=''Ana &amp; Bia'' Timestamp=''2026-12-18''"><Node Name="A&amp;B"><Parent Name="A&amp;B"/></Node></Entry>'
+    $segments=@([pscustomobject]@{text=$escaped;tone='Equal';changed=$false})
+    $painted=@(Get-BcHistoryStructuredHighlightSegments $segments $escapedScope (Get-BcScanHistoryPeriodBounds $escapedScope))
+    Assert-BcEarly ((($painted|ForEach-Object {$_.text}) -join '') -ceq $escaped) 'Escaped structured values preserve raw text.'
+    Assert-BcEarly ((($painted|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '|') -ceq 'Ana &amp; Bia|2026-12-18|A&amp;B') 'Only correct escaped XML attributes are highlighted.'
     # SKYE externo is an existing literal text format, not a ZIP alias.
     $sa=Join-Path $root 'SkyeA';$sb=Join-Path $root 'SkyeB'
     foreach($dir in @($sa,$sb)){[void][IO.Directory]::CreateDirectory($dir)}
