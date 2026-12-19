@@ -1153,7 +1153,7 @@ function Show-BcComparisonViewer {
     $controls.MatchesPrev.Add_Click({$state.matchesOffset=[Math]::Max(0,$state.matchesOffset-50);Update-BcConfirmedMatchesPage})
     $controls.MatchesNext.Add_Click({$state.matchesOffset+=50;Update-BcConfirmedMatchesPage})
     $controls.FilterHighlights.Add_Click({try{$state.diffOffset=0;$state.changeIndex=-1;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
-    if('Only' -cin @($Session.initial.scanScope.effective.CommentOperator,$Session.initial.scanScope.effective.HistoryTextOperator,$Session.initial.scanScope.effective.UserOperator,$Session.initial.scanScope.effective.AttributeOperator)){$controls.FilterHighlights.Visibility='Visible'}
+    if('Only' -cin @($Session.initial.scanScope.effective.CommentOperator,$Session.initial.scanScope.effective.HistoryTextOperator,$Session.initial.scanScope.effective.UserOperator,$Session.initial.scanScope.effective.AttributeOperator,$Session.initial.scanScope.effective.PeriodOperator)){$controls.FilterHighlights.Visibility='Visible'}
     $controls.DiffPrev.Add_Click({try{$state.diffOffset=[Math]::Max(0,$state.diffOffset-$state.limit);Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffNext.Add_Click({try{if(($state.diffOffset+$state.limit) -lt $state.diffTotal){$state.diffOffset+=$state.limit;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.Mode.Add_SelectionChanged({

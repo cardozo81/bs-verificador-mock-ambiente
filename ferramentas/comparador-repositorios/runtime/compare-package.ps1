@@ -552,7 +552,7 @@ function Compare-BcCapturedPackage {
             # No extra decoding or preview retention for ordinary comparisons.
             if($condition -ceq 'Equal' -and $textCandidate -and
                (($historyActive -and $role -ceq 'HistoryRaw' -and $historySummary.decision -ceq 'Match' -and $ScanScope.HistoryRecords -eq 'All' -and
-                 ($ScanScope.UserOperator -eq 'Only' -or $ScanScope.AttributeOperator -eq 'Only' -or $ScanScope.HistoryTextOperator -eq 'Only')) -or
+                 ($ScanScope.UserOperator -eq 'Only' -or $ScanScope.AttributeOperator -eq 'Only' -or $ScanScope.HistoryTextOperator -eq 'Only' -or $ScanScope.PeriodOperator -eq 'Only')) -or
                 ($commentMember -and $ScanScope.CommentOperator -eq 'Only' -and
                  @($commentEvidence|Where-Object {$_.path -ceq $key -and $_.found -and ($ScanScope.CommentSide -eq 'Both' -or $_.side -eq $ScanScope.CommentSide)}).Count -gt 0))){
                 $literalPreview=[CentralBC.Comparator.TextComparison]::PreviewIdentical($x.bytes,$MaxEntryBytes,$Budget.previewBytes,$Budget.previewLines,$CancellationToken)

@@ -179,7 +179,12 @@ function Get-BcFilterHighlightSegments {
         if($hit -lt 0){break}
         $ranges.Add(@{start=$hit;end=$hit+$Query.Length});$offset=$hit+$Query.Length
     }
-    if($ranges.Count -eq 0){return $Segments}
+    Set-BcFilterHighlightRanges $Segments $ranges
+}
+# Shared projection for literal queries and validated Timestamp attribute spans.
+function Set-BcFilterHighlightRanges {
+    param([AllowEmptyCollection()][object[]]$Segments,$Ranges)
+    if($Ranges.Count -eq 0){return $Segments}
     $position=0;$rangeIndex=0
     foreach($segment in $Segments){
         $text=[string]$segment.text;$end=$position+$text.Length;$cursor=$position
@@ -205,7 +210,7 @@ function Test-BcSectionHasPositiveInvestigation {
         }
     }
     if($Section.memberPath -ceq 'Editor/History.log' -and $Package.scanHistory.decision -ceq 'Match' -and
-       'Only' -cin @($Scope.UserOperator,$Scope.AttributeOperator,$Scope.HistoryTextOperator)){
+       'Only' -cin @($Scope.UserOperator,$Scope.AttributeOperator,$Scope.HistoryTextOperator,$Scope.PeriodOperator)){
         foreach($side in $Package.scanHistory.sides){if(@($side.matchedIndexes|Where-Object {$_ -gt 0}).Count){return $true}}
     }
     return $false
@@ -226,6 +231,23 @@ function Set-BcConfirmedCommentHighlights {
         }
     }
 }
+# Validate the value of a complete Timestamp attribute on the displayed line.
+# This is a literal projection, never a second structured-record decision.
+function Get-BcHistoryPeriodHighlightSegments {
+    param([AllowEmptyCollection()][object[]]$Segments,$Scope,$Bounds)
+    if($Scope.PeriodOperator -cne 'Only' -or -not $Segments.Count){return $Segments}
+    $body=($Segments|ForEach-Object {[string]$_.text}) -join ''
+    $ranges=[Collections.Generic.List[object]]::new()
+    $match=[regex]::Match($body,'(?:^|\s)Timestamp\s*=\s*(?<q>["''])(?<value>[^"'']*)\k<q>')
+    while($match.Success -and $ranges.Count -lt 256){
+        $value=$match.Groups['value']
+        if((Get-BcScanHistoryPeriodDecision $Scope $value.Value $Bounds) -ceq 'Match'){
+            $ranges.Add(@{start=$value.Index;end=$value.Index+$value.Length})
+        }
+        $match=$match.NextMatch()
+    }
+    Set-BcFilterHighlightRanges $Segments $ranges
+}
 # Literal highlight on the history document, restricted to sides with confirmed
 # matching records. Other occurrences of the same literal are visual search hits,
 # not assertions that those records meet all structured criteria.
@@ -233,16 +255,22 @@ function Set-BcHistoryTextHighlights {
     param($Page,$Section,$Package,$Scope,[bool]$Split)
     if($Section.memberPath -cne 'Editor/History.log' -or $Package.scanHistory.decision -cne 'Match'){return}
     $queries=@(foreach($criterion in @(@('HistoryTextOperator','HistoryText'),@('UserOperator','UserText'),@('AttributeOperator','AttributeText'))){if($Scope.($criterion[0]) -ceq 'Only' -and $Scope.($criterion[1])){[string]$Scope.($criterion[1])}})
-    if(-not $queries.Count){return}
+    $periodActive=$Scope.PeriodOperator -ceq 'Only'
+    if(-not $queries.Count -and -not $periodActive){return}
+    $periodBounds=if($periodActive){Get-BcScanHistoryPeriodBounds $Scope}else{$null}
     $sides=@($Package.scanHistory.sides|Where-Object {@($_.matchedIndexes).Count -gt 0}|ForEach-Object {$_.side})
     foreach($row in $Page.rows){
         if($Split){
             foreach($side in $sides){
                 $name='segments'+$side
-                if($row.$name){foreach($query in $queries){$row.$name=@(Get-BcFilterHighlightSegments $row.$name $query)}}
+                if($row.$name){
+                    foreach($query in $queries){$row.$name=@(Get-BcFilterHighlightSegments $row.$name $query)}
+                    if($periodActive){$row.$name=@(Get-BcHistoryPeriodHighlightSegments $row.$name $Scope $periodBounds)}
+                }
             }
         }elseif($row.segments -and (('A' -in $sides -and $row.kind -cnotin @('Add','LiteralB')) -or ('B' -in $sides -and $row.kind -cnotin @('Remove','LiteralA')))){
             foreach($query in $queries){$row.segments=@(Get-BcFilterHighlightSegments $row.segments $query)}
+            if($periodActive){$row.segments=@(Get-BcHistoryPeriodHighlightSegments $row.segments $Scope $periodBounds)}
         }
     }
 }
@@ -850,7 +878,7 @@ function Get-BcConfirmedMatchRows {
     if($SkipPerSide -eq 0 -and $package.scanVersion.decision -ceq 'Match'){
         foreach($side in @('A','B')){
             if(-not $package.scanVersion.('version'+$side)){continue}
-            [pscustomobject]@{side=$side;path=$package.('definition'+$side).entry;record='Product';field='skyeEditorVersion';value=[string]$package.scanVersion.('version'+$side);highlight=$true}
+            [pscustomobject]@{side=$side;path=$package.('definition'+$side).entry;record='Product';field='skyeEditorVersion';value=[string]$package.scanVersion.('version'+$side);highlight=($scope.VersionMode -cnotin @('ExceptChanged','ExceptOnlyVersion'))}
         }
     }
     if($package.scanHistory.decision -cne 'Match'){return}

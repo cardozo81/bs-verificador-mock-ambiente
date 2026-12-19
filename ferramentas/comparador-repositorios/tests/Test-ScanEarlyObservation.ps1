@@ -280,16 +280,30 @@ try{
     )){
         New-BcScopeZip (Join-Path $item.dir $item.name) ([ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/History.log'=$positive.Replace('2026-12-18T12:00:00Z',$item.stamp)})
     }
+    $periodEqual=[ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/History.log'=$positive.Replace('2026-12-18T12:00:00Z','2026-12-18 12:00:00')}
+    New-BcScopeZip (Join-Path $dateA 'equal-date.zip') $periodEqual
+    New-BcScopeZip (Join-Path $dateB 'equal-date.zip') $periodEqual
     foreach($mode in @('Coordinator','Workers')){
         $dateScope=@{FormatOperator='Only';FormatKeys=@('zip-definition');PeriodOperator='Only';DateFrom='2026-12-18';DateTo='18/12/2026'}
         $dateSession=New-BcComparisonSession -A $dateA -B $dateB -MaxWorkers 2 -SerializationMode $mode -ScanScope $dateScope
         try{
             $datePage=Get-BcPresentationPage $dateSession -ScanInvestigation Match
-            Assert-BcEarly ($datePage.total -eq 3) ('Three literal formats match same calendar day: '+$mode)
+            Assert-BcEarly ($datePage.total -eq 4) ('Three literal formats and equal pair match same calendar day: '+$mode)
             foreach($hit in $datePage.rows){
                 $dateDetail=Get-BcPresentationDetail $dateSession $hit.Id -OmitRawJson -LazySupplementary
                 $dateFields=@(Get-BcConfirmedMatchRows $dateDetail $dateSession|Where-Object {$_.field -ceq 'Timestamp original'})
-                Assert-BcEarly ($dateFields.Count -eq 1 -and $dateFields[0].highlight -and $hit.ScanCorrespondence.Contains($dateFields[0].value)) 'Original timestamp in correspondence and file index.'
+                $expectedSides=if($hit.Path -ceq 'equal-date.zip'){2}else{1}
+                Assert-BcEarly ($dateFields.Count -eq $expectedSides -and $dateFields[0].highlight -and $hit.ScanCorrespondence.Contains($dateFields[0].value)) 'Original timestamp in correspondence and file index.'
+                if($hit.Path -ceq 'equal-date.zip'){
+                    $sections=@($dateDetail.diffSections|Where-Object {$_.memberPath -ceq 'Editor/History.log' -and $_.status -ceq 'LiteralPreview'})
+                    Assert-BcEarly ($sections.Count -eq 2) 'Period-only equality has two literal views.'
+                    foreach($section in $sections){
+                        Assert-BcEarly (Test-BcSectionHasPositiveInvestigation $section $dateDetail.detail.package $dateSession.initial.scanScope.effective) 'Period-only section is prioritized.'
+                        $page=Get-BcDiffPresentationPage -Rows $section.rows -Offset 0 -Limit 100
+                        Set-BcHistoryTextHighlights $page $section $dateDetail.detail.package $dateSession.initial.scanScope.effective $false
+                        Assert-BcEarly ((@($page.rows|ForEach-Object {$_.segments}|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '') -ceq '2026-12-18 12:00:00') 'Period-only original view highlights the timestamp.'
+                    }
+                }
             }
             $unknownPage=Get-BcPresentationPage $dateSession -ScanInvestigation Indeterminate
             Assert-BcEarly ($unknownPage.total -eq 1 -and $unknownPage.rows[0].Path -ceq 'invalid.zip') 'Invalid date retained as uncertainty.'
@@ -297,6 +311,14 @@ try{
             Assert-BcEarly (@($unknownDetail.detail.package.scanHistory.sides|Where-Object {$_.periodUnrecognizedRecords -eq 1}).Count -eq 1) 'Unknown date count survives serialization.'
         }finally{if($dateSession.store){$dateSession.store.Dispose()}}
     }
+    $periodPaint=Resolve-BcScanScope @{PeriodOperator='Only';DateFrom='18/12/2026';DateTo='18/12/2026'}
+    $line='<Entry Timestamp="2026-12-18 14:30:00" NewStr="2026-12-18 14:30:00"/><Entry Timestamp="2026-12-19T00:00:00Z"/>'
+    $segments=@([pscustomobject]@{text=$line.Substring(0,25);tone='Remove';changed=$true},[pscustomobject]@{text=$line.Substring(25);tone='Equal';changed=$false})
+    $painted=@(Get-BcHistoryPeriodHighlightSegments $segments $periodPaint (Get-BcScanHistoryPeriodBounds $periodPaint))
+    Assert-BcEarly ((($painted|ForEach-Object {$_.text}) -join '') -ceq $line) 'Period paint preserves text and segment boundaries.'
+    Assert-BcEarly ((($painted|Where-Object {$_.filterHit}|ForEach-Object {$_.text}) -join '') -ceq '2026-12-18 14:30:00') 'Only the valid Timestamp attribute is highlighted, not same literal in other fields or outside date.'
+    $periodPaint.PeriodOperator='Except'
+    Assert-BcEarly (-not @((Get-BcHistoryPeriodHighlightSegments $segments $periodPaint)|Where-Object {$_.filterHit}).Count) 'Period exclusion does not highlight.'
     $blankDefinition=[pscustomobject]@{status='Recognized';metadata=@{skyeEditorVersion='   '}}
     $absentDefinition=[pscustomobject]@{status='Absent';metadata=$null}
     Assert-BcEarly ((Get-BcScanVersionChangeDecision $blankDefinition $absentDefinition) -ceq 'Indeterminate') 'Blank unilateral version is not available.'
