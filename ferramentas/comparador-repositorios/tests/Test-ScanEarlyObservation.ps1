@@ -402,7 +402,7 @@ try{
         $sample=New-BcComparisonSession @params
         $timer.Stop()
         try{
-            Assert-BcEarly ($sample.status -ceq 'ObservedStable') 'Benchmark fixture stable.'
+            Assert-BcEarly ($sample.status -ceq 'ObservedStable') ('Benchmark fixture stable: mode={0}; status={1}; diagnostic={2}; final={3}; incomplete={4}' -f $mode,$sample.status,$sample.diagnostic,$sample.final.status,(ConvertTo-Json -InputObject $sample.incompleteDiagnostics -Depth 8 -Compress))
             $measure+= [pscustomobject]@{mode=$mode;elapsedMs=$timer.ElapsedMilliseconds;observed=$sample.observedCount;sourceBytes=$sample.final.timings.observedSourceBytes;revalidatedFiles=$sample.final.revalidatedFiles;logicalEvidenceBytes=$sample.logicalPayloadBytes;memorySamples=$sample.final.timings.serializationMemorySamples}
         }finally{if($sample.store){$sample.store.Dispose()}}
     }

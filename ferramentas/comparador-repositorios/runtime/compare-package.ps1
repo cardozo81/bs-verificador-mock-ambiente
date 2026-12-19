@@ -770,7 +770,7 @@ function Compare-BcCapturedPackage {
         $criteria=@(foreach($name in @('scanVersion','scanComment','scanHistory')){if($result.Contains($name)){$result[$name].decision}})
         if($criteria.Count -gt 0){
             $result['scanInvestigationDecision']=if('NoMatch' -in $criteria){'NoMatch'}elseif('Indeterminate' -in $criteria){'Indeterminate'}else{'Match'}
-        }elseif((Test-BcScanInvestigationActive $ScanScope) -and
+        }elseif($null -ne $ScanScope -and (Test-BcScanInvestigationActive $ScanScope) -and
                  'Indeterminate' -cin @($result.scanZipClassA,$result.scanZipClassB)){
             # A structurally unresolved candidate is not a proven generic ZIP,
             # even when the extension policy itself does not require classification.
