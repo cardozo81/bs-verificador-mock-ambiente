@@ -12,14 +12,15 @@ namespace CentralBC.Comparator {
         private static string Attribute(XmlElement e,string name) {
             return e!=null&&e.HasAttribute(name)?e.GetAttribute(name):null;
         }
-        private static XmlElement UniqueChild(XmlElement e,string name,CancellationToken token) {
+        private static XmlElement UniqueChild(XmlElement e,string name,CancellationToken token,out bool ambiguous) {
+            ambiguous=false;
             XmlElement found=null;
             if(e==null)return null;
             for(XmlNode n=e.FirstChild;n!=null;n=n.NextSibling) {
                 token.ThrowIfCancellationRequested();
                 var child=n as XmlElement;
                 if(child==null||!String.Equals(child.LocalName,name,StringComparison.Ordinal))continue;
-                if(found!=null)return null;
+                if(found!=null){ambiguous=true;return null;}
                 found=child;
             }
             return found;
@@ -83,7 +84,7 @@ namespace CentralBC.Comparator {
             if(f.Role!="Entry")return;
             Frame node=f.NodeCount==1?f.Node:null;
             Frame parent=node!=null&&node.ParentCount==1?node.Parent:null;
-            bool recognized=f.Prop!=null&&node!=null;
+            bool recognized=f.Prop!=null&&node!=null&&node.ParentCount<=1;
             if(!recognized)partial=true;
             records[f.Index-1]=Record(f.Index,recognized?"RecognizedFields":"UnrecognizedShape",
                 f.Prop,f.User,f.Timestamp,f.NewStr,node==null?null:node.Name,node==null?null:node.Type,parent==null?null:parent.Name,
@@ -154,9 +155,10 @@ namespace CentralBC.Comparator {
                 if(entry==null||!String.Equals(entry.LocalName,"Entry",StringComparison.Ordinal))continue;
                 i++;
                 if(i>maxRecords)continue; // Count exactly; never allocate records beyond the limit.
-                var node=UniqueChild(entry,"Node",token);
-                var parent=UniqueChild(node,"Parent",token);
-                bool recognized=entry.HasAttribute("Prop")&&node!=null;
+                bool nodeAmbiguous,parentAmbiguous;
+                var node=UniqueChild(entry,"Node",token,out nodeAmbiguous);
+                var parent=UniqueChild(node,"Parent",token,out parentAmbiguous);
+                bool recognized=entry.HasAttribute("Prop")&&node!=null&&!nodeAmbiguous&&!parentAmbiguous;
                 if(!recognized)partial=true;
                 records.Add(Record(i,recognized?"RecognizedFields":"UnrecognizedShape",
                     Attribute(entry,"Prop"),Attribute(entry,"User"),Attribute(entry,"Timestamp"),Attribute(entry,"NewStr"),

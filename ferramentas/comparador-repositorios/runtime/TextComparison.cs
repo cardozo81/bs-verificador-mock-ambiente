@@ -33,6 +33,18 @@ namespace CentralBC.Comparator {
                     CapturedBytes=bytesA+bytesB,Policy="IndependentLiteralSidesNotAligned"};
             }catch(InvalidOperationException){return null;}
         }
+        // Caller has independently verified that both members have identical bytes.
+        // Decode once and charge both retained sides to the existing preview budget.
+        public static LiteralPairPreview PreviewIdentical(byte[] bytes,int maxDecodeBytes,long maxBytes,int maxLines,CancellationToken token) {
+            token.ThrowIfCancellationRequested();
+            if(bytes==null||maxLines<2||maxBytes<0||bytes.LongLength>maxBytes/2)return null;
+            try {
+                var decoded=ExactText.Decode(bytes,maxDecodeBytes,token);
+                return Preview(new TextComparisonResult{A=decoded,B=decoded},bytes.LongLength,bytes.LongLength,maxBytes,maxLines,token);
+            }catch(InvalidOperationException){return null;}
+             catch(DecoderFallbackException){return null;}
+             catch(ArgumentException){return null;}
+        }
         public static TextComparisonResult Compare(byte[] a,byte[] b,int maxBytes,int maxLines,long maxCells) {
             return Compare(a,b,maxBytes,maxLines,maxCells,CancellationToken.None);
         }

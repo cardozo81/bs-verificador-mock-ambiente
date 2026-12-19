@@ -165,6 +165,61 @@ try{
             }
         }finally{if($exactSession.store){$exactSession.store.Dispose()}}
     }
+    # Small real Definition ZIPs: symmetric unilateral presence, exact user,
+    # Parent/@Name (not Prop), equal history and incomplete projection.
+    $ua=Join-Path $root 'UnilateralA';$ub=Join-Path $root 'UnilateralB'
+    foreach($dir in @($ua,$ub)){[void][IO.Directory]::CreateDirectory($dir)}
+    $positive='<History><Entry Prop="Other" User="Ana" Timestamp="2026-12-18T12:00:00Z" NewStr="needle"><Node Name="Field" Type="Attribute"><Parent Name="TargetAttribute"/></Node></Entry></History>'
+    $propertyOnly=$positive.Replace('Prop="Other"','Prop="TargetAttribute"').Replace('Parent Name="TargetAttribute"','Parent Name="Other"')
+    $similar=$positive.Replace('User="Ana"','User="Ana2"')
+    $ambiguous=$positive.Replace('<Parent Name="TargetAttribute"/>','<Parent Name="First"/><Parent Name="Second"/>')
+    $blankXml=$xml1.Replace('skyeEditorVersion="1.2"','skyeEditorVersion="   "')
+    foreach($item in @(
+        @{dir=$ua;name='only-a.zip';xml=$xml1;history=$positive},
+        @{dir=$ub;name='only-b.zip';xml=$xml2;history=$positive},
+        @{dir=$ua;name='equal.zip';xml=$xml1;history=$positive},
+        @{dir=$ub;name='equal.zip';xml=$xml1;history=$positive},
+        @{dir=$ua;name='property.zip';xml=$xml1;history=$propertyOnly},
+        @{dir=$ub;name='similar.zip';xml=$xml1;history=$similar},
+        @{dir=$ua;name='ambiguous.zip';xml=$xml1;history=$ambiguous},
+        @{dir=$ub;name='blank.zip';xml=$blankXml;history=$propertyOnly}
+    )){
+        New-BcScopeZip (Join-Path $item.dir $item.name) ([ordered]@{'Definition_Synthetic.xml'=$item.xml;'Editor/History.log'=$item.history})
+    }
+    foreach($mode in @('Coordinator','Workers')){
+        $unilateralScope=@{FormatOperator='Only';FormatKeys=@('zip-definition');VersionMode='NoCounterpart';UserOperator='Only';UserText='ANA';AttributeOperator='Only';AttributeText='targetattribute';HistoryTextOperator='Only';HistoryText='needle'}
+        $unilateralSession=New-BcComparisonSession -A $ua -B $ub -MaxWorkers 2 -SerializationMode $mode -ScanScope $unilateralScope
+        try{
+            $unilateralPage=Get-BcPresentationPage $unilateralSession -ScanInvestigation Match
+            Assert-BcEarly ($unilateralPage.total -eq 2) ('Only symmetric unilateral matches: '+$mode)
+            foreach($side in @('A','B')){
+                $hit=@($unilateralPage.rows|Where-Object {$_.Path -ceq ('only-'+$side.ToLowerInvariant()+'.zip')})[0]
+                Assert-BcEarly ($hit.Category -ceq ('Only'+$side)) ('Unilateral physical category preserved: '+$side)
+                $detail=Get-BcPresentationDetail $unilateralSession $hit.Id -OmitRawJson -LazySupplementary
+                Assert-BcEarly ($detail.detail.package.scanVersion.change -ceq 'NoCounterpart' -and $detail.detail.package.scanVersion.exclusive -ceq 'Disproven') 'Unilateral is not exclusive version change.'
+                $rows=@(Get-BcConfirmedMatchRows $detail $unilateralSession)
+                Assert-BcEarly (@($rows|Where-Object {$_.side -ceq $side -and $_.field -like 'Atributo*' -and $_.value -ceq 'TargetAttribute'}).Count -eq 1) 'Actual Parent field survives serialization and indexing.'
+                Assert-BcEarly (@($rows|Where-Object {$_.side -ceq $side -and $_.field -ceq 'skyeEditorVersion'}).Count -eq 1) 'Existing side version is presented.'
+            }
+        }finally{if($unilateralSession.store){$unilateralSession.store.Dispose()}}
+    }
+    $equalScope=@{FormatOperator='Only';FormatKeys=@('zip-definition');UserOperator='Only';UserText='Ana';AttributeOperator='Only';AttributeText='TargetAttribute';HistoryTextOperator='Only';HistoryText='needle'}
+    $equalSession=New-BcComparisonSession -A $ua -B $ub -ScanScope $equalScope
+    try{
+        $equalPage=Get-BcPresentationPage $equalSession -Category Equal -ScanInvestigation Match
+        Assert-BcEarly ($equalPage.total -eq 1) 'Identical Definition remains a confirmed investigation result.'
+        $equalDetail=Get-BcPresentationDetail $equalSession $equalPage.rows[0].Id -OmitRawJson -LazySupplementary
+        $literalSections=@($equalDetail.diffSections|Where-Object {$_.memberPath -ceq 'Editor/History.log' -and $_.status -ceq 'LiteralPreview'})
+        Assert-BcEarly ($literalSections.Count -eq 2) 'Equal history has two bounded original views, not fabricated differences.'
+        $uncertainPage=Get-BcPresentationPage $equalSession -ScanInvestigation Indeterminate
+        Assert-BcEarly (@($uncertainPage.rows|Where-Object {$_.Path -ceq 'ambiguous.zip'}).Count -eq 1) 'Ambiguous Parent is not a negative attribute proof.'
+    }finally{if($equalSession.store){$equalSession.store.Dispose()}}
+    $blankDefinition=[pscustomobject]@{status='Recognized';metadata=@{skyeEditorVersion='   '}}
+    $absentDefinition=[pscustomobject]@{status='Absent';metadata=$null}
+    Assert-BcEarly ((Get-BcScanVersionChangeDecision $blankDefinition $absentDefinition) -ceq 'Indeterminate') 'Blank unilateral version is not available.'
+    $parsedAmbiguous=[CentralBC.Comparator.HistoryObservation]::ObserveCaptured([Text.Encoding]::UTF8.GetBytes($ambiguous),10,4096,[Threading.CancellationToken]::None)
+    $exclusionScope=Resolve-BcScanScope @{HistoryTextOperator='Except';HistoryText='Second'}
+    Assert-BcEarly ($parsedAmbiguous.status -ceq 'PartialKnownFields' -and (Get-BcScanHistoryRecordDecision $exclusionScope $parsedAmbiguous.records[0]) -ceq 'Indeterminate') 'Ambiguous parent cannot prove a free-text exclusion.'
     $segments=@([pscustomobject]@{text='cli';tone='Remove';changed=$true},[pscustomobject]@{text='ente demais';tone='Equal';changed=$false})
     $painted=@(Get-BcFilterHighlightSegments $segments 'CLIENTE')
     Assert-BcEarly ((($painted|ForEach-Object {$_.text}) -join '') -ceq 'cliente demais') 'Filter highlight preserves literal text.'

@@ -34,7 +34,7 @@ function Get-LegacyCapturedHistory {
             $node=@($entry.SelectNodes("./*[local-name()='Node']"))
             $parent=if($node.Count -eq 1){@($node[0].SelectNodes("./*[local-name()='Parent']"))}else{@()}
             $parent=@($parent)
-            $recordStatus=if($entry.HasAttribute('Prop') -and $node.Count -eq 1){'RecognizedFields'}else{'UnrecognizedShape'}
+            $recordStatus=if($entry.HasAttribute('Prop') -and $node.Count -eq 1 -and $parent.Count -le 1){'RecognizedFields'}else{'UnrecognizedShape'}
             if($recordStatus -eq 'UnrecognizedShape'){$unrecognized++}
             [pscustomobject]@{
                 index=$index;status=$recordStatus

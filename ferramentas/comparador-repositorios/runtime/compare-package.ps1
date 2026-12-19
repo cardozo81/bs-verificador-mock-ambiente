@@ -542,6 +542,18 @@ function Compare-BcCapturedPackage {
                 if($historyA.status -ceq 'Inconclusive' -or $historyB.status -ceq 'Inconclusive'){$analysisIncomplete=$true}
             }
 
+            # Equal investigated members have no diff rows. Retain a bounded
+            # literal view from the verified capture, not a fabricated addition.
+            # No extra decoding or preview retention for ordinary comparisons.
+            if($condition -ceq 'Equal' -and $textCandidate -and
+               (($historyActive -and $role -ceq 'HistoryRaw' -and $ScanScope.HistoryRecords -eq 'All' -and
+                 ($ScanScope.UserOperator -eq 'Only' -or $ScanScope.AttributeOperator -eq 'Only' -or $ScanScope.HistoryTextOperator -eq 'Only')) -or
+                ($commentMember -and $ScanScope.CommentOperator -eq 'Only' -and
+                 @($commentEvidence|Where-Object {$_.path -ceq $key -and $_.found -and ($ScanScope.CommentSide -eq 'Both' -or $_.side -eq $ScanScope.CommentSide)}).Count -gt 0))){
+                $literalPreview=[CentralBC.Comparator.TextComparison]::PreviewIdentical($x.bytes,$MaxEntryBytes,$Budget.previewBytes,$Budget.previewLines,$CancellationToken)
+                if($literalPreview){$Budget.previewBytes-=$literalPreview.CapturedBytes;$Budget.previewLines-=($literalPreview.LineCountA+$literalPreview.LineCountB)}
+            }
+
             if($condition -ceq 'Different' -and $contentKind -ceq 'Zip'){
                 # Bytes already CRC/SHA-verified by the parent, never reopen source files.
                 $child=[pscustomobject]@{

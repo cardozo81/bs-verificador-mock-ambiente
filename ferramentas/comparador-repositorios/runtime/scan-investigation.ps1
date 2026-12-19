@@ -79,7 +79,7 @@ function Get-BcScanVersionChangeDecision {
     # This establishes version change only. A structural difference alone
     # cannot establish byte-level exclusivity (whitespace/BOM/EOL may differ).
     param($DefinitionA,$DefinitionB)
-    if(($DefinitionA.status -ceq 'Absent' -and $DefinitionB.status -ceq 'Recognized' -and $DefinitionB.metadata.skyeEditorVersion) -or ($DefinitionB.status -ceq 'Absent' -and $DefinitionA.status -ceq 'Recognized' -and $DefinitionA.metadata.skyeEditorVersion)){return 'NoCounterpart'}
+    if(($DefinitionA.status -ceq 'Absent' -and $DefinitionB.status -ceq 'Recognized' -and -not [string]::IsNullOrWhiteSpace($DefinitionB.metadata.skyeEditorVersion)) -or ($DefinitionB.status -ceq 'Absent' -and $DefinitionA.status -ceq 'Recognized' -and -not [string]::IsNullOrWhiteSpace($DefinitionA.metadata.skyeEditorVersion))){return 'NoCounterpart'}
     if($null -eq $DefinitionA -or $null -eq $DefinitionB -or
        $DefinitionA.status -cne 'Recognized' -or $DefinitionB.status -cne 'Recognized' -or
        -not [string]::Equals($DefinitionA.entry,$DefinitionB.entry,[StringComparison]::Ordinal)){return 'Indeterminate'}

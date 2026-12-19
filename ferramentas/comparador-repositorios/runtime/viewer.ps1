@@ -247,7 +247,7 @@ function Show-BcComparisonViewer {
     $controls.PackageFilter.SelectedIndex=0
     $controls.ReviewFilter.ItemsSource=@(New-BcViewerChoices @('ReviewRelevant','ReviewDisregarded','ReviewHigh','ReviewIdeal','ReviewPoint','ReviewRecommendedVersion','ReviewRecommendedEol','ReviewRecommendedVersionEol','ReviewUndetermined','NoReviewTrigger'))
     $controls.ReviewFilter.SelectedIndex=0
-    if($Session.initial.scanScope.effective.ReviewEol -ceq 'Disregard' -or $Session.initial.scanScope.effective.ReviewVersion -ceq 'Disregard'){$controls.ReviewFilter.SelectedValue='ReviewRelevant'}
+    if($Session.initial.scanScope.coverage -cne 'SelectedInvestigation' -and ($Session.initial.scanScope.effective.ReviewEol -ceq 'Disregard' -or $Session.initial.scanScope.effective.ReviewVersion -ceq 'Disregard')){$controls.ReviewFilter.SelectedValue='ReviewRelevant'}
     $controls.InvestigationFilter.ItemsSource=@(New-BcViewerChoices @('Match','NoMatch','Indeterminate','NotApplicable'))
     $controls.InvestigationFilter.SelectedIndex=0
     if($Session.initial.scanScope.coverage -ceq 'SelectedInvestigation'){
@@ -1011,7 +1011,7 @@ function Show-BcComparisonViewer {
         elseif($null -eq $state.selectedView){return}
         elseif($tab -eq $controls.ConfirmedMatchesTab -and $null -eq $controls.ConfirmedMatches.ItemsSource){
             Update-BcConfirmedMatchesPage
-            $controls.ConfirmedMatchesNotice.Text='Campos de registros confirmados (50 registros por lado por página; comentários: até 256 ocorrências por membro na primeira página). Âmbar identifica valores positivos; exclusões não são ocorrências textuais. O histórico integral e seus índices permanecem na evidência JSON.'
+            $controls.ConfirmedMatchesNotice.Text='Campos de registros confirmados (50 registros por lado por página; comentários: até 256 ocorrências por membro na primeira página). Ciano identifica valores positivos; exclusões não são ocorrências textuais. O realce literal no diff não comprova a combinação de critérios no mesmo registro. O histórico integral e seus índices permanecem na evidência JSON.'
         }
         elseif($tab -eq $controls.StructureTab -and -not $state.structureLoaded){$controls.Structure.Text=Format-BcXmlEvidence $state.selectedView.detail -Session $Session -Id ([int]$state.reviewRecordId);$state.structureLoaded=$true;$presentationMetrics.xmlTabLoads++;$presentationMetrics.xmlTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
         elseif($tab -eq $controls.UuidTab -and -not $state.uuidLoaded){Update-BcUuidPage;$state.uuidLoaded=$true;$presentationMetrics.uuidTabLoads++;$presentationMetrics.uuidTabTotalMs+=$clock.Elapsed.TotalMilliseconds}
