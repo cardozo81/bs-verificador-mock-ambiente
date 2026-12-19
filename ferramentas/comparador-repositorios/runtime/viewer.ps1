@@ -386,10 +386,14 @@ function Show-BcComparisonViewer {
         return ($null -ne $section -and $section.lazyKey -and
             $null -ne (Get-BcDeferredDiffIndexInfo $Session ([int]$state.reviewRecordId) $section))
     }
+    function Test-BcViewerFoldContext($section){
+        return ($controls.FoldContext.IsChecked -and -not ($controls.FilterHighlights.IsChecked -and
+            (Test-BcSectionHasPositiveInvestigation $section $state.package $Session.initial.scanScope.effective)))
+    }
     function Get-BcActiveDiffIndex($section){
         if(Test-BcViewerPagedDiff $section){
             $id=[int]$state.reviewRecordId
-            if($controls.FoldContext.IsChecked){
+            if(Test-BcViewerFoldContext $section){
                 if($controls.Mode.SelectedIndex -eq 1){
                     if($null -eq $state.contextIndex){$state.contextIndex=New-BcDeferredDiffLayout $Session $id $section -Fold}
                     return $state.contextIndex
@@ -401,7 +405,7 @@ function Show-BcComparisonViewer {
             if($null -eq $state.splitFull){$state.splitFull=New-BcDeferredDiffLayout $Session $id $section -Split}
             return $state.splitFull
         }
-        if($controls.FoldContext.IsChecked){
+        if(Test-BcViewerFoldContext $section){
             if($null -eq $state.contextIndex){$state.contextIndex=@(Get-BcDiffContextIndex -Rows $section.rows)}
             if($controls.Mode.SelectedIndex -eq 1){return ,$state.contextIndex}
             if($null -eq $state.splitFolded){$state.splitFolded=@(Get-BcSplitIndex -Rows $section.rows -ContextIndex $state.contextIndex)}
@@ -414,6 +418,11 @@ function Show-BcComparisonViewer {
     function Update-BcViewerDiff {
         $section=$controls.Sections.SelectedItem
         $state.pagedDiffReady=$false
+        $positive=$null -ne $section -and $controls.FilterHighlights.IsChecked -and (Test-BcSectionHasPositiveInvestigation $section $state.package $Session.initial.scanScope.effective)
+        $controls.FoldContext.IsEnabled=-not $positive
+        $controls.FoldContext.ToolTip=if($positive){'Contexto aberto para não ocultar correspondências do filtro.'}else{'Recolher linhas iguais fora do contexto de alterações.'}
+        $controls.ChangePrev.IsEnabled=$null -ne $section -and $section.status -cne 'LiteralPreview'
+        $controls.ChangeNext.IsEnabled=$controls.ChangePrev.IsEnabled
         if($null -ne $state.loadedDiffSection -and -not [object]::ReferenceEquals($section,$state.loadedDiffSection)){
             $state.loadedDiffSection.rows=$null;$state.loadedDiffSection=$null
             $controls.Split.ItemsSource=$null;$controls.Unified.ItemsSource=$null
@@ -470,7 +479,7 @@ function Show-BcComparisonViewer {
         $controls.NoDiff.Visibility='Collapsed'
         $index=Get-BcActiveDiffIndex $section
         if($controls.Mode.SelectedIndex -eq 1){
-            if($controls.FoldContext.IsChecked){$page=Get-BcDiffContextPage -Rows $section.rows -Index $index -Offset $state.diffOffset -Limit $state.limit}
+            if(Test-BcViewerFoldContext $section){$page=Get-BcDiffContextPage -Rows $section.rows -Index $index -Offset $state.diffOffset -Limit $state.limit}
             else{$page=Get-BcDiffPresentationPage -Rows $section.rows -Offset $state.diffOffset -Limit $state.limit}
             if($controls.FilterHighlights.IsChecked){Set-BcConfirmedCommentHighlights $page $section $state.package $Session.initial.scanScope.effective $false;Set-BcHistoryTextHighlights $page $section $state.package $Session.initial.scanScope.effective $false}
             $controls.Unified.ItemsSource=@($page.rows|Select-Object *,@{Name='kindLabel';Expression={if($_.eolOnly){'Somente EOL'}else{Get-BcPresentationLabel $_.kind}}});$controls.Split.ItemsSource=$null
@@ -1075,6 +1084,11 @@ function Show-BcComparisonViewer {
                     foreach($line in $view.diffSections[$i].rows){if($null -ne $line){$firstWithRows=$i;break}}
                     if($firstWithRows -ge 0){break}
                 }
+                # Prefer a section with positive evidence over an unrelated diff.
+                for($i=0;$i -lt $view.diffSections.Count;$i++){
+                    $candidate=$view.diffSections[$i]
+                    if((Test-BcSectionHasPositiveInvestigation $candidate $state.package $Session.initial.scanScope.effective) -and ($candidate.rowCount -gt 0 -or $candidate.rows.Count -gt 0)){$firstWithRows=$i;break}
+                }
                 if($firstWithRows -ge 0){
                     $controls.Sections.SelectedIndex=$firstWithRows
                     if($view.detail.file.TextPolicy -ceq 'DetectedSvgContent' -and $controls.ImageTab.Visibility -eq 'Visible'){$controls.EvidenceTabs.SelectedItem=$controls.ImageTab}
@@ -1138,7 +1152,7 @@ function Show-BcComparisonViewer {
     }
     $controls.MatchesPrev.Add_Click({$state.matchesOffset=[Math]::Max(0,$state.matchesOffset-50);Update-BcConfirmedMatchesPage})
     $controls.MatchesNext.Add_Click({$state.matchesOffset+=50;Update-BcConfirmedMatchesPage})
-    $controls.FilterHighlights.Add_Click({try{Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
+    $controls.FilterHighlights.Add_Click({try{$state.diffOffset=0;$state.changeIndex=-1;Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     if('Only' -cin @($Session.initial.scanScope.effective.CommentOperator,$Session.initial.scanScope.effective.HistoryTextOperator,$Session.initial.scanScope.effective.UserOperator,$Session.initial.scanScope.effective.AttributeOperator)){$controls.FilterHighlights.Visibility='Visible'}
     $controls.DiffPrev.Add_Click({try{$state.diffOffset=[Math]::Max(0,$state.diffOffset-$state.limit);Update-BcViewerDiff}catch{$controls.Status.Text=$_.Exception.Message}})
     $controls.DiffNext.Add_Click({try{if(($state.diffOffset+$state.limit) -lt $state.diffTotal){$state.diffOffset+=$state.limit;Update-BcViewerDiff}}catch{$controls.Status.Text=$_.Exception.Message}})

@@ -194,6 +194,22 @@ function Get-BcFilterHighlightSegments {
         $position=$end
     }
 }
+# Keep the selection, folding and rendering policies aligned; never inspect the
+# source file here. A positive literal is distinct from a confirmed record.
+function Test-BcSectionHasPositiveInvestigation {
+    param($Section,$Package,$Scope)
+    if(-not $Section.memberPath -or $null -eq $Scope -or $Package.scanInvestigationDecision -cne 'Match'){return $false}
+    if($Package.scanComment.decision -ceq 'Match' -and $Scope.CommentOperator -ceq 'Only'){
+        foreach($member in $Package.scanComment.members){
+            if($member.found -and $member.path -ceq $Section.memberPath){return $true}
+        }
+    }
+    if($Section.memberPath -ceq 'Editor/History.log' -and $Package.scanHistory.decision -ceq 'Match' -and
+       'Only' -cin @($Scope.UserOperator,$Scope.AttributeOperator,$Scope.HistoryTextOperator)){
+        foreach($side in $Package.scanHistory.sides){if(@($side.matchedIndexes|Where-Object {$_ -gt 0}).Count){return $true}}
+    }
+    return $false
+}
 function Set-BcConfirmedCommentHighlights {
     param($Page,$Section,$Package,$Scope,[bool]$Split)
     if($Package.scanInvestigationDecision -cne 'Match' -or $Package.scanComment.decision -cne 'Match' -or $Scope.CommentOperator -cne 'Only' -or -not $Section.memberPath){return}
@@ -550,12 +566,20 @@ function Get-BcEvidenceArrayCount($Owner,[string]$Name,[switch]$NonNull){
     if($NonNull){return @($Owner.$Name|Where-Object {$null -ne $_}).Count}
     return @($Owner.$Name).Count
 }
+# PowerShell 7.5+ can otherwise turn ISO literals into DateTime values
+# during presentation. Retain literal timestamps and any date-shaped text.
+function ConvertFrom-BcPresentationJson {
+    param([Parameter(Mandatory)][string]$Json)
+    $argsJson=@{InputObject=$Json;ErrorAction='Stop'}
+    if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){$argsJson.DateKind='String'}
+    ConvertFrom-Json @argsJson
+}
 # Parse arrays in the same nested-object context as the canonical Pair.
 # Windows PowerShell 5.1 has different top-level array pipeline/wrapper
 # semantics; unwrapping after pipeline enumeration does not preserve shape.
 function ConvertFrom-BcEvidenceArrayJson {
     param([Parameter(Mandatory)][string]$Json,[int]$ExpectedCount)
-    $envelope=ConvertFrom-Json -InputObject ('{"items":'+$Json+'}') -ErrorAction Stop
+    $envelope=ConvertFrom-BcPresentationJson ('{"items":'+$Json+'}')
     if($envelope.items -isnot [array] -or $envelope.items.Length -ne $ExpectedCount){throw 'Indexed evidence array cardinality mismatch.'}
     return ,@($envelope.items)
 }
@@ -598,7 +622,7 @@ function Get-BcPresentationDetail {
     $json=if($LazySupplementary){$Session.store.ReadDetailProjection($Id,$true,$CancellationToken)}elseif($LazyMemberDiff){$Session.store.ReadMemberDiffProjection($Id,$CancellationToken)}else{$Session.store.Read($Id,$CancellationToken)}
     $readMs=$clock.Elapsed.TotalMilliseconds;$rawChars=$json.Length
     $CancellationToken.ThrowIfCancellationRequested()
-    $detail=ConvertFrom-Json -InputObject $json -ErrorAction Stop
+    $detail=ConvertFrom-BcPresentationJson $json
     $parseEnd=$clock.Elapsed.TotalMilliseconds
     if($LazySupplementary){Add-BcSupplementaryArrayIndex $Session $Id $detail}
     # WPF can release the raw string as soon as it has parsed the verified record.
@@ -786,9 +810,9 @@ function Get-BcNextDifference {
     param([Parameter(Mandatory)][AllowEmptyCollection()][object[]]$Rows,
         [ValidateRange(-1,2000000)][int]$Index=-1,[switch]$Previous)
     if($Previous){
-        for($i=[Math]::Min($Index-1,$Rows.Count-1);$i -ge 0;$i--){if($Rows[$i].Kind -cne 'Equal'){return $i}}
+        for($i=[Math]::Min($Index-1,$Rows.Count-1);$i -ge 0;$i--){if($Rows[$i].Kind -cin @('Add','Remove')){return $i}}
     }else{
-        for($i=$Index+1;$i -lt $Rows.Count;$i++){if($Rows[$i].Kind -cne 'Equal'){return $i}}
+        for($i=$Index+1;$i -lt $Rows.Count;$i++){if($Rows[$i].Kind -cin @('Add','Remove')){return $i}}
     }
     return -1
 }
@@ -1242,9 +1266,9 @@ function Get-BcProjectedDifference {
     if($Index.Count -eq 0){return -1}
     $current=Find-BcProjectedIndex -Index $Index -OriginalIndex $OriginalIndex
     if($Previous){
-        for($i=$current-1;$i -ge 0;$i--){if($Index[$i].kind -cne 'Context' -and $Rows[$Index[$i].start].Kind -cne 'Equal'){return $Index[$i].start}}
+        for($i=$current-1;$i -ge 0;$i--){if($Index[$i].kind -cne 'Context' -and $Rows[$Index[$i].start].Kind -cin @('Add','Remove')){return $Index[$i].start}}
     }else{
-        for($i=$current+1;$i -lt $Index.Count;$i++){if($Index[$i].kind -cne 'Context' -and $Rows[$Index[$i].start].Kind -cne 'Equal'){return $Index[$i].start}}
+        for($i=$current+1;$i -lt $Index.Count;$i++){if($Index[$i].kind -cne 'Context' -and $Rows[$Index[$i].start].Kind -cin @('Add','Remove')){return $Index[$i].start}}
     }
     return -1
 }

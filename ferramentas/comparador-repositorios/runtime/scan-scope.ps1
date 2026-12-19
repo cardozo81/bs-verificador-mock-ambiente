@@ -104,6 +104,7 @@ function Resolve-BcScanScope {
     $catalog=Get-BcScanFormatCatalog
     $known=@(foreach($category in $catalog.Keys){$catalog[$category]})
     if($scope.FormatOperator -notin @('All','Only','Except')){throw 'Operador de formatos inválido.'}
+    $scope.FormatOperator=@('All','Only','Except') -ieq $scope.FormatOperator | Select-Object -First 1
     if($scope.FormatOperator -eq 'All'){$scope.FormatKeys=@();$scope.ExtraExtensions=@()}
     else{
         $scope.FormatKeys=@($scope.FormatKeys | ForEach-Object {if($_ -notin $known){throw ('Formato inválido: '+$_)};([string]$_).ToLowerInvariant()} | Select-Object -Unique)
@@ -156,6 +157,14 @@ function Resolve-BcScanScope {
     }
     if($scope.HistorySide -notin @('A','B','Both')){throw 'Lado de histórico inválido.'}
     if($scope.HistoryRecords -notin @('All','Different')){throw 'Abrangência de histórico inválida.'}
+    # The input contract accepts these enumerations case-insensitively.
+    # Canonicalize once before consumers perform ordinal comparisons or bind UI.
+    foreach($key in @('ComponentOperator','CommentOperator','UserOperator','AttributeOperator','HistoryTextOperator','PeriodOperator')){
+        $scope[$key]=@('All','Only','Except') -ieq $scope[$key] | Select-Object -First 1
+    }
+    $scope.VersionMode=@('All','Changed','OnlyVersion','ExceptChanged','ExceptOnlyVersion','NoCounterpart') -ieq $scope.VersionMode | Select-Object -First 1
+    foreach($key in @('CommentSide','HistorySide')){$scope[$key]=@('A','B','Both') -ieq $scope[$key] | Select-Object -First 1}
+    $scope.HistoryRecords=@('All','Different') -ieq $scope.HistoryRecords | Select-Object -First 1
     return $scope
 }
 function Test-BcScanScopeComplete($Scope) {

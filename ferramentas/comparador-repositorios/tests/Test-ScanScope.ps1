@@ -10,6 +10,11 @@ function Assert-BcScopeThrows([scriptblock]$Action,[string]$Message){
 $scope=Resolve-BcScanScope $null
 Assert-BcScope (Test-BcScanScopeComplete $scope) 'Default must be complete.'
 Assert-BcScope ((Get-BcScanScopeSummary $scope) -eq 'Comparação completa') 'Default summary.'
+$canonical=Resolve-BcScanScope @{FormatOperator='oNlY';FormatKeys=@('ZIP-DEFINITION');ComponentOperator='oNlY';ComponentKeys=@('main','history','comments');VersionMode='nocounterpart';CommentOperator='oNlY';CommentText='x';CommentSide='a';UserOperator='only';UserText='ana';AttributeOperator='except';AttributeText='x';HistoryTextOperator='only';HistoryText='x';PeriodOperator='only';DateFrom='18/12/2026';DateTo='18/12/2026';HistorySide='b';HistoryRecords='different'}
+Assert-BcScope ($canonical.FormatOperator -ceq 'Only' -and $canonical.ComponentOperator -ceq 'Only' -and $canonical.VersionMode -ceq 'NoCounterpart') 'Canonical format, component and version enumerations.'
+Assert-BcScope ($canonical.CommentOperator -ceq 'Only' -and $canonical.CommentSide -ceq 'A' -and $canonical.UserOperator -ceq 'Only' -and $canonical.AttributeOperator -ceq 'Except' -and $canonical.HistoryTextOperator -ceq 'Only' -and $canonical.PeriodOperator -ceq 'Only' -and $canonical.HistorySide -ceq 'B' -and $canonical.HistoryRecords -ceq 'Different') 'Canonical investigation operators and sides.'
+$inactive=Resolve-BcScanScope @{FormatOperator='only';FormatKeys=@('css');UserOperator='only';UserText='ana'}
+Assert-BcScope ($inactive.FormatOperator -ceq 'Only' -and $inactive.UserOperator -ceq 'All') 'Early applicability return is canonical.'
 $catalog=Get-BcScanFormatCatalog
 $keys=@(foreach($category in $catalog.Keys){$catalog[$category]})
 Assert-BcScope ($keys.Count -eq @($keys|Select-Object -Unique).Count) 'Duplicate category keys.'

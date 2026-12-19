@@ -211,6 +211,18 @@ try{
         $equalDetail=Get-BcPresentationDetail $equalSession $equalPage.rows[0].Id -OmitRawJson -LazySupplementary
         $literalSections=@($equalDetail.diffSections|Where-Object {$_.memberPath -ceq 'Editor/History.log' -and $_.status -ceq 'LiteralPreview'})
         Assert-BcEarly ($literalSections.Count -eq 2) 'Equal history has two bounded original views, not fabricated differences.'
+        foreach($section in $literalSections){
+            Assert-BcEarly (Test-BcSectionHasPositiveInvestigation $section $equalDetail.detail.package $equalSession.initial.scanScope.effective) 'Positive evidence section must remain unfolded.'
+            Assert-BcEarly ((Get-BcNextDifference -Rows $section.rows) -eq -1) 'Original-only lines are not differences.'
+            $splitIndex=@(Get-BcSplitIndex -Rows $section.rows)
+            Assert-BcEarly ((Get-BcProjectedDifference -Rows $section.rows -Index $splitIndex) -eq -1) 'Split original-only lines are not differences.'
+        }
+        $unrelatedSection=[pscustomobject]@{memberPath='unrelated.txt'}
+        Assert-BcEarly (-not (Test-BcSectionHasPositiveInvestigation $unrelatedSection $equalDetail.detail.package $equalSession.initial.scanScope.effective)) 'Unrelated sections retain context folding.'
+        if((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')){
+            $dateRows=ConvertFrom-BcEvidenceArrayJson '[{"timestampLiteral":"2026-12-18T12:00:00-03:00","newValue":"2026-12-18T12:00:00Z"}]' 1
+            Assert-BcEarly ($dateRows[0].timestampLiteral -is [string] -and $dateRows[0].timestampLiteral -ceq '2026-12-18T12:00:00-03:00' -and $dateRows[0].newValue -ceq '2026-12-18T12:00:00Z') 'Presentation preserves ISO literals on hosts with DateKind.'
+        }
         $equalBundle=[IO.MemoryStream]::new()
         try{
             $built=Export-BcComparisonBundleToStream $equalSession $equalBundle -Filter @{Category='Equal';ScanInvestigation='Match'}
