@@ -88,7 +88,7 @@ function Test-BcScanComponentApplicable($Scope,[string]$Key) {
 }
 function ConvertTo-BcScanDate([string]$Value,[string]$Label) {
     $date=[DateTime]::MinValue
-    if(-not [DateTime]::TryParseExact($Value,'dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)){throw ('Data inválida ('+$Label+'). Use dd/mm/aaaa.')}
+    if(-not [DateTime]::TryParseExact(([string]$Value).Trim(),[string[]]@('d/M/yyyy','dd/MM/yyyy','yyyy-MM-dd'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)){throw ('Data inválida ('+$Label+'). Use dd/mm/aaaa ou aaaa-mm-dd.')}
     $date.Date
 }
 function Resolve-BcScanScope {
@@ -154,6 +154,8 @@ function Resolve-BcScanScope {
         $from=ConvertTo-BcScanDate $scope.DateFrom 'inicial'
         $to=ConvertTo-BcScanDate $scope.DateTo 'final'
         if($from -gt $to){throw 'A data inicial não pode ser posterior à final.'}
+        $scope.DateFrom=$from.ToString('dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture)
+        $scope.DateTo=$to.ToString('dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture)
     }
     if($scope.HistorySide -notin @('A','B','Both')){throw 'Lado de histórico inválido.'}
     if($scope.HistoryRecords -notin @('All','Different')){throw 'Abrangência de histórico inválida.'}

@@ -118,6 +118,22 @@ $row.timestampLiteral='2026-12-01T00:00:00Z'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Inclusive start date.'
 $row.timestampLiteral='18/12/2026'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'Match') 'Recorded dd/MM/yyyy literal remains inclusive.'
+$dates=Resolve-BcScanScope @{PeriodOperator='Only';DateFrom=' 2026-12-18 ';DateTo='18/12/2026'}
+Assert-BcScope ($dates.DateFrom -ceq '18/12/2026' -and $dates.DateTo -ceq '18/12/2026') 'ISO and BR input normalize to existing persisted contract.'
+foreach($literal in @('2026-12-18','2026-12-18 23:59:59.999','2026-12-18T00:01:02.1234567+14:00','2026-12-18T23:59:59-0300','18/12/2026 14:30:00','18/12/2026 9:30','18/12/2026T00:00:00,12Z')){
+    Assert-BcScope ((Get-BcScanHistoryPeriodDecision $dates $literal) -ceq 'Match') ('Supported literal date: '+$literal)
+}
+foreach($literal in @('2026-12-17T23:59:59-03:00','2026-12-19T00:00:00+14:00')){
+    Assert-BcScope ((Get-BcScanHistoryPeriodDecision $dates $literal) -ceq 'NoMatch') ('Calendar day, not UTC: '+$literal)
+}
+foreach($literal in @('2026-02-30T10:00:00','2026-12-18 24:00:00','2026-12-18 10:60:00','2026-12-18T10:00:60Z','2026-12-18T10:00:00+14:01','2026-12-18T10:00:00+03:60','12/18/2026 10:00:00','2026-12-18garbage','', $null)){
+    Assert-BcScope ((Get-BcScanHistoryPeriodDecision $dates $literal) -ceq 'Indeterminate') ('Invalid literal does not prove absence: '+$literal)
+    $dates.PeriodOperator='Except'
+    Assert-BcScope ((Get-BcScanHistoryPeriodDecision $dates $literal) -ceq 'Indeterminate') ('Invalid literal does not prove exclusion: '+$literal)
+    $dates.PeriodOperator='Only'
+}
+$dates.PeriodOperator='Except'
+Assert-BcScope ((Get-BcScanHistoryPeriodDecision $dates '2026-12-19 00:00:00') -ceq 'Match' -and (Get-BcScanHistoryPeriodDecision $dates '18/12/2026 23:59:59') -ceq 'NoMatch') 'Except inverts valid date interval only.'
 $row.timestampLiteral='2026-11-30T23:59:59Z'
 Assert-BcScope ((Get-BcScanHistoryRecordDecision $scope $row) -eq 'NoMatch') 'Out of interval.'
 $row.timestampLiteral='unknown'

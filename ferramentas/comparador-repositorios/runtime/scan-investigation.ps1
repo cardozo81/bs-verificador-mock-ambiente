@@ -9,30 +9,39 @@ function Get-BcScanCriterionDecision {
     if(Test-BcScanOperatorMatch $Operator $found){'Match'}else{'NoMatch'}
 }
 function Get-BcScanHistoryDate {
-    # The existing observation exposes Timestamp literally. The synthetic
-    # homologation fixture uses ISO 8601 UTC. Preserve the recorded calendar
-    # date, not the local machine date or last-write timestamp. Unknown formats
-    # stay indeterminate until supported by evidence.
+    # Interpret the calendar date actually recorded, without converting to the
+    # workstation timezone or UTC. Accept explicit formats only; do not guess
+    # month-first slash dates, epoch values or malformed clocks.
     param([AllowNull()][string]$Literal)
+    if([string]::IsNullOrWhiteSpace($Literal)){return}
+    $value=$Literal.Trim()
+    $parsed=[regex]::Match($value,'\A(?<date>[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{1,2}/[0-9]{1,2}/[0-9]{4})(?:(?:[Tt]| )(?<hour>[0-9]{1,2}):(?<minute>[0-9]{2})(?::(?<second>[0-9]{2})(?:[.,][0-9]{1,7})?)?(?<zone>[Zz]|[+-][0-9]{2}:?[0-9]{2})?)?\z')
+    if(-not $parsed.Success){return}
     $date=[DateTime]::MinValue
-    if([DateTime]::TryParseExact($Literal,'dd/MM/yyyy',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)){return $date.Date}
-    if($Literal -notmatch '^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?)?$'){return}
-    $date=[DateTime]::MinValue
-    if(-not [DateTime]::TryParseExact($Literal.Substring(0,10),'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)){return}
-    if($Literal.Length -gt 10){
-        $instant=[DateTimeOffset]::MinValue
-        if(-not [DateTimeOffset]::TryParse($Literal,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal,[ref]$instant)){return}
+    if(-not [DateTime]::TryParseExact($parsed.Groups['date'].Value,[string[]]@('yyyy-MM-dd','d/M/yyyy','dd/MM/yyyy'),[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$date)){return}
+    if($parsed.Groups['hour'].Success){
+        if([int]$parsed.Groups['hour'].Value -gt 23 -or [int]$parsed.Groups['minute'].Value -gt 59 -or
+           ($parsed.Groups['second'].Success -and [int]$parsed.Groups['second'].Value -gt 59)){return}
+        $zone=$parsed.Groups['zone'].Value
+        if($zone -and $zone -inotmatch '^z$'){
+            $offsetHour=[int]$zone.Substring(1,2);$offsetMinute=[int]$zone.Substring($zone.Length-2,2)
+            if($offsetHour -gt 14 -or $offsetMinute -gt 59 -or ($offsetHour -eq 14 -and $offsetMinute -ne 0)){return}
+        }
     }
     $date.Date
 }
+function Get-BcScanHistoryPeriodBounds {
+    param($Scope)
+    if($Scope.PeriodOperator -eq 'All'){return}
+    [pscustomobject]@{from=(ConvertTo-BcScanDate $Scope.DateFrom 'inicial');to=(ConvertTo-BcScanDate $Scope.DateTo 'final')}
+}
 function Get-BcScanHistoryPeriodDecision {
-    param($Scope,[AllowNull()][string]$Timestamp)
+    param($Scope,[AllowNull()][string]$Timestamp,$Bounds)
     if($Scope.PeriodOperator -eq 'All'){return 'Match'}
     $date=Get-BcScanHistoryDate $Timestamp
     if($null -eq $date){return 'Indeterminate'}
-    $from=ConvertTo-BcScanDate $Scope.DateFrom 'inicial'
-    $to=ConvertTo-BcScanDate $Scope.DateTo 'final'
-    if(Test-BcScanOperatorMatch $Scope.PeriodOperator ($date -ge $from -and $date -le $to)){'Match'}else{'NoMatch'}
+    if($null -eq $Bounds){$Bounds=Get-BcScanHistoryPeriodBounds $Scope}
+    if(Test-BcScanOperatorMatch $Scope.PeriodOperator ($date -ge $Bounds.from -and $date -le $Bounds.to)){'Match'}else{'NoMatch'}
 }
 function Get-BcScanHistoryTextFields {
     param($Record,[string]$Text,[switch]$ExistsOnly)
@@ -62,14 +71,14 @@ function Get-BcScanHistoryFreeTextDecision {
     if(Test-BcScanOperatorMatch $Scope.HistoryTextOperator $found){'Match'}else{'NoMatch'}
 }
 function Get-BcScanHistoryRecordDecision {
-    param($Scope,$Record)
+    param($Scope,$Record,[string]$PeriodDecision='')
     if($null -eq $Record){return 'Indeterminate'}
     # All active conditions apply to this single record, not unrelated records.
     $decisions=@(
         Get-BcScanCriterionDecision $Scope.UserOperator $Record.user $Scope.UserText -Exact
         Get-BcScanCriterionDecision $Scope.AttributeOperator $Record.parentName $Scope.AttributeText
         Get-BcScanHistoryFreeTextDecision $Scope $Record
-        Get-BcScanHistoryPeriodDecision $Scope $Record.timestampLiteral
+        if($PeriodDecision){$PeriodDecision}else{Get-BcScanHistoryPeriodDecision $Scope $Record.timestampLiteral}
     )
     if('NoMatch' -in $decisions){return 'NoMatch'}
     if('Indeterminate' -in $decisions){return 'Indeterminate'}
@@ -336,6 +345,7 @@ function Get-BcScanHistorySummary {
     $results=[Collections.Generic.List[object]]::new()
     $uncertain=$false;$matched=$false
     $hash=$null
+    $periodBounds=Get-BcScanHistoryPeriodBounds $Scope
     try{
         if($Scope.HistoryRecords -eq 'Different' -and $Entry.condition -eq 'Different'){$hash=[Security.Cryptography.SHA256]::Create()}
         foreach($side in @('A','B')){
@@ -343,7 +353,7 @@ function Get-BcScanHistorySummary {
             $other=if($side -eq 'A'){'B'}else{'A'}
             $history=$Entry.('history'+$side);$opposite=$Entry.('history'+$other)
             $state=if($null -eq $Entry){'Absent'}elseif($Entry.scanDetailCoverage -eq 'OutsideScope'){'OutsideScope'}elseif(($side -eq 'A' -and $Entry.condition -eq 'OnlyB') -or ($side -eq 'B' -and $Entry.condition -eq 'OnlyA')){'Absent'}elseif($null -eq $history){'Inconclusive'}else{$history.status}
-            $hits=[Collections.Generic.List[int]]::new();$unknown=0;$considered=0;$sample=$null
+            $hits=[Collections.Generic.List[int]]::new();$unknown=0;$considered=0;$sample=$null;$periodUnknown=0
             if($state -in @('OutsideScope','Inconclusive','PartialKnownFields') -and -not ($Scope.HistoryRecords -eq 'Different' -and $Entry.condition -eq 'Equal')){$uncertain=$true}
             $counts=[Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
             $canCompare=$null -ne $hash -and $state -eq 'ObservedKnownFields' -and $opposite.status -eq 'ObservedKnownFields'
@@ -366,17 +376,19 @@ function Get-BcScanHistorySummary {
                     }
                 }
                 $considered++
-                $decision=Get-BcScanHistoryRecordDecision $Scope $record
+                $periodDecision=Get-BcScanHistoryPeriodDecision $Scope $record.timestampLiteral $periodBounds
+                if($periodDecision -ceq 'Indeterminate'){$periodUnknown++}
+                $decision=Get-BcScanHistoryRecordDecision $Scope $record $periodDecision
                 if($decision -eq 'Match'){
                     $hits.Add([int]$record.index);$matched=$true
                     if($null -eq $sample){
                         $user=[string]$record.user;$property=[string]$record.property
-                        $sample=[pscustomobject]@{index=[int]$record.index;user=$user.Substring(0,[Math]::Min(128,$user.Length));property=$property.Substring(0,[Math]::Min(128,$property.Length));parentName=[string]$record.parentName}
+                        $sample=[pscustomobject]@{index=[int]$record.index;user=$user.Substring(0,[Math]::Min(128,$user.Length));property=$property.Substring(0,[Math]::Min(128,$property.Length));parentName=[string]$record.parentName;timestampLiteral=([string]$record.timestampLiteral).Substring(0,[Math]::Min(128,([string]$record.timestampLiteral).Length))}
                     }
                 }
                 elseif($decision -eq 'Indeterminate'){$unknown++;$uncertain=$true}
             }
-            $results.Add([pscustomobject]@{side=$side;state=$state;considered=$considered;matchedIndexes=$hits.ToArray();firstMatch=$sample;indeterminateRecords=$unknown})
+            $results.Add([pscustomobject]@{side=$side;state=$state;considered=$considered;matchedIndexes=$hits.ToArray();firstMatch=$sample;indeterminateRecords=$unknown;periodUnrecognizedRecords=$periodUnknown})
         }
     }finally{if($null -ne $hash){$hash.Dispose()}}
     [pscustomobject]@{decision=$(if($matched){'Match'}elseif($uncertain){'Indeterminate'}else{'NoMatch'});path='Editor/History.log';recordsMode=$Scope.HistoryRecords;userOperator=$Scope.UserOperator;attributeOperator=$Scope.AttributeOperator;textOperator=$Scope.HistoryTextOperator;periodOperator=$Scope.PeriodOperator;sides=$results.ToArray();comparisonBasis='LiteralProjectedRecordMultiset'}

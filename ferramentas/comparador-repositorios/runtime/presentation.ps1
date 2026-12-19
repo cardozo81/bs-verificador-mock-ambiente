@@ -864,7 +864,7 @@ function Get-BcConfirmedMatchRows {
             if($next -ne $chunk){$items=@(Get-BcEvidenceArrayItems $history 'records' $Session $View.id -Skip ($next*256) -Limit 256);$chunk=$next}
             $record=$items[($index-1)%256]
             if($null -eq $record -or $record.index -ne $index){continue}
-            foreach($criterion in @(@('UserOperator','user','Usuário'),@('AttributeOperator','parentName','Atributo (Parent/@Name)'),@('PeriodOperator','timestampLiteral','Data'))){
+            foreach($criterion in @(@('UserOperator','user','Usuário'),@('AttributeOperator','parentName','Atributo (Parent/@Name)'),@('PeriodOperator','timestampLiteral','Timestamp original'))){
                 $operator=$scope.($criterion[0])
                 if($operator -eq 'All'){continue}
                 $value=[string]$record.($criterion[1])
@@ -946,7 +946,7 @@ function Get-BcEvidenceOverview {
         }
         if($package.scanHistory){
             $lines.Add('Histórico: '+$package.scanHistory.decision+' | '+$package.scanHistory.recordsMode+' | '+$package.scanHistory.comparisonBasis)
-            foreach($side in $package.scanHistory.sides){$lines.Add('  '+$side.side+' | '+$side.state+' | Registros avaliados: '+$side.considered+' | Correspondências: '+@($side.matchedIndexes).Count+' | Indeterminados: '+$side.indeterminateRecords)}
+            foreach($side in $package.scanHistory.sides){$lines.Add('  '+$side.side+' | '+$side.state+' | Registros avaliados: '+$side.considered+' | Correspondências: '+@($side.matchedIndexes).Count+' | Indeterminados: '+$side.indeterminateRecords+$(if($package.scanHistory.periodOperator -ne 'All'){' | Datas não reconhecidas: '+[int]$side.periodUnrecognizedRecords}else{''}))}
         }
         if($package.scanVersion){$lines.Add('Investigação de versão: A='+$package.scanVersion.versionA+' | B='+$package.scanVersion.versionB+' | '+$package.scanVersion.change+' | Exclusividade: '+$package.scanVersion.exclusive+' | Critério: '+$package.scanVersion.decision+' | '+$package.scanVersion.reason)}
         if($package.scanReview){

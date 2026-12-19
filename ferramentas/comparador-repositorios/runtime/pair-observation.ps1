@@ -25,7 +25,7 @@ function Get-BcScanCorrespondenceSummary($Pair){
                     if($side.firstMatch -and $package.scanHistory.userOperator -ne 'All'){'Usuário: '+$side.firstMatch.user}
                     if($side.firstMatch -and $package.scanHistory.attributeOperator -ne 'All'){'Atributo: '+$side.firstMatch.parentName}
                     if($package.scanHistory.textOperator -ne 'All'){'Texto livre'}
-                    if($package.scanHistory.periodOperator -ne 'All'){'Período'}
+                    if($package.scanHistory.periodOperator -ne 'All'){if($side.firstMatch.timestampLiteral){'Data: '+$side.firstMatch.timestampLiteral}else{'Período'}}
                 )
                 $field=if($fields.Count){$fields -join '; '}else{'Histórico'}
                 $parts.Add(('{0} · {1} · {2} registro(s)' -f $field,$side.side,$count))

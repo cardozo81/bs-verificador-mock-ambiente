@@ -267,6 +267,36 @@ try{
     $negativePackage=Compare-BcCapturedPackage -Captured $negativeCapture -ScanScope (Resolve-BcScanScope $previewScope)
     $negativeHistory=@($negativePackage.entries|Where-Object {$_.path -ceq 'Editor/History.log'})[0]
     Assert-BcEarly ($negativePackage.scanHistory.decision -ceq 'NoMatch' -and $null -ne $negativeHistory -and $null -eq $negativeHistory.literalPreview) 'Negative equal history does not consume optional literal preview.'
+    # Small real ZIPs with heterogeneous timestamp representations. A date-only
+    # search must not rely on the user entering the same string as the XML.
+    $dateA=Join-Path $root 'DateA';$dateB=Join-Path $root 'DateB'
+    foreach($dir in @($dateA,$dateB)){[void][IO.Directory]::CreateDirectory($dir)}
+    foreach($item in @(
+        @{dir=$dateA;name='iso-space.zip';stamp='2026-12-18 23:59:59.999'},
+        @{dir=$dateB;name='br-clock.zip';stamp='18/12/2026 09:30:00'},
+        @{dir=$dateA;name='offset.zip';stamp='2026-12-18T23:59:59-03:00'},
+        @{dir=$dateB;name='outside.zip';stamp='2026-12-19T00:00:00+14:00'},
+        @{dir=$dateB;name='invalid.zip';stamp='2026-12-18 25:00:00'}
+    )){
+        New-BcScopeZip (Join-Path $item.dir $item.name) ([ordered]@{'Definition_Synthetic.xml'=$xml1;'Editor/History.log'=$positive.Replace('2026-12-18T12:00:00Z',$item.stamp)})
+    }
+    foreach($mode in @('Coordinator','Workers')){
+        $dateScope=@{FormatOperator='Only';FormatKeys=@('zip-definition');PeriodOperator='Only';DateFrom='2026-12-18';DateTo='18/12/2026'}
+        $dateSession=New-BcComparisonSession -A $dateA -B $dateB -MaxWorkers 2 -SerializationMode $mode -ScanScope $dateScope
+        try{
+            $datePage=Get-BcPresentationPage $dateSession -ScanInvestigation Match
+            Assert-BcEarly ($datePage.total -eq 3) ('Three literal formats match same calendar day: '+$mode)
+            foreach($hit in $datePage.rows){
+                $dateDetail=Get-BcPresentationDetail $dateSession $hit.Id -OmitRawJson -LazySupplementary
+                $dateFields=@(Get-BcConfirmedMatchRows $dateDetail $dateSession|Where-Object {$_.field -ceq 'Timestamp original'})
+                Assert-BcEarly ($dateFields.Count -eq 1 -and $dateFields[0].highlight -and $hit.ScanCorrespondence.Contains($dateFields[0].value)) 'Original timestamp in correspondence and file index.'
+            }
+            $unknownPage=Get-BcPresentationPage $dateSession -ScanInvestigation Indeterminate
+            Assert-BcEarly ($unknownPage.total -eq 1 -and $unknownPage.rows[0].Path -ceq 'invalid.zip') 'Invalid date retained as uncertainty.'
+            $unknownDetail=Get-BcPresentationDetail $dateSession $unknownPage.rows[0].Id -OmitRawJson -LazySupplementary
+            Assert-BcEarly (@($unknownDetail.detail.package.scanHistory.sides|Where-Object {$_.periodUnrecognizedRecords -eq 1}).Count -eq 1) 'Unknown date count survives serialization.'
+        }finally{if($dateSession.store){$dateSession.store.Dispose()}}
+    }
     $blankDefinition=[pscustomobject]@{status='Recognized';metadata=@{skyeEditorVersion='   '}}
     $absentDefinition=[pscustomobject]@{status='Absent';metadata=$null}
     Assert-BcEarly ((Get-BcScanVersionChangeDecision $blankDefinition $absentDefinition) -ceq 'Indeterminate') 'Blank unilateral version is not available.'

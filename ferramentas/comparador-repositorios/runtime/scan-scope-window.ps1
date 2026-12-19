@@ -136,8 +136,11 @@ function Show-BcScanScopeWindow {
     Add-BcScopeCriterion $controls.HistoryFields 'AttributeOperator' 'AttributeText' 'Atributo (Parent/@Name)'
     Add-BcScopeCriterion $controls.HistoryFields 'HistoryTextOperator' 'HistoryText' 'Texto livre'
     Add-BcScopeCombo $controls.HistoryFields 'PeriodOperator' 'Período — operador' $operators
-    Add-BcScopeText $controls.HistoryFields 'DateFrom' 'De (dd/mm/aaaa)'
-    Add-BcScopeText $controls.HistoryFields 'DateTo' 'Até (dd/mm/aaaa)'
+    Add-BcScopeText $controls.HistoryFields 'DateFrom' 'De (dd/mm/aaaa ou aaaa-mm-dd)'
+    Add-BcScopeText $controls.HistoryFields 'DateTo' 'Até (dd/mm/aaaa ou aaaa-mm-dd)'
+    $dateHelp='Compara a data de calendário registrada no atributo Timestamp do History.log. Inclui os dias inicial e final inteiros, sem converter o fuso. Datas não reconhecidas ficam inconclusivas.'
+    $controls.DateFrom.ToolTip=$dateHelp;$controls.DateTo.ToolTip=$dateHelp
+    Add-BcScopeLabel $controls.HistoryFields 'Período inclusivo; usa a data registrada no histórico, não a data do arquivo.'
     Add-BcScopeCombo $controls.HistoryFields 'HistorySide' 'Pesquisar histórico em' $sides
     Add-BcScopeCombo $controls.HistoryFields 'HistoryRecords' 'Registros' ([ordered]@{All='Todos os registros';Different='Somente registros divergentes'})
     function Update-BcScopeCategory([string]$Category){
