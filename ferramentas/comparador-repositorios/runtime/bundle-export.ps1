@@ -382,7 +382,7 @@ function Test-BcComparisonBundleStream {
         $total=[long]0
         foreach($entry in $archive.Entries){
             $CancellationToken.ThrowIfCancellationRequested()
-            if($entry.FullName -cnotmatch '^(index\.html|inventory\.csv|manifest\.json|list-[1-9][0-9]*\.html|pair-[1-9][0-9]*\.(html|json)|diff-[1-9][0-9]*-[0-9]+-[1-9][0-9]*\.html|workbook-(?:content-)?[1-9][0-9]*-[1-9][0-9]*-[1-9][0-9]*\.html|members-[1-9][0-9]*-[1-9][0-9]*\.html)$' -or $index.ContainsKey($entry.FullName)){throw 'Invalid bundle member identity.'}
+            if($entry.FullName -cnotmatch '^(index\.html|inventory\.csv|manifest\.json|list-[1-9][0-9]*\.html|pair-[1-9][0-9]*\.(html|json)|diff-[1-9][0-9]*-(?:[0-9]+|-[1-9][0-9]*)-[1-9][0-9]*\.html|workbook-(?:content-)?[1-9][0-9]*-[1-9][0-9]*-[1-9][0-9]*\.html|members-[1-9][0-9]*-[1-9][0-9]*\.html)$' -or $index.ContainsKey($entry.FullName)){throw 'Invalid bundle member identity.'}
             if($entry.Length -gt $MaxUncompressedBytes-$total){throw 'Bundle expansion limit exceeded.'}
             $total+=$entry.Length;$index.Add($entry.FullName,$entry)
         }
